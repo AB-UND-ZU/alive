@@ -1,4 +1,5 @@
 import { spriteRef } from "../../game/assets/spriteIds";
+import { getPopupPlayer } from "../players";
 import addRestorable, { RESTORABLE } from "../components/restorable";
 import { updateSpriteBuilder } from "../../game/assets/spriteBuilder";
 import { World } from "../ecs";
@@ -29,7 +30,7 @@ import {
   registerEntity,
 } from "./map";
 import { POSITION, Position } from "../components/position";
-import { createSequence, replaceSequence, getSequence } from "./sequence";
+import { replaceSequence, getSequence } from "./sequence";
 import { DiscoverySequence, PopupSequence } from "../components/sequencable";
 import { VIEWABLE } from "../components/viewable";
 import { UnitStats, STATS } from "../components/stats";
@@ -758,7 +759,7 @@ export const removePopup = (world: World, entity: TypedEntity) => {
   if (!hasComponent(entity, POPUP)) return;
   // close active popup
   const entityId = world.getEntityId(entity);
-  const heroEntity = getIdentifierAndComponents(world, "hero", [PLAYER]);
+  const heroEntity = getPopupPlayer(world, entity, [PLAYER]);
   if (heroEntity && heroEntity[PLAYER].popup === entityId) {
     closePopup(world, heroEntity, entity);
     // Closing a completed quest may already remove its popup.
@@ -791,6 +792,13 @@ export const openPopup = (
   instant = false
 ) => {
   const popupEntity = world.assertComponents(target, [POPUP]);
+  if (
+    popupEntity[POPUP].active &&
+    popupEntity[POPUP].owner !== undefined &&
+    popupEntity[POPUP].owner !== world.getEntityId(heroEntity)
+  )
+    return false;
+  popupEntity[POPUP].owner = world.getEntityId(heroEntity);
   if (popupEntity[POPUP].tabs.includes("class")) {
     loadUnlocks();
     checkUnlocks(world);
@@ -844,7 +852,7 @@ export const openPopup = (
     intensity: instant ? 120 : (frameHeight - 1) * popupDelay,
   });
 
-  createSequence<"popup", PopupSequence>(
+  replaceSequence<"popup", PopupSequence>(
     world,
     popupEntity,
     "popup",
@@ -883,6 +891,11 @@ export const closePopup = (
   target: TypedEntity
 ) => {
   const popupEntity = world.assertComponents(target, [POPUP]);
+  if (
+    popupEntity[POPUP].owner !== undefined &&
+    popupEntity[POPUP].owner !== world.getEntityId(heroEntity)
+  )
+    return;
   const tab = getTab(world, popupEntity);
   const selections = getTabSelections(world, popupEntity);
   if (popupEntity[RESTORABLE]) popupEntity[RESTORABLE].saveId = undefined;
@@ -1156,22 +1169,18 @@ export const updatePopupSelection = (
 };
 
 export default function setupPopup(world: World) {
-  let heroGeneration = -1;
-
-  const onUpdate = (delta: number) => {
-    const heroEntity = world.getEntity([
-      ACTIONABLE,
-      EQUIPPABLE,
-      MOVABLE,
-      PLAYER,
-      POSITION,
-      RENDERABLE,
-      INVENTORY,
-      TOOLTIP,
-    ]);
-
-    if (!heroEntity) return;
-
+  const generations = new WeakMap<Entity, number>();
+  const updatePlayer = (
+    heroEntity: TypedEntity<
+      | "ACTIONABLE"
+      | "EQUIPPABLE"
+      | "MOVABLE"
+      | "PLAYER"
+      | "RENDERABLE"
+      | "INVENTORY"
+      | "TOOLTIP"
+    >
+  ) => {
     const heroReference = world.assertByIdAndComponents(
       heroEntity[MOVABLE].reference,
       [RENDERABLE, REFERENCE]
@@ -1187,9 +1196,9 @@ export default function setupPopup(world: World) {
       anvil &&
       anvil[FORGABLE].lastAction === "swing" &&
       !forgingCompleted(anvil);
-    if (!striking && heroGeneration === generation) return;
+    if (!striking && generations.get(heroEntity) === generation) return;
 
-    heroGeneration = generation;
+    generations.set(heroEntity, generation);
 
     const popupEntity = world.getEntityByIdAndComponents(
       heroEntity[PLAYER].popup,
@@ -1199,11 +1208,24 @@ export default function setupPopup(world: World) {
     // skip if player is not in popup
     if (!popupEntity) return;
 
+    const owner = world.getEntityId(heroEntity);
     if (
-      !striking &&
-      heroEntity[MOVABLE].lastInteraction === referenceGeneration
-    )
+      popupEntity[POPUP].owner !== undefined &&
+      popupEntity[POPUP].owner !== owner
+    ) {
+      heroEntity[PLAYER].popup = undefined;
+      updateMovementInterval(world, heroEntity);
+      rerenderEntity(world, heroEntity);
       return;
+    }
+    popupEntity[POPUP].owner = owner;
+    const viewpoint = world.getEntityByIdAndComponents(
+      popupEntity[POPUP].viewpoint,
+      [VIEWABLE]
+    );
+    if (viewpoint) viewpoint[VIEWABLE].owner = owner;
+
+    if (!striking && heroEntity[MOVABLE].lastInteraction === referenceGeneration) return;
 
     // capture movements while popup is open
     const targetOrientation: Orientation | undefined =
@@ -1977,5 +1999,17 @@ export default function setupPopup(world: World) {
     rerenderEntity(world, popupEntity);
   };
 
+  const onUpdate = () => {
+    for (const player of world.getEntities([
+      ACTIONABLE,
+      EQUIPPABLE,
+      MOVABLE,
+      PLAYER,
+      RENDERABLE,
+      INVENTORY,
+      TOOLTIP,
+    ]))
+      updatePlayer(player);
+  };
   return { onUpdate };
 }

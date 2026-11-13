@@ -1,4 +1,5 @@
 import { customSprite, spriteRef } from "../../game/assets/spriteIds";
+import { POPUP } from "../components/popup";
 import { RENDERABLE } from "../components/renderable";
 import { World } from "../ecs";
 import {
@@ -92,7 +93,9 @@ export const getParticles = (world: World, entity: TypedEntity) => {
   for (const sequence of getSequences(world, entity)) {
     for (const id of Object.values(sequence.particles)) {
       const particle = world.getEntityById(id);
-      if (particle) particles.push(particle);
+      const owner = particle?.[PARTICLE]?.owner;
+      if (particle && (world.metadata.localPlayerId === undefined || owner === undefined || owner === world.metadata.localPlayerId))
+        particles.push(particle);
     }
   }
   if ((entity[SHOOTABLE]?.shots ?? 0) > 0) particles.push(shotParticle);
@@ -183,6 +186,12 @@ export default function setupSequence(world: World) {
         sequenceState.elapsed += delta;
         const sequence = sequences[sequenceState.name] as Sequence<unknown>;
         const result = sequence(world, entity, sequenceState);
+        if (sequenceType === "popup" && entity[POPUP]?.owner !== undefined) {
+          for (const id of Object.values(sequenceState.particles)) {
+            const particle = world.getEntityByIdAndComponents(id, [PARTICLE]);
+            if (particle) particle[PARTICLE].owner = entity[POPUP].owner;
+          }
+        }
 
         // ignore newly added sequence frames
         if (

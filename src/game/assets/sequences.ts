@@ -1,3 +1,4 @@
+import { getPopupPlayer } from "../../engine/players";
 import { tornadoSpeed } from "../../engine/systems/tornado";
 import { beamSpeed, beamSpacing, blastSpeed, waveSpeed } from "../balancing/abilities";
 import { petLevels } from "../balancing/pets";
@@ -3901,10 +3902,7 @@ export const acquireXp: Sequence<XpSequence, "POSITION"> = (world, entity, state
 };
 
 export const displayPopup: Sequence<PopupSequence, "POPUP"> = (world, entity, state) => {
-  const hero = getIdentifierAndComponents(world, "hero", [
-    INVENTORY,
-    RENDERABLE,
-  ]);
+  const hero = getPopupPlayer(world, entity, [INVENTORY, RENDERABLE]);
   if (
     hero &&
     !entity[POPUP].sprite &&
@@ -3965,7 +3963,7 @@ export const displayPopup: Sequence<PopupSequence, "POPUP"> = (world, entity, st
 };
 
 export const displayBuy = displayPopupView((world, entity, state) => {
-  const heroEntity = getIdentifierAndComponents(world, "hero", [POSITION]);
+  const heroEntity = getPopupPlayer(world, entity, [POSITION]);
   const icon = shop;
   const verticalIndex = getVerticalIndex(world, entity);
   const inventoryItems = heroEntity
@@ -4056,7 +4054,7 @@ export const displayBuy = displayPopupView((world, entity, state) => {
 });
 
 export const displaySell = displayPopupView((world, entity, state) => {
-  const heroEntity = getIdentifierAndComponents(world, "hero", [POSITION]);
+  const heroEntity = getPopupPlayer(world, entity, [POSITION]);
   const inventoryItems = heroEntity
     ? (heroEntity[INVENTORY] as Inventory).items.map((itemId) =>
         world.assertByIdAndComponents(itemId, [ITEM])
@@ -4148,10 +4146,7 @@ export const displaySell = displayPopupView((world, entity, state) => {
 });
 
 export const displayInspect = displayPopupView((world, entity, state) => {
-  const heroEntity = getIdentifierAndComponents(world, "hero", [
-    INVENTORY,
-    POSITION,
-  ]);
+  const heroEntity = getPopupPlayer(world, entity, [INVENTORY, POSITION]);
 
   if (!heroEntity) {
     return undefined;
@@ -4290,10 +4285,7 @@ export const displayInspect = displayPopupView((world, entity, state) => {
 });
 
 export const displayPlant = displayPopupView((world, entity, state) => {
-  const heroEntity = getIdentifierAndComponents(world, "hero", [
-    INVENTORY,
-    POSITION,
-  ]);
+  const heroEntity = getPopupPlayer(world, entity, [INVENTORY, POSITION]);
 
   if (!heroEntity) {
     return undefined;
@@ -4374,10 +4366,7 @@ export const displayPlant = displayPopupView((world, entity, state) => {
 const buildSeparator = 9;
 
 export const displayBuild: Sequence<PopupSequence, "POPUP"> = (world, entity, state) => {
-  const heroEntity = getIdentifierAndComponents(world, "hero", [
-    EQUIPPABLE,
-    POSITION,
-  ]);
+  const heroEntity = getPopupPlayer(world, entity, [EQUIPPABLE, POSITION]);
   const verticalIndex = getVerticalIndex(world, entity);
   const toolEntity = world.getEntityByIdAndComponents(
     heroEntity?.[EQUIPPABLE].tool,
@@ -4604,10 +4593,7 @@ export const displayBuild: Sequence<PopupSequence, "POPUP"> = (world, entity, st
 };
 
 export const displayStats = displayPopupView((world, entity, state) => {
-  const heroEntity = getIdentifierAndComponents(world, "hero", [
-    SPAWNABLE,
-    POSITION,
-  ]);
+  const heroEntity = getPopupPlayer(world, entity, [SPAWNABLE, POSITION]);
 
   if (!heroEntity) {
     return undefined;
@@ -4703,10 +4689,7 @@ const classPixels: Partial<Record<ClassKey, Sprite[][]>> = {
 };
 
 export const displayGear = displayPopupView((world, entity, state) => {
-  const heroEntity = getIdentifierAndComponents(world, "hero", [
-    EQUIPPABLE,
-    SPAWNABLE,
-  ]);
+  const heroEntity = getPopupPlayer(world, entity, [EQUIPPABLE, SPAWNABLE]);
 
   if (!heroEntity) {
     return undefined;
@@ -4872,7 +4855,7 @@ const mapViews = new WeakMap<
 >();
 
 export const displayMap = displayPopupView((world, entity, state) => {
-  const hero = getIdentifierAndComponents(world, "hero", [POSITION]);
+  const hero = getPopupPlayer(world, entity, [POSITION]);
   const zoom = getVerticalIndex(world, entity);
   const inputs = JSON.stringify([
     world.metadata.gameEntity[LEVEL].name,
@@ -4902,7 +4885,7 @@ export const displayMap = displayPopupView((world, entity, state) => {
 });
 
 const buildMapView = (world: World, entity: TypedEntity<"POPUP">): PopupView => {
-  const heroEntity = getIdentifierAndComponents(world, "hero", [POSITION]);
+  const heroEntity = getPopupPlayer(world, entity, [POSITION]);
 
   if (!heroEntity?.[EQUIPPABLE]?.map) {
     return {
@@ -5100,10 +5083,7 @@ const buildMapView = (world: World, entity: TypedEntity<"POPUP">): PopupView => 
 };
 
 export const displayUse = displayPopupView((world, entity, state) => {
-  const heroEntity = getIdentifierAndComponents(world, "hero", [
-    EQUIPPABLE,
-    PLAYER,
-  ]);
+  const heroEntity = getPopupPlayer(world, entity, [EQUIPPABLE, PLAYER]);
 
   if (!heroEntity) {
     return undefined;
@@ -5289,7 +5269,7 @@ export const displayUse = displayPopupView((world, entity, state) => {
 });
 
 export const displayEquip = displayPopupView((world, entity, state) => {
-  const heroEntity = getIdentifierAndComponents(world, "hero", [
+  const heroEntity = getPopupPlayer(world, entity, [
     ACTIONABLE,
     EQUIPPABLE,
     INVENTORY,
@@ -5544,7 +5524,7 @@ export const displayStyle = displayPopupView((world, entity, state) => {
   const chosenIndex = firstIndex ?? 0;
 
   const selectedStyle = hairColors[verticalIndex];
-  const heroEntity = getIdentifierAndComponents(world, "hero", [SPAWNABLE]);
+  const heroEntity = getPopupPlayer(world, entity, [SPAWNABLE]);
   const selectedClass =
     getPickedClass(entity) ?? heroEntity?.[SPAWNABLE].classKey ?? "rogue";
   const lines = overlay(
@@ -5745,7 +5725,7 @@ export const displayLoad: Sequence<PopupSequence, "POPUP"> = (world, entity, sta
   }
   if (restorable.saves !== saves) {
     restorable.saves = saves;
-    const hero = getIdentifierAndComponents(world, "hero", [INVENTORY]);
+    const hero = getPopupPlayer(world, entity, [INVENTORY]);
     if (hero) updatePopupSelection(world, hero, entity);
     rerenderEntity(world, entity);
   }
@@ -6021,7 +6001,7 @@ export const displayForge: Sequence<PopupSequence, "FORGABLE" | "POPUP"> = (worl
   const isHitting = animation.isHitting;
   let updated = animation.updated;
   const popupResult = renderPopup(world, entity, state, inputs, () => {
-    const heroEntity = getIdentifierAndComponents(world, "hero", [INVENTORY]);
+    const heroEntity = getPopupPlayer(world, entity, [INVENTORY]);
     const generation = world.metadata.gameEntity[RENDERABLE].generation;
 
     const showItem = generation % forgeBlink > 0;
@@ -6487,7 +6467,7 @@ export const displayForge: Sequence<PopupSequence, "FORGABLE" | "POPUP"> = (worl
 const craftSeparator = 9;
 
 export const displayCraft: Sequence<PopupSequence, "POPUP"> = (world, entity, state) => {
-  const heroEntity = getIdentifierAndComponents(world, "hero", [POSITION]);
+  const heroEntity = getPopupPlayer(world, entity, [POSITION]);
   const icon = craft;
   const verticalIndex = getVerticalIndex(world, entity);
   const ingredients = (entity[POPUP] as Popup).ingredients;
@@ -6658,7 +6638,7 @@ export const displayCraft: Sequence<PopupSequence, "POPUP"> = (world, entity, st
 };
 
 export const displayBrew = displayPopupView((world, entity, state) => {
-  const heroEntity = getIdentifierAndComponents(world, "hero", [POSITION]);
+  const heroEntity = getPopupPlayer(world, entity, [POSITION]);
   const icon = craft;
   const verticalIndex = getVerticalIndex(world, entity);
   const inventoryItems = heroEntity
@@ -7001,7 +6981,7 @@ export const displayInfo = displayPopupView((world, entity, state) => {
 
 export const displayQuest = displayPopupView((world, entity, state) => {
   const popup = entity[POPUP] as Popup;
-  const heroEntity = getIdentifierAndComponents(world, "hero", [POSITION]);
+  const heroEntity = getPopupPlayer(world, entity, [POSITION]);
   const verticalIndex = getVerticalIndex(world, entity);
 
   const allGathered =

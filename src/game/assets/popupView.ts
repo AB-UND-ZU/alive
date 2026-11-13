@@ -1,5 +1,6 @@
 import { hasQuestBuilding } from "../../engine/systems/popup";
 import type { TypedEntity } from "../../engine/entities";
+import { getPopupPlayer } from "../../engine/players";
 import type { World } from "../../engine";
 import type {
   PopupSequence,
@@ -81,7 +82,7 @@ export const getPopupInputs = (
 ) => {
   const popup = entity[POPUP];
   const tab = getTab(world, entity);
-  const hero = getIdentifierAndComponents(world, "hero", [PLAYER, RENDERABLE]);
+  const hero = getPopupPlayer(world, entity, [PLAYER, RENDERABLE]);
   const usesHeroItems = ![
     "map",
     "warp",
