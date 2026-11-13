@@ -23,6 +23,8 @@ The result must be stored with structured cloning, as IndexedDB does, to keep sh
 `restoreSnapshot` creates a world and recreates the entities in their original order with `restoreEntity`, so IDs and query order stay the same. Afterwards, install systems with `createSystems` and call `preloadLevel`, as for a generated level. Systems start with fresh internal state and lazily initialize cells around the hero again.
 
 Saved games pass through [save upgrades](../game/saves/index.md) before restoration. Generated worlds already use the current snapshot format.
+
+Passing an existing world as the second argument applies a snapshot in place. Existing entity objects retain their identity, missing components and entities are removed immediately, and shared component references are reconstructed. This is used by read-only network replicas, which have no gameplay systems installed. View-local metadata and listeners remain attached to that world.
 <!-- source-types -->
 
 ## WorldSnapshot
