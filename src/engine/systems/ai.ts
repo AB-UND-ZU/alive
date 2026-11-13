@@ -369,7 +369,10 @@ export default function setupAi(world: World) {
       if (
         patterns.length === 0 ||
         (!entity[TAMEABLE]?.ghost && !isControllable(world, entity)) ||
-        (world.metadata.interact.active === entityId && !wildPet)
+        (!wildPet && (world.metadata.interact.active === entityId ||
+          (world.metadata.warpPlayer && world.getEntities([PLAYER]).some(
+            (player) => player[PLAYER].interact?.active === entityId
+          ))))
       ) {
         if (entity[NPC]?.type === "wormBoss") {
           for (const limb of getLimbs(world, entity)) {

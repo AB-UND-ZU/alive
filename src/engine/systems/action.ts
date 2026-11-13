@@ -1,3 +1,4 @@
+import { getPlayerInterface } from "../players";
 import { World } from "../ecs";
 import { Position, POSITION } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
@@ -35,7 +36,6 @@ import { getItemSprite } from "../../game/assets/utils";
 import { none } from "../../game/assets/sprites";
 import { isControllable } from "./freeze";
 import { BLOCKABLE } from "../components/blockable";
-import { getIdentifierAndComponents } from "../utils";
 import { canDig, canPlant, getFarmable } from "./harvest";
 import { forgingCompleted } from "../../game/balancing/forging";
 import { canMount } from "./vessel";
@@ -374,7 +374,7 @@ export default function setupAction(world: World) {
       const skill = world.getEntityById(castableEntity?.[EQUIPPABLE]?.skill);
       const tool = world.getEntityById(castableEntity?.[EQUIPPABLE]?.tool);
 
-      const usePopup = getIdentifierAndComponents(world, "use", [POPUP]);
+      const usePopup = getPlayerInterface(world, entity, "use", [POPUP]);
       const currentPopup = world.getEntityByIdAndComponents(
         entity[PLAYER]?.popup,
         [POPUP]

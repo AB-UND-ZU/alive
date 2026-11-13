@@ -184,6 +184,7 @@ export const createHero = (world: World, halo: TypedEntity<"BELONGABLE" | "POSIT
     [ORIENTABLE]: {},
     [PLAYER]: {
       accountId: halo[PLAYER]?.accountId,
+      interface: halo[PLAYER]?.interface,
       ghost: false,
       receivedStats: { ...emptyReceivedStats },
       defeatedUnits: halo[PLAYER]?.defeatedUnits || {},
@@ -371,6 +372,7 @@ export default function setupFate(world: World) {
           },
           [PLAYER]: {
             accountId: entity[PLAYER].accountId,
+            interface: entity[PLAYER].interface,
             ghost: true,
             receivedStats: { ...emptyReceivedStats },
             defeatedUnits: entity[PLAYER].defeatedUnits,
