@@ -25,7 +25,8 @@
     "jsfxr": "1.2.2",
     "node-web-audio-api": "2.2.0",
     "open": "11.0.4",
-    "sirv": "3.0.2"
+    "sirv": "3.0.2",
+    "ws": "^8.23.0"
   },
   "scripts": {
     "start": "ALIVE_CHEATS=true FAST_REFRESH=false react-scripts start",

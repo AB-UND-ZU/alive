@@ -161,6 +161,17 @@ describe("death and respawn", () => {
     expect(getTombstone(world)?.[REVIVABLE].available).toBe(false);
   });
 
+  it("preserves server account ownership through death and respawn", () => {
+    const world = createAreaWorld(area);
+    const hero = assertUnit(world);
+    hero[PLAYER].accountId = "owned-player";
+    die(world);
+    advanceUntil(world, () => !!getTombstone(world));
+    expect(assertPlayer(world)[PLAYER].accountId).toBe("owned-player");
+    const revived = respawn(world);
+    expect(revived[PLAYER].accountId).toBe("owned-player");
+  });
+
   it("revives the same pet at full health when its owner respawns", () => {
     const world = createAreaWorld(area.replace("|           |", "| P         |"), { legend: { P: "pet" } });
     const pet = world.getEntities([TAMEABLE, STATS, POSITION, FOG, "SPRITE", "MOVABLE"])[0];
