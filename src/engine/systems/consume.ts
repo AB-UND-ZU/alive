@@ -241,6 +241,15 @@ const appliedEquipmentLimits = new WeakMap<TypedEntity, EquipmentLimits>();
 export function rememberEquipmentLimits(entity: TypedEntity, { maxHp, maxMp }: EquipmentLimits) {
   appliedEquipmentLimits.set(entity, { maxHp, maxMp });
 }
+const playerInitializers = new WeakMap<
+  World,
+  (entity: TypedEntity<"PLAYER" | "STATS">) => void
+>();
+
+export const restorePlayerConsumption = (
+  world: World,
+  entity: TypedEntity<"PLAYER" | "STATS">
+) => playerInitializers.get(world)?.(entity);
 
 export function getEffectiveStatLimit(entity: TypedEntity<"STATS">, stat: "maxHp" | "maxMp") {
   return entity[STATS][stat === "maxHp" ? "maxHpCap" : "maxMpCap"] +
@@ -256,14 +265,17 @@ export default function setupConsume(world: World) {
 
   // continue from restored players, so loading neither changes vision nor adds
   // equipment stats again
-  for (const entity of world.getEntities([PLAYER, STATS])) {
+  const initializePlayer = (entity: TypedEntity<"PLAYER" | "STATS">) => {
     const entityId = world.getEntityId(entity);
     const equipmentStats = getEntityEquipmentStats(world, entity);
     entityVision[entityId] =
       getSequence(world, entity, "vision")?.args.light?.visibility ??
       getEntityVision(world, entity).visibility;
     rememberEquipmentLimits(entity, equipmentStats);
-  }
+  };
+  playerInitializers.set(world, initializePlayer);
+  for (const entity of world.getEntities([PLAYER, STATS]))
+    initializePlayer(entity);
 
   const onUpdate = (delta: number) => {
     const generation = world.metadata.gameEntity[RENDERABLE].generation;

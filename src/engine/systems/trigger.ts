@@ -247,19 +247,34 @@ export const initiateWarp = (world: World, portal: TypedEntity, entity: TypedEnt
   const levelName = getSelectedLevel(world, warp);
   if (!levelName) return;
 
-  const popup = requireComponent(warp, POPUP);
-  const styleIndex = popup.tabs.indexOf("style");
+  const styleIndex = warp[POPUP].tabs.indexOf("style");
+  const pickedClass = getPickedClass(warp);
+  const classUpdated = pickedClass !== undefined;
+  const styleUpdated = styleIndex !== -1;
+  const selectedClass = pickedClass ?? entity[SPAWNABLE].classKey;
+  const selectedStyle = styleUpdated
+    ? hairColors[warp[POPUP].selections[styleIndex][0] ?? 0].color
+    : entity[SPAWNABLE].hairColor;
+
+  if (world.metadata.warpPlayer) {
+    world.metadata.warpPlayer(
+      world.getEntityId(entity),
+      levelName,
+      selectedClass,
+      selectedStyle,
+      classUpdated
+    );
+    return;
+  }
+
   enterPortal(
     world,
     warp,
     entity,
     {
       level: levelName,
-      classKey: getPickedClass(warp),
-      hairColor:
-        styleIndex === -1
-          ? undefined
-          : hairColors[popup.selections[styleIndex][0] ?? 0].color,
+      classKey: classUpdated ? selectedClass : undefined,
+      hairColor: styleUpdated ? selectedStyle : undefined,
     },
     worldLoading(levelConfig[levelName].name)
   );
