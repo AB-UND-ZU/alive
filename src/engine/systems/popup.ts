@@ -288,7 +288,9 @@ export const navigateChat = (
     }
     return;
   }
-  const history = loadChatHistory(heroEntity[PLAYER].chatHistory);
+  const history = world.metadata.warpPlayer
+    ? heroEntity[PLAYER].chatHistory
+    : loadChatHistory(heroEntity[PLAYER].chatHistory);
   heroEntity[PLAYER].chatHistory = history;
   const next = clamp(historyIndex - direction, 0, history.length);
   setVerticalIndex(world, popup, next);
@@ -357,15 +359,24 @@ export const submitChat = (
         ]
       : [];
   });
-  heroEntity[PLAYER].chatHistory = loadChatHistory(
-    heroEntity[PLAYER].chatHistory
-  );
+  if (!world.metadata.warpPlayer)
+    heroEntity[PLAYER].chatHistory = loadChatHistory(
+      heroEntity[PLAYER].chatHistory
+    );
   heroEntity[PLAYER].chatHistory.unshift(selections);
-  saveChatHistory(heroEntity[PLAYER].chatHistory);
-  play(world, undefined, "confirm");
+  if (world.metadata.warpPlayer)
+    heroEntity[PLAYER].chatHistory.length = Math.min(
+      32,
+      heroEntity[PLAYER].chatHistory.length
+    );
+  if (!world.metadata.warpPlayer)
+    saveChatHistory(heroEntity[PLAYER].chatHistory);
+  play(world, undefined, "confirm", { actor: heroEntity });
 
   const cheats = getCheatCommands();
-  const command = cheats?.parseCommand(keys.join(""));
+  const command = world.metadata.warpPlayer
+    ? undefined
+    : cheats?.parseCommand(keys.join(""));
   const error = command
     ? cheats?.executeCommand(world, heroEntity, command)
     : undefined;
@@ -1949,7 +1960,7 @@ export default function setupPopup(world: World) {
           });
         }
       } else if (tab === "chat") {
-        if (TEST_MODE) {
+        if (TEST_MODE || world.metadata.warpPlayer) {
           submitChat(world, heroEntity, selections.map(getKeyFromIndex));
         }
       } else if (tab === "use") {
