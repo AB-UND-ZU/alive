@@ -1,3 +1,4 @@
+import { presentationGenerations } from "../presentation";
 import { updateParticleMotion } from "../motion";
 import { requireComponent, TypedEntity } from "../entities";
 import { RENDERABLE } from "../components/renderable";
@@ -10,11 +11,14 @@ import { LEVEL } from "../components/level";
 
 export const rerenderEntity = (world: World, entity: TypedEntity) => {
   updateParticleMotion(world, entity);
-  requireComponent(entity, RENDERABLE).generation += 1;
+  if (world.metadata.presentation && world.getEntityId(entity) > 0)
+    presentationGenerations.set(entity, (presentationGenerations.get(entity) || 0) + 1);
+  else requireComponent(entity, RENDERABLE).generation += 1;
 };
 
 export const getEntityGeneration = (world: World, entity: TypedEntity) => {
-  const renderableGeneration = requireComponent(entity, RENDERABLE).generation;
+  const renderableGeneration =
+    requireComponent(entity, RENDERABLE).generation + (presentationGenerations.get(entity) || 0);
   const movable = entity[MOVABLE];
   const movableGeneration = movable
     ? world.assertByIdAndComponents(movable.reference, [RENDERABLE])[RENDERABLE]

@@ -1,11 +1,10 @@
-import Servers from "../Servers";
 import { backdrop } from "../../game/assets/sprites";
 import { isTouch, useDimensions } from "../Dimensions";
 import Row from "../Row";
 import "./index.css";
 import { mapLoading, worldLoading } from "../../game/assets/loading";
 import { levelConfig } from "../../game/levels";
-import { useCallback, useContext, useState } from "react";
+import { useCallback, useContext } from "react";
 import { LoadingContext, useWorld } from "../../renderers/interface/hooks";
 import { repeat } from "../../game/math/std";
 import { colors } from "../../game/assets/colors";
@@ -66,11 +65,9 @@ export default function Paused({ preparingMap = false }: { preparingMap?: boolea
     saveStatus,
     saveGame,
     openMenu,
-    joinServer,
     serverStatus,
   } = useWorld();
   const dimensions = useDimensions();
-  const [servers, setServers] = useState(false);
   const remote = !!ecs?.metadata.network;
   const inGame = !!ecs && ecs.metadata.gameEntity[LEVEL]?.name !== "LEVEL_MENU";
   const canMenu = inGame || remote;
@@ -116,14 +113,7 @@ export default function Paused({ preparingMap = false }: { preparingMap?: boolea
       </div>
 
       <div className="Overlay">
-        {servers ? (
-          <Servers
-            onBack={() => {
-              setServers(false);
-              openMenu();
-            }}
-          />
-        ) : loading ? (
+        {loading ? (
           <>
             <LoadingRow preparingMap={preparingMap} />
             <Row />
@@ -174,23 +164,6 @@ export default function Paused({ preparingMap = false }: { preparingMap?: boolea
                 "lime"
               )}
             />
-            {!remote && !inGame && joinServer && (
-              <>
-                <Row />
-                <PauseButton
-                  id="pause-servers"
-                  onClick={() => setServers(true)}
-                  button={createButton(
-                    "SERVERS",
-                    pauseButtonWidth,
-                    false,
-                    false,
-                    false,
-                    "yellow"
-                  )}
-                />
-              </>
-            )}
             {canMenu && (
               <>
                 <Row />
