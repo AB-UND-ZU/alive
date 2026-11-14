@@ -15,3 +15,4 @@ The first running state adds `SEQUENCABLE_ACTIVE` to its owner. Finishing or can
 Only frames used by a state in this update are checked for disposal, in ascending ID order. Frames created during the update are kept until the next one, and entities without states are skipped.
 
 Owners passed to a sequence handler have `SEQUENCABLE` and `RENDERABLE`. A handler can declare additional owner components with the second type parameter of `Sequence`. The dispatcher resolves handlers by their stored names. Particle IDs retain their component types, and removed particles are skipped when collecting sprites for a frame.
+`getSequence` returns a local presentation state when one is active, otherwise the authoritative state. Client controls use the same window height, scroll range and back-button state as the displayed popup. Authoritative systems keep using their own sequence state.

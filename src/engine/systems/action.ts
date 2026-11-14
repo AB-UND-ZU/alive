@@ -262,12 +262,8 @@ export default function setupAction(world: World) {
             const mountableEntity = adjacent.find((entity) => hasComponent(entity, MOUNTABLE));
             const currentPopup = world.getEntityByIdAndComponents(entity[PLAYER]?.popup, [POPUP, POSITION]);
             const popupEntity =
-              adjacentPopup === entity
-                ? undefined
-                : currentPopup?.[POPUP]?.source ===
-                  world.getEntityId(adjacentPopup || {})
-                ? currentPopup
-                : adjacentPopup;
+              currentPopup ||
+              (adjacentPopup === entity ? undefined : adjacentPopup);
             const selections = popupEntity
               ? getTabSelections(world, popupEntity)
               : [];

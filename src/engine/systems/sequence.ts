@@ -115,7 +115,10 @@ export const getSequence = <T extends keyof Sequencable["states"]>(
   world: World,
   entity: TypedEntity,
   type: T
-): Sequencable["states"][T] => entity[SEQUENCABLE]?.states[type];
+): Sequencable["states"][T] =>
+  (presentations.get(world)?.get(world.getEntityId(entity))?.[
+    type
+  ] as Sequencable["states"][T]) || entity[SEQUENCABLE]?.states[type];
 
 export const createSequence = <T extends keyof Sequencable["states"], A>(
   world: World,
