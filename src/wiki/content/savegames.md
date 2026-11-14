@@ -37,3 +37,7 @@ Saved games update automatically the first time you start a new version. Your sa
 To delete a selected save, choose [[button:ERASE]], then [[button:YES]]. [[button:BACK]] cancels. Erased saves cannot be restored.
 
 Saves stay in this browser on this device. Clearing site data deletes them. The wiki [Play](play.md) page lets you try presets or load an existing save through Continue. Progress in a preview lasts for that session.
+
+## Server characters
+
+[Multiplayer](multiplayer.md) characters and shared worlds are saved on the server. Pausing stops only your input. Reconnect through [[button:SERVERS]] using the same browser profile and address to resume your character.
