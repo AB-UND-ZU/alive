@@ -274,8 +274,8 @@ export default function setupFate(world: World) {
     ])) {
       if (isDead(world, entity) && isDecayed(world, entity)) {
         // disable any focus
-        setNeedle(world);
-        setHighlight(world);
+        setNeedle(world, undefined, entity);
+        setHighlight(world, undefined, undefined, undefined, entity);
 
         // close popups
         if (entity[PLAYER].popup) {
