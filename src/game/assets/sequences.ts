@@ -395,7 +395,7 @@ import {
   popupIdles,
   visibleStats,
 } from "../../engine/systems/popup";
-import { getIdentifierAndComponents, TEST_MODE } from "../../engine/utils";
+import { isTestMode } from "../../engine/mode";
 import { pickupOptions, play } from "../sound";
 import { extinguishEntity } from "../../engine/systems/burn";
 import {
@@ -5282,7 +5282,7 @@ export const displayUse = displayPopupView((world, entity, state) => {
     leftButton:
       isSelecting || isEditing
         ? createButton("\u011aBACK", 7, false, false, false, "red")
-        : undefined,
+        : createButton("CHAT", 7, false, false, false, "yellow"),
   };
 });
 
@@ -7255,6 +7255,8 @@ export const displayQuest = displayPopupView((world, entity, state) => {
 
 export const displayChat = displayPopupView((world, entity, state) => {
   const generation = world.metadata.gameEntity[RENDERABLE].generation;
+  const player = getPopupPlayer(world, entity, [PLAYER]);
+  const naming = player?.[PLAYER].naming;
   const showCaret = generation % 2 === 0;
 
   const selections = getTabSelections(world, entity);
@@ -7266,7 +7268,7 @@ export const displayChat = displayPopupView((world, entity, state) => {
     })
   );
   const input = selections.map(getKeyFromIndex).join("");
-  const suggestion = TEST_MODE
+  const suggestion = isTestMode(world, getPopupPlayer(world, entity, [PLAYER]))
     ? createText(
         getCheatCommands()?.completeCommand(world, input, requireComponent(entity, POPUP).chatSuggestion) ?? "",
         colors.grey
@@ -7277,12 +7279,21 @@ export const displayChat = displayPopupView((world, entity, state) => {
     ? mergeSprites(caret, suggestion[0] || none)
     : suggestion[0] || none;
   const width = frameWidth - 2;
-  const windowHeight = 6;
+  const windowHeight = naming ? 8 : 6;
   const firstRow = Math.max(
     0,
     Math.floor(typed.length / width) - (windowHeight - 2) + 1
   );
   const content: Sprite[][] = [
+    ...(naming
+      ? [
+          createText("Choose username:"),
+          ...chunked(
+            createText(player?.[PLAYER].nameError || "", colors.red),
+            width
+          ),
+        ]
+      : []),
     ...repeat([], verticalIndex),
     ...chunked(lines, width).slice(firstRow),
   ];
@@ -7291,7 +7302,7 @@ export const displayChat = displayPopupView((world, entity, state) => {
     icon: popupIdles[getTab(world, entity)],
     content,
     rightButton: createButton(
-      "SEND",
+      naming ? "JOIN" : "SEND",
       6,
       selections.length === 0,
       false,

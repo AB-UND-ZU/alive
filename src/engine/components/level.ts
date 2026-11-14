@@ -23,6 +23,12 @@ export type Level = {
     focus?: Focusable;
     spawn: Position;
   };
+  serverPlayers?: {
+    id: string;
+    username?: string;
+    status: "online" | "offline" | "banned";
+    admin: boolean;
+  }[];
   cooperativeRewards?: Omit<Item, "carrier" | "bound">[][];
   cooperativeDefeated?: Partial<Record<UnitKey, number>>;
   // map[x][y][entityId] = entity

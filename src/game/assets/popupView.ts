@@ -115,6 +115,9 @@ export const getPopupInputs = (
   return JSON.stringify([
     entity[RENDERABLE].generation,
     popup.dialogs ? { ...popup, dialogs: undefined } : popup,
+    hero?.[PLAYER].naming,
+    hero?.[PLAYER].nameError,
+    hero?.[PLAYER].admin,
     state.args.instant,
     state.args.windowHeight,
     world.metadata.gameEntity[LEVEL].name,

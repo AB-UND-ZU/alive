@@ -56,6 +56,7 @@ describe("list command", () => {
 
     expect(lines).toHaveLength(11);
     expect(lines).toContain("/kit│/k");
+    expect(lines).toContain("/server│/server");
     expect(lines).toContain("/give│/g");
     expect(lines).toContain("/tp│/t");
   });

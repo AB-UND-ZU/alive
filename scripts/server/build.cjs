@@ -20,6 +20,7 @@ exports.buildServer = (options) =>
     define: {
       "process.env.NODE_ENV": '"production"',
       "process.env.PUBLIC_URL": '""',
+      "process.env.REACT_APP_ALIVE_CHEATS": '"true"',
     },
     plugins: [headlessWorker],
     ...options,

@@ -3,6 +3,7 @@ import { checkUnlocks, hasUnlock } from "../../game/unlocks";
 import { resolveSprite, spriteRef } from "../../game/assets/spriteIds";
 import type { Destination } from "../../game/levels/generation";
 import { World } from "../ecs";
+import { isTestMode } from "../mode";
 import { synchronizeRewards, shareQuestRewards } from "./cooperation";
 import { grantInventoryItem } from "./collect";
 import {
@@ -107,11 +108,7 @@ import { addToInventory, equipItem, stashItem } from "./collect";
 import { getAbilityStats } from "../../game/balancing/abilities";
 import { PLAYER } from "../components/player";
 import { isActionable, isControllable, isInteractable } from "./freeze";
-import {
-  assertIdentifier,
-  assertIdentifierAndComponents,
-  TEST_MODE,
-} from "../utils";
+import { assertIdentifier, assertIdentifierAndComponents } from "../utils";
 import { colors } from "../../game/assets/colors";
 import { NPC } from "../components/npc";
 import { pickupOptions, play } from "../../game/sound";
@@ -173,7 +170,7 @@ export const canWarp = (world: World, entity: TypedEntity, warp: TypedEntity) =>
     return false;
 
   // allow warping everywhere else in test mode
-  if (TEST_MODE) return true;
+  if (isTestMode(world, entity)) return true;
 
   if (!levelConfig[currentLevel].warps.includes(selectedLevel)) return false;
   if (selectedLevel === "LEVEL_GLACIER" ||
@@ -1211,7 +1208,7 @@ export default function setupTrigger(world: World) {
 
           entity[PLAYER].actionTriggered = "use";
           entity[PLAYER].contentTriggered = hotkey;
-        } else if (TEST_MODE || world.metadata.warpPlayer) {
+        } else if (isTestMode(world, entity) || world.metadata.warpPlayer) {
           // open player chat
           entity[PLAYER].actionTriggered = "chat";
         } else continue;
@@ -1339,14 +1336,6 @@ export default function setupTrigger(world: World) {
           }
           rerenderEntity(world, useEntity);
           continue;
-        } else if (targetTab === "chat") {
-          if (entity[TOOLTIP]) {
-            // clear previous chat
-            entity[TOOLTIP].dialogs = [];
-            entity[TOOLTIP].changed = true;
-            entity[TOOLTIP].override = undefined;
-            entity[TOOLTIP].enemy = false;
-          }
         }
 
         // close any popup but preserve selections

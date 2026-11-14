@@ -1,4 +1,5 @@
 import { spriteRef } from "../../game/assets/spriteIds";
+import { isTestMode } from "../mode";
 import { getPopupPlayer } from "../players";
 import addRestorable, { RESTORABLE } from "../components/restorable";
 import { updateSpriteBuilder } from "../../game/assets/spriteBuilder";
@@ -65,7 +66,6 @@ import {
   getIdentifierAndComponents,
   setHighlight,
   getPlayerFocus,
-  TEST_MODE,
 } from "../utils";
 import { FOCUSABLE } from "../components/focusable";
 import { TRACKABLE } from "../components/trackable";
@@ -235,7 +235,8 @@ export const typeChat = (
   if (
     world.metadata.warpPlayer &&
     keyIndex !== undefined &&
-    getTabSelections(world, popup).length >= 128
+    getTabSelections(world, popup).length >=
+      (heroEntity[PLAYER].naming ? 16 : 128)
   )
     return;
 
@@ -280,7 +281,7 @@ export const navigateChat = (
   const input = getTabSelections(world, popup).map(getKeyFromIndex).join("");
   const historyIndex = getVerticalIndex(world, popup);
   if (input.trim() && historyIndex === 0) {
-    if (TEST_MODE && getCheatCommands()?.completeCommand(world, input)) {
+    if (isTestMode(world, heroEntity) && getCheatCommands()?.completeCommand(world, input)) {
       popup[POPUP].chatSuggestion =
         (popup[POPUP].chatSuggestion || 0) + direction;
       rerenderEntity(world, popup);
@@ -303,7 +304,11 @@ export const navigateChat = (
 };
 
 export const completeChat = (world: World, heroEntity: TypedEntity) => {
-  if (!TEST_MODE || world.metadata.network) return;
+  if (!isTestMode(world, heroEntity)) return;
+  if (world.metadata.network) {
+    world.metadata.network.action({ kind: "complete" });
+    return;
+  }
   const popup = world.getEntityByIdAndComponents(heroEntity[PLAYER]?.popup, [
     POPUP,
   ]);
@@ -330,6 +335,15 @@ export const submitChat = (
   heroEntity: TypedEntity<"PLAYER">,
   line: string | string[] = ""
 ) => {
+  if (heroEntity[PLAYER]?.naming) {
+    const error = world.metadata.chooseUsername?.(
+      heroEntity[PLAYER].accountId!,
+      [...line].join("").trim()
+    );
+    heroEntity[PLAYER].nameError = error;
+    rerenderEntity(world, heroEntity);
+    return error;
+  }
   const keys = [...line];
   while (keys.length && !keys[0].trim()) keys.shift();
   while (keys.length && !keys[keys.length - 1].trim()) keys.pop();
@@ -374,9 +388,9 @@ export const submitChat = (
   play(world, undefined, "confirm", { actor: heroEntity });
 
   const cheats = getCheatCommands();
-  const command = world.metadata.warpPlayer
-    ? undefined
-    : cheats?.parseCommand(keys.join(""));
+  const command = isTestMode(world, heroEntity)
+    ? cheats?.parseCommand(keys.join(""))
+    : undefined;
   const error = command
     ? cheats?.executeCommand(world, heroEntity, command)
     : undefined;
@@ -394,11 +408,17 @@ export const submitChat = (
           )
         : createText(error, colors.black, colors.red)
       : []
-    : keys.map((char) =>
+    : (world.metadata.warpPlayer && heroEntity[PLAYER].username
+        ? [...heroEntity[PLAYER].username, ":", " ", ...keys]
+        : keys
+      ).map((char) =>
         recolorSprite(parseSprite(`\x0f█\x00${char}`), colors.white)
       );
 
+  if (getSequence(world, heroEntity, "dialog"))
+    disposeSequence(world, heroEntity, "dialog");
   const tooltip = requireComponent(heroEntity, TOOLTIP);
+  tooltip.chatRemaining = 3000;
   tooltip.enemy = !!command;
   tooltip.dialogs = dialog.length
     ? [
@@ -1960,9 +1980,7 @@ export default function setupPopup(world: World) {
           });
         }
       } else if (tab === "chat") {
-        if (TEST_MODE || world.metadata.warpPlayer) {
-          submitChat(world, heroEntity, selections.map(getKeyFromIndex));
-        }
+        submitChat(world, heroEntity, selections.map(getKeyFromIndex));
       } else if (tab === "use") {
         if (addEntity && selections.length === 0) {
           pushTabSelection(world, addEntity);
@@ -1991,7 +2009,7 @@ export default function setupPopup(world: World) {
 
       if (tab === "chat") {
         clearChat(world, popupEntity);
-        play(world, undefined, "back");
+        play(world, undefined, "back", { actor: heroEntity });
       } else if (tab === "gear") {
         const id = heroEntity[EQUIPPABLE]?.[gearSlots[boundIndex]];
         const item = world.getEntityByIdAndComponents(id, [ITEM]);
@@ -2001,8 +2019,11 @@ export default function setupPopup(world: World) {
         if (selected) {
           assignQuickItem(world, heroEntity, { ...selected[ITEM], type: "drop" });
           dropBagItem(world, heroEntity, world.assertComponents(selected, [ITEM, SPRITE]));
-          play(world, undefined, "back");
+          play(world, undefined, "back", { actor: heroEntity });
         }
+      } else if (tab === "use" && selections.length === 0) {
+        popupEntity[POPUP].horizontalIndex = popupEntity[POPUP].tabs.indexOf("chat");
+        play(world, undefined, "open", { actor: heroEntity });
       } else if (tab === "load" && selections.length === 0) {
         // ask before erasing a saved game
         const save = getSaveSummaries()[getVerticalIndex(world, popupEntity)];
