@@ -1,6 +1,7 @@
 import { bringPetsToHero, createRoomBarrier } from "../levels/tutorial/barrier";
 import { revealRoom } from "../../engine/systems/visibility";
 import { resolveSprite, spriteRef } from "./spriteIds";
+import { getScriptPlayer } from "../../engine/players";
 import { entities } from "../../engine";
 import { TAMEABLE } from "../../engine/components/tameable";
 import { BEHAVIOUR, Pattern } from "../../engine/components/behaviour";
@@ -295,10 +296,7 @@ export const menuNpc: Sequence<NpcSequence> = (world, entity, state) => {
   };
 
   const size = world.metadata.gameEntity[LEVEL].size;
-  const heroEntity = getIdentifierAndComponents(world, "hero", [
-    MOVABLE,
-    POSITION,
-  ]);
+  const heroEntity = getScriptPlayer(world, entity, [MOVABLE, POSITION]);
   const heroPosition =
     heroEntity && !isDead(world, heroEntity)
       ? heroEntity[POSITION]
@@ -611,13 +609,15 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
   };
 
   const size = world.metadata.gameEntity[LEVEL].size;
-  const heroEntity = world.getEntity([
-    PLAYER,
-    POSITION,
-    VIEWABLE,
-    LIGHT,
-    SPAWNABLE,
-  ]);
+  let heroEntity = world.metadata.warpPlayer
+    ? getScriptPlayer(world, entity, [
+        PLAYER,
+        POSITION,
+        VIEWABLE,
+        LIGHT,
+        SPAWNABLE,
+      ])
+    : world.getEntity([PLAYER, POSITION, VIEWABLE, LIGHT, SPAWNABLE]);
 
   // unlock final room when lever is activated
   const unlockLever = assertIdentifierAndComponents(world, "unlock_lever", [
@@ -671,12 +671,31 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
     step({
       stage,
       name,
-      forceEnter: () =>
-        ![name, "fight", "death"].includes(state.args.step) &&
-        !state.args.memory.changed &&
-        !!heroEntity &&
-        !isDead(world, heroEntity) &&
-        within(topLeft, bottomRight, heroEntity[POSITION], size),
+      forceEnter: () => {
+        if (
+          [name, "fight", "death"].includes(state.args.step) ||
+          state.args.memory.changed
+        )
+          return false;
+        if (world.metadata.warpPlayer) {
+          const candidate = world
+            .getEntities([PLAYER, POSITION, VIEWABLE, LIGHT, SPAWNABLE])
+            .find(
+              (player) =>
+                player[PLAYER].connected !== false &&
+                !isDead(world, player) &&
+                within(topLeft, bottomRight, player[POSITION], size)
+            );
+          if (!candidate) return false;
+          heroEntity = candidate;
+          return true;
+        }
+        return (
+          !!heroEntity &&
+          !isDead(world, heroEntity) &&
+          within(topLeft, bottomRight, heroEntity[POSITION], size)
+        );
+      },
       onEnter: () => {
         state.args.memory.changed = true;
 
@@ -693,7 +712,10 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
           });
 
         if (heroEntity && quest) {
-          questSequence(world, heroEntity, quest, {});
+          const players = world.metadata.warpPlayer
+            ? world.getEntities([PLAYER, POSITION])
+            : [heroEntity];
+          for (const player of players) questSequence(world, player, quest, {});
         }
 
         if (shouldSpawn) {
@@ -711,7 +733,6 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
           for (const barrier of createRoomBarrier(world, { x: offsetX, y: offsetY })) {
             setIdentifier(world, barrier, `${name}:barrier`);
           }
-
           // activate spawners
           waves.forEach(({ position, types }) => {
             const spawnerEntity = getCellEntities(world, position).find(
@@ -821,7 +842,7 @@ export const earthTownNpc: Sequence<NpcSequence> = (world, entity, state) => {
   const size = world.metadata.gameEntity[LEVEL].size;
   const { topLeft, bottomRight, spawn } = state.args.memory;
 
-  const heroEntity = getIdentifierAndComponents(world, "hero", [
+  const heroEntity = getScriptPlayer(world, entity, [
     POSITION,
     VIEWABLE,
     LIGHT,
@@ -1953,7 +1974,7 @@ export const fireHavenNpc: Sequence<NpcSequence> = (world, entity, state) => {
   const size = world.metadata.gameEntity[LEVEL].size;
   const { spawn, center, radius, ratio } = state.args.memory;
 
-  const heroEntity = getIdentifierAndComponents(world, "hero", [
+  const heroEntity = getScriptPlayer(world, entity, [
     POSITION,
     VIEWABLE,
     LIGHT,
@@ -2437,7 +2458,7 @@ export const fireJettyGuardNpc: Sequence<NpcSequence, "BEHAVIOUR" | "POSITION"> 
   entity,
   state
 ) => {
-  const hero = getIdentifierAndComponents(world, "hero", [POSITION]);
+  const hero = getScriptPlayer(world, entity, [POSITION]);
   const size = world.metadata.gameEntity[LEVEL].size;
   const memory = state.args.memory;
   memory.origin ||= copy(entity[POSITION]);
@@ -2798,7 +2819,7 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
   const size = world.metadata.gameEntity[LEVEL].size;
   const generation = world.metadata.gameEntity[RENDERABLE].generation;
   const nomadChest = getIdentifierAndComponents(world, "nomadChest", [STATS]);
-  const heroEntity = getIdentifierAndComponents(world, "hero", [POSITION]);
+  const heroEntity = getScriptPlayer(world, entity, [POSITION]);
   const inArea =
     !!heroEntity &&
     !isDead(world, heroEntity) &&
@@ -3092,7 +3113,7 @@ export const worldNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
   const size = world.metadata.gameEntity[LEVEL].size;
   const { townPosition, townWidth, townHeight } = state.args.memory;
 
-  const heroEntity = getIdentifierAndComponents(world, "hero", [
+  const heroEntity = getScriptPlayer(world, entity, [
     POSITION,
     VIEWABLE,
     LIGHT,
@@ -3398,7 +3419,7 @@ export const oakRoom: Sequence<NpcSequence, "POSITION"> = (world, entity, state)
     BELONGABLE,
     POSITION,
   ]);
-  const heroEntity = getIdentifierAndComponents(world, "hero", [
+  const heroEntity = getScriptPlayer(world, entity, [
     LIGHT,
     POSITION,
     EQUIPPABLE,
@@ -3523,7 +3544,7 @@ export const chestNpc: Sequence<NpcSequence, "BEHAVIOUR" | "BELONGABLE" | "POSIT
     updated: false,
   };
 
-  const heroEntity = getIdentifierAndComponents(world, "hero", [
+  const heroEntity = getScriptPlayer(world, entity, [
     POSITION,
     EQUIPPABLE,
     STATS,
@@ -3842,7 +3863,7 @@ export const wormRoom: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
     finished: false,
     updated: false,
   };
-  const hero = getIdentifierAndComponents(world, "hero", [POSITION, VIEWABLE]);
+  const hero = getScriptPlayer(world, entity, [POSITION, VIEWABLE]);
   if (!hero) return { finished: false, updated: false };
   const size = world.metadata.gameEntity[LEVEL].size;
   const center = requireComponent(entity, POSITION);

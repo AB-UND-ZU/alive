@@ -1,4 +1,4 @@
-import { getPopupPlayer } from "../../engine/players";
+import { getPopupPlayer, getScriptPlayer } from "../../engine/players";
 import { tornadoSpeed } from "../../engine/systems/tornado";
 import { beamSpeed, beamSpacing, blastSpeed, waveSpeed } from "../balancing/abilities";
 import { petLevels } from "../balancing/pets";
@@ -3825,7 +3825,7 @@ export const acquireXp: Sequence<XpSequence, "POSITION"> = (world, entity, state
   const offering = state.args.offering;
   const recipient = offering
     ? world.getEntityByIdAndComponents(offering.pet, [POSITION, STATS])
-    : getIdentifierAndComponents(world, "hero", [PLAYER, POSITION, STATS]);
+    : getScriptPlayer(world, entity, [PLAYER, POSITION, STATS]);
   const generation = Math.floor(state.elapsed / xpTime);
   const particleLength = Object.keys(state.particles).length;
 
@@ -8787,7 +8787,7 @@ export const popupInteract: Sequence<InteractSequence> = (
 ) => {
   const heroEntity =
     state.args.owner === undefined
-      ? getIdentifierAndComponents(world, "hero", [POSITION])
+      ? getScriptPlayer(world, entity, [POSITION])
       : world.getEntityByIdAndComponents(state.args.owner, [POSITION]);
   const orientation = state.args.orientation;
   const delta = orientationPoints[orientation];
@@ -9024,7 +9024,7 @@ export const discoveryIdle: Sequence<DiscoverySequence, "POSITION"> = (
   entity,
   state
 ) => {
-  const heroEntity = getIdentifierAndComponents(world, "hero", [POSITION]);
+  const heroEntity = getScriptPlayer(world, entity, [POSITION]);
 
   const size = world.metadata.gameEntity[LEVEL].size;
   const controlled = state.args.force !== undefined;
@@ -9130,7 +9130,7 @@ const shoutSprites = {
 };
 
 export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLTIP"> = (world, entity, state) => {
-  const heroEntity = getIdentifierAndComponents(world, "hero", [POSITION]);
+  const heroEntity = getScriptPlayer(world, entity, [POSITION]);
 
   let updated = false;
 
@@ -9562,7 +9562,7 @@ const vortexColors = ["red", "lime", "yellow"] as const;
 export const vortexDots: Sequence<VortexSequence, "POSITION"> = (world, entity, state) => {
   const generation = Math.floor(state.elapsed / vortexTime);
   const size = world.metadata.gameEntity[LEVEL].size;
-  const heroEntity = getIdentifierAndComponents(world, "hero", [POSITION]);
+  const heroEntity = getScriptPlayer(world, entity, [POSITION]);
   const particleCount = Object.keys(state.particles).length;
 
   let updated = false;
@@ -9783,7 +9783,7 @@ export const fountainSplash: Sequence<FountainSequence, "POSITION"> = (
 const branchTime = 100;
 
 export const oakBranch: Sequence<BranchSequence, "ORIENTABLE"> = (world, entity, state) => {
-  const heroEntity = getIdentifierAndComponents(world, "hero", [POSITION]);
+  const heroEntity = getScriptPlayer(world, entity, [POSITION]);
   const oakEntity = getStructure(world, entity);
 
   if (!oakEntity) return { finished: true, updated: false };

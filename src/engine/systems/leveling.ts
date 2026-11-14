@@ -1,4 +1,5 @@
 import type { TypedEntity } from "../entities";
+import { getClosestPlayer } from "../players";
 import { POSITION } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
 import { SWIMMABLE } from "../components/swimmable";
@@ -229,9 +230,8 @@ export default function setupLeveling(world: World) {
       world.metadata.gameEntity[RENDERABLE].generation;
 
     if (
-      !hero ||
-      isDead(world, hero) ||
-      isGhost(world, hero) ||
+      (!world.metadata.warpPlayer &&
+        (!hero || isDead(world, hero) || isGhost(world, hero))) ||
       currentWorldGeneration === worldGeneration
     )
       return;
@@ -244,11 +244,13 @@ export default function setupLeveling(world: World) {
       LOOTABLE,
       POSITION,
     ])) {
-      // Feeding XP is already earned and follows the pet even outside the hero's sight.
+      const collector = world.metadata.warpPlayer
+        ? getClosestPlayer(world, entity[POSITION], [PLAYER])
+        : hero;
       const offering = entity[LOOTABLE].offering;
       if (!offering && (
-        entity[FOG].visibility !== "visible" ||
-        getDistance(hero[POSITION], entity[POSITION], size, 1) > 4
+        !collector || entity[FOG].visibility !== "visible" ||
+        getDistance(collector[POSITION], entity[POSITION], size, 1) > 4
       ))
         continue;
 

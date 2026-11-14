@@ -77,13 +77,14 @@ export const isSoulReady = (world: World, entity: TypedEntity) =>
 export const isRevivable = (world: World, entity: TypedEntity) =>
   entity[REVIVABLE]?.available;
 
-export const getRevivable = (world: World, position: Position) =>
-  getCellEntities(world, position).find((target) =>
-    isRevivable(world, target)
-  ) as TypedEntity | undefined;
+export const getRevivable = (world: World, position: Position, player?: TypedEntity) =>
+  getCellEntities(world, position).find(
+    (target) => isRevivable(world, target) && (!player || canRevive(world, target, player))
+  );
 
 export const canRevive = (world: World, entity: TypedEntity, target: TypedEntity) =>
-  isRevivable(world, entity) && isGhost(world, target) && hasComponent(target, SOUL);
+  isRevivable(world, entity) && isGhost(world, target) && hasComponent(target, SOUL) &&
+  (!world.metadata.warpPlayer || target[SOUL].tombstoneId === world.getEntityId(entity));
 
 export const reviveEntity = (world: World, entity: TypedEntity, target: TypedEntity) => {
   const spawn = requireComponent(target, SPAWNABLE);
@@ -108,7 +109,9 @@ export const reviveEntity = (world: World, entity: TypedEntity, target: TypedEnt
     "soulRespawn",
     {
       tombstoneId: world.getEntityId(entity),
-      target: spawn.position,
+      target:
+        (world.metadata.warpPlayer && getIdentifier(world, "spawn")?.POSITION) ||
+        spawn.position,
       viewable: spawn.viewable,
       light: spawn.light,
     }
