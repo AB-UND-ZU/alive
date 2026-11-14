@@ -82,6 +82,7 @@ export const isSliding = (world: World, entity: TypedEntity) =>
 
 export const isActionable = (world: World, entity: TypedEntity) =>
   hasComponent(entity, MOVABLE) &&
+  entity[PLAYER]?.connected !== false &&
   !isDead(world, entity) &&
   !isFrozen(world, entity) &&
   !isSliding(world, entity);

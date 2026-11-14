@@ -232,7 +232,9 @@ export const isFightable = (world: World, entity: TypedEntity) =>
   !isDecaying(world, entity);
 
 export const isAttackable = (world: World, entity: TypedEntity): entity is TypedEntity<"ATTACKABLE" | "STATS"> =>
-  hasComponent(entity, ATTACKABLE) && hasComponent(entity, STATS);
+  hasComponent(entity, ATTACKABLE) &&
+  hasComponent(entity, STATS) &&
+  entity[PLAYER]?.connected !== false;
 
 export const getAttackables = (
   world: World,
@@ -251,9 +253,7 @@ export const getAttackables = (
 
     if (!isFragment(world, target)) return;
 
-    const structurableEntity = world.getEntityById(
-      target[FRAGMENT].structure
-    );
+    const structurableEntity = world.getEntityById(target[FRAGMENT].structure);
 
     if (!structurableEntity) return;
 

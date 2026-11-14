@@ -13,6 +13,8 @@ The static entry frame displays “Loading files…” until React mounts. Start
 Pausing a playable world and returning to the menu save to [local storage](../../game/saves/storage.md). Continue restores a snapshot, reconnects UI callbacks and systems, preloads the world, then remounts its children.
 
 Wiki presets and feature previews use read-only saves. Before generating the main menu, World loads the summaries for Continue. Restoring a save installs a playable copy with the same storage permissions.
+Persistent sessions expose `joinServer` and `serverStatus` in the world context. Joining attaches a confirmed replica without local gameplay systems. Pause affects only that client’s input and presentation; network worlds never write a local game snapshot. Connection loss clears input and leaves the view paused through reconnect until the player resumes. Returning to Menu closes the connection and ignores late callbacks from it.
+
 
 On a dev server or preview built with `ALIVE_CHEATS=true`, adding `?test` enables `window.aliveChat("hello")`, which submits a line for the current hero. Slash commands such as `window.aliveChat("/stat hp 12")` use the same submission function as chat and wiki command previews. The binding follows level changes and is removed when the world unmounts; it is absent in normal play.
 

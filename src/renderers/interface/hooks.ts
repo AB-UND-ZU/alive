@@ -1,5 +1,6 @@
 import type { Sprite } from "../../engine/components/sprite";
 import { cameraSpring, getCameraMotion, Motion } from "../../engine/motion";
+import type { ConnectionStatus } from "../../engine/network/client";
 import { selectViewable } from "../../engine/players";
 import {
   createContext,
@@ -38,6 +39,8 @@ export type WorldContext = {
   saveStatus?: SaveStatus;
   saveGame: () => void;
   openMenu: () => void;
+  joinServer?: (address: string) => void;
+  serverStatus?: ConnectionStatus;
 };
 
 const initialContext: WorldContext = {

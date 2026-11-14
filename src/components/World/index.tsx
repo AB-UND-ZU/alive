@@ -1,4 +1,5 @@
 import { createDialog } from "../../game/assets/ui";
+import { connectServer, ConnectionStatus } from "../../engine/network/client";
 import {
   Fragment,
   useCallback,
@@ -78,6 +79,9 @@ export default function World({
   const [initial, setInitial] = useState(!createInitialWorld && !preset);
   const [flipped, setFlipped] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>();
+  const [serverStatus, setServerStatus] = useState<ConnectionStatus>();
+  const connectionRef = useRef<ReturnType<typeof connectServer>>();
+  const connectionGeneration = useRef(0);
   const pauseRef = useRef(paused);
   const pendingSave = useRef<() => void>();
   const suspendedRef = useRef(suspended);
@@ -127,8 +131,15 @@ export default function World({
       return world;
     };
 
+    const disconnectServer = () => {
+      connectionGeneration.current += 1;
+      connectionRef.current?.close();
+      connectionRef.current = undefined;
+      setServerStatus(undefined);
+    };
     const openMenu = () => {
       fadeBackingForWarp();
+      disconnectServer();
       setLoading(worldLoading(levelConfig[initialLevel].name));
       setSuspended(true);
       setSaveStatus(undefined);
@@ -218,7 +229,38 @@ export default function World({
       }
     };
 
-    return { connectWorld, createMenu, openMenu, generate };
+    const joinServer = (address: string) => {
+      disconnectServer();
+      const generation = ++connectionGeneration.current;
+      ensureAudio();
+      try {
+        connectionRef.current = connectServer(address, {
+          onStatus(status) {
+            if (generation !== connectionGeneration.current) return;
+            setServerStatus(status);
+            if (status === "reconnecting" || status === "rejected") {
+              connectionRef.current?.pause(true);
+              pauseRef.current = true;
+              setPaused(true);
+              suspendAudio();
+            }
+          },
+          onReady(world) {
+            if (generation !== connectionGeneration.current) return;
+            connectWorld(world);
+            showWorld(world);
+            setSuspended(false);
+            setInitial(false);
+            setSaveStatus(undefined);
+            pauseRef.current = false;
+            setPaused(false);
+          },
+        });
+      } catch (error) {
+        setServerStatus("rejected");
+      }
+    };
+    return { connectWorld, createMenu, openMenu, generate, joinServer, disconnectServer };
   });
 
   const [current, setCurrent] = useState(() => {
@@ -281,7 +323,7 @@ export default function World({
       if (!afterPaint) pendingSave.current();
       return;
     }
-    if (suspendedRef.current || !canSave(ecs)) return;
+    if (ecs.metadata.network || suspendedRef.current || !canSave(ecs)) return;
 
     setSaveStatus({ saving: true });
     const write = () => {
@@ -310,6 +352,7 @@ export default function World({
 
       if (!newPause && suspendedRef.current) return;
       ecs.metadata.initial = false;
+      ecs.metadata.network?.pause(newPause);
 
       // toggle sound and save when pausing
       if (newPause) {
@@ -346,6 +389,8 @@ export default function World({
       saveStatus,
       saveGame,
       openMenu,
+      joinServer: persistent ? actions.joinServer : undefined,
+      serverStatus,
     }),
     [
       ecs,
@@ -358,13 +403,16 @@ export default function World({
       saveStatus,
       saveGame,
       openMenu,
+      actions.joinServer,
+      persistent,
+      serverStatus,
     ]
   );
 
   useEffect(() => {
     if (
       (process.env.REACT_APP_ALIVE_CHEATS !== "true" && process.env.NODE_ENV !== "test") ||
-      !TEST_MODE
+      !TEST_MODE || ecs.metadata.network
     ) return;
     const aliveChat = (line = "") => {
       const hero = ecs.getEntities([PLAYER, POSITION])[0];
@@ -375,6 +423,14 @@ export default function World({
       if (window.aliveChat === aliveChat) delete window.aliveChat;
     };
   }, [ecs]);
+
+  useEffect(
+    () => () => {
+      connectionGeneration.current += 1;
+      connectionRef.current?.close();
+    },
+    []
+  );
 
   // expose utilities to world metadata
   useEffect(() => {
