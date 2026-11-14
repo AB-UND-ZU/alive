@@ -1,4 +1,6 @@
 import type { TypedEntity } from "../entities";
+import type { Item } from "./item";
+import type { UnitKey } from "../../game/balancing/units";
 import { World } from "../ecs";
 import { Matrix } from "../../game/math/matrix";
 import { Position } from "./position";
@@ -21,6 +23,8 @@ export type Level = {
     focus?: Focusable;
     spawn: Position;
   };
+  cooperativeRewards?: Omit<Item, "carrier" | "bound">[][];
+  cooperativeDefeated?: Partial<Record<UnitKey, number>>;
   // map[x][y][entityId] = entity
   map: Record<number, Record<number, Record<string, TypedEntity<"POSITION">>>>;
   walkable: Matrix<0 | 1>;

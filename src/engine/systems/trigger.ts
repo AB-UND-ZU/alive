@@ -3,6 +3,8 @@ import { checkUnlocks, hasUnlock } from "../../game/unlocks";
 import { resolveSprite, spriteRef } from "../../game/assets/spriteIds";
 import type { Destination } from "../../game/levels/generation";
 import { World } from "../ecs";
+import { synchronizeRewards, shareQuestRewards } from "./cooperation";
+import { grantInventoryItem } from "./collect";
 import {
   assertPlayerInterface,
   getInteraction,
@@ -42,7 +44,6 @@ import {
   frameHeight,
   frameWidth,
   getItemSprite,
-  getItemBaseSprite,
   hookSpeed,
   queueMessage,
   rewardWidth,
@@ -420,6 +421,10 @@ const receiveItem = (
   instant = false
 ) => {
   if (item.stat === "xp" && !item.material) {
+    if (world.metadata.warpPlayer) {
+      grantInventoryItem(world, entity, item);
+      return;
+    }
     createItemAsDrop(world, copy(position), entities.createItem, {
       [ITEM]: { ...item, bound: false },
       [SPRITE]: none,
@@ -794,11 +799,16 @@ export const canSeed = (world: World, entity: TypedEntity, plant: TypedEntity) =
 export const completeQuest = (world: World, entity: TypedEntity<"INVENTORY">, owner: TypedEntity) => {
   const target = world.assertComponents(owner, [POPUP, POSITION]);
   const popup = target[POPUP];
+  synchronizeRewards(world);
   const choiceIndex = getTabSelections(world, target)[1];
+  const rewards = [...popup.deals.map((deal) => ({ ...deal.item }))];
 
   // apply selected choice
   const choice = popup.choices[choiceIndex];
-  if (choice) receiveItem(world, entity, choice, target[POSITION]);
+  if (choice) {
+    rewards.unshift({ ...choice });
+    receiveItem(world, entity, choice, target[POSITION]);
+  }
 
   popup.deals.forEach((_, index) => {
     setVerticalIndex(world, target, index);
@@ -838,6 +848,7 @@ export const completeQuest = (world: World, entity: TypedEntity<"INVENTORY">, ow
       frameWidth - 2
     ),
   ];
+  shareQuestRewards(world, entity, rewards);
   popup.deals = [];
   popup.choices = [];
   delete popup.builds;
