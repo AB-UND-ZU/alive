@@ -32,6 +32,7 @@ export const getSwimmables = (world: World, position: Position) =>
 export const hasWater = (world: World, position: Position) => {
   const level = world.metadata.gameEntity[LEVEL];
   return isImmersible(world, position) || (
+    level.cells.length > 0 &&
     !getOverlappingCell(level.initialized, position.x, position.y) &&
     ["water", "water_shallow", "water_deep"].includes(
       getOverlappingCell(level.cells, position.x, position.y)
