@@ -61,6 +61,7 @@ const initialLevel: LevelName = "LEVEL_MENU";
 export default function World({
   createInitialWorld,
   preset,
+  serverStorage,
   persistent = !createInitialWorld,
   children,
 }: React.PropsWithChildren<{
@@ -70,6 +71,7 @@ export default function World({
     seed: number;
     prepare: (world: WorldType) => void;
   };
+  serverStorage?: Pick<Storage, "getItem" | "setItem">;
   persistent?: boolean;
 }>) {
   const dimensions = useDimensions();
@@ -235,6 +237,7 @@ export default function World({
       ensureAudio();
       try {
         connectionRef.current = connectServer(address, {
+          storage: serverStorage,
           onStatus(status) {
             if (generation !== connectionGeneration.current) return;
             setServerStatus(status);

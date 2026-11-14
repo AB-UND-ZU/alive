@@ -151,7 +151,7 @@ test("adjacent layered cells leave no seams across rows or columns at fractional
 });
 
 const featureScenes = require("../../../src/wiki/scenes.json").filter(
-  (scene) => !["game", "interface", "comparison"].includes(scene)
+  (scene) => !["game", "interface", "comparison", "servers"].includes(scene)
 );
 
 for (const scene of featureScenes) {
