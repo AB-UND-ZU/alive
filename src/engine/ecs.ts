@@ -40,7 +40,16 @@ export type PatchedWorld = {
 export default function createWorld() {
   const world = ECS.createWorld() as unknown as PatchedWorld;
 
-  const createEntity = (): TypedEntity => ECS.createEntity(world);
+  let presentationId = -1;
+  const createEntity = () => {
+    if (!world.ecs?.metadata.presentation) return ECS.createEntity(world);
+    const ids = world as unknown as { nextId: number };
+    const nextId = ids.nextId;
+    ids.nextId = presentationId--;
+    const entity = ECS.createEntity(world);
+    ids.nextId = nextId;
+    return entity;
+  };
   // recreate an entity with its previous ID, e.g. when loading a saved game
   const restoreEntity = (entityId: number) => {
     const nextId = world.nextId;
@@ -256,6 +265,7 @@ export default function createWorld() {
       initial: true,
       // milliseconds spent in levels other than the menu
       playtime: 0,
+      presentation: false,
       elapsed: 0,
       renderTime: 0,
       cameraTeleport: undefined as TypedEntity | undefined,
@@ -273,6 +283,13 @@ export default function createWorld() {
             pause: (paused: boolean) => void;
             render: (delta: number) => void;
           },
+      connectServer: undefined as
+        | undefined
+        | ((address: string, username?: string) => void),
+      hasServerPlayer: (_address: string) => false,
+      leaveServer: () => {},
+      serverError: "",
+      serverAddress: "",
       serverCommand: undefined as
         | undefined
         | ((accountId: string, args: string[]) => string | undefined),

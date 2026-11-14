@@ -1,5 +1,8 @@
 import { customSprite, spriteRef } from "../../game/assets/spriteIds";
 import { FOCUSABLE } from "../components/focusable";
+import { presentationNames, presentations } from "../presentation";
+import { soundSource, withSoundSource } from "../../game/sound/events";
+import { PLAYER } from "../components/player";
 import { POPUP } from "../components/popup";
 import { RENDERABLE } from "../components/renderable";
 import { World } from "../ecs";
@@ -91,7 +94,10 @@ const shotParticle: ReturnType<typeof entities.createParticle> = {
 
 export const getParticles = (world: World, entity: TypedEntity) => {
   const particles: (typeof shotParticle)[] = [];
-  for (const sequence of getSequences(world, entity)) {
+  for (const sequence of [
+    ...getSequences(world, entity),
+    ...Object.values(presentations.get(world)?.get(world.getEntityId(entity)) || {}),
+  ]) {
     for (const id of Object.values(sequence.particles)) {
       const particle = world.getEntityById(id);
       const owner = particle?.[PARTICLE]?.owner;
@@ -144,6 +150,15 @@ export const createSequence = <T extends keyof Sequencable["states"], A>(
 
   (states[type] as SequenceState<A>) = {
     name,
+    ...(presentationNames.has(name)
+      ? {
+          started: world.metadata.elapsed,
+          initialArgs: {
+            ...(args as object),
+            ...(name === "weatherStorm" ? { drops: [] } : {}),
+          } as A,
+        }
+      : {}),
     reference: world.getEntityId(sequenceEntity),
     elapsed: 0,
     args,
@@ -186,16 +201,22 @@ export default function setupSequence(world: World) {
         );
         sequenceState.elapsed += delta;
         const sequence = sequences[sequenceState.name] as Sequence<unknown>;
-        const result = sequence(world, entity, sequenceState);
         const owner =
           sequenceType === "popup"
             ? entity[POPUP]?.owner
             : sequenceType === "interact"
             ? sequencable.states.interact?.args.owner
-            : sequenceType === "focus"
-            ? entity[FOCUSABLE]?.owner
             : undefined;
-        if (owner !== undefined) {
+        const source = soundSource(world, entity);
+        source.owner =
+          owner ??
+          (sequenceType === "quest" && entity[PLAYER]
+            ? world.getEntityId(entity)
+            : undefined);
+        const result = withSoundSource(source, () =>
+          sequence(world, entity, sequenceState as any)
+        );
+        if (owner !== undefined || sequenceType === "focus") {
           for (const id of Object.values(sequenceState.particles)) {
             const particle = world.getEntityByIdAndComponents(id, [PARTICLE]);
             if (particle) particle[PARTICLE].owner = owner;

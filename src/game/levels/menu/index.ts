@@ -18,6 +18,7 @@ import { createItemAsDrop } from "../../../engine/systems/drop";
 import { Item, ITEM } from "../../../engine/components/item";
 import { ORIENTABLE } from "../../../engine/components/orientable";
 import {
+  setIdentifier,
   assertIdentifierAndComponents,
   TEST_MODE,
 } from "../../../engine/utils";
@@ -30,6 +31,8 @@ import { createSequence } from "../../../engine/systems/sequence";
 import { none } from "../../assets/sprites";
 import { createPopup } from "../../../engine/systems/popup";
 import { getTraderDeals } from "../../balancing/trading";
+import { POPUP } from "../../../engine/components/popup";
+import { getCellEntities } from "../../../engine/systems/map";
 import { TRACKABLE } from "../../../engine/components/trackable";
 
 export const menuSize = 48;
@@ -689,4 +692,11 @@ export function* generateMenu(world: World) {
     menuCorner,
     add(menuCorner, { x: menuWidth, y: menuHeight })
   );
+  setMatrix(worldMatrix, 8, 20, "portal");
+  initializeCell(world, 8, 20);
+  const serverPortal = getCellEntities(world, { x: 8, y: 20 }).find(
+    (entity) => entity[POPUP]
+  )!;
+  createPopup(world, serverPortal, { tabs: ["server"], server: {} });
+  setIdentifier(world, serverPortal, "server_portal");
 }

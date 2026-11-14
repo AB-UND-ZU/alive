@@ -191,18 +191,6 @@ export default function Paused({ preparingMap = false }: { preparingMap?: boolea
                 />
               </>
             )}
-            {remote && (
-              <Row
-                cells={createText(
-                  serverStatus === "reconnecting"
-                    ? "Reconnecting..."
-                    : serverStatus === "rejected"
-                    ? "Connection rejected"
-                    : "Server autosaves",
-                  colors.grey
-                )}
-              />
-            )}
             {canMenu && (
               <>
                 <Row />
@@ -218,22 +206,33 @@ export default function Paused({ preparingMap = false }: { preparingMap?: boolea
                     "red"
                   )}
                 />
-                {!remote && (
-                  <>
-                    <Row />
-                    <PauseButton
-                      id="pause-save"
-                      onClick={handleSave}
-                      button={createButton(saveStatus?.saving ? "SAVING" : "SAVE", pauseButtonWidth, !saveable)}
-                    />
-                    <Row
-                      cells={addBackground(
-                        getSaveText(ecs, saveStatus),
-                        colors.black
-                      )}
-                    />
-                  </>
-                )}
+                <Row />
+                <PauseButton
+                  id="pause-save"
+                  onClick={handleSave}
+                  button={createButton(
+                    saveStatus?.saving ? "SAVING" : "SAVE",
+                    pauseButtonWidth,
+                    remote || !saveable
+                  )}
+                />
+                <Row
+                  cells={
+                    remote
+                      ? createText(
+                          serverStatus === "reconnecting"
+                            ? "Reconnecting..."
+                            : serverStatus === "rejected"
+                            ? "Connection rejected"
+                            : "Server autosaves",
+                          colors.grey
+                        )
+                      : addBackground(
+                          getSaveText(ecs, saveStatus),
+                          colors.black
+                        )
+                  }
+                />
               </>
             )}
           </>
