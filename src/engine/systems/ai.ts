@@ -350,6 +350,9 @@ export default function setupAi(world: World) {
       const entityId = world.getEntityId(entity);
       const size = world.metadata.gameEntity[LEVEL].size;
 
+      const localTarget = world.metadata.warpPlayer
+        ? getClosestPlayer(world, entity[POSITION], [PLAYER])
+        : rageHero;
       if (entity[TAMEABLE]) {
         const memory = patterns.find(pattern => pattern.name === "pet")?.memory;
         const frame = world.getEntityByIdAndComponents(entity[MOVABLE].reference, [RENDERABLE]);
@@ -451,8 +454,8 @@ export default function setupAi(world: World) {
                 );
           const mates = groupMates.filter((mate) => !isDead(world, mate));
           const distance = (position: Position) =>
-            rageHero
-              ? getDistance(position, rageHero[POSITION], size, 1, false)
+            localTarget
+              ? getDistance(position, localTarget[POSITION], size, 1, false)
               : Infinity;
           const fire = world.getEntityByIdAndComponents(group, [POSITION]);
           const home =
@@ -559,7 +562,7 @@ export default function setupAi(world: World) {
           const canUseMagic = memory.giant || entity[STATS].hp >= entity[STATS].maxHp * 0.15;
           const now = world.metadata.playtime;
           if (!ally) {
-            if (!rageHero) break;
+            if (!localTarget) break;
             if (
               canUseMagic &&
               !entity[CONDITIONABLE]?.block &&
@@ -578,7 +581,7 @@ export default function setupAi(world: World) {
               entity[MOVABLE].orientations =
                 fire && !nearFire(position)
                   ? approachCamp(world, position, fire[POSITION])
-                  : retreatFrom(world, position, rageHero[POSITION]).filter(
+                  : retreatFrom(world, position, localTarget[POSITION]).filter(
                       (direction) =>
                         nearFire(add(position, orientationPoints[direction]))
                     );
@@ -647,10 +650,10 @@ export default function setupAi(world: World) {
           pattern.name === "bandit_knight" ||
           pattern.name === "bandit_mage"
         ) {
-          if (!rageHero || !entity[ACTIONABLE]) break;
+          if (!localTarget || !entity[ACTIONABLE]) break;
           const mage = pattern.name === "bandit_mage";
           const nearby =
-            getDistance(entity[POSITION], rageHero[POSITION], size, 1, false) <=
+            getDistance(entity[POSITION], localTarget[POSITION], size, 1, false) <=
             (mage ? 2 : 1);
           if (
             nearby &&
@@ -1458,8 +1461,10 @@ export default function setupAi(world: World) {
               entity[TOOLTIP].idle = undefined;
               entity[TOOLTIP].changed = true;
             }
-            const viewables = world.getEntities([VIEWABLE, POSITION]);
-            const viewable = getActiveViewable(viewables);
+            const viewable = world.metadata.warpPlayer
+              ? getClosestPlayer(world, entity[POSITION], [PLAYER])
+              : getActiveViewable(world.getEntities([VIEWABLE, POSITION]));
+            if (!viewable) continue;
             const orientations = relativeOrientations(
               world,
               entity[POSITION],
@@ -2333,7 +2338,7 @@ export default function setupAi(world: World) {
                 )[0]);
 
           const targetEntity = pursuingHero
-            ? rageHero
+            ? localTarget
             : pattern.name === "collect"
             ? itemEntity && world.getEntityById(itemEntity[ITEM].carrier)
             : placementPattern
@@ -6141,8 +6146,8 @@ export default function setupAi(world: World) {
           }
           if (memory.ticks < (memory.nextAttack || 0)) break;
           const nearby =
-            !!rageHero &&
-            getDistance(entity[POSITION], rageHero[POSITION], size, 1, false) <=
+            !!localTarget &&
+            getDistance(entity[POSITION], localTarget[POSITION], size, 1, false) <=
               1;
           if (artillery && !nearby) {
             setWarning(undefined);

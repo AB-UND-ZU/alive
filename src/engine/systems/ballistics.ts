@@ -52,6 +52,7 @@ export const getProjectiles = (world: World, position: Position) =>
 export const isShootable = (world: World, entity: TypedEntity) =>
   hasComponent(entity, SHOOTABLE) &&
   hasComponent(entity, STATS) &&
+  entity[PLAYER]?.connected !== false &&
   (!isDead(world, entity) || isDecaying(world, entity)) &&
   !isDecayed(world, entity);
 

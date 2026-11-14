@@ -221,7 +221,7 @@ export const createHero = (world: World, halo: TypedEntity<"BELONGABLE" | "POSIT
     },
     [SWIMMABLE]: { swimming: false, sprite: swimming },
     [TOOLTIP]: { dialogs: [], persistent: false, nextDialog: -1 },
-    [VIEWABLE]: halo[SPAWNABLE].viewable,
+    [VIEWABLE]: { ...halo[SPAWNABLE].viewable },
   });
   setIdentifier(world, heroEntity, "hero");
 
@@ -240,6 +240,8 @@ export const createHero = (world: World, halo: TypedEntity<"BELONGABLE" | "POSIT
     {}
   );
 
+  if (heroEntity[PLAYER].accountId)
+    heroEntity[VIEWABLE].owner = world.getEntityId(heroEntity);
   return heroEntity;
 };
 

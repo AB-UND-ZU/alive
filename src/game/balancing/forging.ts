@@ -1,4 +1,5 @@
 import { requireComponent, TypedEntity } from "../../engine/entities";
+import { getPopupPlayer } from "../../engine/players";
 import { World } from "../../engine";
 import { Inventory, INVENTORY } from "../../engine/components/inventory";
 import {
@@ -367,7 +368,7 @@ export const performForgeHit = (world: World, entity: TypedEntity<"FORGABLE">) =
   const popupSequence = getSequence(world, entity, "popup");
   const forge = entity[FORGABLE];
   const step = forge.steps[forge.progress];
-  const heroEntity = world.getEntity([PLAYER, STATS]);
+  const heroEntity = getPopupPlayer(world, entity, [PLAYER, STATS]);
   const hitIndex = forge.hitIndex;
 
   if (

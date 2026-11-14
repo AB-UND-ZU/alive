@@ -3500,7 +3500,12 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
   let updated = false;
 
   const size = world.metadata.gameEntity[LEVEL].size;
-  const viewable = getActiveViewable(world.getEntities([VIEWABLE, POSITION]));
+  const viewables = world.metadata.warpPlayer
+    ? world
+        .getEntities([PLAYER, POSITION])
+        .filter((player) => player[PLAYER].connected !== false)
+    : [getActiveViewable(world.getEntities([VIEWABLE, POSITION]))];
+  const viewable = viewables[0];
   if (!viewable) return { finished, updated };
   if (entity[POSITION].x !== viewable[POSITION].x || entity[POSITION].y !== viewable[POSITION].y)
     moveEntity(world, entity, copy(viewable[POSITION]));
@@ -3510,43 +3515,52 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
   if (generation !== state.args.generation && generation < state.args.end) {
     const { sprite } = weatherConfigs[state.args.type];
     const local = state.args.local;
-    const precipitation = local ? Math.min(local.perTick, local.targets.length) :
-      getPrecipitation(world, state.args, viewable[POSITION]);
+    for (const center of local ? [viewable] : viewables) {
+      if (!center) continue;
+      const owner = !local && world.metadata.warpPlayer
+        ? world.getEntityId(center)
+        : undefined;
+      const precipitation = local
+        ? Math.min(local.perTick, local.targets.length)
+        : getPrecipitation(world, state.args, center[POSITION]);
 
-    for (let index = 0; index < precipitation; index += 1) {
-      const localTarget = local?.targets.pop();
-      const offset = localTarget
-        ? {
-          x: signedDistance(viewable[POSITION].x, localTarget.x, size),
-          y: signedDistance(viewable[POSITION].y, localTarget.y, size),
-        }
-        : {
-          x: random(-weatherArea.x / 2, weatherArea.x / 2),
-          y: random(-weatherArea.y / 2, weatherArea.y / 2),
-        };
-      const fast = offset.y > 0;
-      const target = localTarget ?? combine(size, viewable[POSITION], offset);
-      if (state.args.type === "snow" && isCampfireWarm(world, target)) continue;
-      const dropName = `drop-${generation}-${index}`;
-      state.args.drops.push({
-        position: target,
-        fast,
-        timestamp: state.elapsed,
-        particle: dropName,
-      });
+      for (let index = 0; index < precipitation; index += 1) {
+        const localTarget = local?.targets.pop();
+        const offset = localTarget
+          ? {
+              x: signedDistance(center[POSITION].x, localTarget.x, size),
+              y: signedDistance(center[POSITION].y, localTarget.y, size),
+            }
+          : {
+              x: random(-weatherArea.x / 2, weatherArea.x / 2),
+              y: random(-weatherArea.y / 2, weatherArea.y / 2),
+            };
+        const fast = offset.y > 0;
+        const target = localTarget ?? combine(size, center[POSITION], offset);
+        if (state.args.type === "snow" && isCampfireWarm(world, target)) continue;
+        const dropName = `drop-${generation}-${owner === undefined ? "" : owner + "-"}${index}`;
+        state.args.drops.push({
+          owner,
+          position: target,
+          fast,
+          timestamp: state.elapsed,
+          particle: dropName,
+        });
 
-      const dropEntity = entities.createParticle(world, {
-        [PARTICLE]: {
-          offsetX: offset.x,
-          offsetY: offset.y - dropHeight,
-          offsetZ: fogHeight,
-          amount: distribution(50, 30, 20) + 1,
-        },
-        [RENDERABLE]: { generation: 1 },
-        [SPRITE]: sprite,
-      });
-      state.particles[dropName] = world.getEntityId(dropEntity);
-      updated = true;
+        const dropEntity = entities.createParticle(world, {
+          [PARTICLE]: {
+            owner,
+            offsetX: offset.x,
+            offsetY: offset.y - dropHeight,
+            offsetZ: fogHeight,
+            amount: distribution(50, 30, 20) + 1,
+          },
+          [RENDERABLE]: { generation: 1 },
+          [SPRITE]: sprite,
+        });
+        state.particles[dropName] = world.getEntityId(dropEntity);
+        updated = true;
+      }
     }
 
     state.args.generation = generation;
@@ -3577,13 +3591,17 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
       state.particles[drop.particle],
       [PARTICLE]
     );
+    const origin =
+      (drop.owner === undefined
+        ? undefined
+        : world.getEntityByIdAndComponents(drop.owner, [POSITION])) || viewable;
     particle[PARTICLE].offsetX = signedDistance(
-      viewable[POSITION].x,
+      origin[POSITION].x,
       drop.position.x,
       size
     );
     particle[PARTICLE].offsetY =
-      signedDistance(viewable[POSITION].y, drop.position.y, size) -
+      signedDistance(origin[POSITION].y, drop.position.y, size) -
       dropHeight * (1 - age / duration);
     delete particle[PARTICLE].animatedOrigin;
     updated = true;

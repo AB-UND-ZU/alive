@@ -100,7 +100,7 @@ export function showStatGain(world: World, entity: TypedEntity, stat: "hp" | "mp
 }
 
 export const isAffectable = (world: World, entity: TypedEntity): entity is TypedEntity<"AFFECTABLE"> =>
-  hasComponent(entity, AFFECTABLE);
+  hasComponent(entity, AFFECTABLE) && entity[PLAYER]?.connected !== false;
 
 export const getAffectables = (
   world: World,

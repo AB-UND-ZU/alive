@@ -32,6 +32,7 @@ export type WeatherSequence = {
   local?: { targets: Position[]; perTick: number };
   generation: number;
   drops: {
+    owner?: number;
     position: Position;
     fast: boolean;
     timestamp: number;
