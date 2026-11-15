@@ -76,7 +76,7 @@ export default function World({
     seed: number;
     prepare: (world: WorldType) => void;
   };
-  serverStorage?: Pick<Storage, "getItem" | "setItem">;
+  serverStorage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   persistent?: boolean;
 }>) {
   const dimensions = useDimensions();
