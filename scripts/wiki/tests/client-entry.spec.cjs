@@ -78,9 +78,11 @@ for (const renderer of ["three-js", "html", "terminal"]) {
     await expect.poll(async () => (await session(page))?.position).toBeTruthy();
     expect((await session(page)).level).toBe("LEVEL_MENU");
     const before = (await session(page)).position;
-    await page.keyboard.down("ArrowDown");
     await expect
-      .poll(async () => (await session(page)).position)
+      .poll(async () => {
+        await page.keyboard.down("ArrowDown");
+        return (await session(page)).position;
+      })
       .not.toEqual(before);
     await page.keyboard.up("ArrowDown");
     expect(await page.evaluate(() => typeof window.aliveChat)).toBe("undefined");

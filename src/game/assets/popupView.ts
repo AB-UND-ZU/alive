@@ -115,6 +115,7 @@ export const getPopupInputs = (
   return JSON.stringify([
     entity[RENDERABLE].generation,
     popup.dialogs ? { ...popup, dialogs: undefined } : popup,
+    tab === "server" ? world.metadata.listServers() : undefined,
     world.metadata.serverError,
     entity[POPUP].server?.address,
     hero?.[PLAYER].naming,

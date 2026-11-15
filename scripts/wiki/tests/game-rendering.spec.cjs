@@ -102,7 +102,10 @@ test("the canvas and HUD shrink back to the same grid during play and pause", as
 test("adjacent layered cells leave no seams across rows or columns at fractional scale", async ({ page }) => {
   const { build } = require("esbuild");
   const result = await build({
-    stdin: { resolveDir: process.cwd(), loader: "tsx", contents: `
+    stdin: {
+      resolveDir: process.cwd(),
+      loader: "tsx",
+      contents: `
       import { createRoot } from "react-dom/client";
       import Row from "./src/components/Row";
       import { createDialog } from "./src/game/assets/ui";
@@ -124,9 +127,12 @@ test("adjacent layered cells leave no seams across rows or columns at fractional
     },
     logLevel: "silent",
   });
-  await page.route("**/rendering.html", route => route.fulfill({
-    contentType: "text/html", body: '<!doctype html><div id="root"></div>',
-  }));
+  await page.route("**/rendering.html", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: '<!doctype html><div id="root"></div>',
+    })
+  );
   await page.goto("/rendering.html");
   await page.addStyleTag({content: result.outputFiles.find(file => file.path.endsWith(".css")).text});
   await page.addStyleTag({content: ':root{--cell-height:33px;--cell-width:18.5625px;--pixel-size:2.0625px} body{margin:0;background:black;min-height:2000px} #tiles{margin-bottom:var(--cell-height)} .LoadingRow .Layer{color:white !important} #root{position:absolute;left:12.234px;top:300.671px;width:40px}'});
@@ -172,6 +178,26 @@ for (const scene of featureScenes) {
           await page.keyboard.press("q");
           await expect(content).toBeVisible();
         }
+        await page.waitForFunction(() => {
+          const terminal = document.querySelector(".Terminal");
+          let fiber =
+            terminal[
+              Object.keys(terminal).find((key) =>
+                key.startsWith("__reactFiber")
+              )
+            ];
+          while (fiber && !fiber.memoizedProps?.value?.ecs)
+            fiber = fiber.return;
+          const world = fiber?.memoizedProps.value.ecs;
+          const hero = world?.getEntities(["PLAYER"])[0];
+          return (
+            hero &&
+            !hero.PLAYER.actionTriggered &&
+            !hero.ACTIONABLE.spellTriggered &&
+            !hero.ACTIONABLE.skillTriggered &&
+            !hero.ACTIONABLE.interactTriggered
+          );
+        });
         await page.keyboard.press("c");
       }
       const keyboard = page.locator("#keyboard");

@@ -1,4 +1,5 @@
 import { createDialog } from "../../game/assets/ui";
+import { createServerList } from "../../engine/network/servers";
 import {
   connectServer,
   ConnectionStatus,
@@ -100,6 +101,7 @@ export default function World({
 
   // world callbacks only use stable state setters, so they are created once
   const [actions] = useState(() => {
+    const servers = createServerList(serverStorage || localStorage);
     const connectWorld = (world: WorldType) => {
       activeWorld.current = world;
       world.metadata.generateLevel = (destination) => {
@@ -111,6 +113,8 @@ export default function World({
       };
       worldRef.current = world;
       world.metadata.connectServer = joinServer;
+      world.metadata.listServers = servers.list;
+      world.metadata.eraseServer = servers.erase;
       world.metadata.leaveServer = openMenu;
       world.metadata.hasServerPlayer = (address) =>
         !!(serverStorage || localStorage).getItem(
@@ -250,6 +254,7 @@ export default function World({
       const generation = ++connectionGeneration.current;
       ensureAudio();
       try {
+        servers.add(address);
         connectionRef.current = connectServer(address, {
           storage: serverStorage,
           username,
