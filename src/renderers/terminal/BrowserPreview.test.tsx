@@ -322,3 +322,17 @@ it("renders a compact world viewport without HUD chrome at normal wiki cell size
   // eslint-disable-next-line testing-library/no-container, testing-library/no-node-access
   expect(container.querySelector("svg")).toBeNull();
 });
+
+it("pastes chat text through normal terminal input without interpreting shortcuts", () => {
+  const { world, hero } = setup();
+  openChat(world);
+  render(<BrowserPreview world={world} {...dimensions} paused={false} />);
+  fireEvent.paste(document.body, {
+    clipboardData: { getData: () => "Text Player" },
+  });
+  const popup = getMenu(world);
+  expect(popup[POPUP].selections[popup[POPUP].horizontalIndex]).toHaveLength(
+    11
+  );
+  expect(hero[ACTIONABLE].spellTriggered).toBe(false);
+});

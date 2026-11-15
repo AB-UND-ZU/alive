@@ -1,3 +1,7 @@
+import { connectTerminalServer, createServerStorage } from "./network";
+import { serverUrl } from "../../engine/network/url";
+import type { ConnectionStatus } from "../../engine/network/client";
+import { getLocalPlayer } from "../../engine/players";
 import React from "react";
 import { spawn } from "child_process";
 import { emitKeypressEvents, Interface, Key } from "readline";
@@ -119,9 +123,48 @@ export const runTerminal = async () => {
     }
     if (saved) setSaveSummaries([getSummary(saved)]);
   };
+  let connection: ReturnType<typeof connectTerminalServer> | undefined;
+  let serverStatus: ConnectionStatus | undefined;
+  const storage = createServerStorage();
+  const disconnect = () => {
+    connection?.close();
+    connection = undefined;
+    serverStatus = undefined;
+  };
+  const joinServer = (address: string, username?: string) => {
+    disconnect();
+    const origin = world;
+    try {
+      connection = connectTerminalServer(address, {
+        storage,
+        username,
+        onStatus(status) {
+          serverStatus = status;
+          if (status === "reconnecting" || status === "rejected") {
+            if (world.metadata.network) {
+              paused = true;
+              connection?.pause(true);
+            } else origin.metadata.serverError = "Connection failed!";
+          }
+        },
+        onReady(next) {
+          attach(next);
+          next.metadata.serverAddress = serverUrl(address);
+          paused = suspended = false;
+        },
+      });
+    } catch {
+      origin.metadata.serverError = "Connection failed!";
+    }
+  };
+  const menu = () => {
+    disconnect();
+    paused = false;
+    void generate({ level: "LEVEL_MENU" });
+  };
   const save = (snapshot?: WorldSnapshot) => {
     saveAt = 0;
-    if (!canSave(world)) return;
+    if (world.metadata.network || !canSave(world)) return;
     try {
       checkUnlocks(world);
       saved = createSave(world, undefined, snapshot);
@@ -140,6 +183,15 @@ export const runTerminal = async () => {
     input = createTerminalInput(world, openTerminalLink);
     clock = createGameClock(world);
     state = { castableQuadrants: {} };
+    world.metadata.connectServer = joinServer;
+    world.metadata.leaveServer = menu;
+    world.metadata.hasServerPlayer = (address) => {
+      try {
+        return !!storage.getItem(`alive.server:${serverUrl(address)}`);
+      } catch {
+        return false;
+      }
+    };
     world.metadata.setFlipped = (value) => {
       flipped = value;
     };
@@ -194,6 +246,13 @@ export const runTerminal = async () => {
     };
     return { columns, rows };
   };
+  const serverIndex = args.indexOf("--server");
+  if (serverIndex !== -1) {
+    const address = args[serverIndex + 1];
+    if (!address) throw new Error("--server needs a host URL");
+    const nameIndex = args.indexOf("--name");
+    joinServer(address, nameIndex === -1 ? undefined : args[nameIndex + 1]);
+  }
   const frameArg = args.indexOf("--frames");
   const generate = async (
     destination: LevelDestination,
@@ -244,6 +303,18 @@ export const runTerminal = async () => {
     loadSaves();
     await generate({ level: level ?? "LEVEL_MENU" });
     const { columns, rows } = dimensions();
+    if (connection) {
+      for (
+        let attempt = 0;
+        attempt < 100 && !world.metadata.network && serverStatus !== "rejected";
+        attempt++
+      )
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      if (!world.metadata.network) {
+        disconnect();
+        throw new Error("Server connection failed");
+      }
+    }
     for (let i = 0; i < Number(args[frameArg + 1] || 1); i++)
       clock.advance(systemsFrame);
     const frame = getTerminalFrame(world, columns, rows, state);
@@ -253,6 +324,7 @@ export const runTerminal = async () => {
     process.stdout.write(
       (colored ? frameToAnsi(frame) : frameToText(frame)) + "\n"
     );
+    disconnect();
     return;
   }
   if (!process.stdin.isTTY || !process.stdout.isTTY)
@@ -288,6 +360,7 @@ export const runTerminal = async () => {
               : undefined,
           failed: saveFailed,
           saving: !!saveAt,
+          serverStatus,
         }}
       />
     );
@@ -323,6 +396,7 @@ export const runTerminal = async () => {
     closeAudio?.();
     input.stop();
     if (!suspended) save();
+    disconnect();
     root.unmount();
     process.stdin.off("keypress", keypress);
     process.stdout.off("resize", render);
@@ -339,7 +413,7 @@ export const runTerminal = async () => {
       return;
     }
     if (suspended) return;
-    const hero = world.getEntities([PLAYER])[0];
+    const hero = getLocalPlayer(world, []);
     const popup =
       hero && world.getEntityByIdAndComponents(hero[PLAYER].popup, [POPUP]);
     if (paused) {
@@ -359,7 +433,7 @@ export const runTerminal = async () => {
           else if (action.name === "SAVE") savePausedGame();
           else {
             save();
-            void generate({ level: "LEVEL_MENU" });
+            menu();
             paused = false;
           }
         }
@@ -384,11 +458,16 @@ export const runTerminal = async () => {
   process.stdout.on("resize", render);
   process.once("SIGTERM", stop);
   process.once("SIGINT", stop);
+  let remotePaused: boolean | undefined;
   let previous = performance.now();
   const timer = setInterval(() => {
     const now = performance.now();
     if (saveAt && (!paused || now >= saveAt)) save();
-    setAudioActive(!paused);
+    setAudioActive(!paused && !suspended);
+    if (world.metadata.network && remotePaused !== (paused || suspended)) {
+      remotePaused = paused || suspended;
+      world.metadata.network.pause(remotePaused);
+    }
     clock.advance(
       now - previous,
       paused ||

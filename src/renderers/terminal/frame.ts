@@ -1,5 +1,6 @@
 import { requireComponent } from "../../engine/entities";
 import { resolveSprite } from "../../game/assets/spriteIds";
+import { getLocalPlayer } from "../../engine/players";
 import { SceneSprite, SceneState } from "../interface/frame";
 import { Layer, Sprite, SPRITE } from "../../engine/components/sprite";
 import { colors, darkColors, orderedColors } from "../../game/assets/colors";
@@ -476,7 +477,7 @@ export const shakeTerminalFrame = (
   frame: TerminalFrame,
   state?: TerminalState
 ): TerminalFrame => {
-  const hero = world.getEntities([PLAYER])[0];
+  const hero = getLocalPlayer(world, []);
   if (!state || !hero) return frame;
   const stats = hero[PLAYER].receivedStats;
   const received = stats.melee + stats.magic + stats.true;

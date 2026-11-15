@@ -95,6 +95,7 @@ export const collectScene = (
 
         // render anchored spells separately
         if (
+          entity.PLAYER?.connected === false ||
           !hasComponent(entity, RENDERABLE) ||
           !hasComponent(entity, SPRITE) ||
           isAnchoredSpell(entity, Number(entityId))

@@ -207,7 +207,9 @@ export function GamePreview({
         <div className="PreviewScroll">
           {loaded ? (
             <iframe
-              key={`${name}-${renderer}-${testMode}-${variant || preset || ""}-${revision}`}
+              key={`${name}-${renderer}-${testMode}-${
+                variant || preset || ""
+              }-${revision}`}
               ref={(element) => {
                 frame.current = element;
                 onFrame?.(element);
@@ -218,7 +220,15 @@ export function GamePreview({
                   : sceneDefinitions[name].title
               }
               tabIndex={name === "interface" || compact ? -1 : 0}
-              src={server ? `${base}preview.html?server=${encodeURIComponent(server.url)}&client=${server.client}&username=${encodeURIComponent(server.username || "")}#servers` : source}
+              src={
+                server
+                  ? `${base}preview.html?server=${encodeURIComponent(
+                      server.url
+                    )}&client=${server.client}&username=${encodeURIComponent(
+                      server.username || ""
+                    )}#servers`
+                  : source
+              }
               style={{
                 width,
                 pointerEvents: compact ? "none" : undefined,

@@ -74,6 +74,10 @@ export const setMovementOrientations = (
   entity: TypedEntity,
   orientations: Orientation[]
 ) => {
+  if (world.metadata.network) {
+    world.metadata.network.move(orientations);
+    return;
+  }
   // Dash keeps the movement component on the spell until recovery finishes.
   const movable: Movable | undefined =
     entity[MOVABLE] ??

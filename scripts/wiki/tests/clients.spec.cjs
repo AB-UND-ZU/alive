@@ -13,7 +13,14 @@ test("Clients lists renderer features and keeps the old ThreeJS route", async ({
       .evaluateAll((links) =>
         links.map((link) => link.getAttribute("aria-label"))
       )
-  ).toEqual(["Renderers", "ThreeJS", "HTML", "Terminal"]);
+  ).toEqual([
+    "Renderers",
+    "ThreeJS",
+    "HTML",
+    "Terminal",
+    "Multiplayer",
+    "Server",
+  ]);
   await expect(
     page.getByRole("rowheader", { name: "Lighting", exact: true })
   ).toBeVisible();

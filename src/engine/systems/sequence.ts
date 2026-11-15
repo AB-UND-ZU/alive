@@ -80,7 +80,10 @@ export const getSequences: (
   world: World,
   entity: TypedEntity
 ) => SequenceState<unknown>[] = (world, entity) =>
-  hasComponent(entity, SEQUENCABLE) ? Object.values(entity[SEQUENCABLE].states) : [];
+  Object.values({
+    ...(entity[SEQUENCABLE]?.states || {}),
+    ...(presentations.get(world)?.get(world.getEntityId(entity)) || {}),
+  });
 
 const shotParticle: ReturnType<typeof entities.createParticle> = {
   [PARTICLE]: {
@@ -94,10 +97,7 @@ const shotParticle: ReturnType<typeof entities.createParticle> = {
 
 export const getParticles = (world: World, entity: TypedEntity) => {
   const particles: (typeof shotParticle)[] = [];
-  for (const sequence of [
-    ...getSequences(world, entity),
-    ...Object.values(presentations.get(world)?.get(world.getEntityId(entity)) || {}),
-  ]) {
+  for (const sequence of getSequences(world, entity)) {
     for (const id of Object.values(sequence.particles)) {
       const particle = world.getEntityById(id);
       const owner = particle?.[PARTICLE]?.owner;
