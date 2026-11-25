@@ -86,7 +86,6 @@ export default function World({
   const [initial, setInitial] = useState(!createInitialWorld && !preset);
   const [flipped, setFlipped] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>();
-  const worldRef = useRef<WorldType>();
   const [serverStatus, setServerStatus] = useState<ConnectionStatus>();
   const connectionRef = useRef<ReturnType<typeof connectServer>>();
   const connectionGeneration = useRef(0);
@@ -111,7 +110,6 @@ export default function World({
         fadeBackingForWarp(portalDuration / 1000);
         setLoading(line);
       };
-      worldRef.current = world;
       world.metadata.connectServer = joinServer;
       world.metadata.listServers = servers.list;
       world.metadata.eraseServer = servers.erase;
@@ -249,7 +247,7 @@ export default function World({
 
     const joinServer = (address: string, username?: string) => {
       disconnectServer();
-      const origin = worldRef.current;
+      const origin = activeWorld.current;
       if (origin) origin.metadata.serverError = "";
       const generation = ++connectionGeneration.current;
       ensureAudio();
@@ -262,7 +260,7 @@ export default function World({
             if (generation !== connectionGeneration.current) return;
             setServerStatus(status);
             if (status === "reconnecting" || status === "rejected") {
-              if (!worldRef.current?.metadata.network) {
+              if (!activeWorld.current?.metadata.network) {
                 if (origin) origin.metadata.serverError = "Connection failed!";
                 return;
               }

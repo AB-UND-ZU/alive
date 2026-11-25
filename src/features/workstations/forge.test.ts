@@ -31,7 +31,6 @@ import { playedSounds } from "../../testing/env";
 import { World } from "../../engine";
 import { ACTIONABLE } from "../../engine/components/actionable";
 import { PARTICLE } from "../../engine/components/particle";
-import { PLAYER } from "../../engine/components/player";
 import { INVENTORY } from "../../engine/components/inventory";
 import { EQUIPPABLE } from "../../engine/components/equippable";
 import { FORGABLE } from "../../engine/components/forgable";

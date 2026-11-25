@@ -22,7 +22,6 @@ import {
   getTabSelections,
   getTab,
   getVerticalIndex,
-  getTabSelections,
   typeChat,
   completeChat,
   navigateChat,

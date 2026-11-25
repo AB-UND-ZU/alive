@@ -29,8 +29,8 @@ export default function setupFocus(world: World) {
       const owner = entity[FOCUSABLE].owner;
       const heroEntity =
         owner === undefined
-          ? world.getEntity([PLAYER])
-          : world.getEntityByIdAndComponents(owner, [PLAYER]);
+          ? world.getEntity([PLAYER, POSITION])
+          : world.getEntityByIdAndComponents(owner, [PLAYER, POSITION]);
       if (world.metadata.warpPlayer && owner === undefined) continue;
       if (firstUpdate && heroEntity) {
         moveEntity(world, entity, heroEntity[POSITION], false);

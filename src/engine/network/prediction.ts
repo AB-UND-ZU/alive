@@ -33,7 +33,7 @@ export const createPrediction = (world: World) => {
   ) => {
     const size = world.metadata.gameEntity.LEVEL.size;
     if (!getMotion(entity))
-      moveMotion(world, entity, entity.POSITION.x, entity.POSITION.y, size);
+      moveMotion(world, entity, entity.POSITION.x, entity.POSITION.y, size, true);
     const motion = getMotion(entity);
     if (motion)
       retargetMotion(

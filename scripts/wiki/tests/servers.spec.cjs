@@ -4,6 +4,36 @@ const os = require("node:os");
 const path = require("node:path");
 const { buildServer } = require("../../server/build.cjs");
 const { createGameServer } = require("../../server/transport.cjs");
+const read = (page) =>
+  page.evaluate(() => {
+    const element = document.querySelector(
+      ".TerminalBrowserPreview, .Terminal"
+    );
+    if (!element) return null;
+    let fiber =
+      element[
+        Object.keys(element).find((key) => key.startsWith("__reactFiber"))
+      ];
+    while (fiber && !fiber.memoizedProps?.value?.ecs) fiber = fiber.return;
+    const context = fiber?.memoizedProps.value;
+    const world = context?.ecs;
+    const hero =
+      world?.getEntityById(world.metadata.localPlayerId) ||
+      world?.getEntity(["PLAYER"]);
+    const popup = world?.getEntityById(hero?.PLAYER.popup);
+    return {
+      target: world?.getEntityById(hero?.ACTIONABLE.popup)?.IDENTIFIABLE?.name,
+      serverAddress: popup?.POPUP.server?.address,
+      network: !!world?.metadata.network,
+      level: world?.metadata.gameEntity.LEVEL.name,
+      position: hero?.POSITION,
+      paused: context?.paused,
+      dialog: popup?.POPUP.active
+        ? popup.POPUP.tabs[popup.POPUP.horizontalIndex]
+        : null,
+    };
+  });
+
 let directory, server, engine;
 test.beforeAll(async () => {
   directory = await realpath(
@@ -390,15 +420,14 @@ test("the native menu portal erases credentials and leaves its old character on 
     .toBe("function");
   await page.locator("#resume").click();
   await page.evaluate(() => window.aliveChat("/tp 7,20"));
-  // Allow the native interaction system to discover the adjacent portal.
-  await page.waitForTimeout(150);
+  await expect.poll(async () => (await read(page))?.target).toBe("server_portal");
   await page.locator("body").press("Enter");
   await expect(page.locator("#keyboard")).toHaveCount(0);
   await page.locator("#right").click();
   await expect(page.locator("#keyboard")).toBeVisible();
   await paste(`127.0.0.1:${server.address.port}`);
   await page.locator("body").press("Enter");
-  await page.waitForTimeout(150);
+  await expect.poll(async () => (await read(page))?.serverAddress).toBeTruthy();
   await page.screenshot({ path: testInfo.outputPath("native-username.png") });
   await paste("Clara");
   await page.locator("body").press("Enter");
@@ -447,7 +476,13 @@ test("the native menu portal erases credentials and leaves its old character on 
     .poll(() => world.getEntityById(hero.PLAYER.popup)?.POPUP.tabs)
     .toEqual(["server"]);
   await expect(page.locator("#left")).toBeVisible();
-  await page.waitForTimeout(1000);
+  await expect.poll(() => {
+    const popup = world.getEntityById(hero.PLAYER.popup);
+    const particles = popup?.SEQUENCABLE.states.popup?.particles;
+    return Array.from("Connected", (_, i) =>
+      world.getEntityById(particles?.[`popup-content-0-${i}`])?.SPRITE.layers.at(-1)?.char
+    ).join("");
+  }).toBe("Connected");
   await page.screenshot({ path: testInfo.outputPath("native-connected.png") });
   await page.locator("#left").click();
   await expect.poll(() => hero.PLAYER.connected).toBe(false);
@@ -456,7 +491,7 @@ test("the native menu portal erases credentials and leaves its old character on 
     .poll(() => page.evaluate(() => typeof window.aliveChat))
     .toBe("function");
   await page.evaluate(() => window.aliveChat("/tp 7,20"));
-  await page.waitForTimeout(150);
+  await expect.poll(async () => (await read(page))?.target).toBe("server_portal");
   await page.locator("body").press("Enter");
   await expect(page.locator("#keyboard")).toHaveCount(0);
   await page.locator("#left").click();
@@ -477,7 +512,7 @@ test("the native menu portal erases credentials and leaves its old character on 
   await expect(page.locator("#keyboard")).toBeVisible();
   await paste(`127.0.0.1:${server.address.port}`);
   await page.locator("body").press("Enter");
-  await expect(page.locator("#keyboard")).toBeVisible();
+  await expect.poll(async () => (await read(page))?.serverAddress).toBeTruthy();
   await paste("ClaraNew");
   await page.locator("body").press("Enter");
   await page.screenshot({ path: testInfo.outputPath("native-return.png") });
@@ -603,7 +638,6 @@ test("multiplayer popup hit areas follow rendered content, dragging and dialog b
     },
   });
   await expect.poll(row).toBe(39);
-  await page.waitForTimeout(1000);
   await page.screenshot({
     path: testInfo.outputPath("popup-hitareas-mobile.png"),
     fullPage: true,
@@ -620,31 +654,6 @@ test("isolated renderers share one server with owned controls, dialogs and recon
   const contexts = [];
   const clients = [];
   const errors = [];
-  const read = (page) =>
-    page.evaluate(() => {
-      const element = document.querySelector(
-        ".TerminalBrowserPreview, .Terminal"
-      );
-      if (!element) return null;
-      let fiber =
-        element[
-          Object.keys(element).find((key) => key.startsWith("__reactFiber"))
-        ];
-      while (fiber && !fiber.memoizedProps?.value?.ecs) fiber = fiber.return;
-      const context = fiber?.memoizedProps.value;
-      const world = context?.ecs;
-      const hero = world?.getEntityById(world.metadata.localPlayerId);
-      const popup = world?.getEntityById(hero?.PLAYER.popup);
-      return {
-        network: !!world?.metadata.network,
-        level: world?.metadata.gameEntity.LEVEL.name,
-        position: hero?.POSITION,
-        paused: context?.paused,
-        dialog: popup?.POPUP.active
-          ? popup.POPUP.tabs[popup.POPUP.horizontalIndex]
-          : null,
-      };
-    });
   try {
     for (const renderer of ["three-js", "html", "terminal"]) {
       const context = await browser.newContext({

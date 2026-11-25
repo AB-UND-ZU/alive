@@ -20,7 +20,7 @@ export default function FeaturePreview({
             ? 11
             : Math.max(33, Math.floor(dimensions.screenWidth / 18))
         }
-        rows={sceneLayout(name).rows}
+        rows={sceneLayout(name === "servers" ? "game" : name).rows}
         cellWidth={18}
         cellHeight={32}
         sceneOnly={name === "comparison"}

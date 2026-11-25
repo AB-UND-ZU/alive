@@ -90,7 +90,7 @@ export const createReplica = () => {
           (entity[POSITION].x !== position.x ||
             entity[POSITION].y !== position.y)
         )
-          moveMotion(world, entity, position.x, position.y, size);
+          moveMotion(world, entity, position.x, position.y, size, true);
       }
     const bumps =
       sequence < 0

@@ -19,16 +19,16 @@ function Connection({
   const {
     joinServer,
     serverStatus,
-    loadingSounds,
+    suspended,
     paused,
     setPaused,
     setInitial,
   } = useWorld();
   useEffect(() => {
-    if (started.current || loadingSounds || !joinServer) return;
+    if (started.current || suspended || !joinServer) return;
     started.current = true;
     joinServer(address, username);
-  }, [address, username, joinServer, loadingSounds, started]);
+  }, [address, username, joinServer, suspended, started]);
   useEffect(() => {
     if (serverStatus === "connected") joined.current = true;
     window.parent.postMessage(

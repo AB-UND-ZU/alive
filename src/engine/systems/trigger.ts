@@ -1,6 +1,7 @@
 import { groundShadow } from "../components/shadowable";
 import { checkUnlocks, hasUnlock } from "../../game/unlocks";
 import { resolveSprite, spriteRef } from "../../game/assets/spriteIds";
+import { SPAWNABLE } from "../components/spawnable";
 import type { Destination } from "../../game/levels/generation";
 import { World } from "../ecs";
 import { isTestMode } from "../mode";
@@ -108,7 +109,6 @@ import { addToInventory, equipItem, stashItem } from "./collect";
 import { getAbilityStats } from "../../game/balancing/abilities";
 import { PLAYER } from "../components/player";
 import { isActionable, isControllable, isInteractable } from "./freeze";
-import { assertIdentifier, assertIdentifierAndComponents } from "../utils";
 import { colors } from "../../game/assets/colors";
 import { NPC } from "../components/npc";
 import { pickupOptions, play } from "../../game/sound";

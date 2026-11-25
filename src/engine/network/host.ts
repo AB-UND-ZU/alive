@@ -167,7 +167,8 @@ export const createHost = (saved?: HostedWorld) => {
     world.metadata.elapsed = elapsed;
     createLevel(world, name, levelConfig[name].size);
     createSystems(world);
-    levelConfig[name].generator(world);
+    const generation = levelConfig[name].generator(world);
+    while (!generation.next().done) { /* fully generate the hosted realm */ }
     world.metadata.initial = false;
     const template = world.getEntity([PLAYER, POSITION, SPAWNABLE, BELONGABLE]);
     if (!template) throw new Error("The server world has no player spawn");
