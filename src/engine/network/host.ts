@@ -529,6 +529,8 @@ export const createHost = (saved?: HostedWorld) => {
     save: (): HostedWorld => ({
       elapsed,
       realms: [...realms.values()].map(({ world, spawn }) => {
+        for (const player of world.getEntities([PLAYER]))
+          if (player[PLAYER].accountId) checkClassUnlocks(world, player);
         const snapshot = createSnapshot(world);
         for (const [, components] of snapshot.entities) {
           if (components[PLAYER])

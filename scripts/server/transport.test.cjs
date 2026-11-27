@@ -193,6 +193,50 @@ test("reconnection after a server restart resumes the same owned actor", async (
   }
 });
 
+test("each server character keeps its own earned classes after saving and reconnecting", async () => {
+  const file = path.join(directory, "classes.bin");
+  let server = await start(file);
+  let alice, bob;
+  try {
+    const first = connect(url(server));
+    const second = connect(url(server));
+    alice = await first.next("welcome");
+    bob = await second.next("welcome");
+    const world = server.simulation.world;
+    const knight = world.getEntityById(alice.actorId);
+    const mage = world.getEntityById(bob.actorId);
+    knight.PLAYER.defeatedUnits.fireNomad = 1;
+    mage.PLAYER.defeatedUnits.chestBoss = 1;
+    const [gem] = engine.giveItems(world, mage, [{ stackable: "gem", amount: 1 }]);
+    await server.save();
+
+    // Per-level progress and spent items can disappear before the next save.
+    knight.PLAYER.defeatedUnits = {};
+    mage.PLAYER.defeatedUnits = {};
+    gem.ITEM.amount = 0;
+  } finally {
+    await server.close();
+  }
+
+  server = await start(file);
+  try {
+    for (const [claim, classes] of [
+      [bob, ["???", "mage"]],
+      [alice, ["knight"]],
+    ]) {
+      const client = connect(url(server), { id: claim.id, token: claim.token });
+      const welcome = await client.next("welcome");
+      const frame = engine.decodeState((await client.next("state")).state);
+      const [, character] = frame.snapshot.entities.find(
+        ([id]) => id === welcome.actorId
+      );
+      assert.deepEqual(character.PLAYER.unlockedClasses.sort(), classes);
+    }
+  } finally {
+    await server.close();
+  }
+});
+
 test("pausing one socket releases only its own input and does not pause the shared clock", async () => {
   const server = await start(path.join(directory, "pause.bin"));
   try {
