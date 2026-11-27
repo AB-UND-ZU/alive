@@ -45,6 +45,7 @@ import {
   createItemText,
   frameHeight,
   frameWidth,
+  getItemBaseSprite,
   getItemSprite,
   hookSpeed,
   queueMessage,
@@ -175,7 +176,7 @@ export const canWarp = (world: World, entity: TypedEntity, warp: TypedEntity) =>
   if (!levelConfig[currentLevel].warps.includes(selectedLevel)) return false;
   if (selectedLevel === "LEVEL_GLACIER" ||
       (currentLevel === "LEVEL_MENU" && selectedLevel === "LEVEL_ISLAND"))
-    return hasUnlock(selectedLevel);
+    return hasUnlock(selectedLevel, entity);
   return true;
 };
 
@@ -246,7 +247,7 @@ export const initiateWarp = (world: World, portal: TypedEntity, entity: TypedEnt
   if (!levelName) return;
 
   const styleIndex = warp[POPUP].tabs.indexOf("style");
-  const pickedClass = getPickedClass(warp);
+  const pickedClass = getPickedClass(warp, entity);
   const classUpdated = pickedClass !== undefined;
   const styleUpdated = styleIndex !== -1;
   const selectedClass = pickedClass ?? entity[SPAWNABLE].classKey;
@@ -465,6 +466,7 @@ const receiveItem = (
     delay: 0,
   });
   play(world, undefined, "pickup", {
+    actor: entity,
     ...pickupOptions[(item.stackable || item.consume)!],
     delay: instant ? 0 : delay,
   });
@@ -1257,7 +1259,7 @@ export default function setupTrigger(world: World) {
         // skip trying to open missing map
         if (targetTab === "map" && !entity[EQUIPPABLE]?.map) {
           if (currentPopup === useEntity && isInTab(world, entity, "use")) {
-            if (entity[PLAYER]) play(world, undefined, "deny");
+            if (entity[PLAYER]) play(world, undefined, "deny", { actor: entity });
             queueMessage(world, entity, {
               line: addBackground(
                 [
@@ -1293,10 +1295,10 @@ export default function setupTrigger(world: World) {
               // clear previous selection
               delete entity[PLAYER].quickItems[hotKey];
               rerenderEntity(world, useEntity);
-              play(world, undefined, "back");
+              play(world, undefined, "back", { actor: entity });
             } else {
               pushTabSelection(world, useEntity, hotKey);
-              play(world, undefined, "confirm");
+              play(world, undefined, "confirm", { actor: entity });
             }
             continue;
           }
@@ -1364,9 +1366,9 @@ export default function setupTrigger(world: World) {
         const shouldOpen = currentPopup !== useEntity;
 
         if (currentPopup && !shouldOpen && shouldClose) {
-          play(world, undefined, "close");
+          play(world, undefined, "close", { actor: entity });
         } else if (currentPopup && !shouldOpen) {
-          play(world, undefined, "tab");
+          play(world, undefined, "tab", { actor: entity });
         }
 
         useEntity[POPUP].horizontalIndex = targetIndex;
@@ -1437,7 +1439,7 @@ export default function setupTrigger(world: World) {
             getBuildingDeal(construction)
           )[0];
           if (missingItem) {
-            if (entity[PLAYER]) play(world, undefined, "deny");
+            if (entity[PLAYER]) play(world, undefined, "deny", { actor: entity });
             queueMessage(world, entity, {
               line: addBackground(
                 [
@@ -1481,7 +1483,7 @@ export default function setupTrigger(world: World) {
                 world.getEntityId(unlockEntity);
             }
           } else {
-            if (entity[PLAYER]) play(world, undefined, "deny");
+            if (entity[PLAYER]) play(world, undefined, "deny", { actor: entity });
             queueMessage(world, entity, {
               line: addBackground(
                 [
@@ -1540,7 +1542,7 @@ export default function setupTrigger(world: World) {
                 world.getEntityId(plantEntity);
             }
           } else {
-            if (entity[PLAYER]) play(world, undefined, "deny");
+            if (entity[PLAYER]) play(world, undefined, "deny", { actor: entity });
             queueMessage(world, entity, {
               line: addBackground(
                 [
@@ -1591,7 +1593,7 @@ export default function setupTrigger(world: World) {
           ) {
             castSpell(world, entity, spellEntity);
           } else if (!isInPopup(world, entity)) {
-            if (entity[PLAYER]) play(world, undefined, "deny");
+            if (entity[PLAYER]) play(world, undefined, "deny", { actor: entity });
             queueMessage(world, entity, {
               line: addBackground(
                 castReady
@@ -1639,7 +1641,7 @@ export default function setupTrigger(world: World) {
                 getPendingTotem(world, entity)
               )
             ) {
-              if (entity[PLAYER]) play(world, undefined, "deny");
+              if (entity[PLAYER]) play(world, undefined, "deny", { actor: entity });
               queueMessage(world, entity, {
                 line: addBackground(
                   [
@@ -1689,7 +1691,7 @@ export default function setupTrigger(world: World) {
               toolEntity[ITEM].tool === "hook" &&
               !entity[CONDITIONABLE]?.hook
             ) {
-              if (entity[PLAYER]) play(world, undefined, "deny");
+              if (entity[PLAYER]) play(world, undefined, "deny", { actor: entity });
               queueMessage(world, entity, {
                 line: addBackground(
                   [

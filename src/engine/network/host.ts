@@ -1,3 +1,4 @@
+import { checkUnlocks } from "../../game/unlocks";
 import { selectNetworkView } from "./interest";
 import { entities } from "..";
 import { POPUP } from "../components/popup";
@@ -317,6 +318,7 @@ export const createHost = (saved?: HostedWorld) => {
       EQUIPPABLE,
     ]);
     if (!donor || donor[PLAYER].ghost || donor[STATS].hp <= 0) return;
+    checkUnlocks(current.world, undefined, donor);
     release(transfer.accountId);
     const destination = getRealm(transfer.level);
     const player = createActor(

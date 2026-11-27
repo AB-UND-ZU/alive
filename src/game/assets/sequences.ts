@@ -5426,7 +5426,8 @@ export const displayClass = displayPopupView((world, entity, state) => {
   const chosenIndex = firstIndex ?? 0;
 
   const selectedClass = displayedClasses[verticalIndex];
-  const selectedAvailable = hasUnlock(selectedClass);
+  const player = getPopupPlayer(world, entity, [PLAYER]);
+  const selectedAvailable = hasUnlock(selectedClass, player);
   const lines = overlay(
     bodyPixels,
     classPixels[displayedClasses[verticalIndex]] || [],
@@ -5464,7 +5465,7 @@ export const displayClass = displayPopupView((world, entity, state) => {
 
     const selected = verticalIndex === rowIndex;
     const chosen = chosenIndex === rowIndex;
-    const available = hasUnlock(className);
+    const available = hasUnlock(className, player);
     const classSprite = entitySprites[className].sprite;
     const classTitle = createText(
       available || selected
@@ -5548,7 +5549,7 @@ export const displayStyle = displayPopupView((world, entity, state) => {
   const selectedStyle = hairColors[verticalIndex];
   const heroEntity = getPopupPlayer(world, entity, [SPAWNABLE]);
   const selectedClass =
-    getPickedClass(entity) ?? heroEntity?.[SPAWNABLE].classKey ?? "rogue";
+    getPickedClass(entity, heroEntity) ?? heroEntity?.[SPAWNABLE].classKey ?? "rogue";
   const lines = overlay(
     bodyPixels,
     recolorPixels(classPixels[selectedClass] || [], {

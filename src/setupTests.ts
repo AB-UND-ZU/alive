@@ -118,11 +118,13 @@ jest.mock("./game/sound/synthesis", () => ({
 jest.mock("./game/sound", () => {
   const actual = jest.requireActual("./game/sound");
   const env = jest.requireActual("./testing/env");
+  const { captureSound } = jest.requireActual("./game/sound/events");
   const { getSoundSource } = jest.requireActual("./game/sound/spatial");
   return {
     ...actual,
     loadSounds: jest.fn(() => Promise.resolve()),
-    play: (...[world, origin, preset]: Parameters<typeof import("./game/sound").play>) => {
+    play: (...[world, origin, preset, options]: Parameters<typeof import("./game/sound").play>) => {
+      if (captureSound(world, origin, preset, options)) return true;
       if (
         !origin || (world && getSoundSource(world, origin, preset))
       ) {

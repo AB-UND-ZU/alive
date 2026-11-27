@@ -10,7 +10,7 @@ export type SoundSource = {
 };
 export type SoundEvent = {
   preset: SoundPreset;
-  options: SfxOptions<SoundPreset>;
+  options: Omit<SfxOptions<SoundPreset>, "actor">;
   source?: SoundSource;
 };
 let sink: ((event: SoundEvent) => void) | undefined;
@@ -54,11 +54,21 @@ export const captureSounds = <T>(
 };
 
 export const captureSound = (
+  world: World | undefined,
+  origin: Entity | undefined,
   preset: SoundPreset,
-  options: SfxOptions<SoundPreset>,
-  origin = source
+  options: SfxOptions<SoundPreset> = {}
 ) => {
   if (!sink) return false;
-  sink({ preset, options: { ...options }, source: origin });
+  const { actor, ...audio } = options;
+  const owner = !origin && world && actor?.PLAYER
+    ? world.getEntityId(actor)
+    : source?.owner;
+  const emitter = world && origin ? soundSource(world, origin) : undefined;
+  sink({
+    preset,
+    options: audio,
+    source: emitter || owner !== undefined ? { ...emitter, owner } : undefined,
+  });
   return true;
 };

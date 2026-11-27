@@ -24,15 +24,16 @@ const nearDistances: Partial<Record<SoundPreset, number>> = {
 type Listener = Position & { visibility: number; centered: boolean };
 
 const getPlayer = (world: World) =>
-  world.getEntity([PLAYER, SOUL, POSITION]) ??
-  world.getEntity([PLAYER, POSITION]);
+  world.metadata.localPlayerId === undefined
+    ? world.getEntity([PLAYER, SOUL, POSITION]) ?? world.getEntity([PLAYER, POSITION])
+    : world.getEntityByIdAndComponents(world.metadata.localPlayerId, [PLAYER, POSITION]);
 
 function getListener(
   world: World,
   player: ReturnType<typeof getPlayer>
 ): Listener | undefined {
   const view =
-    getActiveViewable(world.getEntities([VIEWABLE, POSITION])) ?? player;
+    getActiveViewable(world.getEntities([VIEWABLE, POSITION]), world) ?? player;
   if (!view) return;
   const { fraction, priority = 0 } = view[VIEWABLE] ?? {};
   return {

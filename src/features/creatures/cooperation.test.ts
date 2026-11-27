@@ -6,7 +6,7 @@ import { STATS } from "../../engine/components/stats";
 import { advanceUntil, giveItems } from "../../testing/harness";
 import { createCreatureWorld, getCreature, toughen } from "./helpers";
 
-it.each(["tutorialBoss", "banditArcher"] as const)(
+it.each(["tutorialBoss", "banditRogue"] as const)(
   "%s attacks the nearer teammate and retargets when that teammate disconnects",
   (type) => {
     const { world, hero } = createCreatureWorld(
@@ -14,14 +14,11 @@ it.each(["tutorialBoss", "banditArcher"] as const)(
       { B: type }
     );
     world.metadata.warpPlayer = () => {};
-    if (type === "banditArcher")
-      giveItems(world, getCreature(world, type), [
-        { stackable: "arrow", amount: 20 },
-      ]);
     toughen(hero);
     const teammate = createHero(world, hero);
     toughen(teammate);
     registerEntity(world, teammate);
+    moveEntity(world, teammate, { x: 10, y: 4 });
     moveEntity(world, hero, { x: 30, y: 30 });
     advanceUntil(
       world,

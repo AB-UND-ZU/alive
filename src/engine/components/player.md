@@ -35,6 +35,8 @@ export type Interaction = {
 ```ts src/engine/components/player.ts
 export type Player = {
   accountId?: string;
+  unlockedClasses?: ClassKey[];
+  unlockedLevels?: LevelName[];
   username?: string;
   admin?: boolean;
   naming?: boolean;

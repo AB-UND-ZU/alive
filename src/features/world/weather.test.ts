@@ -1,5 +1,4 @@
 import { createHero } from "../../engine/systems/fate";
-import { registerEntity } from "../../engine/systems/map";
 import { PLAYER } from "../../engine/components/player";
 import { entities, World } from "../../engine";
 import { BURNABLE } from "../../engine/components/burnable";

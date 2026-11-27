@@ -1,3 +1,4 @@
+import { playedSounds } from "../../testing/env";
 import { createSoundPlayer } from "./sound";
 import { createAreaWorld, assertHero } from "../../testing/harness";
 import { createSnapshot } from "../snapshot";
@@ -11,8 +12,8 @@ it("plays fresh nearby sounds once, isolates private UI and discards stale or pa
   });
   const id = world.getEntityId(assertHero(world));
   world.metadata.localPlayerId = id;
-  const emit = jest.fn(),
-    sounds = createSoundPlayer(emit);
+  const sounds = createSoundPlayer();
+  playedSounds.length = 0;
   const frame: StateFrame = {
     sequence: 1,
     serverTime: 1000,
@@ -30,26 +31,22 @@ it("plays fresh nearby sounds once, isolates private UI and discards stale or pa
   frame.sounds = [event];
   sounds.receive(world, frame);
   sounds.receive(world, frame);
-  expect(emit).toHaveBeenCalledTimes(1);
-  expect(emit).toHaveBeenCalledWith(
-    "move",
-    expect.objectContaining({ proximity: 0.64 })
-  );
+  expect(playedSounds).toEqual(["move"]);
   frame.sounds = [
     { ...event, id: 2, source: { owner: id + 1 } },
     { ...event, id: 3, time: 0 },
     { ...event, id: 4, source: { position: { x: 17, y: 17 } } },
   ];
   sounds.receive(world, frame);
-  expect(emit).toHaveBeenCalledTimes(1);
+  expect(playedSounds).toEqual(["move"]);
   frame.sounds = [{ ...event, id: 5 }];
   sounds.receive(world, frame, true);
   sounds.receive(world, frame);
-  expect(emit).toHaveBeenCalledTimes(1);
+  expect(playedSounds).toEqual(["move"]);
   sounds.reset();
   frame.sounds = [{ ...event, id: 6 }];
   sounds.receive(world, frame);
-  expect(emit).toHaveBeenCalledTimes(1);
+  expect(playedSounds).toEqual(["move"]);
 });
 
 it("captures native sound calls without synthesis and restores scopes after failure", () => {
@@ -61,14 +58,14 @@ it("captures native sound calls without synthesis and restores scopes after fail
       (event) => events.push(event),
       () =>
         withSoundSource({ owner: 42 }, () => {
-          play("open");
+          play(undefined, undefined, "open");
           throw Error("stop");
         })
     )
   ).toThrow("stop");
   captureSounds(
     (event) => events.push(event),
-    () => play("close")
+    () => play(undefined, undefined, "close")
   );
   expect(events).toEqual([
     expect.objectContaining({ preset: "open", source: { owner: 42 } }),

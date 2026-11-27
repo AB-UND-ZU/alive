@@ -1,3 +1,4 @@
+import { getLocalPlayer } from "../../engine/players";
 import type { World } from "../../engine";
 import { slots } from "../../engine/components/equippable";
 import type { Item, Stackable } from "../../engine/components/item";
@@ -183,7 +184,7 @@ export function sceneMusic(world: World): MusicMix {
     return mix;
   }
 
-  const hero = world.getEntity(["PLAYER", "POSITION"]);
+  const hero = getLocalPlayer(world, ["POSITION"]);
   const structure = hero?.LAYER?.structure;
   if (structure) mix.indoors = true;
   let pianoOverride: (typeof buildingLayers)[number] | undefined;
@@ -220,7 +221,7 @@ export function sceneMusic(world: World): MusicMix {
     }
   }
   if (pianoOverride) mix[pianoOverride] = 1;
-  const view = getActiveViewable(world.getEntities(["VIEWABLE", "POSITION"]));
+  const view = getActiveViewable(world.getEntities(["VIEWABLE", "POSITION"]), world);
   if (!hero || !view) return mix;
   const cells = {
     water: 0,

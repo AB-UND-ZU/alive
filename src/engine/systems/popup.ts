@@ -1,4 +1,5 @@
 import { spriteRef } from "../../game/assets/spriteIds";
+import { withSoundSource, soundSource } from "../../game/sound/events";
 import { serverUrl } from "../network/url";
 import { SEQUENCABLE } from "../components/sequencable";
 import { SPRITE } from "../components/sprite";
@@ -190,12 +191,12 @@ export const setVerticalIndex = (
 export const getTabSelections = (world: World, popupEntity: TypedEntity<"POPUP">): number[] =>
   popupEntity[POPUP].selections[popupEntity[POPUP].horizontalIndex] || [];
 
-export const getPickedClass = (popupEntity: TypedEntity<"POPUP">) => {
+export const getPickedClass = (popupEntity: TypedEntity<"POPUP">, player?: TypedEntity) => {
   const popup = popupEntity[POPUP];
   const tab = popup.tabs.indexOf("class");
   if (tab === -1) return;
   const key = displayedClasses[popup.selections[tab][0] ?? 0];
-  return hasUnlock(key) ? key : "rogue";
+  return hasUnlock(key, player) ? key : "rogue";
 };
 
 export const pushTabSelection = (
@@ -1047,8 +1048,8 @@ export const openPopup = (
   }
   popupEntity[POPUP].owner = owner;
   if (popupEntity[POPUP].tabs.includes("class")) {
-    loadUnlocks();
-    checkUnlocks(world);
+    if (!world.metadata.warpPlayer) loadUnlocks();
+    checkUnlocks(world, undefined, heroEntity);
   }
   const popupId = world.getEntityId(popupEntity);
   const transaction = getDiscoveryTab(world, popupEntity);
@@ -1107,6 +1108,7 @@ export const openPopup = (
 
   // hum while window unrolls, short if shown instantly
   play(world, undefined, "open", {
+    actor: heroEntity,
     intensity: instant ? 120 : (frameHeight - 1) * popupDelay,
   });
 
@@ -2108,7 +2110,7 @@ export default function setupPopup(world: World) {
       } else if (tab === "class" || tab === "style") {
         if (!addEntity) {
           // ignore
-        } else if (tab === "style" || hasUnlock(displayedClasses[verticalIndex])) {
+        } else if (tab === "style" || hasUnlock(displayedClasses[verticalIndex], heroEntity)) {
           popTabSelection(world, addEntity);
           pushTabSelection(world, addEntity);
           // proceed to next tab
@@ -2330,7 +2332,7 @@ export default function setupPopup(world: World) {
       INVENTORY,
       TOOLTIP,
     ]))
-      updatePlayer(player);
+      withSoundSource(soundSource(world, player, true), () => updatePlayer(player));
   };
   return { onUpdate };
 }

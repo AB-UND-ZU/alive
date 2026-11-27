@@ -864,6 +864,7 @@ export default function setupMagic(world: World) {
         } else continue;
 
         play(world, undefined, "pickup", {
+          actor: entity,
           delay,
           ...pickupOptions[statName as "hp" | "maxHp" | "mp" | "maxMp"],
         });

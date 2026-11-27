@@ -1,5 +1,6 @@
 import type { EntityId, TypedEntity } from "../entities";
 import { World } from "../ecs";
+import type { ClassKey } from "../../game/balancing/classes";
 import { UnitKey } from "../../game/balancing/units";
 import { Countable } from "./stats";
 import { Castable } from "./castable";
@@ -17,6 +18,8 @@ export type Interaction = {
 
 export type Player = {
   accountId?: string;
+  unlockedClasses?: ClassKey[];
+  unlockedLevels?: LevelName[];
   username?: string;
   admin?: boolean;
   naming?: boolean;

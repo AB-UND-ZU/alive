@@ -362,7 +362,7 @@ const executeMod = (world: World, entity: TypedEntity, mod: string) => {
     entityStats.wisdom = 99;
     entityStats.resist = 99;
   } else if (mod === "lock" || mod === "unlock") {
-    setUnlocks(mod === "unlock");
+    setUnlocks(mod === "unlock", entity);
     rerenderEntity(world, entity);
   } else if (mod === "reset") {
     const entityStats = requireComponent(entity, STATS);

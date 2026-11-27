@@ -187,6 +187,8 @@ export const createHero = (world: World, halo: TypedEntity<"BELONGABLE" | "POSIT
     [ORIENTABLE]: {},
     [PLAYER]: {
       accountId: halo[PLAYER]?.accountId,
+      unlockedClasses: halo[PLAYER]?.unlockedClasses,
+      unlockedLevels: halo[PLAYER]?.unlockedLevels,
       username: halo[PLAYER]?.username,
       admin: halo[PLAYER]?.admin,
       rewardOffsets: { ...halo[PLAYER]?.rewardOffsets },
@@ -381,6 +383,8 @@ export default function setupFate(world: World) {
           },
           [PLAYER]: {
             accountId: entity[PLAYER].accountId,
+            unlockedClasses: entity[PLAYER].unlockedClasses,
+            unlockedLevels: entity[PLAYER].unlockedLevels,
             username: entity[PLAYER].username,
             admin: entity[PLAYER].admin,
             rewardOffsets: entity[PLAYER].rewardOffsets,

@@ -1,5 +1,4 @@
 import { customSprite, spriteRef } from "../../game/assets/spriteIds";
-import { FOCUSABLE } from "../components/focusable";
 import { presentationNames, presentations } from "../presentation";
 import { soundSource, withSoundSource } from "../../game/sound/events";
 import { PLAYER } from "../components/player";

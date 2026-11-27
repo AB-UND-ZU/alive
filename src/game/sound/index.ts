@@ -1,3 +1,4 @@
+import { captureSound } from "./events";
 import type { TypedEntity } from "../../engine/entities";
 import type { World } from "../../engine/ecs";
 import { getSoundSource } from "./spatial";
@@ -1582,18 +1583,20 @@ export const play = <P extends SoundPreset>(
   world: World | undefined,
   origin: TypedEntity | undefined,
   preset: P,
-  {
+  playback: SfxOptions<P> = {}
+) => {
+  if (captureSound(world, origin, preset, playback)) return true;
+  const {
     actor = origin,
     range,
+    delay: baseDelay = 0,
     offset = 0,
     volume = 1,
-    delay = 0,
     notes = preset === "ace" ? 2 : 1,
     spacing = preset === "ace" ? 45 : 0,
     pattern,
     ...options
-  }: SfxOptions<P> = {}
-) => {
+  } = playback;
   if (!isPlaying()) return false;
   const source =
     world && origin && getSoundSource(world, origin, preset, range);
@@ -1603,7 +1606,8 @@ export const play = <P extends SoundPreset>(
     return true;
   }
 
-  if (source && actor !== source.player) delay += 50 * Math.random() ** 2;
+  const delay =
+    baseDelay + (source && actor !== source.player ? 50 * Math.random() ** 2 : 0);
   const cents = preset === "level" || preset === "fountain" || preset === "totem"
     ? 0 : random(-3, 3) * 5;
   const playbackRate = 2 ** (cents / 1200);

@@ -3,6 +3,7 @@ import { selectViewable } from "../players";
 import { getIdentifier } from "../utils";
 import { INVENTORY } from "../components/inventory";
 import { SPAWNABLE } from "../components/spawnable";
+import { hasUnlock } from "../../game/unlocks";
 import { createHost } from "./host";
 import { LEVEL, LevelName } from "../components/level";
 import { PLAYER } from "../components/player";
@@ -47,6 +48,7 @@ it("transfers one character through a native portal while another remains in the
   host.join("first");
   host.join("second");
   const second = player(host, "second");
+  player(host, "first")[PLAYER].defeatedUnits.fireNomad = 1;
   host.identify("first", "Alice", true);
   warp(host, "first", "LEVEL_TUTORIAL");
   expect(host.worldFor("first")!.metadata.gameEntity[LEVEL].name).toBe(
@@ -60,6 +62,8 @@ it("transfers one character through a native portal while another remains in the
     username: "Alice",
     admin: true,
   });
+  expect(hasUnlock("knight", player(host, "first"))).toBe(true);
+  expect(hasUnlock("knight", second)).toBe(false);
   const third = host.join("third");
   expect(
     host.world.assertByIdAndComponents(third, [PLAYER])[PLAYER].accountId

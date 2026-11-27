@@ -357,7 +357,7 @@ export const equipItem = (
       });
       return;
     } else {
-      play(world, undefined, "equip", { notes: 4, spacing: 45, delay });
+      play(world, undefined, "equip", { actor: entity, notes: 4, spacing: 45, delay });
       queueMessage(world, entity, {
         line: [...createText("Equipped ", colors.silver), ...createItemName(itemEntity[ITEM])],
         orientation: "up",
@@ -512,7 +512,7 @@ export const addToInventory = (
       requireComponent(entity, INVENTORY).items.push(world.getEntityId(stack));
       if (itemEntity[IDENTIFIABLE]) setIdentifier(world, stack, itemEntity[IDENTIFIABLE].name);
     }
-    if (targetStackable === "gem" && entity[PLAYER]) checkUnlocks(world);
+    if (targetStackable === "gem" && entity[PLAYER]) checkUnlocks(world, undefined, entity);
   }
 
   // delete old stack

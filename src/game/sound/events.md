@@ -20,7 +20,7 @@ export type SoundSource = {
 ```ts src/game/sound/events.ts
 export type SoundEvent = {
   preset: SoundPreset;
-  options: SfxOptions<SoundPreset>;
+  options: Omit<SfxOptions<SoundPreset>, "actor">;
   source?: SoundSource;
 };
 ```

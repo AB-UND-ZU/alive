@@ -633,7 +633,7 @@ describe("pausing", () => {
     expect(hero.MOVABLE!.orientations).toEqual([]);
     expect(setPaused).not.toHaveBeenCalled();
     fireEvent(window, new Event("pagehide"));
-    expect(setPaused).toHaveBeenCalledWith(true);
+    expect(setPaused).toHaveBeenCalledWith(true, true);
   });
 
   it("moving focus between page controls doesn't pause or release movement", () => {
