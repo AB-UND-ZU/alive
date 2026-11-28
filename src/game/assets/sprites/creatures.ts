@@ -438,20 +438,20 @@ const chickBody = (id: string, color: string): Sprite => ({
   ],
 });
 export const chick = chickBody("chick", colors.yellow);
-export const chickFemale = chickBody("chick_female", colors.silver);
+export const chickFemale = chickBody("chick_female", colors.grey);
 
 export const hen: Sprite = {
   id: "hen",
   name: "Hen",
   terminal: { layers: [{ char: "\u011e", color: colors.white }] },
   layers: [
-    { char: "\u03a9", color: colors.olive },
+    { char: "\u03a9", color: colors.maroon },
     { char: "\u011e", color: colors.white },
     { char: "\u010b", color: colors.black },
     { char: "~", color: colors.red },
     { char: "|", color: colors.black },
     { char: "\u00bb", color: colors.white },
-    { char: "*", color: colors.olive },
+    { char: "*", color: colors.maroon },
     { char: "\u00ab", color: colors.white },
     { char: "\u011b", color: colors.white },
     { char: "\u00ba", color: colors.white },
@@ -466,13 +466,13 @@ export const rooster: Sprite = {
   terminal: { layers: [{ char: "\u011e", color: colors.maroon }] },
   layers: [
     { char: "\u00b2", color: colors.red },
-    { char: "\u03a9", color: colors.olive },
+    { char: "\u03a9", color: colors.yellow },
     { char: "\u011e", color: colors.maroon },
     { char: "\u010b", color: colors.black },
     { char: "~", color: colors.red },
     { char: "|", color: colors.black },
     { char: "\u00bb", color: colors.maroon },
-    { char: "*", color: colors.olive },
+    { char: "*", color: colors.yellow },
     { char: "\u00ba", color: colors.maroon },
     { char: "=", color: colors.maroon },
     { char: "\u011b", color: colors.maroon },

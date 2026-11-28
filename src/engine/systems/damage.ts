@@ -212,6 +212,7 @@ export const isFriendlyFire = (
 
   return (
     entityFaction === targetFaction ||
+    (target[NPC]?.type === "rooster" && !!entity[NPC]?.type.endsWith("Guard")) ||
     (isTribe(world, entity) && isTribe(world, target)) ||
     (isNeutral(world, entity) && isNeutral(world, target)) ||
     (entityFaction === "wild" && targetFaction === "unit")

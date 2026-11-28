@@ -166,6 +166,8 @@ import {
 } from "../../game/balancing/fishing";
 import {
   rage,
+  foodHeart,
+  growthAlert,
   confused,
   sleep1,
   sleep2,
@@ -265,12 +267,12 @@ function playRage(world: World, entity: TypedEntity<"POSITION">, charged = false
   });
 }
 
-const chickenHeart = (bird: TypedEntity, memory: Pattern["memory"], until: number) => {
+const chickenEmote = (bird: TypedEntity, memory: Pattern["memory"], until: number, sprite: typeof heart) => {
   memory.noise = until;
   const tooltip = requireComponent(bird, TOOLTIP);
-  tooltip.idle = heart;
+  tooltip.idle = sprite;
   tooltip.dialogs = [];
-  tooltip.override = undefined;
+  tooltip.override = "idle";
   tooltip.changed = true;
 };
 
@@ -361,6 +363,7 @@ export default function setupAi(world: World) {
               (unit) =>
                 (unit[NPC] || unit[PLAYER]) &&
                 isEnemy(world, unit) &&
+                !isFriendlyFire(world, entity, unit) &&
                 !isNeutral(world, unit) &&
                 !isDead(world, unit) &&
                 getDistance(origin, unit[POSITION], size, 1, false) <= 5
@@ -895,7 +898,15 @@ export default function setupAi(world: World) {
           let movement: Orientation | undefined;
 
           if (bird.type === "chick") {
-            if (Math.random() < 0.003 && consumeChickenFeed(world, entity)) {
+            if (stats.hp <= 0) continue;
+            if (!memory.growAt && Math.random() < 0.003 && chickenFeed(world, entity).length) {
+              memory.growAt = generation + 2;
+              chickenEmote(entity, memory, memory.growAt - 1, growthAlert);
+            }
+            if (memory.growAt) {
+              if (generation < memory.growAt) continue;
+              delete memory.growAt;
+              if (!consumeChickenFeed(world, entity)) continue;
               bird.type = entity[SPRITE]?.id === chickFemale.id ? "hen" : "rooster";
               const adult = unitDefinitions[bird.type];
               entity[SPRITE] = spriteRef(adult.sprite);
@@ -951,8 +962,8 @@ export default function setupAi(world: World) {
               delete memory.mate;
             }
             if (!memory.courtUntil && Math.random() < 0.005 && chickenFeed(world, entity).length) {
-              memory.courtUntil = generation + 90;
-              chickenHeart(entity, memory, memory.courtUntil);
+              memory.courtUntil = generation + 30;
+              chickenEmote(entity, memory, memory.courtUntil, heart);
             }
             if (memory.courtUntil) {
               const opposite = bird.type === "hen" ? "rooster" : "hen";
@@ -974,7 +985,7 @@ export default function setupAi(world: World) {
                   memory.mate = world.getEntityId(mate);
                   partner.mate = entityId;
                   partner.courtUntil = memory.courtUntil;
-                  chickenHeart(mate, partner, memory.courtUntil);
+                  chickenEmote(mate, partner, memory.courtUntil, heart);
                 }
                 if (getDistance(entity[POSITION], mate[POSITION], size, 1) === 1) {
                   const facing = relativeOrientations(world, entity[POSITION], mate[POSITION], 1)[0];
@@ -1042,7 +1053,7 @@ export default function setupAi(world: World) {
                 ) {
                   lootEntity = lootable as TypedEntity<"POSITION">;
                   pattern.memory.loot = world.getEntityId(lootable);
-                  if (!pursuit && !memory.courtUntil) chickenHeart(entity, pattern.memory, generation + 4);
+                  if (!pursuit && !memory.courtUntil) chickenEmote(entity, pattern.memory, generation + 4, foodHeart);
                   break;
                 }
               }
@@ -1846,6 +1857,7 @@ export default function setupAi(world: World) {
             // handle target leaving watched area
             if (
               !targetEntity ||
+              isFriendlyFire(world, entity, targetEntity) ||
               (isSquare &&
                 !within(
                   memory.topLeft,
@@ -1913,6 +1925,7 @@ export default function setupAi(world: World) {
             if (
               attackable &&
               !isNeutral(world, attackable) &&
+              !isFriendlyFire(world, entity, attackable) &&
               isEnemy(world, entity) !== isEnemy(world, attackable)
             ) {
               memory.target = world.getEntityId(attackable);

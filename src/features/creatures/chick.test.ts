@@ -13,7 +13,7 @@ import { getItemSprite } from "../../game/assets/utils";
 import { resolveSprite } from "../../game/assets/spriteIds";
 import { chickFemale, eggCrack, heart } from "../../game/assets/sprites";
 import { unitDefinitions } from "../../game/balancing/units";
-import { createDialog, getFacingLayers, rage } from "../../game/assets/ui";
+import { createDialog, foodHeart, getFacingLayers, growthAlert, rage } from "../../game/assets/ui";
 import { saveAndLoad } from "../../testing/saves";
 import { advanceUntil, countItems, findEntityAt, giveItems } from "../../testing/harness";
 import {
@@ -26,6 +26,8 @@ import {
   teleport,
   trace,
 } from "./helpers";
+
+const sound = jest.requireMock<typeof import("../../game/sound")>("../../game/sound");
 
 const dropGrain = (world: World, position: Position) => {
   const grain = { stackable: "grain", amount: 1, bound: false } as const;
@@ -93,7 +95,7 @@ describe("chick", () => {
     dropGrain(world, { x: 6, y: 5 });
 
     advanceTicks(world, 2);
-    expect(chick[TOOLTIP].idle?.id).toBe(heart.id);
+    expect(chick[TOOLTIP].idle?.id).toBe(foodHeart.id);
 
     advanceUntil(
       world,
@@ -112,7 +114,7 @@ describe("chick", () => {
 
     advanceTicks(world, 2);
 
-    expect(chick[TOOLTIP].idle?.id).not.toBe(heart.id);
+    expect(chick[TOOLTIP].idle).toBeUndefined();
     expect(countDrops(world, { stackable: "grain" })).toBe(1);
   });
 
@@ -180,10 +182,17 @@ describe("chick", () => {
     decide(world, 0.003);
     expect(chick.NPC.type).toBe("chick");
     const id = world.getEntityId(chick);
+    decide(world, 0.0029);
+    expect(chick.NPC.type).toBe("chick");
+    expect(chick.TOOLTIP.idle?.id).toBe(growthAlert.id);
+    expect(chick.TOOLTIP.override).toBe("idle");
     const loaded = saveAndLoad(world);
-    decide(loaded, 0.0029);
+    decide(loaded);
+    expect(getCreature(loaded, "chick").TOOLTIP.idle?.id).toBe(growthAlert.id);
+    decide(loaded);
     const grown = getCreature(loaded, adult);
     expect(loaded.getEntityId(grown)).toBe(id);
+    expect(grown.TOOLTIP.idle).toBeUndefined();
     expect(grown.STATS).toMatchObject({ hp: adult === "hen" ? 6 : 10, maxHp: adult === "hen" ? 6 : 10, armor: 1, resist: 2 });
     expect(grown.SPRITE?.id).toBe(unitDefinitions[adult].sprite.id);
     expect(countItems(loaded, grown, { stackable: "worm" })).toBe(0);
@@ -262,15 +271,21 @@ describe("chick", () => {
     advanceUntil(world, () => countItems(world, bird, { stackable: "grain" }) === 1, 4000);
   });
 
-  it.each([["chick", "Chirp"], ["hen", "Bok bok bok"], ["rooster", "\u010d"]] as const)(
-    "uses the %s's own call", (type, call) => {
+  it.each([["chick", "Chirp", 0.5], ["hen", "Bok bok bok", 1], ["rooster", "\u010d", 2]] as const)(
+    "uses the %s's own call and voice", (type, call, variant) => {
       const { world, hero } = createCreatureWorld("|♀    B |", { B: type });
       advanceTicks(world, 2);
       const bird = getCreature(world, type);
       teleport(world, bird, { x: 5, y: 5 });
       teleport(world, hero, { x: 1, y: 5 });
-      decide(world, 0.9, 0);
-      expect(bird.TOOLTIP.dialogs).toEqual([createDialog(call)]);
+      const play = jest.spyOn(sound, "play");
+      try {
+        decide(world, 0.9, 0);
+        expect(bird.TOOLTIP.dialogs).toEqual([createDialog(call)]);
+        expect(play).toHaveBeenCalledWith(world, bird, "talk", { variant });
+      } finally {
+        play.mockRestore();
+      }
     }
   );
 
@@ -338,7 +353,7 @@ describe("chick", () => {
     teleport(world, hen, { x: 21, y: 20 });
     decide(world);
     expect(hen.POSITION).not.toEqual({ x: 21, y: 20 });
-    for (let i = 0; i < 74; i++) decide(world);
+    for (let i = 0; i < 9; i++) decide(world);
     expect(hen.TOOLTIP.idle?.id).not.toBe(heart.id);
     expect(countDrops(world, { stackable: "egg" })).toBe(0);
     expect(countItems(world, hen, { stackable: "grain" })).toBe(2);

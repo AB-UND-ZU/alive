@@ -94,10 +94,28 @@ let history: Dialog[] | undefined;
 export const getUpdates = (): Dialog[] =>
   (history ||= [
     update("0x0A", "20261128", [
-      ...change(["Add ", label(sprites.pet, "Pet"), " with"], [accent("4,396"), " variants"]),
+      ...change(
+        ["Add ", label(sprites.pet, "Pet"), " with"],
+        [accent("4,396"), " looks,"],
+        [accent("10"), " behaviours,"],
+        [accent("7"), " abilities and"],
+        [accent("12"), " favourites:"],
+        [
+          sprites.salmon, sprites.pike, sprites.tuna, sprites.cod,
+          sprites.soup, sprites.toast, sprites.curry, sprites.juice,
+          sprites.tea, sprites.granola,
+          itemSprite({ consume: "potion", material: "gold", stat: "hp" }),
+          itemSprite({ consume: "potion", material: "gold", stat: "mp" }),
+        ]
+      ),
       ...change(
         ["More ", sprites.chick, sprites.chickFemale, sprites.hen, label(sprites.rooster, "Chicken")],
-        ["and ", label(sprites.heart, "Mating")]
+        ["with ", sprites.worm, label(sprites.grain, "Feeding")],
+        ["and ", sprites.heart, label(sprites.egg, "Mating")]
+      ),
+      ...change(
+        [createButton("DROP", 6, false, false, false, "red"), " items out"],
+        ["of ", createButton("BAG", 5, false, false, false, "yellow")]
       ),
     ]),
     update("0x09", "20261127", [

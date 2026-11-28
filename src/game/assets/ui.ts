@@ -997,6 +997,8 @@ export const craft = namedSprite("craft", createText("¢", colors.lime)[0]);
 export const forge = namedSprite("forge", createText("ƒ", colors.lime)[0]);
 export const brew = namedSprite("brew", createText("Σ", colors.lime)[0]);
 export const class_ = namedSprite("class", createText("\u010b")[0]);
+export const foodHeart = recolorSprite(heart, colors.lime, "food_heart");
+export const growthAlert = namedSprite("growth_alert", createAggro("!")[0]);
 export const rage = namedSprite("rage", createAggro("\u0112")[0]);
 export const rage2: Sprite = namedSprite("rage2", {
   ...mergeSprites(

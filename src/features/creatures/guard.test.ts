@@ -384,6 +384,28 @@ describe("village defenders", () => {
     }
   );
 
+  it("ignores an enraged rooster on watch, after damage and when walking into it", () => {
+    const { world, hero } = createCreatureWorld("| G R  ♀ |", { G: "earthGuard", R: "rooster" });
+    const guard = getCreature(world, "earthGuard");
+    const rooster = getCreature(world, "rooster");
+    rooster.STATS.hp -= 1;
+    advanceUntil(world, () => rooster.BELONGABLE.faction === "hostile");
+    rooster.BEHAVIOUR.patterns = [];
+    teleport(world, hero, { x: 20, y: 20 });
+    const origin = { ...guard.POSITION };
+    teleport(world, rooster, { x: origin.x + 1, y: origin.y });
+    guard.BEHAVIOUR.patterns.push({
+      name: "watch",
+      memory: { origin, center: origin, radius: 5, ratio: 1 },
+    });
+    guard.STATS.hp -= 1;
+    advanceTicks(world, 3);
+    expect(guard.BEHAVIOUR.patterns.some((p) => p.name === "kill")).toBe(false);
+    guard.BEHAVIOUR.patterns.unshift({ name: "move", memory: { targetPosition: rooster.POSITION } });
+    advanceTicks(world, 3);
+    expect(rooster.STATS.hp).toBe(rooster.STATS.maxHp - 1);
+  });
+
   it("selects the first nearby hostile after damage, even when a different unit shoots", () => {
     const { world } = createCreatureWorld("|♀ E    G  B |", {
       E: "eye",

@@ -257,7 +257,7 @@ export default function setupText(world: World) {
         // play sound
         if (!isIdle && !!dialog) {
           play(world, tooltipEntity, "talk", {
-            variant: tooltipEntity[TOOLTIP].enemy
+            variant: tooltipEntity[TOOLTIP].enemy || tooltipEntity[NPC]?.type === "rooster"
               ? 2
               : tooltipEntity[NPC]?.type === "chick"
               ? 0.5
