@@ -18,7 +18,7 @@ test("the seeded town references reveal interiors and complete NPC portraits wit
       town.legend.some((entry) =>
         ["Bench", "Anvil", "Kettle"].includes(entry.name)
       )
-    ).toBe(true);
+    ).toBe(town !== sample.glacier);
     for (const entry of town.legend.filter((entry) => entry.unit))
       expect(sample.sprites[entry.sprite].layers).toEqual(
         getUnitSprite(entry.unit as UnitKey).layers
@@ -36,6 +36,9 @@ test("the seeded town references reveal interiors and complete NPC portraits wit
   expect(sample.glacier.legend.map((entry) => entry.unit)).toContain(
     "waterChief"
   );
+  for (const resident of ["waterTrader", "waterDruid", "waterSmith"]) {
+    expect(sample.glacier.legend.find(entry => entry.unit === resident)?.tabs).toEqual(["quest"]);
+  }
   if (process.env.WIKI_WORLD_SNAPSHOT === "true")
     require("node:fs").writeFileSync(
       "src/wiki/island.json",

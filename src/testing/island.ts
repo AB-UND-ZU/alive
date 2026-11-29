@@ -9,6 +9,7 @@ import { seedRandom } from "./env";
 import { pixelCircle } from "../game/math/tracing";
 import { aspectRatio } from "../renderers/interface/dimensions";
 import { wormRadius } from "../game/levels/island/areas";
+import { waterWorkshops } from "../game/levels/island/quests";
 import { islandNpcDistribution } from "../game/levels/island/units";
 import { chickFemale, grass } from "../game/assets/sprites";
 import { unitDefinitions } from "../game/balancing/units";
@@ -24,7 +25,7 @@ import { orientationPoints } from "../engine/components/orientable";
 import { rotateOrientation } from "../game/math/path";
 import { assertIdentifierAndComponents, getIdentifiers } from "../engine/utils";
 import { findPath } from "../game/math/path";
-import { combine, getDistance, normalize } from "../game/math/std";
+import { combine, getDistance, normalize, within } from "../game/math/std";
 import { executeCommand } from "../game/assets/commands";
 import { MAX_DROP_RADIUS } from "../engine/systems/drop";
 import { isWalkable } from "../engine/systems/movement";
@@ -263,19 +264,14 @@ export const describeIslandSeeds = (seeds: number[]) =>
       }
     });
 
-    it("houses four water villagers and their workstations in separate igloos", () => {
+    it("places the four water villagers in separate igloos with the workshop quests and bench plot", () => {
       const level = world.metadata.gameEntity[LEVEL];
       const frames = world
         .getEntities([LOCKABLE, "FRAGMENT"])
         .filter((door) => door[LOCKABLE].type === "frame");
       expect(frames).toHaveLength(4);
       const structures = new Set<number>();
-      for (const [name, station] of [
-        ["waterTrader", "bench"],
-        ["waterSmith", "anvil"],
-        ["waterDruid", "kettle"],
-        ["waterChief", undefined],
-      ] as const) {
+      for (const name of ["waterTrader", "waterSmith", "waterDruid", "waterChief"] as const) {
         const npc = assertIdentifierAndComponents(world, name, [
           POSITION,
           "BELONGABLE",
@@ -289,22 +285,21 @@ export const describeIslandSeeds = (seeds: number[]) =>
         expect(frames.some((door) => door.FRAGMENT.structure === id)).toBe(
           true
         );
-        if (station) {
-          const row = world
-            .getEntities(["FRAGMENT", POSITION])
-            .filter(
-              (entity) =>
-                entity.FRAGMENT.structure === id &&
-                entity[POSITION].y === npc[POSITION].y
-            );
-          expect(
-            row.some(({ POSITION: { x, y } }) =>
-              level.objects[x][y]?.includes(station)
-            )
-          ).toBe(true);
-        }
-        if (name === "waterTrader")
-          expect(npc.POPUP?.tabs).toEqual(["buy", "sell"]);
+        if (name === "waterChief") continue;
+        const { cell, component } = waterWorkshops[name];
+        const popup = npc.POPUP!;
+        expect(popup.tabs).toEqual(["quest"]);
+        expect(popup.builds?.component).toBe(component);
+        const station = popup.focuses[0].position!;
+        const { topLeft, bottomRight } = popup.builds!;
+        expect(within(topLeft, bottomRight, station, level.size)).toBe(true);
+        const contents = getCellEntities(world, station);
+        expect(contents.some(entity => entity.FRAGMENT?.structure === id)).toBe(true);
+        expect(level.objects[station.x][station.y] ?? []).not.toContain(cell);
+        expect(contents.some(entity => entity[component])).toBe(false);
+        expect(contents.find(entity => entity.BUILDABLE)?.BUILDABLE?.cell).toBe(
+          name === "waterTrader" ? "bench" : undefined
+        );
       }
       expect(structures.size).toBe(4);
     });
