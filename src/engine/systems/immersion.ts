@@ -9,7 +9,7 @@ import { getCellEntities } from "./map";
 import { getEntityGeneration, rerenderEntity } from "./renderer";
 import { REFERENCE } from "../components/reference";
 import { SPRITE } from "../components/sprite";
-import { getOverlappingCell } from "../../game/math/matrix";
+import { getOverlappingCell, iterateMatrixFromCenter } from "../../game/math/matrix";
 import { LEVEL } from "../components/level";
 
 export const getImmersible = (world: World, position: Position) =>
@@ -44,6 +44,10 @@ export const isSubmerged = (world: World, position: Position) =>
   [-1, 0, 1].every((x) => [-1, 0, 1].every((y) =>
     hasWater(world, { x: position.x + x, y: position.y + y })
   ));
+
+export const nearestShallows = (world: World, position: Position) =>
+  iterateMatrixFromCenter(world.metadata.gameEntity[LEVEL].cells, position,
+    (x, y) => !isSubmerged(world, { x, y }));
 
 export default function setupImmersion(world: World) {
   let referencesGeneration = -1;

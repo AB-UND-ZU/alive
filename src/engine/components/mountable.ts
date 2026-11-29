@@ -1,9 +1,11 @@
+import type { Position } from "./position";
 import type { TypedEntity } from "../entities";
 import { World } from "../ecs";
 import type { SpringConfig } from "@react-spring/three";
 
 export type Mountable = {
   passenger?: number;
+  boardedAt?: Position;
   medium: "water" | "rails";
   spring?: SpringConfig;
 };

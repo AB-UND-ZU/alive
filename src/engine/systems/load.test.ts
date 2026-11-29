@@ -7,10 +7,12 @@ import {
   createAreaWorld,
   createTestWorld,
   findInArea,
+  giveItems,
   step,
   trigger,
   walk,
 } from "../../testing/harness";
+import { frameWidth, getItemSprite } from "../../game/assets/utils";
 import { resolveSprite } from "../../game/assets/spriteIds";
 import { RESTORABLE } from "../components/restorable";
 import { closePopup } from "./popup";
@@ -124,22 +126,28 @@ describe("continue portal", () => {
     expect(getVerticalIndex(world, popup)).toBe(1);
   });
 
-  it("shows the saved hero's tamed pet with its own markings", () => {
+  it("shows the tamed pet with its own markings in the rightmost item slot", () => {
     const savedWorld = createAreaWorld("| ♀P |", { legend: { P: "pet" } });
     const pet = savedWorld.getEntities(["TAMEABLE", "SPRITE"])[0];
     const save = () => getSummary(createSave(savedWorld));
     expect(save().pet).toBeUndefined();
 
-    pet.TAMEABLE.owner = savedWorld.getEntityId(assertHero(savedWorld));
+    const hero = assertHero(savedWorld);
+    pet.TAMEABLE.owner = savedWorld.getEntityId(hero);
+    giveItems(savedWorld, hero, [{ offhand: "shield", material: "gold", amount: 1 }]);
     const summary = save();
     expect(summary.pet).toEqual(pet.SPRITE);
     setSaveSummaries([summary]);
     const { world } = openSaves();
-    const markings = resolveSprite(pet.SPRITE).layers;
-    const visible = world.getEntities(["PARTICLE", "SPRITE"]).map(particle =>
-      resolveSprite(particle.SPRITE).layers.slice(-markings.length)
-    );
-    expect(visible).toContainEqual(markings);
+    const lastSlot = (frameWidth - 3) / 2;
+    const particles = world.getEntities(["PARTICLE", "SPRITE"]);
+    const slotLayers = (column: number, length: number) => particles
+      .filter(particle => particle.PARTICLE.offsetX === column)
+      .map(particle => resolveSprite(particle.SPRITE).layers.slice(-length));
+    const petLayers = resolveSprite(pet.SPRITE).layers;
+    const shield = getItemSprite({ offhand: "shield", material: "gold" }, "display");
+    expect(slotLayers(lastSlot, petLayers.length)).toContainEqual(petLayers);
+    expect(slotLayers(lastSlot - 1, shield.layers.length)).toContainEqual(shield.layers);
   });
 
   it("stores load state in Restorable and preserves the confirmed ID in snapshots", () => {

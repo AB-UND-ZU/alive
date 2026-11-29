@@ -1,11 +1,28 @@
 import type { Tameable } from "../../engine/components/tameable";
 
 export const petLevels = [
-  { hp: 20, maxXp: 3 },
-  { hp: 30, maxXp: 10 },
-  { hp: 40, maxXp: 25 },
-  { hp: 50, maxXp: Infinity },
+  { hp: 25, power: 0, armor: 1, resist: 2, haste: 1, maxXp: 3 },
+  { hp: 30, power: 0, armor: 1, resist: 2, haste: 2, maxXp: 10 },
+  { hp: 37, power: 1, armor: 1, resist: 2, haste: 2, maxXp: 25 },
+  { hp: 45, power: 2, armor: 1, resist: 2, haste: 2, maxXp: 50 },
+  { hp: 55, power: 2, armor: 2, resist: 2, haste: 2, maxXp: 99 },
+  { hp: 70, power: 2, armor: 2, resist: 2, haste: 3, maxXp: Infinity },
 ];
+
+export function getPetLevelStats(state: Tameable, level: number) {
+  const base = petLevels[level];
+  const hpBonus =
+    (state.stat === "hp" ? 15 : 0) +
+    (state.attributes.survival === false ? 10 : 0);
+  return {
+    maxHp: Math.round(base.hp * (100 + hpBonus) / 100),
+    maxXp: base.maxXp,
+    power: base.power + Number(state.stat === "melee") + Number(state.attributes.moody === true),
+    armor: base.armor + Number(state.stat === "armor") + Number(state.attributes.movement === false),
+    resist: base.resist,
+    haste: base.haste + Number(state.stat === "haste") + Number(state.attributes.distance === false),
+  };
+}
 
 export const startingFavourites: Tameable["favourites"] = [
   { item: { stackable: "salmon" }, xp: 1 },

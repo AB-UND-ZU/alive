@@ -84,6 +84,18 @@ import { EQUIPPABLE } from "../components/equippable";
 import { NPC } from "../components/npc";
 import { createText, getStatColor, getStatSprite } from "../../game/assets/ui";
 
+export function showStatGain(world: World, entity: TypedEntity, stat: "hp" | "mp" | "xp", amount: number) {
+  if (amount <= 0) return;
+  if (stat === "hp") {
+    createAmountMarker(world, entity, amount, "up", "heal");
+  } else {
+    queueMessage(world, entity, {
+      line: createText(`+${amount}`, getStatColor(stat)),
+      orientation: "up", fast: false, delay: 0,
+    });
+  }
+}
+
 export const isAffectable = (world: World, entity: TypedEntity): entity is TypedEntity<"AFFECTABLE"> =>
   hasComponent(entity, AFFECTABLE);
 
@@ -736,16 +748,8 @@ export default function setupMagic(world: World) {
 
         const delay = previousStats * 500;
 
-        if (statName === "hp") {
-          createAmountMarker(world, entity, pendingStat, "up", "heal");
-        } else if (statName === "mp") {
-          const statColor = getStatColor(statName);
-          queueMessage(world, entity, {
-            line: createText(`+${pendingStat}`, statColor),
-            orientation: "up",
-            fast: false,
-            delay: 0,
-          });
+        if (statName === "hp" || statName === "mp") {
+          showStatGain(world, entity, statName, pendingStat);
         } else if (["maxHp", "maxMp"].includes(statName)) {
           const statSprite = getStatSprite(statName);
           const statColor = getStatColor(statName);

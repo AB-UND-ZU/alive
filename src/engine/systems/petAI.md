@@ -1,6 +1,6 @@
 # Pet AI
 
-Chooses a pet’s next move on its movement clock. Sleep recovery uses the world clock. Pets avoid fire, dodge hostile spells and seek fountains when hurt. A halo follows one cell farther away.
+Chooses a pet’s next move on its movement clock. Sleep recovery uses the world clock. Pets avoid fire, dodge hostile spells and seek fountains when hurt. Before stepping onto ice, pets check where the slide will end. A halo follows one cell farther away.
 <!-- source-types -->
 
 ## Pet
@@ -16,11 +16,14 @@ type Pet = TypedEntity<
 ```ts src/engine/systems/petAI.ts
 type Memory = {
   target?: number;
+  opponent?: number;
   attacker?: number;
   hp?: number;
   fleeUntil?: number;
   heal?: number;
   landing?: boolean;
+  boarding?: number;
+  waitingAshore?: boolean;
   door?: Position;
   structure?: number;
   position?: Position;
@@ -31,6 +34,8 @@ type Memory = {
   circle?: number;
   refuseUntil?: number;
   playSince?: number;
+  asks?: number;
+  stubbornUntil?: number;
   nextSpeech?: number;
   requested?: number;
   walkSpots?: Position[];

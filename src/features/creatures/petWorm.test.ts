@@ -57,7 +57,7 @@ it("catches a crawling worm and then gathers another item", () => {
     world,
     () => countItems(world, pet, { stackable: "worm" }) === 1
   );
-  const coin = drop(world, 4, 2, "coin");
+  const coin = drop(world, 2, 2, "coin");
   advanceUntil(world, () => coin[ITEM].carrier === world.getEntityId(pet));
 });
 
@@ -80,7 +80,7 @@ it("gathers other items when a visible worm is unreachable", () => {
 
 it("brings its cargo back when the worm it was chasing leaves the owner's sight", () => {
   const { world, hero, pet } = setup(
-    "|██████████████████████|\n|█                    █|\n|█   ±±±±±±±±±±±      █|\n|█       P♀           █|\n|█                    █|\n|█                    █|\n|██████████████████████|",
+    "|██████████████████████|\n|█                    █|\n|█   ±±±±±±±±±±±      █|\n|█                    █|\n|█       P♀           █|\n|█                    █|\n|█                    █|\n|██████████████████████|",
     "LEVEL_ISLAND"
   );
   const worm = drop(world, 9, 1, "worm");

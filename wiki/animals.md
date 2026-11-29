@@ -16,18 +16,20 @@ animals
 
 ## Pet
 
-A wild pet walks the streets of Earth Town. Stand nearby to see which fish it wants, [[item:salmon]] or [[item:pike]], and how many it still needs. Drop the requested fish from your Bag. The pet picks it up and collects its own XP dots. After three fish, its health bar turns green and it follows you. At each new level, green rings appear, followed by the stat gains and the new skill’s icon.
+A wild pet walks the streets of Earth Town. Stand nearby to see which fish it wants, [[item:salmon]] or [[item:pike]], and how many it still needs. Drop the requested fish from your Bag. The pet picks it up and collects its own XP dots. After three fish, its health bar turns green and it follows you. Green rings mark a level-up. When the pet learns a skill, its icon appears after the stat gains.
 
-| Level | Base HP | Feeding XP to next level |
-| --- | --- | --- |
-| 0 | 20 | 3 |
-| 1 | 30 | 10 |
-| 2 | 40 | 25 |
-| 3 | 50 | |
+| Level | HP | Power | Armor | Resist | Haste | XP to next level |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 | 25 | 0 | 1 | 2 | 1 | 3 |
+| 1 | 30 | 0 | 1 | 2 | 2 | 10 |
+| 2 | 37 | 1 | 1 | 2 | 2 | 25 |
+| 3 | 45 | 2 | 1 | 2 | 2 | 50 |
+| 4 | 55 | 2 | 2 | 2 | 2 | 99 |
+| 5 | 70 | 2 | 2 | 2 | 3 | |
 
-Pets start with 1 Haste and 2 Resist before personality bonuses. A scratch deals 1 base damage. Levels 2 and 3 each add 1 Power. Level 2 also adds 1 Haste. A pet with Aura grants its owner two Totem bonuses within two cells, chosen from Power, Wisdom, Armor and Resist.
+These are base stats before personality bonuses. A scratch deals 1 base damage. A tamed pet fights within five cells of you and ignores targets that spells cannot affect. A pet with Aura grants its owner two Totem bonuses within two cells, chosen from Power, Wisdom, Armor and Resist.
 
-A wild pet starts without skills. It learns one skill at taming and another at each level after that. Level 1 adds either Tuna or Cod. Level 2 adds a prepared food or gold flask from the table. Level 3 adds another favourite it has yet to learn. Every favourite gives double its usual stats, whether the pet asks for it or not.
+Levels 1–3 each add one skill and one favourite. Level 1 adds either Tuna or Cod. Level 2 adds a prepared food or gold flask from the table. Level 3 adds another favourite it has yet to learn. Every favourite gives double its usual stats.
 
 | Favourite | XP |
 | --- | --- |
@@ -36,10 +38,10 @@ A wild pet starts without skills. It learns one skill at taming and another at e
 | [[item:curry]]<br>[[item:juice]] | 3 |
 | [[item:tea]]<br>[[item:granola]] | 4 |
 
-Collect carries up to four item types per trip. It stacks matching items as in your Bag and leaves each stack on a free cell near you, starting in front. Any tamed pet can collect spare hearts and mana during a fight. It eats a heart when hurt and carries the rest. When you need them, it offers one at a time. Heal earns a healing hit after each kill. Mana earns 1 MP every second kill. Both can be saved until you need them.
+Harvest checks nearby trees, mountains and dig sites every 36–75 world ticks. Collect fetches items more than two cells from you, carrying up to four types per trip. It stacks matching items and leaves each stack next to you on the side it approaches from. Any tamed pet can collect spare hearts and mana during a fight. It eats a heart when hurt and carries the rest. When you need them, it offers one at a time. Heal earns a healing hit after each kill. Mana earns 1 MP every second kill. Both can be saved until you need them.
 
-Drop a [[item:stick]] to play fetch with a pet. When your companion asks for a stick, it circles you twice, returns it and earns 1 XP. If kept waiting, it may briefly refuse to follow.
+Drop a [[item:stick]] to play fetch with a pet. When your companion asks for a stick, it circles you twice, returns it and earns 1 XP. Stick and water requests repeat up to three times. After three unanswered requests, the pet stands still for five seconds, then follows again. It sometimes shows your portrait in its speech bubble.
 
 Even a wild pet may occasionally scratch a chick beside it. A wild pet flees when hit and recovers health after a delay. A lethal hit kills it and drops one Air element.
 
-Your companion rests at a fountain when hurt, avoids fires, and chases fairies even without Attack. It wakes if you travel too far away. It waits outside buildings in dry weather, follows you indoors during rain, and rides with you by boat. A thirsty pet keeps asking for water until you drop a filled [[item:bucket iron water]]. It leaves the empty bucket in front of you. A pet with a yellow halo shows its favourites when you stand beside it. Drop any one to revive it at full health.
+Your companion rests at a fountain when hurt, avoids hostile spells and fires, and chases fairies even without Attack. Food and fountains show the amount restored. It wakes if you travel too far away. It waits outside buildings in dry weather and follows you indoors during rain. Wait for it to step onto your boat before sailing. If the boat leaves it five cells behind, it says `:(` and sleeps on the nearest shore. It can cross shallow water to board. Drop a filled [[item:bucket iron water]] to give your pet a drink. It earns 1 XP and returns the empty bucket. A pet with a yellow halo shows its favourites when you stand beside it. Drop any one to revive it at full health.

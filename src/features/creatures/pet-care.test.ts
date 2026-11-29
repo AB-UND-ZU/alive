@@ -15,6 +15,7 @@ import { petSkills, TAMEABLE } from "../../engine/components/tameable";
 import { TOOLTIP } from "../../engine/components/tooltip";
 import { act } from "../items/helpers";
 import { getSequence } from "../../engine/systems/sequence";
+import { getHasteInterval } from "../../engine/systems/movement";
 import { feedPet, gainPetXp } from "../../engine/systems/petCare";
 import { resolveSprite } from "../../game/assets/spriteIds";
 import {
@@ -88,53 +89,49 @@ describe("pet care", () => {
     expect(new Set(pet[TAMEABLE].skills).size).toBe(1);
   });
 
-  it("gains HP and a different favourite and skill at each new level", () => {
+  it("grows through five levels and learns a skill and favourite at the first three", () => {
     const { world, hero, pet } = setup();
     const state = pet[TAMEABLE];
-    const bonus =
+    const hpBonus =
       (state.stat === "hp" ? 15 : 0) +
       (state.attributes.survival === false ? 10 : 0);
-    const initialPower = pet[STATS].power;
-    const initialHaste = pet[STATS].haste;
-    const clock = world.assertByIdAndComponents(pet[MOVABLE].reference, [
-      REFERENCE,
-    ])[REFERENCE];
-    const startingInterval = clock.tick;
-    let intervalAtTwo = 0;
-    const checkLevel = (level: number, base: number) => {
+    const powerBonus = Number(state.stat === "melee") + Number(state.attributes.moody === true);
+    const armorBonus = Number(state.stat === "armor") + Number(state.attributes.movement === false);
+    const hasteBonus = Number(state.stat === "haste") + Number(state.attributes.distance === false);
+    const clock = world.assertByIdAndComponents(pet[MOVABLE].reference, [REFERENCE])[REFERENCE];
+    const owner = world.getEntityId(hero);
+    const levels = [
+      [25, 0, 1, 1, 3],
+      [30, 0, 1, 2, 10],
+      [37, 1, 1, 2, 25],
+      [45, 2, 1, 2, 50],
+      [55, 2, 2, 2, 99],
+      [70, 2, 2, 3, Infinity],
+    ];
+    for (const [level, [hp, power, armor, haste, maxXp]] of levels.entries()) {
+      const maxHp = Math.round(hp * (100 + hpBonus) / 100);
+      expect(pet[STATS]).toMatchObject({
+        level, hp: maxHp, maxHp, xp: 0, maxXp,
+        power: power + powerBonus, armor: armor + armorBonus, resist: 2, haste: haste + hasteBonus,
+      });
+      expect(clock.tick).toBe(getHasteInterval(world, haste + hasteBonus) *
+        (state.attributes.moody === false ? 1.1 : 1));
+      const rewards = Math.min(level, 3);
+      expect(state.skills).toHaveLength(rewards);
+      expect(new Set(state.skills).size).toBe(rewards);
+      expect(state.favourites).toHaveLength(1 + rewards);
+      expect(new Set(state.favourites.map(({ item }) => JSON.stringify(item))).size).toBe(1 + rewards);
+
+      if (level === levels.length - 1) break;
+      gainPetXp(world, pet, owner, maxXp - 1);
       expect(pet[STATS].level).toBe(level);
-      expect(pet[STATS].power).toBe(initialPower + Math.max(0, level - 1));
-      expect(pet[STATS].haste).toBe(initialHaste + Number(level >= 2));
-      expect(pet[STATS].maxHp).toBe(base + Math.round((base * bonus) / 100));
-      expect(new Set(state.skills).size).toBe(level);
-      expect(
-        new Set(state.favourites.map(({ item }) => JSON.stringify(item))).size
-      ).toBe(level + 1);
-    };
-    checkLevel(0, 20);
-    for (const [level, count] of [
-      [1, 3],
-      [2, 10],
-      [3, 25],
-    ]) {
-      const [fish] = giveItems(
-        world,
-        world.assertComponents(pet, [INVENTORY, POSITION]),
-        [{ ...state.favourites[0].item, amount: count }]
-      );
-      for (let i = 0; i < count; i++)
-        expect(
-          feedPet(world, pet, hero, world.assertComponents(fish, [ITEM]))
-        ).toBe(true);
-      advanceUntil(world, () => pet[STATS].level === level, 12000);
-      checkLevel(level, 20 + level * 10);
-      if (level === 2) intervalAtTwo = clock.tick;
+      gainPetXp(world, pet, owner, 1);
     }
     const learned = state.favourites[2].item;
     expect(["soup", "toast", "curry", "juice", "tea", "granola", "gold hp potion", "gold mp potion"])
       .toContain(learned.stackable ?? [learned.material, learned.stat, learned.consume].join(" "));
-    expect(intervalAtTwo).toBeLessThan(startingInterval);
-    expect(clock.tick).toBe(intervalAtTwo);
+    gainPetXp(world, pet, owner, 100);
+    expect(pet[STATS]).toMatchObject({ level: 5, xp: 0 });
   });
 
   it.each(["cod", "tuna"] as const)("gets two feeding XP from its newly learned %s", (fish) => {
@@ -209,6 +206,20 @@ describe("pet care", () => {
     expect(pet[STATS].level).toBe(1);
   });
 
+  it.each([[1, "Haste"], [2, "Power"], [3, "Power"], [4, "Armor"], [5, "Haste"]] as const)(
+    "announces the level %i gain in %s", (level, label) => {
+      const { world, hero, pet } = setup();
+      const owner = world.getEntityId(hero);
+      for (let index = 0; index < level; index++) gainPetXp(world, pet, owner, pet[STATS].maxXp);
+      const seen = new Set<string>();
+      advanceUntil(world, () => {
+        for (const message of getMessages(world, pet)) seen.add(message);
+        return !getSequence(world, pet, "progress");
+      }, 15000);
+      expect([...seen].filter(message => /^\+1 (Power|Haste|Armor)$/.test(message))).toEqual([`+1 ${label}`]);
+    }
+  );
+
   it("doubles the favourite's effect and spends one potion charge per feeding", () => {
     const { world, hero, pet } = setup();
     const flask = { consume: "potion", material: "gold", stat: "hp" } as const;
@@ -239,6 +250,7 @@ describe("pet care", () => {
     pet[STATS].hp = 1;
     expect(feedPet(world, pet, pet, food)).toBe(true);
     expect(pet[STATS].hp).toBe(11);
+    expect(getMessages(world, pet)).toContain("+10");
     expect(pet[TOOLTIP].override).toBe("idle");
     const heart = pet[TOOLTIP].idle!;
     expect(heart.name).toBe("HP");
@@ -253,7 +265,7 @@ describe("pet care", () => {
     advanceUntil(world, () => pet[STATS].xp === 1, 8000);
   });
 
-  it("drinks a dropped water bucket and carries the empty bucket back to the ground in front of its owner", () => {
+  it("drinks a dropped water bucket and carries the empty bucket back to the ground next to its owner", () => {
     const { world, hero, pet } = setup();
     const empty = {
       consume: "bucket",
@@ -281,6 +293,7 @@ describe("pet care", () => {
     advanceUntil(world, () => !pet[TAMEABLE].thirsty, 10000);
 
     expect(pet[STATS].hp).toBe(5);
+    expect(getMessages(world, pet)).toContain("+4");
     const bag = world.assertComponents(pet, [INVENTORY]);
     expect(countItems(world, bag, empty)).toBe(1);
     expect(countItems(world, hero, { consume: "bucket" })).toBe(0);
@@ -299,13 +312,11 @@ describe("pet care", () => {
       () => drop()?.[LOOTABLE].droppedBy === world.getEntityId(pet),
       12000
     );
-    expect(drop()![POSITION]).toEqual({
-      x: hero[POSITION].x,
-      y: hero[POSITION].y + 1,
-    });
+    expect(distanceBetween(world, drop()![POSITION], hero[POSITION])).toBe(1);
     expect(distanceBetween(world, drop()![POSITION], pet[POSITION])).toBe(1);
     advanceUntil(world, () => countItems(world, drop()!, empty) === 1, 2000);
     expect(countItems(world, bag, empty)).toBe(0);
+    advanceUntil(world, () => pet[STATS].xp === 1);
     expect(countItems(world, hero, { consume: "bucket" })).toBe(0);
   });
 

@@ -159,6 +159,7 @@ import {
   gravel2,
   beach,
   boat,
+  mapBoat,
   tombstone1,
   tombstone2,
   soilWet,
@@ -3234,7 +3235,7 @@ export const createCell = (
       [SPRITE]: boat,
     });
     all.push(boatEntity);
-    setPoi(world, boatEntity, addBackground([boat], colors.blue)[0]);
+    setPoi(world, boatEntity, mapBoat);
     return { cell: boatEntity, all };
   } else if (cell === "spawner") {
     const spawnerEntity = entities.createSpawner(world, {

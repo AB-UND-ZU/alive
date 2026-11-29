@@ -766,6 +766,12 @@ export const boat: Sprite = {
   ],
 };
 
+export const mapBoat: Sprite = {
+  ...boat,
+  id: "map_boat",
+  layers: [{ char: "█", color: colors.navy }, ...boat.layers],
+};
+
 export const cart: Sprite = {
   id: "cart",
   name: "Cart",

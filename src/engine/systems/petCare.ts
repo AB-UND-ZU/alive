@@ -1,6 +1,7 @@
 import {
   craftedFavourites,
   fishFavourites,
+  getPetLevelStats,
   petLevels,
   startingFavourites,
 } from "../../game/balancing/pets";
@@ -53,6 +54,7 @@ import {
   StackableConsumption,
 } from "./consume";
 import { matchesItem } from "./popup";
+import { showStatGain } from "./magic";
 import { rerenderEntity } from "./renderer";
 import { spendItem } from "./trigger";
 import { createItemAsDrop } from "./drop";
@@ -70,13 +72,6 @@ export function petSkillSprite(skill: PetSkill): Sprite {
     case "disc": return disc.gold.default;
     case "aura": return totem.wood.default;
   }
-}
-
-function maxPetHp(state: Tameable, level: number) {
-  const bonus =
-    (state.stat === "hp" ? 15 : 0) +
-    (state.attributes.survival === false ? 10 : 0);
-  return Math.round((petLevels[level].hp * (100 + bonus)) / 100);
 }
 
 export function setPetDialog(
@@ -109,6 +104,15 @@ function petInterval(world: World, stats: Stats, state: Tameable) {
   );
 }
 
+export function refreshPetClock(world: World, pet: TypedEntity, stats: Stats, state: Tameable) {
+  const clock = world.assertByIdAndComponents(
+    requireComponent(pet, MOVABLE).reference, [REFERENCE]
+  )[REFERENCE];
+  const interval = petInterval(world, stats, state);
+  clock.delta = Math.min(clock.delta / clock.tick, 1) * interval;
+  clock.tick = interval;
+}
+
 export function placeTownPet(world: World, streets: Position[]) {
   const walkSpots = shuffle(streets).slice(0, 6);
   if (!walkSpots.length) return;
@@ -131,15 +135,8 @@ export function initializePet(world: World, pet: TypedEntity) {
     },
     skills: [],
   };
-  stats.maxHp = stats.hp = maxPetHp(state, stats.level);
-  stats.power +=
-    Number(state.stat === "melee") + Number(state.attributes.moody === true);
-  stats.armor +=
-    Number(state.stat === "armor") +
-    Number(state.attributes.movement === false);
-  stats.haste +=
-    Number(state.stat === "haste") +
-    Number(state.attributes.distance === false);
+  Object.assign(stats, getPetLevelStats(state, stats.level));
+  stats.hp = stats.maxHp;
   const frame = entities.createFrame(world, {
     [REFERENCE]: {
       tick: petInterval(world, stats, state),
@@ -169,27 +166,12 @@ function learnPetLevel(
 ) {
   stats.xp -= stats.maxXp;
   stats.level++;
-  if (stats.level > 1) stats.power++;
-  if (stats.level === 2) {
-    stats.haste++;
-    const clock = world.assertByIdAndComponents(
-      requireComponent(pet, MOVABLE).reference,
-      [REFERENCE]
-    )[REFERENCE];
-    const interval = petInterval(world, stats, state);
-    clock.delta = Math.min(clock.delta / clock.tick, 1) * interval;
-    clock.tick = interval;
-  }
-  stats.maxXp = petLevels[stats.level].maxXp;
-  const maxHp = maxPetHp(state, stats.level);
-  const hpGain = maxHp - stats.maxHp;
+  const next = getPetLevelStats(state, stats.level);
+  const hpGain = next.maxHp - stats.maxHp;
+  const hasteChanged = stats.haste !== next.haste;
+  Object.assign(stats, next);
   stats.hp += hpGain;
-  stats.maxHp = maxHp;
-  const skill = choice(
-    ...petSkills.filter((skill) => !state.skills.includes(skill))
-  );
-  state.skills.push(skill);
-  if (skill === "attack" || skill === "heal") ensurePetWeapon(world, pet);
+  if (hasteChanged) refreshPetClock(world, pet, stats, state);
   replaceSequence<"progress", ProgressSequence>(
     world,
     pet,
@@ -205,6 +187,13 @@ function learnPetLevel(
       maxXp: stats.maxXp,
     }
   );
+  if (stats.level > 3) return;
+
+  const skill = choice(
+    ...petSkills.filter((skill) => !state.skills.includes(skill))
+  );
+  state.skills.push(skill);
+  if (skill === "attack" || skill === "heal") ensurePetWeapon(world, pet);
   const choices = stats.level === 1 ? fishFavourites
     : stats.level === 2 ? craftedFavourites
     : [...fishFavourites, ...craftedFavourites];
@@ -222,7 +211,6 @@ export function petKnockout(world: World, pet: TypedEntity) {
     ...mergeSprites(recolorSprite(sprite, colors.grey), halo),
     name: sprite.name,
   }));
-  requireComponent(pet, FOG).type = "float";
   requireComponent(pet, MOVABLE).flying = true;
   setPetDialog(world, pet);
   if (hasComponent(pet, ATTACKABLE))
@@ -279,6 +267,17 @@ export function isPetOffering(
   );
 }
 
+export function dropPetXp(world: World, pet: TypedEntity, owner: number, amount: number) {
+  if (requireComponent(pet, STATS).level >= petLevels.length - 1) return;
+  const xp = createItemAsDrop(world, requireComponent(pet, "POSITION"), entities.createItem, {
+    [ITEM]: { stat: "xp", amount },
+    [SPRITE]: none,
+  }, false);
+  const drop = world.assertByIdAndComponents(xp[ITEM].carrier, ["LOOTABLE", "HOOKABLE"]);
+  drop.LOOTABLE.offering = { pet: world.getEntityId(pet), owner };
+  world.removeComponentFromEntity(drop, "HOOKABLE");
+}
+
 export function gainPetXp(
   world: World,
   pet: TypedEntity,
@@ -294,7 +293,7 @@ export function gainPetXp(
   learnPetLevel(world, pet, state, stats);
   if (state.owner === undefined) {
     state.owner = owner;
-    requireComponent(pet, FOG).type = "object";
+    requireComponent(pet, FOG).type = "float";
     requireComponent(pet, BELONGABLE).faction = "settler";
     setPetDialog(world, pet);
   }
@@ -332,6 +331,8 @@ export function feedPet(
   )
     return false;
 
+  const stat = state.ghost ? "hp" : consumption?.countable ?? "hp";
+  const before = stats[stat];
   spendItem(world, pet, { ...item, amount: 1 }, food);
   if (water) {
     addToInventory(
@@ -345,37 +346,27 @@ export function feedPet(
       stats.hp + (state.attributes.thirst === true ? 4 : 2)
     );
     state.thirsty = false;
+    dropPetXp(world, pet, world.getEntityId(giver), 1);
   } else if (state.ghost) {
     pet[SPRITE] = state.ghost;
     delete state.ghost;
-    requireComponent(pet, FOG).type = "object";
     requireComponent(pet, MOVABLE).flying = false;
     world.addComponentToEntity(pet, ATTACKABLE, { scratchColor: colors.grey });
     world.addComponentToEntity(pet, AFFECTABLE, getEmptyAffectable());
     stats.hp = stats.maxHp;
     setPetDialog(world, pet);
   } else if (consumption) {
-    const stat = consumption.countable;
     const max =
       stat === "hp" ? stats.maxHp : stat === "mp" ? stats.maxMp : stats.maxXp;
     const amount = consumption.percentage
       ? Math.round((max * consumption.amount) / 100)
       : consumption.amount;
     stats[stat] = Math.min(max, stats[stat] + amount * (favourite ? 2 : 1));
-    if (
-      favourite &&
-      (!self || state.owner !== undefined) &&
-      stats.level < petLevels.length - 1
-    ) {
-      const xp = createItemAsDrop(world, requireComponent(pet, "POSITION"), entities.createItem, {
-        [ITEM]: { stat: "xp", amount: favourite.xp },
-        [SPRITE]: none,
-      }, false);
-      const drop = world.assertByIdAndComponents(xp[ITEM].carrier, ["LOOTABLE", "HOOKABLE"]);
-      drop.LOOTABLE.offering = { pet: world.getEntityId(pet), owner: state.owner ?? world.getEntityId(giver) };
-      world.removeComponentFromEntity(drop, "HOOKABLE");
+    if (favourite && (!self || state.owner !== undefined)) {
+      dropPetXp(world, pet, state.owner ?? world.getEntityId(giver), favourite.xp);
     }
   }
+  showStatGain(world, pet, stat, Math.ceil(stats[stat] - before));
   showPetHeart(world, pet);
   return true;
 }

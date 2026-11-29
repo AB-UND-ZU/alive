@@ -1,3 +1,4 @@
+import { petLevels } from "../balancing/pets";
 import { gainPetXp, petSkillSprite, setPetDialog } from "../../engine/systems/petCare";
 import { inPetAuraRange } from "../../engine/systems/petSkills";
 import { TAMEABLE } from "../../engine/components/tameable";
@@ -350,6 +351,7 @@ import {
 import { BURNABLE } from "../../engine/components/burnable";
 import { AFFECTABLE } from "../../engine/components/affectable";
 import {
+  showStatGain,
   getTrapBurstTime,
   trapBurstDuration,
   trapWarningStep,
@@ -3841,9 +3843,12 @@ export const levelUp: Sequence<ProgressSequence, "STATS"> = (world, entity, stat
 
   const pet = entity[TAMEABLE];
   if (pet) {
-    const bonuses: ["maxHp" | "power" | "haste", number][] = [["maxHp", state.args.maxHp]];
-    if (state.args.level >= 2) bonuses.push(["power", 1]);
-    if (state.args.level === 2) bonuses.push(["haste", 1]);
+    const level = state.args.level;
+    const bonuses: ["maxHp" | "power" | "armor" | "haste", number][] = [["maxHp", state.args.maxHp]];
+    for (const stat of ["power", "armor", "haste"] as const) {
+      const gain = petLevels[level][stat] - petLevels[level - 1][stat];
+      if (gain) bonuses.push([stat, gain]);
+    }
     const bonus = bonuses[statStep];
     if (bonus) finished = false;
     if (bonus && state.elapsed > crossTime + (state.args.level - 1) * ringTime + 1500 + statStep * 500) {
@@ -3855,8 +3860,9 @@ export const levelUp: Sequence<ProgressSequence, "STATS"> = (world, entity, stat
       play(world, entity, "pickup", pickupOptions.maxHp);
       state.args.note++;
     }
-    if (finished && !pet.ghost && pet.skills.length) {
-      setPetDialog(world, entity, petSkillSprite(pet.skills[pet.skills.length - 1]), 8);
+    const learned = pet.skills[state.args.level - 1];
+    if (finished && !pet.ghost && learned) {
+      setPetDialog(world, entity, petSkillSprite(learned), 8);
     }
   }
 
@@ -5848,10 +5854,9 @@ export const displayCredits = displayPopupView((world, entity, state) => {
 });
 
 // align two texts to both sides of a details line
-const spreadText = (left: Sprite[], right: Sprite[], besideLeft = none) => [
+const spreadText = (left: Sprite[], right: Sprite[]) => [
   ...left,
-  besideLeft,
-  ...repeat(none, Math.max(0, frameWidth - 3 - left.length - right.length)),
+  ...repeat(none, Math.max(1, frameWidth - 2 - left.length - right.length)),
   ...right,
 ];
 
@@ -5938,15 +5943,14 @@ export const displayLoad: Sequence<PopupSequence, "POPUP"> = (world, entity, sta
         const className = createText(
           entitySprites[selectedSave.classKey].sprite.name
         );
-        const itemSprites = (selectedSave.items || []).map((item) =>
-          getItemSprite(item, "display")
-        );
+        const pet = selectedSave.pet;
+        const itemSprites = (selectedSave.items || [])
+          .slice(0, frameWidth - 3 - className.length - (pet ? 1 : 0))
+          .map((item) => getItemSprite(item, "display"));
+        if (pet) itemSprites.push(resolveSprite(pet));
+
         details = [
-          spreadText(
-            className,
-            itemSprites.slice(0, frameWidth - 3 - className.length),
-            resolveSprite(selectedSave.pet)
-          ),
+          spreadText(className, itemSprites),
           spreadText(
             createText(`Level#${selectedSave.heroLevel}`, colors.lime),
             [
@@ -9803,6 +9807,7 @@ export const fountainSplash: Sequence<FountainSequence, "POSITION"> = (
               const { hp, healing } = calculateHealing(stats, Math.floor(stats.maxHp / fountainSteps));
               stats.hp = hp;
               if (bather[PLAYER]) bather[PLAYER].receivedStats.hp += healing;
+              else showStatGain(world, bather, "hp", healing);
               rerenderEntity(world, bather);
             }
             state.args.healed = generation;

@@ -26,6 +26,7 @@ import { collectItem, getLootable } from "../../engine/systems/collect";
 import {
   advanceUntil,
   face,
+  findEntityAt,
   countItems,
   giveItems,
   getMessages,
@@ -45,6 +46,7 @@ const setup = (area: string, skills: PetSkill[]) => {
     D: "water_deep",
     A: "sand",
     E: "prism",
+    F: "fence",
   });
   const pet = world.assertComponents(getCreature(world, "pet"), [
     TAMEABLE,
@@ -71,12 +73,13 @@ it("carries visible loot back, leaves it for the owner, and ignores loot behind 
 | C      |
 |███████ |
 |        |
-| ♀P C   |
+| ♀PCC   |
 |        |
 `,
     ["collect"]
   );
   const hidden = getLootable(world, { x: 1, y: 0 })!;
+  const nearby = getLootable(world, { x: 3, y: 3 })!;
   advanceUntil(world, () =>
     world
       .getEntities([LOOTABLE])
@@ -87,6 +90,7 @@ it("carries visible loot back, leaves it for the owner, and ignores loot behind 
     .find((drop) => drop[LOOTABLE].droppedBy === world.getEntityId(pet))!;
   advanceTicks(world, 12);
   expect(getLootable(world, hidden[POSITION])).toBe(hidden);
+  expect(getLootable(world, nearby[POSITION])).toBe(nearby);
   expect(getLootable(world, gift[POSITION])).toBe(gift);
   expect(collectItem(world, hero, gift)).toBe(true);
   advanceUntil(
@@ -128,17 +132,12 @@ it("brings one piece of ore from a nearby mountain without a pickaxe", () => {
 `,
     ["harvest"]
   );
-  advanceUntil(world, () =>
-    world
-      .getEntities([ITEM])
-      .some(
-        (item) =>
-          item[ITEM].stackable === "ore" &&
-          item[ITEM].amount === 1 &&
-          world.getEntityById(item[ITEM].carrier)?.[LOOTABLE]?.droppedBy ===
-            world.getEntityId(pet)
-      )
-  );
+  const ore = () => world.getEntities([ITEM]).filter(item => item[ITEM].stackable === "ore");
+  advanceUntil(world, () => ore().some(item =>
+    world.getEntityById(item[ITEM].carrier)?.[LOOTABLE]?.droppedBy === world.getEntityId(pet)
+  ));
+  advanceTicks(world, 30);
+  expect(ore().reduce((total, item) => total + item[ITEM].amount, 0)).toBe(1);
 });
 
 it("heals its injured owner with melee hits and delivers one mana drop for two kills", () => {
@@ -195,6 +194,40 @@ it("banks a healing hit at full health and spends it when the hero is injured", 
   advanceUntil(world, () => hero[STATS].hp === 20);
   expect(pet.MELEE!.hits).toBe(1);
   expect(getMessages(world, hero)).toContain("+1");
+});
+
+it("does not shoot discs at a fence the hero attacks", () => {
+  const { world, hero } = setup("| P   ♀F  |", ["disc"]);
+  const fence = findEntityAt(world, { x: hero[POSITION].x + 1, y: hero[POSITION].y }, ["ATTACKABLE", STATS])!;
+  const hp = fence[STATS].hp;
+  giveItems(world, hero, [{ weapon: "sword", material: "wood", amount: 1 }]);
+  holdMove(world, ["right"]);
+  advanceUntil(world, () => fence[STATS].hp < hp);
+  holdMove(world, []);
+  for (let i = 0; i < 12; i++) {
+    expect(world.getEntities([HOMING])).toHaveLength(0);
+    advanceTicks(world, 1);
+  }
+});
+
+it("stops firing beyond five cells from the hero and can target the enemy again in range", () => {
+  const { world, hero, pet } = setup("|  ♀ P  E |", ["disc"]);
+  const enemy = getCreature(world, "prism");
+  enemy[BEHAVIOUR].patterns = [];
+  enemy[STATS].hp = enemy[STATS].maxHp = 100;
+  pet[TAMEABLE].attributes.aggression = true;
+  const discs = () => world.getEntities([HOMING])
+    .filter(disc => disc[HOMING].target === world.getEntityId(enemy));
+  const start = { ...hero[POSITION] };
+  advanceUntil(world, () => discs().length > 0);
+  const inFlight = new Set(discs().map(disc => world.getEntityId(disc)));
+  moveEntity(world, hero, { x: start.x - 1, y: start.y });
+  for (let i = 0; i < 15; i++) {
+    advanceTicks(world, 1);
+    expect(discs().every(disc => inFlight.has(world.getEntityId(disc)))).toBe(true);
+  }
+  moveEntity(world, hero, start);
+  advanceUntil(world, () => discs().some(disc => !inFlight.has(world.getEntityId(disc))));
 });
 
 it("joins the owner's melee attack with its natural weapon", () => {
@@ -288,15 +321,15 @@ it("gathers loose coins, berries and apples before delivery and leaves both plan
   const { world, hero, pet } = setup(
     `
 |        |
-| ♀PCC   |
-|   BT   |
+| ♀P CC  |
+|    BT  |
 `,
     ["collect"]
   );
   face(world, "down");
   const plants = [
-    { x: 3, y: 2 },
     { x: 4, y: 2 },
+    { x: 5, y: 2 },
   ];
   const sources = plants.map((position) => getHarvestable(world, position)!);
   advanceUntil(
@@ -331,9 +364,7 @@ it("gathers loose coins, berries and apples before delivery and leaves both plan
   expect(gifts.flatMap((drop) => drop[INVENTORY].items).sort()).toEqual(
     picked.sort()
   );
-  expect(gifts.map(drop => drop[POSITION])).toContainEqual({
-    x: hero[POSITION].x, y: hero[POSITION].y + 1,
-  });
+  expect(gifts.every(drop => getDistance(hero[POSITION], drop[POSITION], 40, 1) === 1)).toBe(true);
   expect(new Set(gifts.map(drop => JSON.stringify(drop[POSITION]))).size).toBe(gifts.length);
   for (const [index, position] of plants.entries()) {
     expect(getLootable(world, position)).toBeUndefined();
@@ -374,10 +405,10 @@ it("eats the offered fish even with an identical stack already in its bag", () =
 });
 
 it("leaves the same grass and visibility after a pet or hero picks a flower", () => {
-  const source = { x: 2, y: 1 };
+  const source = { x: 4, y: 1 };
   const remaining = [false, true].map((usePet) => {
     const { world, hero, pet } = setup(
-      "\n|     |\n| ♀·P |\n|     |",
+      "\n|       |\n| ♀  ·P |\n|       |",
       usePet ? ["collect"] : []
     );
     const plant = getHarvestable(world, source)!;
@@ -442,7 +473,7 @@ it("shares the same two Totem bonuses only while its owner is within two cells",
   expect(bonuses()).toEqual(active);
 });
 
-it("wakes to gather chat drops and walks into place to deliver each stack", () => {
+it("leaves nearby chat drops for its owner and delivers them from the near side once the owner moves away", () => {
   const { world, hero, pet } = setup(
     "\n|          |\n|   ♀ P    |\n|          |",
     ["collect"]
@@ -460,7 +491,11 @@ it("wakes to gather chat drops and walks into place to deliver each stack", () =
     .getEntities([LOOTABLE, INVENTORY])
     .flatMap((drop) => drop[INVENTORY].items);
   expect(items).toHaveLength(3);
-  const front = { x: hero[POSITION].x - 1, y: hero[POSITION].y };
+  advanceTicks(world, 6);
+  expect(pet[INVENTORY].items).toHaveLength(0);
+  moveEntity(world, hero, { x: hero[POSITION].x + 4, y: hero[POSITION].y });
+  face(world, "right");
+  const nearSide = { x: hero[POSITION].x - 1, y: hero[POSITION].y };
   const delivered = (id: number) =>
     world.getEntityById(world.assertByIdAndComponents(id, [ITEM]).ITEM.carrier)
       ?.LOOTABLE?.droppedBy === world.getEntityId(pet);
@@ -479,7 +514,7 @@ it("wakes to gather chat drops and walks into place to deliver each stack", () =
     }
     return items.every(delivered);
   }, 20000);
-  expect([...placements.values()][0]).toEqual(front);
+  expect([...placements.values()][0]).toEqual(nearSide);
   expect(placements.size).toBe(3);
   expect(
     items
@@ -511,7 +546,7 @@ it("keeps its next stack until the only delivery cell is free", () => {
 });
 
 it("carries at most four different items each trip and leaves an unreachable pile", () => {
-  const { world, pet } = setup(
+  const { world, hero, pet } = setup(
     `
 |      DDDDD  |
 |      DDDDD  |
@@ -535,7 +570,7 @@ it("carries at most four different items each trip and leaves an unreachable pil
     });
   const stranded = item("coin", 8, 8, 2);
   const ids = goods.map((good, index) =>
-    world.getEntityId(item(good, 1, 4 + (index % 2), 3 + Math.floor(index / 2)))
+    world.getEntityId(item(good, 1, 5, index))
   );
   const delivered = (id: number) =>
     world.getEntityById(world.assertByIdAndComponents(id, [ITEM]).ITEM.carrier)
@@ -551,7 +586,12 @@ it("carries at most four different items each trip and leaves an unreachable pil
     );
     return firstTrip.every(delivered);
   });
-  advanceUntil(world, () => [...ids, duplicate].every(delivered), 30000);
+  for (const id of firstTrip) {
+    const carrier = world.assertByIdAndComponents(world.assertByIdAndComponents(id, [ITEM]).ITEM.carrier, [LOOTABLE]);
+    expect(collectItem(world, hero, carrier)).toBe(true);
+    advanceUntil(world, () => !getSequence(world, hero, "collect"));
+  }
+  advanceUntil(world, () => [...ids, duplicate].filter(id => !firstTrip.includes(id)).every(delivered), 30000);
   expect(world.getEntityById(stranded[ITEM].carrier)?.POSITION).toEqual({
     x: 8,
     y: 2,
@@ -561,7 +601,7 @@ it("carries at most four different items each trip and leaves an unreachable pil
 it("delivers a merged stack above 99 after saving during the second pickup", () => {
   const { world, pet } = setup("| ♀P   |", ["collect"]);
   const arrows = { stackable: "arrow", amount: 80 } as const;
-  for (const x of [3, 4]) {
+  for (const x of [4, 5]) {
     createItemAsDrop(world, { x, y: 0 }, entities.createItem, {
       ITEM: arrows, SPRITE: getItemSprite(arrows),
     });

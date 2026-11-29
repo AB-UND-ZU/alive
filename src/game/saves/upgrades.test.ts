@@ -1,10 +1,11 @@
+import { colors } from "../assets/colors";
 import { saveUpgrades, upgradeSave } from "./upgrades";
 import { restoreUpgradedSave } from "../../testing/saves";
 import { createSave, restoreSavedWorld } from ".";
 import { TOOLTIP } from "../../engine/components/tooltip";
 import { waveTower } from "../assets/templates/creatures";
-import { rock1, rock2, snowCover } from "../assets/sprites";
-import { rage2, parseSprite } from "../assets/ui";
+import { boat, mapBoat, rock1, rock2, snowCover } from "../assets/sprites";
+import { addBackground, rage2, parseSprite } from "../assets/ui";
 import { resolveSprite, spriteRef } from "../assets/spriteIds";
 import { deserialize, serialize } from "v8";
 import {
@@ -34,13 +35,14 @@ import {
 import { INVENTORY } from "../../engine/components/inventory";
 import { ITEM } from "../../engine/components/item";
 import { FOG } from "../../engine/components/fog";
-import { createNpc } from "../../bindings/creation";
+import { createCell, createNpc } from "../../bindings/creation";
 import { brewingRecipes } from "../balancing/brewing";
 import { countItems, giveItems } from "../../testing/harness";
 import { getTraderDeal } from "../balancing/trading";
 import { createPopup } from "../../engine/systems/popup";
 import { CASTABLE } from "../../engine/components/castable";
 import { REFERENCE } from "../../engine/components/reference";
+import { getHasteInterval } from "../../engine/systems/movement";
 import { RENDERABLE } from "../../engine/components/renderable";
 import {
   castAs,
@@ -85,6 +87,57 @@ describe("legacy save upgrades", () => {
     expect(assertHero(restored).POSITION).toEqual(assertHero(world).POSITION);
     const retried = restoreSnapshot(upgradeSave(upgraded, step, new Set()).snapshot);
     expect(retried.getEntities(["TAMEABLE"])).toHaveLength(1);
+    const next = saveUpgrades.find(entry => entry.version === "0.11.0")!;
+    const balanced = restoreSnapshot(upgradeSave(upgraded, next, new Set()).snapshot);
+    expect(balanced.getEntity(["TAMEABLE", STATS])![STATS]).toEqual(companions[0][STATS]);
+  });
+
+  it.each([
+    { level: 1, hp: 32, maxHp: 38, haste: 2, maxXp: 10, newHp: 32, newMaxHp: 38, newMaxXp: 10 },
+    { level: 2, hp: 2, maxHp: 50, haste: 3, maxXp: 25, newHp: 1, newMaxHp: 46, newMaxXp: 25 },
+    { level: 3, hp: 54, maxHp: 63, haste: 3, maxXp: Infinity, newHp: 47, newMaxHp: 56, newMaxXp: 50 },
+    { level: 3, hp: 0, maxHp: 63, haste: 3, maxXp: Infinity, newHp: 0, newMaxHp: 56, newMaxXp: 50 },
+  ])("preserves a released level $level pet with $hp HP through upgrade and reload", ({
+    level, hp, maxHp, haste, maxXp, newHp, newMaxHp, newMaxXp,
+  }) => {
+    const world = createAreaWorld("|♀P|", { legend: { P: "pet" } });
+    const pet = world.getEntities(["TAMEABLE", STATS, "MOVABLE", SPRITE])[0];
+    Object.assign(pet.TAMEABLE, {
+      stat: "hp", attributes: { survival: false, movement: false, distance: false, moody: false },
+      owner: world.getEntityId(assertHero(world)), skills: ["disc"],
+    });
+    pet[FOG]!.type = hp === 0 ? "float" : "object";
+    if (hp === 0) pet.TAMEABLE.ghost = pet[SPRITE];
+    Object.assign(pet[STATS], { level, hp, maxHp, haste, armor: 1, maxXp, xp: 2 });
+    const clock = world.assertByIdAndComponents(pet.MOVABLE.reference, [REFERENCE]);
+    clock[REFERENCE].tick = getHasteInterval(world, haste) * 1.1;
+    clock[REFERENCE].delta = clock[REFERENCE].tick / 2;
+
+    const save = createSave(world);
+    const step = saveUpgrades.find(entry => entry.version === "0.11.0")!;
+    const upgraded = upgradeSave({ ...save, version: "0.10.0" }, step, new Set());
+    const loaded = restoreSnapshot(deserialize(serialize(upgraded.snapshot)));
+    const companion = loaded.assertByIdAndComponents(world.getEntityId(pet), ["TAMEABLE", STATS]);
+    expect(companion.TAMEABLE).toEqual(pet.TAMEABLE);
+    expect(companion[FOG]?.type).toBe("float");
+    expect(companion[STATS]).toEqual({
+      ...pet[STATS], hp: newHp, maxHp: newMaxHp, maxXp: newMaxXp, armor: 2, haste: 3,
+    });
+    const interval = getHasteInterval(loaded, 3) * 1.1;
+    expect(loaded.assertByIdAndComponents(pet.MOVABLE.reference, [REFERENCE])[REFERENCE])
+      .toMatchObject({ tick: interval, delta: interval / 2 });
+  });
+
+  it("updates the saved boat marker to match map water, even without a pet", () => {
+    const world = createAreaWorld("|♀ ~|");
+    const vessel = createCell(world, { x: 2, y: 0 }, "boat", "visible").cell!;
+    expect(vessel.POI?.sprite).toEqual(mapBoat);
+    vessel.POI!.sprite = addBackground([boat], colors.blue)[0];
+    const save = { ...createSave(world), version: "0.10.0" };
+    const step = saveUpgrades.find(entry => entry.version === "0.11.0")!;
+    const restored = restoreSnapshot(upgradeSave(save, step, new Set()).snapshot);
+    const marker = restored.assertByIdAndComponents(world.getEntityId(vessel), ["POI"]).POI.sprite;
+    expect(marker.layers).toEqual([{ char: "█", color: colors.navy }, ...boat.layers]);
   });
 
   it("upgrades released 0.9 custom references and nested artwork with the same label", () => {

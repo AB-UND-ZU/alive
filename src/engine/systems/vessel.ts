@@ -48,6 +48,7 @@ export const mountVessel = (world: World, entity: TypedEntity<"MOVABLE">, vessel
   movement.orientations = [];
   const vesselMount = requireComponent(vessel, MOUNTABLE);
   vesselMount.passenger = entityId;
+  vesselMount.boardedAt = { ...requireComponent(vessel, POSITION) };
   vesselMount.spring = entity[MOVABLE].spring;
   entity[MOVABLE].spring = { duration: frameEntity[REFERENCE].tick };
   syncMovementSpring(world, entity);
@@ -100,7 +101,10 @@ export function landPets(world: World, owner: TypedEntity, position: Position) {
   for (const pet of world.getEntities([TAMEABLE, MOVABLE, RENDERABLE])) {
     if (pet[POSITION] || pet[TAMEABLE].owner !== ownerId) continue;
     const pattern = pet.BEHAVIOUR?.patterns.find(pattern => pattern.name === "pet");
-    if (pattern) pattern.memory.landing = true;
+    if (pattern) {
+      delete pattern.memory.boarding;
+      pattern.memory.landing = true;
+    }
     world.addComponentToEntity(pet, POSITION, { ...position });
     registerEntity(world, pet);
     rerenderEntity(world, pet);
@@ -134,6 +138,7 @@ export const unmountVessel = (world: World, entity: TypedEntity<"MOVABLE" | "PLA
   syncMovementSpring(world, entity);
   entity[MOVABLE].lastInteraction = frameEntity[RENDERABLE].generation;
   vesselMount.passenger = undefined;
+  delete vesselMount.boardedAt;
   vesselMount.spring = undefined;
 
   stopVessel(world, world.assertComponents(vessel, [MOVABLE]));

@@ -22,7 +22,7 @@ import { Element, Item, ITEM, Stackable, Tool } from "../components/item";
 import { getSequence } from "./sequence";
 import { EQUIPPABLE } from "../components/equippable";
 import { CONDITIONABLE } from "../components/conditionable";
-import { isWalkable } from "./movement";
+import { isLimbWalkable } from "./movement";
 import { getBlockable } from "./action";
 import { getFragment } from "./enter";
 import { FRAGMENT } from "../components/fragment";
@@ -907,7 +907,7 @@ export default function setupHarvest(world: World) {
         harvestItem,
         targetOrientation
       );
-      const walkable = isWalkable(world, targetPosition);
+      const walkable = isLimbWalkable(world, entity, targetPosition);
       const lootable = getLootable(world, targetPosition);
       const spikable = getSpikable(world, targetPosition);
 

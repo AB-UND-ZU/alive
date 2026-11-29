@@ -2,7 +2,7 @@ import { getIdentifierAndComponents } from "../utils";
 import { boardPet } from "./vessel";
 import { getPrecipitation } from "./water";
 import { PLAYER } from "../components/player";
-import { getItemSprite } from "../../game/assets/utils";
+import { getClassSprite, getItemSprite } from "../../game/assets/utils";
 import { blocked, heart } from "../../game/assets/sprites";
 import {
   createText,
@@ -32,6 +32,8 @@ import {
   orientationPoints,
   orientations,
 } from "../components/orientable";
+import { REFERENCE } from "../components/reference";
+import { SPAWNABLE } from "../components/spawnable";
 import { Position, POSITION } from "../components/position";
 import { Sprite } from "../components/sprite";
 import { STATS } from "../components/stats";
@@ -43,14 +45,16 @@ import { bumpEntity } from "../motion";
 import { isDead, isEnemy, isFightable, isFriendlyFire, isNeutral } from "./damage";
 import { getEnterable, getFragment } from "./enter";
 import { getHarvestable, getRefillElement } from "./harvest";
-import { isImmersible } from "./immersion";
+import { isImmersible, isSubmerged, nearestShallows } from "./immersion";
 import { getBurning } from "./burn";
+import { getFrozen } from "./freeze";
+import { getExertables, isAffectable } from "./magic";
 import { CASTABLE } from "../components/castable";
 import { SEQUENCABLE } from "../components/sequencable";
-import { getCellEntities } from "./map";
-import { canSwimToBoat, isFloatable, isFlyable, isPathable, isWalkable } from "./movement";
+import { getCellEntities, moveEntity } from "./map";
+import { isFlyable, isPathable, isWalkable } from "./movement";
 import { ensurePetWeapon, petSkillSprite, setPetDialog } from "./petCare";
-import { getPetCombatTarget, runPetForaging, shootPetDisc, startPetAura, providePetSupplies } from "./petSkills";
+import { runPetForaging, shootPetDisc, startPetAura, providePetSupplies } from "./petSkills";
 import { rerenderEntity } from "./renderer";
 import { getEntityVision, getSightCells } from "./visibility";
 
@@ -59,11 +63,14 @@ type Pet = TypedEntity<
 >;
 type Memory = {
   target?: number;
+  opponent?: number;
   attacker?: number;
   hp?: number;
   fleeUntil?: number;
   heal?: number;
   landing?: boolean;
+  boarding?: number;
+  waitingAshore?: boolean;
   door?: Position;
   structure?: number;
   position?: Position;
@@ -74,6 +81,8 @@ type Memory = {
   circle?: number;
   refuseUntil?: number;
   playSince?: number;
+  asks?: number;
+  stubbornUntil?: number;
   nextSpeech?: number;
   requested?: number;
   walkSpots?: Position[];
@@ -124,12 +133,45 @@ export function updatePet(
     const structure = interior[FRAGMENT]?.structure;
     return !!structure && (structure === pet[LAYER]?.structure || (!!shelter && structure === inside));
   };
-  const swimmingToBoat = canSwimToBoat(world, pet);
   const dry = (p: Position) => getRefillElement(world, p) !== "water";
-  const safe = (p: Position) => !getBurning(world, p) && allowedLayer(p);
+  const harmful = (spell: TypedEntity<"CASTABLE">) => {
+    const { melee, magic, true: damage, burn, freeze, knock } = spell[CASTABLE];
+    return (melee || magic || damage || burn || freeze || knock) && !isFriendlyFire(world, spell, pet);
+  };
+  // A beam or wave can reach the next step before its effect cells appear.
+  const incoming = tame.ghost ? [] : world.getEntities([CASTABLE, SEQUENCABLE, POSITION]).filter(spell => {
+    const cast = spell[SEQUENCABLE].states.spell;
+    return (cast?.name === "castWave1" || cast?.name === "castBeam1") &&
+      distance(position, spell[POSITION]) <= cast.args.range + 1 && harmful(spell);
+  });
+  const predicted = (p: Position) => incoming.reduce((risk, spell) => {
+    const cast = spell[SEQUENCABLE].states.spell!;
+    const dx = signedDistance(spell[POSITION].x, p.x, size);
+    const dy = signedDistance(spell[POSITION].y, p.y, size);
+    if (cast.name === "castBeam1") {
+      const direction = orientationPoints[spell[ORIENTABLE]?.facing ?? "up"];
+      const ahead = dx * direction.x + dy * direction.y;
+      return risk + Number(dx * direction.y === dy * direction.x && ahead > 0 && ahead <= cast.args.range);
+    }
+    // Wave corners extend one cell beyond the diamond's sides.
+    const radius = Math.abs(dx) + Math.abs(dy) - Number(!!dx && !!dy);
+    return risk + Math.max(0, cast.args.range - radius);
+  }, 0);
+  const exposure = (p: Position) => {
+    if (tame.ghost) return 0;
+    const active = getExertables(world, p).some(cell => {
+      const spell = world.getEntityByIdAndComponents(cell.EXERTABLE.castable, [CASTABLE]);
+      return spell && harmful(spell);
+    });
+    return Number(active) + predicted(p);
+  };
+  const riskHere = exposure(position);
+  const safe = (p: Position) => !getBurning(world, p) && allowedLayer(p) && exposure(p) <= riskHere;
   const canTraverse = (p: Position, walkable: boolean) =>
-    tame.ghost ? isFlyable(world, p) : walkable || (swimmingToBoat && isFloatable(world, p));
+    tame.ghost ? isFlyable(world, p) : walkable;
   const canStep = (p: Position) => safe(p) && canTraverse(p, isPathable(world, p));
+  const stepsBetween = (a: Position, b: Position) =>
+    Math.abs(signedDistance(a.x, b.x, size)) + Math.abs(signedDistance(a.y, b.y, size));
   const moveTo = (target: Position, following = false, mustReach = false, stopAt = 0) => {
     if (distance(position, target) === 0) return false;
     const directions = relativeOrientations(world, position, target, 1);
@@ -142,12 +184,7 @@ export function updatePet(
         (!following || canStep(next))
       );
     });
-    if (direct) {
-      if (stopAt >= 1) return false;
-      pet[MOVABLE].orientations = [direct];
-      return true;
-    }
-    const path = findPath(
+    const path = direct ? [target] : findPath(
       walkable,
       position,
       target,
@@ -170,12 +207,40 @@ export function updatePet(
       (canStep(next) ||
         (!following && distance(next, target) === 0 && safe(next)))
     ) {
-      pet[MOVABLE].orientations = relativeOrientations(
-        world,
-        position,
-        next,
-        1
-      );
+      const heading = direct ?? relativeOrientations(world, position, next, 1)[0];
+      let side = heading;
+      if (!pet[MOVABLE].flying && !pet[MOVABLE].momentum && getFrozen(world, next).length &&
+        isWalkable(world, next)) {
+        // Movement keeps its heading until the first clear tile or obstacle.
+        const landing = (direction: Orientation) => {
+          let end = around(position, direction);
+          for (let i = 1; i < size && getFrozen(world, end).length; i++) {
+            const step = around(end, direction);
+            if (step.x === position.x && step.y === position.y) return;
+            if (!isWalkable(world, step)) break;
+            if (!safe(step) || (waterShy && !following && !dry(step))) return;
+            end = step;
+          }
+          return end;
+        };
+        const end = landing(side);
+        if (!end || !path.some(p => p.x === end.x && p.y === end.y)) {
+          const here = stepsBetween(position, target);
+          let best = end ? stepsBetween(end, target) : Infinity;
+          for (const other of orientations) {
+            const step = around(position, other);
+            if (other === heading || !canStep(step) || (waterShy && !following && !dry(step))) continue;
+            const alternative = landing(other);
+            const gap = alternative ? stepsBetween(alternative, target) : Infinity;
+            if (gap < best) {
+              best = gap;
+              side = other;
+            }
+          }
+          if (best >= here) return false;
+        }
+      }
+      pet[MOVABLE].orientations = [side];
       return true;
     }
     return false;
@@ -185,8 +250,6 @@ export function updatePet(
     : tame.attributes.distance === false
     ? 4
     : 3);
-  const stepsBetween = (a: Position, b: Position) =>
-    Math.abs(signedDistance(a.x, b.x, size)) + Math.abs(signedDistance(a.y, b.y, size));
   const follow = () => {
     if (!hero || (stepsBetween(position, hero[POSITION]) <= preference &&
       getSightCells(hero).some(p => p.x === position.x && p.y === position.y))) return;
@@ -213,10 +276,88 @@ export function updatePet(
     if (step) pet[MOVABLE].orientations = [step];
     return !!step;
   };
-  const boat = world.getEntityByIdAndComponents(hero?.[PLAYER]?.mount, ["MOUNTABLE", POSITION]);
-  if (boat?.MOUNTABLE.medium === "water") {
-    if (stepsBetween(position, boat[POSITION]) <= 1) boardPet(world, pet);
-    else moveTo(boat[POSITION], true);
+  const rest = (showIdle: boolean) => {
+    if (memory.sleeping === undefined) {
+      memory.sleeping = tick;
+      memory.nextRecovery = tick + 3;
+    }
+    const idle = (tick - memory.sleeping) % 2 ? sleep2 : sleep1;
+    if (showIdle && pet[TOOLTIP].idle !== idle) {
+      pet[TOOLTIP].idle = idle;
+      pet[TOOLTIP].override = "idle";
+      pet[TOOLTIP].changed = true;
+    }
+    if (tick >= (memory.nextRecovery ?? tick + 3)) {
+      memory.nextRecovery = tick + 3;
+      if (stats.hp < stats.maxHp) {
+        stats.hp = Math.min(stats.maxHp, stats.hp + 2);
+        rerenderEntity(world, pet);
+      }
+    }
+  };
+  if (tame.expressionUntil !== undefined && tick >= tame.expressionUntil)
+    setPetDialog(world, pet);
+
+  const mount = hero?.[PLAYER]?.mount;
+  const boat = world.getEntityByIdAndComponents(mount, ["MOUNTABLE", POSITION]);
+  if (memory.waitingAshore && hero && (boat
+    ? stepsBetween(position, boat[POSITION]) <= 1
+    : distance(position, hero[POSITION]) < 5)) {
+    delete memory.waitingAshore;
+    delete memory.sleeping;
+    setPetDialog(world, pet);
+  }
+  // A thaw can strand a walker offshore. Use the same escape direction as movement.
+  if (!tame.ghost && isSubmerged(world, position) && !memory.boarding) {
+    const edge = nearestShallows(world, position);
+    if (edge) pet[MOVABLE].orientations = relativeOrientations(world, position, edge, 1).slice(0, 1);
+    return;
+  }
+  if (boat?.MOUNTABLE.medium === "water" && !memory.waitingAshore) {
+    const berth = boat[POSITION];
+    const gap = distance(position, berth);
+    if (!gap || memory.boarding === mount) {
+      boardPet(world, pet);
+      return;
+    }
+    if (gap >= 5 && (boat[MOVABLE]?.orientations.length ||
+      (boat.MOUNTABLE.boardedAt && distance(berth, boat.MOUNTABLE.boardedAt)))) {
+      memory.waitingAshore = true;
+      setPetDialog(world, pet, ":(", 4);
+    } else {
+      if (stepsBetween(position, berth) === 1 && !isSubmerged(world, berth) && safe(berth)) {
+        // The owner and the boat occupy this last step. Keep the pet visible during it.
+        moveEntity(world, pet, berth);
+        memory.boarding = mount;
+      } else {
+        moveTo(berth, true);
+      }
+      return;
+    }
+  }
+  delete memory.boarding;
+  if (memory.waitingAshore) {
+    if (isImmersible(world, position)) {
+      // Search only connected shallows, stopping at the nearest reachable dry cell.
+      const visited = new Set([position.x * size + position.y]);
+      const water: { point: Position; first?: Orientation }[] = [{ point: position }];
+      for (const { point, first } of water) {
+        for (const side of orientations) {
+          const next = around(point, side);
+          const key = next.x * size + next.y;
+          if (visited.has(key) || !canStep(next)) continue;
+          const direction = first ?? side;
+          if (!isImmersible(world, next)) {
+            pet[MOVABLE].orientations = [direction];
+            return;
+          }
+          visited.add(key);
+          water.push({ point: next, first: direction });
+        }
+      }
+    } else {
+      rest(tame.expressionUntil === undefined);
+    }
     return;
   }
   if (hero && memory.landing) {
@@ -230,8 +371,6 @@ export function updatePet(
     }
   }
   const observer = hero ?? world.getEntity([PLAYER, POSITION, STATS]);
-  if (tame.expressionUntil !== undefined && tick >= tame.expressionUntil)
-    setPetDialog(world, pet);
   const besideHero = observer && distance(position, observer[POSITION]) <= 1;
   if ((tame.owner === undefined || tame.ghost) && tame.expressionUntil === undefined) {
     if (!besideHero) {
@@ -343,16 +482,23 @@ export function updatePet(
         distance(position, a[POSITION]) - distance(position, b[POSITION])
     );
   const nearest = enemies[0];
-  const fairy = enemies.find(unit => unit[NPC]?.type === "fairy");
-  const combat = tame.skills.includes("attack") || tame.skills.includes("disc");
-  const current = world.getEntityByIdAndComponents(memory.target, [POSITION]);
-  const target =
-    fairy ?? (combat && hero
-      ? current && isFightable(world, current)
-        ? current
-        : getPetCombatTarget(world, pet, hero) ??
-          (tame.attributes.aggression === true ? nearest : undefined)
-      : undefined);
+  const canFocus = (unit: TypedEntity<"POSITION">) =>
+    isAffectable(world, unit) && (!hero || distance(hero[POSITION], unit[POSITION]) <= 5);
+  const fairy = enemies.find(unit => unit[NPC]?.type === "fairy" && canFocus(unit));
+  let target = fairy;
+  if (!target && hero && (tame.skills.includes("attack") || tame.skills.includes("disc"))) {
+    const opponent = (id?: number) => {
+      const unit = world.getEntityByIdAndComponents(id, [POSITION]);
+      return unit && canFocus(unit) && isFightable(world, unit) && !isFriendlyFire(world, hero, unit)
+        ? unit : undefined;
+    };
+    target = opponent(memory.target);
+    if (!target) {
+      target = opponent(memory.opponent) ??
+        (tame.attributes.aggression === true ? enemies.find(canFocus) : undefined);
+      delete memory.opponent;
+    }
+  }
   memory.target = target && world.getEntityId(target);
   const hit = stats.hp < (memory.hp ?? stats.hp);
   memory.hp = stats.hp;
@@ -365,31 +511,23 @@ export function updatePet(
     : tame.attributes.survival === false
     ? 0.5
     : 0.25;
-  // Look at active spell origins; individual effect cells appear only when hit.
-  const incoming = world.getEntities([CASTABLE, SEQUENCABLE, POSITION]).filter(spell => {
-    const cast = spell[SEQUENCABLE].states.spell;
-    const { melee, magic, burn, freeze, knock } = spell[CASTABLE];
-    return (cast?.name === "castWave1" || cast?.name === "castBeam1") &&
-      (melee || magic || burn || freeze || knock || spell[CASTABLE].true) &&
-      !isFriendlyFire(world, spell, pet) && distance(position, spell[POSITION]) <= cast.args.range;
-  });
-  const exposure = (p: Position) => incoming.reduce((risk, spell) => {
-    const cast = spell[SEQUENCABLE].states.spell!;
-    const dx = signedDistance(spell[POSITION].x, p.x, size);
-    const dy = signedDistance(spell[POSITION].y, p.y, size);
-    if (cast.name === "castBeam1") {
-      const direction = orientationPoints[spell[ORIENTABLE]?.facing ?? "up"];
-      const ahead = dx * direction.x + dy * direction.y;
-      return risk + Number(dx * direction.y === dy * direction.x && ahead > 0 && ahead <= cast.args.range);
-    }
-    // Wave corners extend one cell beyond the diamond's sides.
-    const radius = Math.abs(dx) + Math.abs(dy) - Number(!!dx && !!dy);
-    return risk + Math.max(0, cast.args.range - radius);
-  }, 0);
   const burning = !!getBurning(world, position);
-  const dodge = exposure(position) || burning || hit;
+  const dodge = riskHere || burning || hit;
   const danger =
     dodge || attacker || target || (nearest && distance(position, nearest[POSITION]) <= 3);
+  if (memory.asks && ((!tame.thirsty && memory.playSince === undefined) ||
+    (memory.stubbornUntil !== undefined && tick >= memory.stubbornUntil))) {
+    delete memory.playSince;
+    delete memory.asks;
+    delete memory.stubbornUntil;
+    tame.thirsty = false;
+    memory.idle = 0;
+    memory.nextSpeech = tick + random(15, 45);
+  } else if (hero && !danger && memory.stubbornUntil !== undefined) {
+    // An offering within reach can end the wait without the pet moving.
+    runPetForaging(world, pet, hero, () => false, "resting");
+    return;
+  }
   const supporting = !dodge && hero && inside === pet[LAYER]?.structure && !isDead(world, hero) &&
     (!danger || stats.hp > stats.maxHp * retreatAt) &&
     ((needsHealing && moveTo(hero[POSITION])) || providePetSupplies(world, pet, hero, moveTo));
@@ -401,24 +539,9 @@ export function updatePet(
     if (!showingExpression) setPetDialog(world, pet);
   }
   if (supporting || offering) return;
-  if (memory.sleeping === undefined && !farFromOwner && !danger && !needsHealing && memory.idle >= napAfter) {
-    memory.sleeping = tick;
-    memory.nextRecovery = tick + 3;
-  }
-  if (memory.sleeping !== undefined) {
-    const elapsed = tick - memory.sleeping;
-    const idle = elapsed % 2 ? sleep2 : sleep1;
-    if (!showingExpression && pet[TOOLTIP].idle !== idle) {
-      pet[TOOLTIP].idle = idle;
-      pet[TOOLTIP].override = "idle";
-      pet[TOOLTIP].changed = true;
-    }
-    if (tick >= (memory.nextRecovery ?? tick + 3)) {
-      memory.nextRecovery = tick + 3;
-      if (stats.hp >= stats.maxHp) return;
-      stats.hp = Math.min(stats.maxHp, stats.hp + 2);
-      rerenderEntity(world, pet);
-    }
+  if (memory.sleeping !== undefined ||
+    (!farFromOwner && !danger && !needsHealing && !memory.asks && memory.idle >= napAfter)) {
+    rest(!showingExpression);
     return;
   }
   if (sidestepOwner()) return;
@@ -492,7 +615,7 @@ export function updatePet(
   if (random(1, 1000) === 1) {
     const chick = inSight.find(unit => unit[NPC]?.type === "chick" &&
       unit[LAYER]?.structure === pet[LAYER]?.structure &&
-      stepsBetween(position, unit[POSITION]) === 1 && isFightable(world, unit));
+      stepsBetween(position, unit[POSITION]) === 1 && canFocus(unit) && isFightable(world, unit));
     if (chick && moveTo(chick[POSITION])) {
       ensurePetWeapon(world, pet);
       memory.target = world.getEntityId(chick);
@@ -527,42 +650,36 @@ export function updatePet(
     memory.nextSpeech =
       tick +
       random(quiet ? 90 : chatty ? 28 : 55, quiet ? 180 : chatty ? 75 : 140);
-    if (
-      (tame.thirsty || stats.hp < stats.maxHp * (quiet ? 0.25 : 0.5) ||
-        (!quiet && random(1, 5) === 1)) &&
-      tame.favourites.length
-    ) {
-      const thirst = tame.attributes.thirst === true
-        ? 2
-        : tame.attributes.thirst === false
-        ? 9
-        : 5;
-      tame.thirsty ||= random(1, thirst) === 1;
-      if (tame.thirsty) memory.nextSpeech = tick + random(quiet ? 15 : 8, quiet ? 24 : 14);
-      setPetDialog(
-        world,
-        pet,
-        getItemSprite(
-          tame.thirsty
-            ? { consume: "bucket", material: "iron", element: "water" }
-            : choice(...tame.favourites).item
-        )
-      );
-    } else if (memory.playSince !== undefined || random(1, 8) === 1) {
-      memory.playSince ??= tick;
-      if (tick - memory.playSince >= 120 && random(1, 4) === 1) {
-        memory.refuseUntil = tick + 5;
-        setPetDialog(world, pet, blocked, 5);
+    if (!tame.thirsty && memory.playSince === undefined) {
+      if (tame.favourites.length && (stats.hp < stats.maxHp * (quiet ? 0.25 : 0.5) ||
+        (!quiet && random(1, 5) === 1))) {
+        const thirst = tame.attributes.thirst === true ? 2 : tame.attributes.thirst === false ? 9 : 5;
+        tame.thirsty = random(1, thirst) === 1;
+        if (!tame.thirsty) setPetDialog(world, pet, getItemSprite(choice(...tame.favourites).item));
+      } else if (random(1, 8) === 1) {
+        memory.playSince = tick;
+      } else if (!quiet && random(1, chatty ? 2 : 5) === 1) {
+        const skills = tame.skills.map(petSkillSprite);
+        const owner = hero[SPAWNABLE];
+        setPetDialog(world, pet, choice<string | Sprite | Sprite[]>(
+          heart, ...(owner ? [getClassSprite(owner.classKey, owner.hairColor)] : []),
+          "...", "!", "?", ...(skills.length ? [skills] : [])
+        ), 4);
+      } else {
+        setPetDialog(world, pet);
+      }
+    }
+    if (tame.thirsty || memory.playSince !== undefined) {
+      if (memory.asks === 3) {
+        const duration = Math.ceil(5000 / world.metadata.gameEntity[REFERENCE].tick);
+        memory.stubbornUntil = tick + duration;
+        setPetDialog(world, pet, blocked, duration);
         return;
       }
-      setPetDialog(world, pet, getItemSprite({ stackable: "stick" }), 5);
-    } else if (!quiet && random(1, chatty ? 2 : 5) === 1) {
-      const skills = tame.skills.map(petSkillSprite);
-      setPetDialog(world, pet, choice<string | Sprite | Sprite[]>(
-        heart, "...", "!", "?", ...(skills.length ? [skills] : [])
-      ), 4);
-    } else {
-      setPetDialog(world, pet);
+      memory.asks = (memory.asks ?? 0) + 1;
+      setPetDialog(world, pet, getItemSprite(tame.thirsty
+        ? { consume: "bucket", material: "iron", element: "water" }
+        : { stackable: "stick" }), 5);
     }
   }
   const gap = stepsBetween(position, hero[POSITION]);

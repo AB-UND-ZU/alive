@@ -2,6 +2,8 @@ import { feedPet } from "../../engine/systems/petCare";
 import { entities } from "../../engine";
 import { WeatherSequence } from "../../engine/components/sequencable";
 import { none } from "../../game/assets/sprites";
+import { isImmersible, isSubmerged } from "../../engine/systems/immersion";
+import { createDialog, sleep1, sleep2 } from "../../game/assets/ui";
 import { mountVessel, unmountVessel } from "../../engine/systems/vessel";
 import { createCell, assignBuilding } from "../../bindings/creation";
 import { openDoor } from "../../engine/systems/trigger";
@@ -12,7 +14,7 @@ import { POSITION } from "../../engine/components/position";
 import { TAMEABLE } from "../../engine/components/tameable";
 import { getSceneFrame } from "../../renderers/interface/frame";
 import { colors } from "../../game/assets/colors";
-import { advanceUntil, assertHero, countItems, giveItems, holdMove, step, walk } from "../../testing/harness";
+import { act, advanceUntil, assertHero, countItems, giveItems, holdMove, step, walk } from "../../testing/harness";
 import { receiveGeneratedWorld, saveAndLoad } from "../../testing/saves";
 import { advanceTicks, countDrops, createCreatureWorld, distanceBetween } from "./helpers";
 
@@ -55,6 +57,29 @@ it("takes the same time to walk past a pet as along an empty passage", () => {
   expect(cross(true)).toBe(cross(false));
 });
 
+it("follows around a strip of ice when sliding across it would overshoot the owner", () => {
+  const { world, hero } = createCreatureWorld(
+    "|████████████████|\n|█P%%%%%%%%%%%% █|\n|█     ♀        █|\n|████████████████|", { P: "pet" }
+  );
+  const [pet] = world.getEntities([TAMEABLE, POSITION]);
+  Object.assign(pet.TAMEABLE, { owner: world.getEntityId(hero), attributes: {} });
+  advanceUntil(world, () => pet.POSITION.y === hero.POSITION.y);
+  expect(pet.POSITION.x).toBeLessThan(hero.POSITION.x);
+  advanceUntil(world, () => distanceBetween(world, pet.POSITION, hero.POSITION) <= 3);
+});
+
+it.each([
+  ["on the far bank", "|██████████████|\n|█P%%%%     ♀ █|\n|██████████████|"],
+  ["past a turn at a wall", "|███████████|\n|█P%%%%█   █|\n|█████     █|\n|█████   ♀ █|\n|███████████|"],
+])("uses the ice to reach its owner %s", (_, area) => {
+  const { world, hero } = createCreatureWorld(area, { P: "pet" });
+  const [pet] = world.getEntities([TAMEABLE, POSITION, "MOVABLE"]);
+  Object.assign(pet.TAMEABLE, { owner: world.getEntityId(hero), attributes: {} });
+  advanceUntil(world, () => pet.MOVABLE.momentum === "right");
+  advanceUntil(world, () => Math.abs(pet.POSITION.x - hero.POSITION.x) +
+    Math.abs(pet.POSITION.y - hero.POSITION.y) <= 3);
+});
+
 it("keeps owned pets and their inventory through a save and level change", () => {
   const start = createCreatureWorld(room, { P: "pet" }, { level: "LEVEL_MENU" });
   let world = start.world;
@@ -91,7 +116,7 @@ it("collects all feeding XP before boarding its owner’s boat", () => {
   expect(hero.STATS.xp).toBe(0);
 });
 
-it("catches a departing boat, travels aboard through a save and walks ashore", () => {
+it("walks visibly onto a waiting boat, travels aboard through a save and walks ashore", () => {
   const start = createCreatureWorld("|         ≈≈≈≈≈≈≈≈ |\n|  P      ♀≈≈≈≈≈≈≈ |\n|         ≈≈≈≈≈≈≈≈ |\n|                  |", { P: "pet" });
   let world = start.world;
   const pet = world.getEntities([TAMEABLE, POSITION])[0];
@@ -102,8 +127,8 @@ it("catches a departing boat, travels aboard through a save and walks ashore", (
   mountVessel(world, start.hero, boat);
   const from = pet.POSITION.x;
   advanceUntil(world, () => pet.POSITION.x > from);
-  moveEntity(world, boat, { x: 14, y: 1 });
-  moveEntity(world, start.hero, boat.POSITION!);
+  advanceUntil(world, () => !!pet.POSITION && distanceBetween(world, pet.POSITION, boat.POSITION!) === 0);
+  expect(getSceneFrame(world, 21, 9).some(entry => entry.entity === pet && !entry.hidden)).toBe(true);
   advanceUntil(world, () => !pet.POSITION);
   expect(getSceneFrame(world, 21, 9).some(entry => entry.entity === pet)).toBe(false);
   world = saveAndLoad(world);
@@ -117,6 +142,38 @@ it("catches a departing boat, travels aboard through a save and walks ashore", (
   walk(world, "down");
   advanceUntil(world, () => passenger.POSITION!.y !== vessel.POSITION.y);
   expect(distanceBetween(world, passenger.POSITION!, hero.POSITION)).toBeLessThanOrEqual(3);
+});
+
+it("waits in the shallows, then asks for its owner and sleeps ashore when the boat leaves", () => {
+  const { world, hero } = createCreatureWorld(
+    "|    ≈≈≈≈≈≈≈≈≈ |\n|   ♀≈≈≈≈≈≈≈≈≈ |\n|   P≈≈≈≈≈≈≈≈≈ |\n|    ≈≈≈≈≈≈≈≈≈ |", { P: "pet" }
+  );
+  const [pet] = world.getEntities([TAMEABLE, POSITION, "TOOLTIP", "STATS"]);
+  pet[TAMEABLE].owner = world.getEntityId(hero);
+  const shore = { ...pet.POSITION };
+  const shallows = { x: shore.x + 1, y: shore.y };
+  moveEntity(world, pet, shallows);
+  const boat = createCell(world, { x: shore.x + 2, y: shore.y }, "boat", "visible").cell!;
+  expect(isSubmerged(world, boat.POSITION!)).toBe(true);
+  mountVessel(world, hero, boat);
+  advanceTicks(world, 4);
+  expect(pet.POSITION).toEqual(shallows);
+  moveEntity(world, boat, { x: shallows.x + 5, y: shallows.y });
+  moveEntity(world, hero, boat.POSITION!);
+  advanceUntil(world, () => pet.TOOLTIP.override === "visible");
+  expect(pet.TOOLTIP.dialogs).toEqual([createDialog(":(")]);
+  const asleep = () => pet.TOOLTIP.idle === sleep1 || pet.TOOLTIP.idle === sleep2;
+  advanceUntil(world, asleep);
+  expect(pet.POSITION).toEqual(shore);
+  expect(isImmersible(world, pet.POSITION)).toBe(false);
+  pet.STATS.hp -= 4;
+  advanceTicks(world, 8);
+  expect(pet.POSITION).toEqual(shore);
+  expect(asleep()).toBe(true);
+  expect(pet.STATS.hp).toBe(pet.STATS.maxHp);
+  moveEntity(world, boat, shallows);
+  moveEntity(world, hero, shallows);
+  advanceUntil(world, () => !pet.POSITION);
 });
 
 it("shelters in the owner's building during local rain and waits outside again when it clears", () => {
@@ -150,10 +207,19 @@ it("drops one Air element when a wild pet dies", () => {
   expect(countDrops(world, { stackable: "resource", element: "air" })).toBe(1);
 });
 
-it("swaps on the owner's step when both movement clocks are ready", () => {
+it.each([undefined, "axe", "pickaxe", "hammer"] as const)("swaps on the owner's step with %s in hand", tool => {
   const { world, hero } = createCreatureWorld("|    ♀P    |", { P: "pet" });
   const [pet] = world.getEntities([TAMEABLE, POSITION, "MOVABLE"]);
   Object.assign(pet[TAMEABLE], { owner: world.getEntityId(hero), attributes: {} });
+  if (tool) {
+    giveItems(world, hero, [{ tool, material: "wood", amount: 1 }]);
+    act(world, "skill");
+    if (tool === "hammer") {
+      step(world, 30);
+      act(world, "right");
+    }
+  }
+  expect(Object.keys(hero.CONDITIONABLE ?? {})).toEqual(tool ? [tool] : []);
   advanceTicks(world, 2);
   const start = { ...hero.POSITION };
   const next = { ...pet.POSITION };
@@ -178,7 +244,7 @@ it("revives from damage over time without a zero hit and takes the next damage t
   expect(feedPet(world, pet, hero, world.assertComponents(food, ["ITEM"]))).toBe(true);
   advanceTicks(world, 1);
   expect(pet.STATS.hp).toBe(pet.STATS.maxHp);
-  expect(pet.SEQUENCABLE.states.marker).toBeUndefined();
+  expect(pet.SEQUENCABLE.states.marker?.args).toMatchObject({ type: "heal", amount: pet.STATS.maxHp });
   pet.AFFECTABLE.dot++;
   advanceUntil(world, () => pet.STATS.hp === pet.STATS.maxHp - 1);
 });

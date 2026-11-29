@@ -14,7 +14,7 @@ import { getLootable } from "./collect";
 import { ITEM } from "../components/item";
 import { EQUIPPABLE } from "../components/equippable";
 import { CONDITIONABLE } from "../components/conditionable";
-import { isWalkable } from "./movement";
+import { isLimbWalkable } from "./movement";
 import { canRedeem } from "./popup";
 import { Deal } from "../components/popup";
 import { getBuildTarget, isCell, triggerTool } from "./harvest";
@@ -249,7 +249,7 @@ export default function setupBuild(world: World) {
         }
       }
       entity[ORIENTABLE].facing = targetOrientation;
-      const walkable = isWalkable(world, targetPosition);
+      const walkable = isLimbWalkable(world, entity, targetPosition);
       const lootable = getLootable(world, targetPosition);
 
       if (buildCondition) {

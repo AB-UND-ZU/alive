@@ -5,6 +5,7 @@ import { LOOTABLE } from "../../engine/components/lootable";
 import { POSITION } from "../../engine/components/position";
 import { SPRITE } from "../../engine/components/sprite";
 import { createItemAsDrop, dropBagItem } from "../../engine/systems/drop";
+import { xpDot } from "../../game/assets/sprites";
 import { getItemSprite } from "../../game/assets/utils";
 import { advanceUntil, countItems, giveItems } from "../../testing/harness";
 import { advanceTicks, createCreatureWorld, getCreature } from "./helpers";
@@ -89,7 +90,7 @@ it.each([[false, false], [true, false], [true, true]])(
     const leftAt = ticks[end] ?? world.metadata.gameEntity.RENDERABLE.generation;
     expect(leftAt - ticks[end - 1]).toBeGreaterThanOrEqual(2);
     expect(countItems(world, pet, stick)).toBe(0);
-    expect(pet.STATS.xp).toBe(requested ? 1 : 0);
+    expect(pet.STATS.xp).toBe(0);
     expect(pet.TOOLTIP.idle?.name === "HP").toBe(requested);
     advanceUntil(world, () => countItems(world, returned()!, stick) === 1);
     advanceTicks(world, 5);
@@ -108,7 +109,10 @@ it("returns a requested stick and awards play XP in a narrow passage", () => {
   waitForRequest();
   toss();
   advanceUntil(world, () => !!returned(), 20000);
-  expect(pet.STATS.xp).toBe(1);
+  expect(pet.STATS.xp).toBe(0);
   expect(pet.TOOLTIP.idle?.name).toBe("HP");
   expect(pet.TOOLTIP.idle?.layers[0].color).toBe(pet.TAMEABLE.heartColor);
+  advanceUntil(world, () => world.getEntities(["PARTICLE", SPRITE])
+    .filter(particle => particle[SPRITE].id === xpDot.id).length === 4);
+  advanceUntil(world, () => pet.STATS.xp === 1);
 });

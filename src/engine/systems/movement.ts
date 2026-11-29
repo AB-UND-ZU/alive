@@ -25,7 +25,7 @@ import {
   isNeutral,
 } from "./damage";
 import { getCollecting, getLootable } from "./collect";
-import { isImmersible, isSubmerged } from "./immersion";
+import { isImmersible, isSubmerged, nearestShallows } from "./immersion";
 import { BiomeName, LEVEL } from "../components/level";
 import { getLockable, isLocked } from "./action";
 import { createBubble } from "./water";
@@ -45,7 +45,7 @@ import { getClickable } from "./click";
 import { CLICKABLE } from "../components/clickable";
 import { getSpikable } from "./spike";
 import { invertOrientation, relativeOrientations } from "../../game/math/path";
-import { getOverlappingCell, iterateMatrixFromCenter } from "../../game/math/matrix";
+import { getOverlappingCell } from "../../game/math/matrix";
 import { STRUCTURABLE } from "../components/structurable";
 import { FRAGMENT } from "../components/fragment";
 import { BUMPABLE } from "../components/bumpable";
@@ -211,13 +211,6 @@ export const isRoamable = (
   return true;
 };
 
-// A companion can catch a departing boat and swim back to shore if the owner lands first.
-export const canSwimToBoat = (world: World, pet: TypedEntity) => {
-  const owner = world.getEntityById(pet[TAMEABLE]?.owner);
-  return !!owner && (world.getEntityById(owner[PLAYER]?.mount)?.[MOUNTABLE]?.medium === "water" ||
-    (!!pet[POSITION] && isSubmerged(world, pet[POSITION])));
-};
-
 export const isLimbWalkable = (
   world: World,
   entity: TypedEntity,
@@ -234,8 +227,7 @@ export const isLimbWalkable = (
   }
 
   const pet = entity[PLAYER] && getAttackable(world, position);
-  return isWalkable(world, position, pet && pet[TAMEABLE]?.owner === world.getEntityId(entity) ? pet : undefined) ||
-    (!!entity[TAMEABLE]?.owner && isFloatable(world, position) && canSwimToBoat(world, entity));
+  return isWalkable(world, position, pet && pet[TAMEABLE]?.owner === world.getEntityId(entity) ? pet : undefined);
 };
 
 export const isFlyable = (world: World, position: Position) => {
@@ -396,12 +388,7 @@ export default function setupMovement(world: World) {
               isSubmerged(world, combine(size, requireComponent(limb, POSITION), orientationPoints[side]))
             )
           ) {
-            const limbPosition = requireComponent(limb, POSITION);
-            const shore = iterateMatrixFromCenter(
-              world.metadata.gameEntity[LEVEL].cells,
-              limbPosition,
-              (x, y) => !isSubmerged(world, { x, y })
-            );
+            const shore = nearestShallows(world, limbPosition);
             if (shore && relativeOrientations(world, limbPosition, shore, 1)[0] === orientation)
               continue;
           }

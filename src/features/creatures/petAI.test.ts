@@ -1,3 +1,4 @@
+import { colors } from "../../game/assets/colors";
 import { castAs } from "../spells/helpers";
 import { petKnockout } from "../../engine/systems/petCare";
 import { getRefillElement } from "../../engine/systems/harvest";
@@ -16,11 +17,12 @@ import { REFERENCE } from "../../engine/components/reference";
 import { STATS } from "../../engine/components/stats";
 import { TAMEABLE } from "../../engine/components/tameable";
 import { TOOLTIP } from "../../engine/components/tooltip";
+import { dropBagItem } from "../../engine/systems/drop";
 import { moveEntity } from "../../engine/systems/map";
 import { LEVEL } from "../../engine/components/level";
 import { signedDistance } from "../../game/math/std";
 import { sleep1, sleep2 } from "../../game/assets/ui";
-import { advance, advanceUntil, findEntityAt, walk } from "../../testing/harness";
+import { getMessages, advance, advanceUntil, findEntityAt, giveItems, walk } from "../../testing/harness";
 import { advanceTicks, createCreatureWorld, distanceBetween, getCreatures } from "./helpers";
 
 const room =
@@ -329,6 +331,41 @@ it.each(["wave", "beam"] as const)("steps out of an incoming hostile %s", spell 
   expect(pet[STATS].hp).toBe(pet[STATS].maxHp);
 });
 
+it.each([true, false])("follows across a beam only when it is friendly (%s)", friendly => {
+  const { world, hero, pet } = setup(
+    "|███E██████████|\n|███ ██████████|\n|███ ██████████|\n|███ ██████████|\n| P        ♀   |\n|██████████████|"
+  );
+  const caster = getCreatures(world, "eye")[0];
+  caster[BEHAVIOUR].patterns = [];
+  if (friendly) caster[BELONGABLE].faction = pet[BELONGABLE].faction;
+  const lane = caster[POSITION].x;
+  world.assertByIdAndComponents(pet[MOVABLE].reference, [REFERENCE])[REFERENCE].tick = 100;
+  castAs(world, caster, { spell: "beam", material: "wood" }, "down");
+  advance(world, 800);
+  expect(pet[POSITION].x >= lane).toBe(friendly);
+  expect(pet[STATS].hp).toBe(pet[STATS].maxHp);
+  advanceUntil(world, () => distanceBetween(world, pet[POSITION], hero[POSITION]) <= 3);
+});
+
+it("goes around an armed hostile trap to reach its owner", () => {
+  const { world, hero, pet } = setup(
+    "|               |\n|               |\n| P    E      ♀ |\n|               |\n|               |"
+  );
+  const caster = getCreatures(world, "eye")[0];
+  caster[BEHAVIOUR].patterns = [];
+  const center = { ...caster[POSITION] };
+  castAs(world, caster, { spell: "trap", material: "iron", element: "water" }, "right");
+  moveEntity(world, caster, { x: 20, y: 20 });
+  const trap = world.getEntities(["SEQUENCABLE"]).find(unit =>
+    unit.SEQUENCABLE.states.aura?.name === "trapAura")!.SEQUENCABLE.states.aura!;
+  advanceUntil(world, () => trap.args.areas.length > 0);
+  advanceUntil(world, () => {
+    expect(Math.max(Math.abs(pet[POSITION].x - center.x), Math.abs(pet[POSITION].y - center.y))).toBeGreaterThan(1);
+    return distanceBetween(world, pet[POSITION], hero[POSITION]) <= 3;
+  });
+  expect(trap.args.memory?.triggered).toBeFalsy();
+});
+
 it("walks to the fountain and heals beside the owner", () => {
   const { world, hero, pet } = setup("|               |\n| P   ⌠♀        |\n|               |");
   hero[STATS].maxHp = 20;
@@ -336,6 +373,9 @@ it("walks to the fountain and heals beside the owner", () => {
   pet[STATS].hp = 2;
   const fountain = world.getEntities([POSITION, "SEQUENCABLE"]).find(unit => unit.SEQUENCABLE.states.fountain)!;
   advanceUntil(world, () => distanceBetween(world, pet[POSITION], fountain[POSITION]) <= 1, 9000);
+  const hp = pet[STATS].hp;
+  advanceUntil(world, () => pet[STATS].hp > hp);
+  expect(getMessages(world, pet)).toContain(`+${pet[STATS].hp - hp}`);
   advance(world, 17000);
   expect([pet[STATS].hp, hero[STATS].hp]).toEqual([pet[STATS].maxHp, hero[STATS].maxHp]);
 });
@@ -401,22 +441,6 @@ it.each([false, true])("only occasionally scratches an adjacent chick (tamed %s)
   }
 });
 
-it("repeats a water request while thirsty even at full health", () => {
-  const { world, pet } = setup("| ♀P  |");
-  pet[TAMEABLE].attributes.thirst = true;
-  const requestsWater = () => pet[TOOLTIP].dialogs[0]?.some(sprite => sprite.name === "Water");
-  const roll = jest.spyOn(Math, "random").mockReturnValue(0);
-  try {
-    advanceUntil(world, () => !!requestsWater(), 20000);
-    const first = pet[TOOLTIP].dialogs[0];
-    roll.mockReturnValue(0.9);
-    advanceUntil(world, () => !!requestsWater() && pet[TOOLTIP].dialogs[0] !== first, 10000);
-    expect(pet[TAMEABLE].thirsty).toBe(true);
-  } finally {
-    roll.mockRestore();
-  }
-});
-
 it("wakes and follows when its owner travels out of range", () => {
   const { world, hero, pet } = setup("|   P  ♀             |");
   pet[TAMEABLE].attributes.movement = false;
@@ -427,20 +451,62 @@ it("wakes and follows when its owner travels out of range", () => {
   expect(sleeping()).toBe(false);
 });
 
-it("asks to play visibly and may briefly refuse to follow after waiting for a stick", () => {
+it.each(["Water", "Stick"])("asks three times for %s, waits five seconds, then follows again", name => {
   const { world, pet, hero } = setup("|              |\n|   P  ♀       |\n|              |");
-  pet[TAMEABLE].attributes = { vocal: false, movement: true };
-  const speaking = (name: string) => pet[TOOLTIP].override === "visible" &&
-    pet[TOOLTIP].dialogs[0]?.some(sprite => sprite.name === name);
+  pet[TAMEABLE].attributes = { vocal: name === "Water" };
+  const speaking = (spriteName: string) => pet[TOOLTIP].override === "visible" &&
+    pet[TOOLTIP].dialogs[0]?.some(sprite => sprite.name === spriteName);
   const roll = jest.spyOn(Math, "random").mockReturnValue(0);
   try {
-    advanceUntil(world, () => !!speaking("Stick"), 30000);
-    advanceUntil(world, () => !!speaking("Blocked"), 120000);
+    for (let ask = 0; ask < 3; ask++) {
+      advanceUntil(world, () => !!speaking(name), 90000);
+      advanceUntil(world, () => !speaking(name), 5000);
+    }
+    advanceUntil(world, () => !!speaking("Blocked") || !!speaking(name), 90000);
+    expect(speaking("Blocked")).toBe(true);
     const waiting = { ...pet[POSITION] };
-    moveEntity(world, hero, { x: hero[POSITION].x + 7, y: hero[POSITION].y });
-    advanceTicks(world, 2);
+    moveEntity(world, hero, { x: hero[POSITION].x + 6, y: hero[POSITION].y });
+    advance(world, 4500);
     expect(pet[POSITION]).toEqual(waiting);
+    expect(speaking("Blocked")).toBe(true);
+    advanceUntil(world, () => distanceBetween(world, pet[POSITION], waiting) > 0, 1500);
+    expect(speaking("Blocked")).toBeFalsy();
     advanceUntil(world, () => distanceBetween(world, pet[POSITION], hero[POSITION]) <= 3);
+  } finally {
+    roll.mockRestore();
+  }
+});
+
+it("accepts the requested water within reach during a refusal", () => {
+  const { world, pet, hero } = setup("|              |\n|   P  ♀       |\n|              |");
+  pet[TAMEABLE].attributes.vocal = true;
+  const roll = jest.spyOn(Math, "random").mockReturnValue(0);
+  try {
+    advanceUntil(world, () => pet[TOOLTIP].dialogs.some(line =>
+      line.some(sprite => sprite.name === "Blocked")), 90000);
+    expect(pet[TAMEABLE].thirsty).toBe(true);
+    const [bucket] = giveItems(world, hero, [
+      { consume: "bucket", material: "iron", element: "water", amount: 1 },
+    ]);
+    dropBagItem(world, hero, world.assertComponents(bucket, ["ITEM", "SPRITE"]), {
+      x: pet[POSITION].x + 1, y: pet[POSITION].y,
+    });
+    advanceUntil(world, () => !pet[TAMEABLE].thirsty, 3000);
+    expect(pet[TOOLTIP].idle?.name).toBe("HP");
+  } finally {
+    roll.mockRestore();
+  }
+});
+
+it("sometimes shows its owner's class portrait in a speech bubble", () => {
+  const { world, pet, hero } = setup("|    P  ♀   |");
+  Object.assign(hero.SPAWNABLE!, { classKey: "mage", hairColor: colors.aqua });
+  pet[TAMEABLE].attributes.vocal = true;
+  const roll = jest.spyOn(Math, "random").mockReturnValue(0.30);
+  try {
+    advanceUntil(world, () => pet[TOOLTIP].dialogs[0]?.[1]?.name === "Mage", 20000);
+    expect(pet[TOOLTIP].override).toBe("visible");
+    expect(pet[TOOLTIP].dialogs[0][1].layers).toContainEqual(expect.objectContaining({ color: colors.aqua }));
   } finally {
     roll.mockRestore();
   }

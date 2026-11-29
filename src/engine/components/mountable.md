@@ -10,6 +10,7 @@ Tracks a vessel and its passenger.
 ```ts src/engine/components/mountable.ts
 export type Mountable = {
   passenger?: number;
+  boardedAt?: Position;
   medium: "water" | "rails";
   spring?: SpringConfig;
 };
