@@ -38,7 +38,7 @@ import { Equipment, EQUIPPABLE, slots } from "../components/equippable";
 import { Item, ITEM } from "../components/item";
 import { rerenderEntity } from "./renderer";
 import { entities } from "..";
-import { add, clamp, combine, getDistance, normalize } from "../../game/math/std";
+import { add, clamp, combine, getDistance, normalize, within } from "../../game/math/std";
 import { requireComponent, hasComponent, TypedEntity } from "../entities";
 import { isDead, isEnemy, isNeutral } from "./damage";
 import {
@@ -544,15 +544,34 @@ export const canForge = (
   return forgeable;
 };
 
-export const isQuestCompleted = (world: World, hero: TypedEntity, entity: TypedEntity) =>
-  requireComponent(entity, POPUP).tabs.includes("quest") &&
-  ((requireComponent(entity, POPUP).targets.length === 0 &&
-    requireComponent(entity, POPUP).deals.length === 0 &&
-    requireComponent(entity, POPUP).choices.length === 0) ||
-    (requireComponent(entity, POPUP).deals.every((deal: Deal) => canShop(world, hero, deal)) &&
-      requireComponent(entity, POPUP).targets.every((target: Target) =>
-        hasCompletedTargets(world, hero, target)
-      )));
+export const hasQuestBuilding = (world: World, builds: Popup["builds"]) =>
+  !builds ||
+  world
+    .getEntities([builds.component, POSITION])
+    .some(
+      (entity) =>
+        (entity.HARVESTABLE?.amount ?? 1) > 0 &&
+        within(
+          builds.topLeft,
+          builds.bottomRight,
+          entity[POSITION],
+          world.metadata.gameEntity[LEVEL].size
+        )
+    );
+
+export const isQuestCompleted = (
+  world: World,
+  hero: TypedEntity,
+  entity: TypedEntity
+) => {
+  const popup = requireComponent(entity, POPUP);
+  return (
+    popup.tabs.includes("quest") &&
+    hasQuestBuilding(world, popup.builds) &&
+    popup.deals.every((deal) => canShop(world, hero, deal)) &&
+    popup.targets.every((target) => hasCompletedTargets(world, hero, target))
+  );
+};
 
 export const popupIdles = {
   craft,
@@ -1040,6 +1059,7 @@ const getPopupLength = (world: World, hero: TypedEntity, entity: TypedEntity<"PO
         (popup.lines[popup.horizontalIndex] || []).length +
           1 +
           (popup.targets.length ? popup.targets.length + 2 : 0) +
+          (popup.builds ? 3 : 0) +
           (popup.deals[0]?.prices.length
             ? popup.deals[0].prices.length + 2
             : 0) +

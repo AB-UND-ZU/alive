@@ -4,7 +4,7 @@ Enemies move and attack according to their behavior. Approach with a weapon equi
 
 ## Bandit Camps
 
-Bandits guard a [[unit:goldChest]] containing a [[item:letter]]. The lookout whistles until the camp spots you. Priests heal, mages lay traps, knights slash and wounded rogues switch to bows.
+Bandits guard a [[unit:goldChest]] containing a [[item:book]]. The lookout whistles until the camp spots you. Priests heal, mages lay traps, knights slash and wounded rogues switch to bows.
 
 ## Enemies by Type
 

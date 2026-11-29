@@ -362,6 +362,7 @@ import {
 import { FRAGMENT } from "../../engine/components/fragment";
 import { Popup, POPUP } from "../../engine/components/popup";
 import {
+  hasQuestBuilding,
   canRedeem,
   canSell,
   canShop,
@@ -564,7 +565,7 @@ import { Brewable, BREWABLE } from "../../engine/components/brewable";
 import { Forgable, FORGABLE } from "../../engine/components/forgable";
 import { REMAINABLE } from "../../engine/components/remainable";
 import { getBuildTarget } from "../../engine/systems/harvest";
-import { buildConstructions, Construction } from "../balancing/building";
+import { workstationSprites, buildConstructions, Construction } from "../balancing/building";
 import {
   canConstruct,
   canPlot,
@@ -7158,7 +7159,8 @@ export const displayQuest = displayPopupView((world, entity, state) => {
         },
       })
     );
-  const completed = allDefeated && allGathered;
+  const built = hasQuestBuilding(world, popup.builds);
+  const completed = allDefeated && allGathered && built;
   const selections = getTabSelections(world, entity);
   const selectedChoice =
     selections.length === 1 && completed
@@ -7255,6 +7257,21 @@ export const displayQuest = displayPopupView((world, entity, state) => {
             }),
             createText("Gather", allGathered ? colors.grey : colors.yellow)
           );
+    const station = popup.builds && workstationSprites[popup.builds.component];
+    const buildColor = built ? colors.grey : colors.yellow;
+    const buildLine = station
+      ? [station, ...createText(station.name, built ? colors.grey : colors.silver)]
+      : [];
+    const builds = station
+      ? pixelFrame(
+          questWidth,
+          3,
+          buildColor,
+          completed ? "dotted" : "solid",
+          [built ? strikethrough(buildLine) : buildLine],
+          createText("Build", buildColor)
+        )
+      : [];
     const rewardColor = completed ? colors.silver : colors.grey;
     const rewards =
       popup.deals.length === 0
@@ -7310,6 +7327,7 @@ export const displayQuest = displayPopupView((world, entity, state) => {
             lines.length -
             targets.length -
             gathers.length -
+            builds.length -
             rewards.length -
             choices.length -
             1
@@ -7317,6 +7335,7 @@ export const displayQuest = displayPopupView((world, entity, state) => {
       ),
       ...targets,
       ...gathers,
+      ...builds,
       ...rewards.map((line) => [
         ...repeat(none, frameWidth - 2 - rewardWidth),
         ...line,

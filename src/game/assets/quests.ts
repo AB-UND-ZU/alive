@@ -11,7 +11,7 @@ import { Spawnable, SPAWNABLE } from "../../engine/components/spawnable";
 import { TOOLTIP } from "../../engine/components/tooltip";
 import { WARPABLE } from "../../engine/components/warpable";
 import { getLockable, isUnlocked } from "../../engine/systems/action";
-import { disposeSequence, getCell } from "../../engine/systems/map";
+import { disposeSequence, getCell, getCellEntities } from "../../engine/systems/map";
 import { isInPopup } from "../../engine/systems/popup";
 import { getSequence } from "../../engine/systems/sequence";
 import { isSpikable } from "../../engine/systems/spike";
@@ -584,7 +584,7 @@ export const waypointQuest: Sequence<QuestSequence, "POSITION"> = (
 
   const size = world.metadata.gameEntity[LEVEL].size;
   const targetEntity = position
-    ? position
+    ? getCellEntities(world, position)[0]
     : identifier
     ? getIdentifierAndComponents(world, identifier, [POSITION])
     : world.getEntityByIdAndComponents(targetId || state.args.giver, [

@@ -12,6 +12,8 @@ Defines staged NPC and encounter behavior. Each exported function is a Sequence 
 | earthSmithNpc       | Earth smith stages                    |
 | fireHavenNpc        | Fire Haven population                 |
 | fireChiefNpc        | Fire chief stages                     |
+| waterChiefNpc       | Letter, camp books and wall supplies  |
+| waterTraderNpc      | Opens trade after the bench reward    |
 | fireGateGuardNpc    | Haven gate guard                      |
 | fireSmithNpc        | Fire smith stages                     |
 | fireDruidNpc        | Fire druid stages                     |

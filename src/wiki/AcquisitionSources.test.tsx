@@ -63,8 +63,8 @@ test("one Drop frame lists coin sources with bosses owning their reward chests",
   expect(frame).not.toHaveTextContent("Most enemies");
   expect(frame).not.toHaveTextContent("%");
 });
-test("the letter's chest drop is specific to bandit camps", () => {
-  renderSources({ stackable: "letter" });
+test("the book's chest drop is specific to bandit camps", () => {
+  renderSources({ stackable: "book" });
   const frame = screen.getByLabelText("Drop");
   expect(within(frame).getByRole("link")).toHaveAttribute(
     "href",

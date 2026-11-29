@@ -106,6 +106,7 @@ export const craftables = [
   "sand",
   "gravel",
   "golem",
+  "book",
   "letter",
   "schema",
   "soup",

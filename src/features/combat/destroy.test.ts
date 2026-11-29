@@ -60,7 +60,7 @@ describe("destroying objects", () => {
     }
   });
 
-  it("drops a letter in addition to the normal gold chest reward at a bandit camp", () => {
+  it("drops a book in addition to the normal gold chest reward at a bandit camp", () => {
     const { world } = createCombatWorld("|♀     C     |", { C: "bandit_camp" });
     const chest = world
       .getEntities([STATS, SPRITE])
@@ -70,11 +70,11 @@ describe("destroying objects", () => {
     chest[STATS].hp = 0;
     step(world, 120);
     const items = getDrops(world).map(({ item }) => item);
-    const letters = items.filter((item) => item.stackable === "letter");
-    expect(letters).toHaveLength(1);
-    expect(letters[0].amount).toBe(1);
+    const books = items.filter((item) => item.stackable === "book");
+    expect(books).toHaveLength(1);
+    expect(books[0].amount).toBe(1);
     const reward = items
-      .filter((item) => item.stackable !== "letter")
+      .filter((item) => item.stackable !== "book")
       .map(({ carrier, bound, ...item }) => item);
     expect(
       unitDefinitions.goldChest.drops.map((drop) => drop.items)

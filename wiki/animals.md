@@ -38,7 +38,7 @@ Levels 1–3 each add one skill and one favourite. Level 1 adds either Tuna or C
 | [[item:curry]]<br>[[item:juice]] | 3 |
 | [[item:tea]]<br>[[item:granola]] | 4 |
 
-Harvest checks nearby trees, mountains and dig sites every 36–75 world ticks. Collect fetches items more than two cells from you, carrying up to four types per trip. It stacks matching items and leaves each stack next to you on the side it approaches from. Any tamed pet can collect spare hearts and mana during a fight. It eats a heart when hurt and carries the rest. When you need them, it offers one at a time. Heal earns a healing hit after each kill. Mana earns 1 MP every second kill. Both can be saved until you need them.
+Harvest checks nearby trees, mountains and dig sites every 36–75 world ticks. Collect fetches items more than two cells from you, carrying up to four types per trip. It stacks matching items and leaves each stack next to you on the side it approaches from. During a fight, Collect picks up eligible loot within one step of the pet. An injured, hungry pet looks for healing food first and keeps collecting when none is available. Any tamed pet can collect spare hearts and mana during a fight. It eats a heart when hurt and carries the rest. When you need them, it offers one at a time. Heal earns a healing hit after each kill. Mana earns 1 MP every second kill. Both can be saved until you need them.
 
 Drop a [[item:stick]] to play fetch with a pet. When your companion asks for a stick, it circles you twice, returns it and earns 1 XP. Stick and water requests repeat up to three times. After three unanswered requests, the pet stands still for five seconds, then follows again. It sometimes shows your portrait in its speech bubble.
 

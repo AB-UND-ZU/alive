@@ -1,5 +1,6 @@
 import { resolveSprite, spriteRef } from "./spriteIds";
 import { entities } from "../../engine";
+import { TAMEABLE } from "../../engine/components/tameable";
 import { BEHAVIOUR, Pattern } from "../../engine/components/behaviour";
 import { buildConstructions } from "../balancing/building";
 import { EQUIPPABLE } from "../../engine/components/equippable";
@@ -48,6 +49,7 @@ import {
   wormSize,
 } from "../levels/island/areas";
 import {
+  goldChest,
   woodChest,
   menuDot,
   fog,
@@ -156,7 +158,9 @@ import { getClickables } from "../../engine/systems/click";
 import { muteAudio, unmuteAudio } from "../sound/resumable";
 import { play } from "../sound";
 import { REFERENCE } from "../../engine/components/reference";
-import { POPUP, Target } from "../../engine/components/popup";
+import { banditCampLine, breadRequest, breadRequestLines, questRewards, waterWelcomeLine } from "../levels/island/quests";
+import { getTraderDeals } from "../balancing/trading";
+import { Deal, POPUP, Target } from "../../engine/components/popup";
 import { isTouch } from "../../renderers/interface/platform";
 import { COVERABLE } from "../../engine/components/coverable";
 import {
@@ -881,6 +885,160 @@ export const earthTownNpc: Sequence<NpcSequence> = (world, entity, state) => {
   return { finished: stage.finished, updated: stage.updated };
 };
 
+const spellChoices: Deal["item"][] = [
+  {
+    spell: "wave",
+    material: "wood",
+    amount: 1,
+  },
+  {
+    spell: "beam",
+    material: "wood",
+    amount: 1,
+  },
+  {
+    spell: "trap",
+    material: "wood",
+    amount: 1,
+  },
+  {
+    spell: "dash",
+    material: "wood",
+    amount: 1,
+  },
+];
+
+const skillChoices: Deal["item"][] = [
+  {
+    weapon: "spear",
+    skill: "spear",
+    material: "wood",
+    amount: 1,
+  },
+  {
+    weapon: "wand",
+    skill: "wand",
+    material: "wood",
+    amount: 1,
+  },
+  {
+    skill: "bow",
+    material: "wood",
+    amount: 1,
+  },
+  {
+    skill: "slash",
+    material: "wood",
+    amount: 1,
+  },
+  {
+    skill: "zap",
+    material: "wood",
+    amount: 1,
+  },
+  {
+    skill: "block",
+    material: "wood",
+    amount: 1,
+  },
+  {
+    skill: "totem",
+    material: "wood",
+    amount: 1,
+  },
+];
+
+const toolGuide = () => [
+  [
+    ...centerSprites(
+      [farming, ...createText("Farming", colors.green)],
+      frameWidth - 2,
+      swirl
+    ),
+  ],
+  [
+    ...createText("Dig "),
+    soil,
+    ...createText("Soil", colors.grey),
+    ...createText(" and"),
+  ],
+  [
+    ...createText("use "),
+    ...createText("water", colors.blue),
+    ...createText(" "),
+    ...createItemName({ consume: "bucket", material: "iron" }),
+  ],
+  [
+    ...createText("to plant "),
+    grain,
+    flowerDrop,
+    berryDrop,
+    ...createText("Seed", colors.grey),
+    ...createText("."),
+  ],
+  [],
+  [
+    ...centerSprites(
+      [logging, ...createText("Logging", colors.green)],
+      frameWidth - 2,
+      swirl
+    ),
+  ],
+  [
+    ...createText("Fell "),
+    tree1,
+    tree2,
+    ...createText("Trees", colors.grey),
+    ...createText(" and"),
+  ],
+  [
+    ...createText("use "),
+    ...createItemName({ stackable: "resource", material: "wood" }),
+    ...createText(" to"),
+  ],
+  [
+    ...createText("brew "),
+    getItemSprite({
+      consume: "potion",
+      material: "gold",
+      stat: "hp",
+    }),
+    ...createItemName({
+      consume: "potion",
+      material: "gold",
+      stat: "mp",
+    }),
+    ...createText("s", colors.grey),
+    ...createText("."),
+  ],
+  [],
+  [
+    ...centerSprites(
+      [fishing, ...createText("Fishing", colors.green)],
+      frameWidth - 2,
+      swirl
+    ),
+  ],
+  [
+    ...createText("Use a "),
+    ...createItemName({ stackable: "worm" }),
+    ...createText(" to"),
+  ],
+  [
+    ...createText("bait "),
+    salmon,
+    cod,
+    ...createText("Fish", colors.grey),
+    ...createText(" near"),
+  ],
+  [
+    ...createText("water "),
+    maxCountable(bubble),
+    ...createText("Bubbles", colors.blue),
+    ...createText("."),
+  ],
+];
+
 export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
   const stage: QuestStage<NpcSequence> = {
     world,
@@ -989,21 +1147,9 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
           },
         ],
         choices: [
-          {
-            tool: "shovel",
-            material: "wood",
-            amount: 1,
-          },
-          {
-            tool: "axe",
-            material: "wood",
-            amount: 1,
-          },
-          {
-            tool: "hook",
-            material: "wood",
-            amount: 1,
-          },
+          { tool: "shovel", material: "wood", amount: 1 },
+          { tool: "axe", material: "wood", amount: 1 },
+          { tool: "hook", material: "wood", amount: 1 },
         ],
         lines: [
           [
@@ -1033,94 +1179,7 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
             createText("Then you can pick"),
             createText("one of the tools:"),
             [],
-            [
-              ...centerSprites(
-                [farming, ...createText("Farming", colors.green)],
-                frameWidth - 2,
-                swirl
-              ),
-            ],
-            [
-              ...createText("Dig "),
-              soil,
-              ...createText("Soil", colors.grey),
-              ...createText(" and"),
-            ],
-            [
-              ...createText("use "),
-              ...createText("water", colors.blue),
-              ...createText(" "),
-              ...createItemName({ consume: "bucket", material: "iron" }),
-            ],
-            [
-              ...createText("to plant "),
-              grain,
-              flowerDrop,
-              berryDrop,
-              ...createText("Seed", colors.grey),
-              ...createText("."),
-            ],
-            [],
-            [
-              ...centerSprites(
-                [logging, ...createText("Logging", colors.green)],
-                frameWidth - 2,
-                swirl
-              ),
-            ],
-            [
-              ...createText("Fell "),
-              tree1,
-              tree2,
-              ...createText("Trees", colors.grey),
-              ...createText(" and"),
-            ],
-            [
-              ...createText("use "),
-              ...createItemName({ stackable: "resource", material: "wood" }),
-              ...createText(" to"),
-            ],
-            [
-              ...createText("brew "),
-              getItemSprite({
-                consume: "potion",
-                material: "gold",
-                stat: "hp",
-              }),
-              ...createItemName({
-                consume: "potion",
-                material: "gold",
-                stat: "mp",
-              }),
-              ...createText("s", colors.grey),
-              ...createText("."),
-            ],
-            [],
-            [
-              ...centerSprites(
-                [fishing, ...createText("Fishing", colors.green)],
-                frameWidth - 2,
-                swirl
-              ),
-            ],
-            [
-              ...createText("Use a "),
-              ...createItemName({ stackable: "worm" }),
-              ...createText(" to"),
-            ],
-            [
-              ...createText("bait "),
-              salmon,
-              cod,
-              ...createText("Fish", colors.grey),
-              ...createText(" near"),
-            ],
-            [
-              ...createText("water "),
-              maxCountable(bubble),
-              ...createText("Bubbles", colors.blue),
-              ...createText("."),
-            ],
+            ...toolGuide(),
           ],
         ],
         tabs: ["quest"],
@@ -1241,7 +1300,7 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
               amount: 5,
             },
             stock: 1,
-            prices: [{ stackable: "sapling", amount: 5 }],
+            prices: [{ ...breadRequest }],
           },
           {
             item: {
@@ -1253,66 +1312,8 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
             prices: [],
           },
         ],
-        choices: [
-          // defensive: offhand
-          { offhand: "shield", material: "wood", amount: 1 },
-          // offensive: spells
-          {
-            spell: "wave",
-            material: "wood",
-            amount: 1,
-          },
-          {
-            spell: "beam",
-            material: "wood",
-            amount: 1,
-          },
-          {
-            spell: "trap",
-            material: "wood",
-            amount: 1,
-          },
-          {
-            spell: "dash",
-            material: "wood",
-            amount: 1,
-          },
-        ],
-        lines: [
-          [
-            createText("There have been a"),
-            createText("few dangerous"),
-            [
-              getUnitSprite("rose"),
-              getUnitSprite("clover"),
-              getUnitSprite("violet"),
-              ...createText("Plants", colors.maroon),
-              ...createText(" around."),
-            ],
-            [],
-            createText("Fight them and"),
-            [
-              ...createText("get "),
-              ...createItemText({
-                stackable: "sapling",
-                amount: 5,
-              }),
-              ...createText(", or"),
-            ],
-            [
-              brew,
-              ...createText("Brew", colors.grey),
-              ...createText(" from "),
-              ...createItemName({ stackable: "leaf" }),
-            ],
-            [
-              ...createText("at the "),
-              kettle,
-              ...createText("Kettle", colors.grey),
-              ...createText("."),
-            ],
-          ],
-        ],
+        choices: [{ offhand: "shield", material: "wood", amount: 1 }, ...spellChoices],
+        lines: [breadRequestLines()],
         tabs: ["quest"],
       });
 
@@ -1358,45 +1359,7 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
             prices: [],
           },
         ],
-        choices: [
-          {
-            weapon: "spear",
-            skill: "spear",
-            material: "wood",
-            amount: 1,
-          },
-          {
-            weapon: "wand",
-            skill: "wand",
-            material: "wood",
-            amount: 1,
-          },
-          {
-            skill: "bow",
-            material: "wood",
-            amount: 1,
-          },
-          {
-            skill: "slash",
-            material: "wood",
-            amount: 1,
-          },
-          {
-            skill: "zap",
-            material: "wood",
-            amount: 1,
-          },
-          {
-            skill: "block",
-            material: "wood",
-            amount: 1,
-          },
-          {
-            skill: "totem",
-            material: "wood",
-            amount: 1,
-          },
-        ],
+        choices: skillChoices,
         lines: [
           [
             createText("Great you got rid"),
@@ -1664,7 +1627,7 @@ export const earthDruidNpc: Sequence<NpcSequence> = (world, entity, state) => {
   step({
     stage,
     name: START_STEP,
-    isCompleted: () => !!kettleEntity && isShowingPopup(world, entity),
+    isCompleted: () => isShowingPopup(world, entity),
     onLeave: () => {
       if (kettleEntity) {
         createPopup(world, kettleEntity, {
@@ -2021,6 +1984,142 @@ export const fireHavenNpc: Sequence<NpcSequence> = (world, entity, state) => {
   return { finished: stage.finished, updated: stage.updated };
 };
 
+export const waterChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
+  const stage = { world, entity, state, finished: false, updated: false };
+  step({
+    stage,
+    name: START_STEP,
+    onEnter: () => {
+      createPopup(world, entity, {
+        tabs: ["quest"],
+        deals: questRewards(5, [{ stackable: "letter", amount: 1 }], false),
+        choices: [
+          { accessory: "map", material: "gold", amount: 1 },
+          { accessory: "torch", material: "wood", amount: 1 },
+          { accessory: "boots", material: "wood", amount: 1 },
+        ],
+        lines: [
+          [
+            createText("Finally someone"),
+            createText("found us!"),
+            [],
+            waterWelcomeLine(),
+            createText("town."),
+            [],
+            createText("Pick one item to"),
+            createText("find us again."),
+          ],
+        ],
+      });
+      return true;
+    },
+    isCompleted: () => !entity[POPUP],
+    onLeave: () => "books",
+  });
+  step({
+    stage,
+    name: "books",
+    onEnter: () => {
+      createPopup(world, entity, {
+        tabs: ["quest"],
+        deals: questRewards(10, [{ stackable: "book", amount: 3 }]),
+        choices: [
+          { tool: "axe", material: "wood", amount: 1 },
+          { tool: "shovel", material: "wood", amount: 1 },
+          { tool: "hook", material: "wood", amount: 1 },
+        ],
+        lines: [
+          [
+            createText("It has been tough"),
+            createText("to defend against"),
+            [
+              ...createText("those "),
+              getUnitSprite("banditRogue"),
+              ...createText("Bandits", colors.maroon),
+              ...createText("."),
+            ],
+            [],
+            createText("And they stole"),
+            [
+              ...createText("our "),
+              ...createItemName({ stackable: "book" }),
+              ...createText("s", colors.grey),
+              ...createText("!"),
+            ],
+            [],
+            createText("Please take them"),
+            [
+              ...createText("from the "),
+              goldChest,
+              ...createText("Chest", colors.grey),
+            ],
+            banditCampLine(),
+            [],
+            createText("Then, choose one"),
+            createText("more tool:"),
+            [],
+            ...toolGuide(),
+          ],
+        ],
+      });
+      return true;
+    },
+    isCompleted: () => !entity[POPUP],
+    onLeave: () => "walls",
+  });
+  step({
+    stage,
+    name: "walls",
+    onEnter: () => {
+      createPopup(world, entity, {
+        tabs: ["quest"],
+        deals: questRewards(10, [
+          { stackable: "resource", material: "wood", amount: 10 },
+          { stackable: "resource", material: "iron", amount: 10 },
+          { stackable: choice("bread", "fruit", "herb"), amount: 20 },
+          {
+            consume: "potion",
+            material: "iron",
+            stat: choice("hp", "mp"),
+            amount: 20,
+          },
+          { stackable: choice("sand", "gravel"), amount: 30 },
+        ]),
+        choices: [
+          ...spellChoices,
+          ...skillChoices,
+          { offhand: "shield", material: "wood", amount: 1 },
+        ],
+        lines: [
+          [
+            createText("Thank you for the"),
+            createText("help."),
+            [],
+            createText("We tried to build"),
+            createText("our town walls"),
+            createText("but need items."),
+            [],
+            createText("Can you collect"),
+            createText("them for us?"),
+          ],
+        ],
+      });
+      return true;
+    },
+    isCompleted: () => !entity[POPUP],
+  });
+  return { finished: stage.finished, updated: stage.updated };
+};
+
+export const waterTraderNpc: Sequence<NpcSequence> = (world, entity, state) => {
+  if (entity[POPUP]) return { finished: false, updated: false };
+  createPopup(world, entity, {
+    tabs: ["buy", "sell"],
+    deals: state.args.memory.traderDeals ?? getTraderDeals(),
+  });
+  return { finished: true, updated: true };
+};
+
 export const fireChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
   const stage: QuestStage<NpcSequence> = {
     world,
@@ -2336,8 +2435,19 @@ export const fireJettyGuardNpc: Sequence<NpcSequence, "BEHAVIOUR" | "POSITION"> 
     )
   )
     return { finished: false, updated: false };
+  const nearby = (position: Position) =>
+    getDistance(position, memory.origin, size, 1) <= 2;
   const near =
-    !!hero && getDistance(hero[POSITION], memory.origin, size, 1) <= 2;
+    hero &&
+    (nearby(hero[POSITION]) ||
+      world
+        .getEntities([TAMEABLE, POSITION])
+        .some(
+          (pet) =>
+            pet[TAMEABLE].owner === world.getEntityId(hero) &&
+            !pet[TAMEABLE].ghost &&
+            nearby(pet[POSITION])
+        ));
   let target = memory.origin;
   if (near) {
     if (!memory.side || !isWalkable(world, memory.side, entity)) {

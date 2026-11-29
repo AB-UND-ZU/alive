@@ -1,7 +1,7 @@
 import { BiomeName } from "../../../engine/components/level";
 import { NpcDistribution } from "../../balancing/units";
 
-export const banditCampLetter = { stackable: "letter", amount: 1 } as const;
+export const banditCampBook = { stackable: "book", amount: 1 } as const;
 
 export const islandNpcDistribution: Record<BiomeName, NpcDistribution> = {
   ocean: {},

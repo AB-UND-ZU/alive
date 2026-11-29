@@ -1,4 +1,5 @@
 import { dropEntity } from "../engine/systems/drop";
+import { questRewards, waterWorkshops } from "../game/levels/island/quests";
 import { refillWater } from "../engine/systems/harvest";
 import { addToInventory } from "../engine/systems/collect";
 import { createTestWorld } from "../testing/harness";
@@ -13,7 +14,7 @@ import {
 } from "../game/balancing/trading";
 import { fishingDistributionLevels } from "../game/balancing/fishing";
 import {
-  banditCampLetter,
+  banditCampBook,
   islandNpcDistribution,
 } from "../game/levels/island/units";
 import { LevelName, BiomeName } from "../engine/components/level";
@@ -109,7 +110,7 @@ function buildSources() {
                 )
                 .reduce((sum, bundle) => sum + bundle.chance, 0),
             });
-  add(banditCampLetter, {
+  add(banditCampBook, {
     kind: "drop",
     key: "goldChest",
     location: "Bandit Camp",
@@ -230,6 +231,9 @@ function buildSources() {
           key: entity.NPC.type,
           buy: deal.prices,
         });
+  for (const npc of ["waterChief", ...Object.keys(waterWorkshops)])
+    for (const deal of questRewards(npc === "waterChief" ? 10 : 3))
+      add(deal.item, { kind: "quest", key: npc });
   for (const source of questSources.items)
     if (source.npc in unitDefinitions)
       add(source.item as Partial<Item>, { kind: "quest", key: source.npc });

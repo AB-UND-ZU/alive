@@ -626,6 +626,10 @@ export function* generateMenu(world: World) {
           stackable: "schema",
           amount: Infinity,
         },
+        {
+          stackable: "book",
+          amount: Infinity,
+        },
       ],
     ];
 

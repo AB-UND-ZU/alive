@@ -58,6 +58,7 @@
 | [Corner](game/math/tracing.md#type-corner) | `src/game/math/tracing.ts` |
 | [Countable](engine/components/stats.md#type-countable) | `src/engine/components/stats.ts` |
 | [Coverable](engine/components/coverable.md#type-coverable) | `src/engine/components/coverable.ts` |
+| [Craftable](engine/components/craftable.md#type-craftable) | `src/engine/components/craftable.ts` |
 | [Craftable](engine/components/item.md#type-craftable) | `src/engine/components/item.ts` |
 | [DamageKind](wiki/Damage.md#type-damagekind) | `src/wiki/Damage.tsx` |
 | [DamageType](engine/components/castable.md#type-damagetype) | `src/engine/components/castable.ts` |
@@ -66,6 +67,7 @@
 | [DecaySequence](engine/components/sequencable.md#type-decaysequence) | `src/engine/components/sequencable.ts` |
 | [Definition](engine/wfc/wfc.md#type-definition) | `src/engine/wfc/wfc.ts` |
 | [DialogSequence](engine/components/sequencable.md#type-dialogsequence) | `src/engine/components/sequencable.ts` |
+| [Dialog](engine/components/popup.md#type-dialog) | `src/engine/components/popup.ts` |
 | [DimensionOptions](renderers/interface/dimensions.md#type-dimensionoptions) | `src/renderers/interface/dimensions.ts` |
 | [Dimensions](renderers/interface/dimensions.md#type-dimensions) | `src/renderers/interface/dimensions.ts` |
 | [DiscoverySequence](engine/components/sequencable.md#type-discoverysequence) | `src/engine/components/sequencable.ts` |
@@ -121,6 +123,7 @@
 | [InventoryItemData](engine/systems/drop.md#type-inventoryitemdata) | `src/engine/systems/drop.ts` |
 | [Inventory](engine/components/inventory.md#type-inventory) | `src/engine/components/inventory.ts` |
 | [InvertedRingProps](renderers/three-js/Entity/CoveredLight.md#type-invertedringprops) | `src/renderers/three-js/Entity/CoveredLight.tsx` |
+| [IslandPass](game/levels/island/index.md#type-islandpass) | `src/game/levels/island/index.ts` |
 | [ItemConsumption](engine/systems/consume.md#type-itemconsumption) | `src/engine/systems/consume.ts` |
 | [ItemStats](engine/components/item.md#type-itemstats) | `src/engine/components/item.ts` |
 | [Item](engine/components/item.md#type-item) | `src/engine/components/item.ts` |

@@ -3,6 +3,7 @@ import { submitChat } from "../../engine/systems/popup";
 import { getDistance } from "../../game/math/std";
 import { sleep1, sleep2 } from "../../game/assets/ui";
 import { getHarvestable } from "../../engine/systems/harvest";
+import { recordPetOpponent } from "../../engine/systems/petSkills";
 import { gainPetXp } from "../../engine/systems/petCare";
 import { getSequence } from "../../engine/systems/sequence";
 import { INVENTORY } from "../../engine/components/inventory";
@@ -47,6 +48,9 @@ const setup = (area: string, skills: PetSkill[]) => {
     A: "sand",
     E: "prism",
     F: "fence",
+    G: "golem",
+    O: "goldEye",
+    R: "tumbleweed",
   });
   const pet = world.assertComponents(getCreature(world, "pet"), [
     TAMEABLE,
@@ -721,3 +725,84 @@ it("leaves permanent stat pickups in single units", () => {
   advanceUntil(world, () => drops().length === 3);
   expect(drops().map(drop => countItems(world, drop, { stat: "power" }))).toEqual([1, 1, 1]);
 });
+
+it("collects an adjacent coin during a desert fight without dropping its opponent", () => {
+  const { world, pet } = setup(
+    "|                  |\n| ♀  P G   O     R |\n|                  |",
+    ["collect", "attack"]
+  );
+  const enemy = getCreature(world, "golem");
+  enemy.BEHAVIOUR.patterns = [];
+  pet.TAMEABLE.attributes.aggression = true;
+  const coin = { stackable: "coin", amount: 1 } as const;
+  createItemAsDrop(
+    world,
+    { x: pet.POSITION.x, y: pet.POSITION.y + 1 },
+    entities.createItem,
+    {
+      ITEM: coin,
+      SPRITE: getItemSprite(coin),
+    }
+  );
+  advanceUntil(world, () => countItems(world, pet, coin) > 0, 2000);
+  expect(enemy.STATS.hp).toBeGreaterThan(0);
+});
+
+it("gathers ordinary loot after taking damage even when a hungry pet finds no food", () => {
+  const { world, hero, pet } = setup(
+    "|           |\n| ♀  P      |\n|           |",
+    ["collect"]
+  );
+  pet.TAMEABLE.attributes.hunger = true;
+  pet.STATS.hp--;
+  hero.STATS.mp = hero.STATS.maxMp;
+  for (const item of [
+    { stat: "mp", amount: 1 },
+    { stackable: "coin", amount: 1 },
+  ] as const)
+    createItemAsDrop(
+      world,
+      {
+        x: pet.POSITION.x + Number(!!("stackable" in item)),
+        y: pet.POSITION.y + 1,
+      },
+      entities.createItem,
+      {
+        ITEM: item,
+        SPRITE: getItemSprite(item),
+      }
+    );
+  advanceUntil(world, () => countItems(world, pet, { stat: "mp" }) > 0, 2000);
+  advanceUntil(
+    world,
+    () => countItems(world, pet, { stackable: "coin" }) > 0,
+    2000
+  );
+});
+
+it.each(["tumbleweed", "golem"] as const)(
+  "collects after the hero strikes a %s and it leaves sight",
+  (type) => {
+    const cell = type === "tumbleweed" ? "R" : "G";
+    const { world, hero, pet } = setup(
+      `|                |\n| ♀P  ${cell}          |\n|                |`,
+      ["collect", "attack"]
+    );
+    const opponent = findEntityAt(world, { x: 5, y: 1 }, [BEHAVIOUR, POSITION, "ATTACKABLE"])!;
+    opponent.BEHAVIOUR.patterns = [];
+    recordPetOpponent(world, hero, opponent);
+    const memory = pet.BEHAVIOUR.patterns.find(pattern => pattern.name === "pet")!.memory;
+    const id = world.getEntityId(opponent);
+    expect(memory.opponent).toBe(id);
+    advanceUntil(world, () => memory.opponent === undefined);
+    expect(memory.target).toBe(type === "golem" ? id : undefined);
+    moveEntity(world, opponent, { x: 20, y: 20 });
+    const coin = { stackable: "coin", amount: 1 } as const;
+    createItemAsDrop(world, { x: 5, y: 2 }, entities.createItem, {
+      ITEM: coin,
+      SPRITE: getItemSprite(coin),
+    });
+    advanceUntil(world, () => countItems(world, pet, coin) > 0, 3500);
+    expect(memory.target).toBeUndefined();
+  }
+);

@@ -969,6 +969,18 @@ export const schema: Sprite = {
   ],
 };
 
+export const book: Sprite = {
+  id: "book",
+  name: "Book",
+  layers: [
+    { char: "±", color: colors.white },
+    { char: "≈", color: colors.grey },
+    { char: "■", color: colors.maroon },
+    { char: "=", color: colors.grey },
+    { char: "+", color: colors.maroon },
+  ],
+};
+
 export const letter: Sprite = {
   id: "letter",
   name: "Letter",

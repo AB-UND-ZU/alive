@@ -21,7 +21,7 @@ Talk to [[unit:earthChief]] and complete these stages in order.
 | First conversation | [[item:compass iron]]<br>[[stat:xp]] |
 | Bring [[item:1 wood]] | Tool choice<br>[[item:bucket iron]]<br>[[stat:xp]] |
 | Bring to [[unit:earthDruid]], as requested:<br>[[item:5 potion wood hp]]<br>or [[item:5 potion wood mp]] | [[item:iron]]<br>[[stat:xp]]<br>[Brewing](brewing.md) becomes available through [[unit:earthDruid]] |
-| Bring [[item:5 sapling]] | Equipment choice<br>[[item:iron]]<br>[[stat:xp]] |
+| Bring [[item:20 bread]] | Equipment choice<br>[[item:iron]]<br>[[stat:xp]] |
 | Defeat [[unit:ilexElite]] | [[item:key gold]]<br>[[item:iron]]<br>[[stat:xp]]<br>Skill choice |
 | Bring the food requested by [[unit:earthSmith]] | [[item:iron]]<br>[[item:coin]]<br>[[stat:xp]]<br>Access to [Forging](forging.md) |
 | Defeat [[unit:oakBoss]] | [[item:50 coin]]<br>[[item:1 letter]]<br>Accessory choice |
@@ -43,6 +43,17 @@ Talk to [[unit:earthChief]] and complete these stages in order.
 Use the [[item:hammer wood]] to place a boat Plot in shallow water. Repair it with [[item:1 plank]] and [[item:1 iron]], then sail to the [[unit:waterChief]].
 
 [[unit:fireDruid]] requests one of: [[item:2 juice]], [[item:2 curry]], [[item:2 crystal]], [[item:2 mineral]], [[item:30 thorn]], [[item:5 potion iron hp]] or [[item:5 potion iron mp]].
+
+## Water Town
+
+| Resident | Task | Reward |
+| --- | --- | --- |
+| [[unit:waterChief]] | Deliver the Fire Chief’s [[item:letter]] | [[item:5 xp]] and a map, torch or boots |
+| [[unit:waterChief]] | Recover three [[item:book]] from gold chests in bandit camps | [[item:10 xp]], a diamond and an axe, shovel or hook |
+| [[unit:waterChief]] | Bring 10 wood, 10 iron, 20 of the requested food, 20 of the requested iron potion and 30 sand or gravel | [[item:10 xp]], a diamond and one shield, spell or skill from the Earth Chief’s selection |
+| [[unit:waterTrader]] | Finish the bench plot in the Trader’s igloo | [[item:3 xp]], a diamond and access to the shop |
+| [[unit:waterDruid]] | Build a kettle inside the Druid’s igloo | [[item:3 xp]] and a diamond |
+| [[unit:waterSmith]] | Build an anvil inside the Smith’s igloo | [[item:3 xp]] and a diamond |
 
 ## Nomad
 

@@ -11,6 +11,7 @@ The optional `sprite` field holds the native [Sprite Builder](../../game/assets/
 | `verticalIndezes` | Cursor row for each tab; keep the source spelling. |
 | `selections`      | Selected path within each tab.                     |
 | `chatSuggestion` | Current command suggestion; reset on an edit or close. |
+| `builds`           | Required component and inclusive house bounds for a construction quest. |
 | `viewpoint`       | Entity ID used for the popup camera.               |
 <!-- source-types -->
 
@@ -88,6 +89,7 @@ export type Popup = {
   ingredients: Ingredients[];
   recipes: Recipe[];
   lines: Sprite[][][];
+  builds?: { component: keyof typeof workstationSprites; topLeft: Position; bottomRight: Position };
   targets: Target[];
   focuses: Focus[];
   choices: Omit<Item, "carrier" | "bound">[];

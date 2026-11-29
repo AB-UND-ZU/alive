@@ -1,3 +1,4 @@
+import { hasQuestBuilding } from "../../engine/systems/popup";
 import type { TypedEntity } from "../../engine/entities";
 import type { World } from "../../engine";
 import type {
@@ -133,6 +134,7 @@ export const getPopupInputs = (
           .filter(Boolean)
           .map(item),
       ],
+    popup.builds && hasQuestBuilding(world, popup.builds),
     entity[FORGABLE],
     entity[BREWABLE],
     (entity[INVENTORY]?.items || []).map(item),

@@ -95,6 +95,7 @@ import {
   bombActive,
   charge,
   golemHead,
+  book,
   letter,
   schema,
   sandBlock,
@@ -871,6 +872,14 @@ export const entitySprites: Record<
       createText("Head of a slain"),
       [...createUnitName("golem"), ...createText(". Might be")],
       createText("worth something."),
+    ],
+  },
+  book: {
+    sprite: book,
+    getDescription: () => [
+      createText("A barely legible"),
+      createText("book with old"),
+      createText("stories."),
     ],
   },
   letter: {

@@ -1,4 +1,5 @@
 import { CellType } from "../../bindings/creation";
+import type { Entity } from "../../engine/entities";
 import { Item } from "../../engine/components/item";
 import { Sprite } from "../../engine/components/sprite";
 import { colors } from "../assets/colors";
@@ -32,6 +33,12 @@ import {
   recolorSprite,
 } from "../assets/ui";
 import { getOrientedSprite } from "../assets/ui";
+
+export const workstationSprites = {
+  CRAFTABLE: bench,
+  BREWABLE: kettle,
+  FORGABLE: anvil,
+} satisfies Partial<Record<keyof Entity, Sprite>>;
 
 export type Construction = {
   description: Sprite[][];
@@ -405,3 +412,6 @@ export const buildConstructions: Construction[] = [
     effort: 30,
   },
 ];
+
+export const getConstruction = (cell: CellType) =>
+  buildConstructions.find(build => build.variants.some(variant => variant.cell === cell))!;

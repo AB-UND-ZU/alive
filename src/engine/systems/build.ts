@@ -48,6 +48,10 @@ export const canPlot = (world: World, entity: TypedEntity, position: Position) =
 
   if (!construction) return false;
 
+  if (construction.effort && Object.values(orientationPoints).some(offset =>
+    getCellEntities(world, add(position, offset)).some(cell => cell[LOCKABLE])
+  )) return false;
+
   return construction.grounds.some((ground) => {
     const cells = getCellEntities(world, position).filter(
       (cell) =>

@@ -312,7 +312,6 @@ export const runPetForaging = (
     if (stick) return returnThrownStick(world, pet, hero, stick, moveTo, memory.fetch);
     delete memory.fetch;
   }
-  const foodFirst = isHungry && tame.attributes.hunger === true;
   const canGather = tame.owner !== undefined && !tame.ghost;
   const cargo = carried.filter((item) => !item[ITEM].bound && !vitalStat(item[ITEM]));
   const types: typeof cargo = [];
@@ -321,7 +320,7 @@ export const runPetForaging = (
       types.push(item);
   }
   if (canGather && types.length >= 4) memory.delivering = true;
-  const wantLoot = canGather && !foodFirst && tame.skills.includes("collect");
+  const wantLoot = canGather && tame.skills.includes("collect");
   const reserve = new Set(carried.map(foodStat));
   const dig = memory.dug as Position | undefined;
   const heroId = world.getEntityId(hero);
@@ -353,7 +352,9 @@ export const runPetForaging = (
         )
           continue;
         const vital = vitalStat(item[ITEM]);
-        if (mode === "combat" && !vital) continue;
+        // Only leave a fight for a heart or mana.
+        const steps = distance(position);
+        if (mode === "combat" && !vital && (!wantLoot || steps > 1)) continue;
         const reclaim = vital && loot.droppedBy === world.getEntityId(pet) &&
           hero[STATS][vital] >= hero[STATS][vital === "hp" ? "maxHp" : "maxMp"];
         if (loot.droppedBy !== undefined && loot.droppedBy !== heroId && !reclaim) continue;
@@ -372,11 +373,11 @@ export const runPetForaging = (
           !memory.delivering &&
           (collect || supply || (!tame.ghost && item[ITEM].stackable === "stick") || (canGather && !resting && dug));
         if (!(canGather && vital) && (types.length >= 4 || (!offering && !food && !gather))) continue;
-        const priority = offering ? 0 : food ? 1 : 2;
+        const priority = offering ? 0 : food || (mode === "combat" && vital) ? 1 : 2;
         candidates.push({
           carrier,
           id,
-          distance: distance(position),
+          distance: steps,
           priority,
         });
       }

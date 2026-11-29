@@ -285,7 +285,8 @@ import { iterations } from "../game/math/tracing";
 import { CLICKABLE } from "../engine/components/clickable";
 import { centerLayer, centerSprites, overlay } from "../game/assets/pixels";
 import { levelConfig } from "../game/levels";
-import { banditCampLetter } from "../game/levels/island/units";
+import { CRAFTABLE } from "../engine/components/craftable";
+import { banditCampBook } from "../game/levels/island/units";
 import { Popup, POPUP } from "../engine/components/popup";
 import { openDoor } from "../engine/systems/trigger";
 import { craftingIngredients } from "../game/balancing/crafting";
@@ -2789,7 +2790,7 @@ export const createCell = (
           populateInventory(
             world,
             world.assertComponents(chest.cell, [INVENTORY, POSITION]),
-            [banditCampLetter]
+            [banditCampBook]
           );
         }
         all.push(...chest.all);
@@ -4773,6 +4774,8 @@ export const createCell = (
   } else if (cell === "kettle" || cell === "kettle_passive") {
     const isPassive = cell === "kettle_passive";
     const kettleEntity = entities.createBrewing(world, {
+      [DROPPABLE]: { decayed: false },
+      [HARVESTABLE]: getHarvestConfig("kettle").harvestable,
       [BREWABLE]: { queue: [] },
       [BURNABLE]: {
         burning: !isPassive,
@@ -4807,6 +4810,9 @@ export const createCell = (
   } else if (cell === "bench" || cell === "bench_passive") {
     const isPassive = cell === "bench_passive";
     const benchEntity = entities.createCrafting(world, {
+      [DROPPABLE]: { decayed: false },
+      [HARVESTABLE]: getHarvestConfig("bench").harvestable,
+      [CRAFTABLE]: {},
       [COLLIDABLE]: {},
       [FOG]: { visibility: "hidden", type: "unit" },
       [LAYER]: {},
@@ -4830,6 +4836,8 @@ export const createCell = (
     return { cell: benchEntity, all };
   } else if (cell === "anvil" || cell === "anvil_passive") {
     const anvilEntity = entities.createForging(world, {
+      [DROPPABLE]: { decayed: false },
+      [HARVESTABLE]: getHarvestConfig("anvil").harvestable,
       [COLLIDABLE]: {},
       [FOG]: { visibility: "hidden", type: "unit" },
       [FORGABLE]: { steps: [], progress: 0, lastElapsed: 0 },

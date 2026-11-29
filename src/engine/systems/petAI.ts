@@ -489,7 +489,10 @@ export function updatePet(
   if (!target && hero && (tame.skills.includes("attack") || tame.skills.includes("disc"))) {
     const opponent = (id?: number) => {
       const unit = world.getEntityByIdAndComponents(id, [POSITION]);
-      return unit && canFocus(unit) && isFightable(world, unit) && !isFriendlyFire(world, hero, unit)
+      return unit && canFocus(unit) && unit[LAYER]?.structure === pet[LAYER]?.structure &&
+        isFightable(world, unit) && !isFriendlyFire(world, hero, unit) &&
+        (inSight.includes(unit) || getSightCells(hero).some(({ x, y }) =>
+          x === unit[POSITION].x && y === unit[POSITION].y))
         ? unit : undefined;
     };
     target = opponent(memory.target);

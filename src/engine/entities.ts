@@ -72,6 +72,7 @@ import { Fishable, FISHABLE } from "./components/fishable";
 import { Farmable, FARMABLE } from "./components/farmable";
 import { Refillable, REFILLABLE } from "./components/refillable";
 import { Brewable, BREWABLE } from "./components/brewable";
+import { Craftable, CRAFTABLE } from "./components/craftable";
 import { Forgable, FORGABLE } from "./components/forgable";
 import { Mountable, MOUNTABLE } from "./components/mountable";
 import { Remainable, REMAINABLE } from "./components/remainable";
@@ -104,6 +105,7 @@ export type Entity = Record<LevelName, {}> & {
   [FISHABLE]: Fishable;
   [FOCUSABLE]: Focusable;
   [FOG]: Fog;
+  [CRAFTABLE]: Craftable;
   [FORGABLE]: Forgable;
   [FRAGMENT]: Fragment;
   [FREEZABLE]: Freezable;
@@ -321,6 +323,8 @@ export const createBlock = entityFactory([
 ]);
 
 export const createBrewing = entityFactory([
+  DROPPABLE,
+  HARVESTABLE,
   BREWABLE,
   BURNABLE,
   COLLIDABLE,
@@ -416,6 +420,9 @@ export const createContainer = entityFactory([
 export const createCounter = entityFactory([RENDERABLE]);
 
 export const createCrafting = entityFactory([
+  DROPPABLE,
+  HARVESTABLE,
+  CRAFTABLE,
   COLLIDABLE,
   LAYER,
   FOG,
@@ -622,6 +629,8 @@ export const createFloor = entityFactory([
 ]);
 
 export const createForging = entityFactory([
+  DROPPABLE,
+  HARVESTABLE,
   COLLIDABLE,
   LAYER,
   FOG,

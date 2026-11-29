@@ -148,11 +148,11 @@ export function WorldMap() {
 }
 
 const townRoles: Record<string, string> = {
-  waterChief: "Deliver the Fire Chief’s letter.",
+  waterChief: "Deliver the letter, recover books and gather wall supplies.",
   waterGuard: "Guards the village gate.",
-  waterTrader: "Buy or sell goods.",
-  waterSmith: "Visit the anvil.",
-  waterDruid: "Visit the kettle.",
+  waterTrader: "Build a bench to open the shop.",
+  waterSmith: "Build an anvil in the igloo.",
+  waterDruid: "Build a kettle in the igloo.",
   earthChief: "Talk about Earth Town's quests.",
   earthGuard: "Speak at the town entrances.",
   earthSmith: "Unlock forging with the smith.",

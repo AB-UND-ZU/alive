@@ -82,7 +82,7 @@ it("connects every quadrant and the glacier-facing opening to the village center
       Math.sign(chief.center.y - center.y)
     );
     expect(matrix.flat()).toContain("rubble");
-    for (const { entrance, resident } of houses.filter(
+    for (const { entrance, resident, station, topLeft, bottomRight } of houses.filter(
       (house) => house.npc !== "waterChief"
     )) {
       const top = resident.y;
@@ -95,6 +95,10 @@ it("connects every quadrant and the glacier-facing opening to the village center
       );
       expect(objects[left + 1][top]).toBeUndefined();
       expect(objects[right - 1][top]).toBeUndefined();
+      expect(station).toEqual({ x: resident.x === left ? right : left, y: top });
+      expect(objects[station.x][station.y]).toBeUndefined();
+      expect(topLeft).toEqual({ x: left, y: top });
+      expect(bottomRight).toEqual({ x: right, y: entrance.y - 1 });
       supplyCells += right - left - 3;
       for (let x = left; x <= right; x++) {
         for (let y = top; y < entrance.y; y++) {

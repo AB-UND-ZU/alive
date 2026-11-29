@@ -159,6 +159,8 @@ export const getHarvestTarget = (
   if (
     lootable ||
     !harvestable ||
+    harvestable.BREWABLE?.queue.length || harvestable.FORGABLE?.steps.length ||
+    harvestable.FORGABLE?.completed ||
     tool[ITEM].tool !== toolName ||
     harvestable[HARVESTABLE].amount <= 0
   )

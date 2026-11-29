@@ -125,6 +125,9 @@ import { BEHAVIOUR } from "../../../engine/components/behaviour";
 import { initializeArea } from "../../../engine/systems/initialize";
 import { createSequence } from "../../../engine/systems/sequence";
 import { SHOOTABLE } from "../../../engine/components/shootable";
+import { startWorkshopQuest } from "./quests";
+import { getConstruction } from "../../balancing/building";
+import { placePlot } from "../../../engine/systems/trigger";
 import { getTraderDeals } from "../../balancing/trading";
 import { POI } from "../../../engine/components/poi";
 import {
@@ -2383,6 +2386,8 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
         if (camps.length === 6) break;
       }
 
+      if (camps.length < 3) throw new Error("Too few bandit camps for the Water Chief");
+
       // set snow for glacier
       const glacierStorm = entities.createAnchor(world, {
         [POSITION]: { x: 0, y: 0 },
@@ -2439,7 +2444,19 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
           house.npc,
           combine(size, iglooOrigin, house.resident)
         );
-        if (house.npc === "waterTrader") openTrader(resident);
+        if (house.npc === "waterChief") {
+          npcSequence(world, resident, "waterChiefNpc", {});
+        } else {
+          const station = combine(size, iglooOrigin, house.station);
+          if (house.npc === "waterTrader")
+            placePlot(world, getConstruction("bench"), station);
+          startWorkshopQuest(
+            world, resident, house.npc,
+            combine(size, iglooOrigin, house.topLeft),
+            combine(size, iglooOrigin, house.bottomRight),
+            station
+          );
+        }
       }
 
       // console.log(

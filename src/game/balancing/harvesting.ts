@@ -2,6 +2,7 @@ import { CellType } from "../../bindings/creation";
 import { ConditionType } from "../../engine/components/conditionable";
 import { Harvestable, Resource } from "../../engine/components/harvestable";
 import { Item, Stackable, Tool } from "../../engine/components/item";
+import { getConstruction } from "./building";
 import { colors } from "../assets/colors";
 
 const harvestEfforts: Record<Resource, number> = {
@@ -14,6 +15,9 @@ const harvestEfforts: Record<Resource, number> = {
   oak: 11,
   palm: 11,
   cactus: 4,
+  bench: 21,
+  kettle: 31,
+  anvil: 41,
   box: 4,
   sign: 6,
   fence: 11,
@@ -103,6 +107,9 @@ export const harvestScratches: Record<Resource, string> = {
   oak: colors.maroon,
   palm: colors.maroon,
   cactus: colors.green,
+  bench: colors.maroon,
+  kettle: colors.silver,
+  anvil: colors.silver,
   box: colors.maroon,
   sign: colors.maroon,
   fence: colors.maroon,
@@ -156,6 +163,9 @@ export const harvestTools: Record<Resource, Tool> = {
   birch: "axe",
   oak: "axe",
   cactus: "axe",
+  bench: "axe",
+  kettle: "pickaxe",
+  anvil: "pickaxe",
   box: "axe",
   palm: "axe",
   sign: "axe",
@@ -211,7 +221,8 @@ export const getHarvestConfig = (resource?: Resource): HarvestConfig => {
   }
 
   const effort = harvestEfforts[resource];
-  const yields = harvestYields[resource];
+  const yields = resource === "bench" || resource === "kettle" || resource === "anvil"
+    ? getConstruction(resource).parts : harvestYields[resource];
 
   return {
     harvestable: {

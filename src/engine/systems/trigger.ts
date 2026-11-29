@@ -520,6 +520,13 @@ export const performPlot = (
     spendItem(world, entity, priceItem);
   }
 
+  const plotEntity = placePlot(world, construction, position, variant);
+  play(world, plotEntity, "build", { actor: entity, notes: 4, spacing: 70 });
+};
+
+export const placePlot = (
+  world: World, construction: Construction, position: Position, variant = 0
+) => {
   const constructionVariant = construction.variants[variant];
 
   const { harvestable } = getHarvestConfig("plot");
@@ -539,7 +546,7 @@ export const performPlot = (
   registerEntity(world, plotEntity);
 
   populateInventory(world, plotEntity, construction.parts);
-  play(world, plotEntity, "build", { actor: entity, notes: 4, spacing: 70 });
+  return plotEntity;
 };
 
 export const getSelectedConstruction = (world: World, entity: TypedEntity) => {
@@ -820,6 +827,7 @@ export const completeQuest = (world: World, entity: TypedEntity<"INVENTORY">, ow
   ];
   popup.deals = [];
   popup.choices = [];
+  delete popup.builds;
   popup.targets = [];
   popup.focuses = [];
 };

@@ -20,6 +20,9 @@ import { POSITION } from "../../engine/components/position";
 import { SPRITE } from "../../engine/components/sprite";
 import { STATS } from "../../engine/components/stats";
 import { jetty as jettySprite } from "../../game/assets/sprites";
+import { placePlot as placeSuppliedPlot } from "../../engine/systems/trigger";
+import { canPlot } from "../../engine/systems/build";
+import { addCell } from "../world/helpers";
 import { getTab } from "../../engine/systems/popup";
 import { POPUP } from "../../engine/components/popup";
 import { createNpc, createCell } from "../../bindings/creation";
@@ -27,7 +30,7 @@ import { registerEntity } from "../../engine/systems/map";
 import { npcSequence } from "../../game/assets/utils";
 import { getSequence } from "../../engine/systems/sequence";
 import { CellType } from "../../bindings/creation";
-import { buildConstructions } from "../../game/balancing/building";
+import { buildConstructions, getConstruction } from "../../game/balancing/building";
 import { applySnow, isSnowy } from "../../engine/systems/freeze";
 import { getEquipmentStats } from "../../game/balancing/equipment";
 import { getResource, holdUntil, setupTools } from "./helpers";
@@ -35,10 +38,6 @@ import { getResource, holdUntil, setupTools } from "./helpers";
 const woodHammer = { tool: "hammer", material: "wood", amount: 1 } as const;
 const ironHammer = { tool: "hammer", material: "iron", amount: 1 } as const;
 
-const getConstruction = (cell: CellType) =>
-  buildConstructions.find((construction) =>
-    construction.variants.some((variant) => variant.cell === cell)
-  )!;
 const fence = getConstruction("fence");
 
 // ♀ hero, ~ shallow water
@@ -101,6 +100,13 @@ describe("hammer", () => {
     step(world);
     expect(isSnowy(world, target)).toBe(true);
     holdUntil(world, "right", () => !isSnowy(world, target));
+  });
+
+  it.each(["bench", "sand", "path"] as const)("checks %s plots beside a doorway", cell => {
+    const { world, hero, target } = setup([woodHammer, ...getConstruction(cell).parts]);
+    selectPlan(world, cell);
+    addCell(world, { x: target.x + 1, y: target.y }, "wood_door");
+    expect(canPlot(world, hero, target)).toBe(cell !== "bench");
   });
 
   it("opens the build menu", () => {
@@ -265,6 +271,19 @@ describe("hammer", () => {
     expect(
       getEntitiesAt(world, water).some((entity) => MOUNTABLE in entity)
     ).toBe(true);
+  });
+
+  it("finishes the Trader's supplied bench plot with just a hammer", () => {
+    const { world, hero, target } = setup([woodHammer]);
+    const plot = placeSuppliedPlot(world, getConstruction("bench"), target);
+    act(world, "skill");
+    step(world, 30);
+    act(world, "right");
+    expect(hero[CONDITIONABLE].hammer).toBeDefined();
+    holdUntil(world, "right", () => plot.STATS.hp === plot.STATS.maxHp, plot.STATS.maxHp * 2000);
+    advanceUntil(world, () => !!findEntityAt(world, target, ["CRAFTABLE"]), 1000);
+    expect(countItems(world, hero, {stackable: "stick"})).toBe(0);
+    expect(countItems(world, hero, {stackable: "ore"})).toBe(0);
   });
 
   it("repairs a damaged fence without a plan", () => {

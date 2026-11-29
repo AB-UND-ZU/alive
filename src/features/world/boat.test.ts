@@ -8,6 +8,7 @@ import {
 import { EQUIPPABLE } from "../../engine/components/equippable";
 import { INVENTORY } from "../../engine/components/inventory";
 import { ITEM } from "../../engine/components/item";
+import { orientationPoints } from "../../engine/components/orientable";
 import { MOUNTABLE } from "../../engine/components/mountable";
 import { MOVABLE } from "../../engine/components/movable";
 import { PLAYER } from "../../engine/components/player";
@@ -16,6 +17,8 @@ import { TypedEntity } from "../../engine/entities";
 import { playedSounds, resetPlayedSounds } from "../../testing/env";
 import { createSave } from "../../game/saves";
 import { restoreUpgradedSave } from "../../testing/saves";
+import { getCellEntities } from "../../engine/systems/map";
+import { isSubmerged } from "../../engine/systems/immersion";
 import { isMounting } from "../../engine/systems/vessel";
 import { addCell, assertUnit, hold } from "./helpers";
 
@@ -81,6 +84,52 @@ describe("boats", () => {
     step(world, 30);
     expect(playedSounds).not.toContain("sail");
     expect(playedSounds).not.toContain("bubble");
+  });
+
+  it("returns an unoccupied boat from deep water and stops in boarding range", () => {
+    const world = createAreaWorld(`
+|              |
+| ≈≈≈≈≈≈≈≈≈≈≈≈ |
+| ≈≈≈≈≈≈≈≈≈≈≈≈ |
+| ≈≈≈≈≈≈≈≈≈≈≈≈ |
+| ≈≈≈≈≈≈≈≈≈≈≈≈ |
+| ≈≈≈≈≈≈≈≈≈≈≈≈ |
+|       ♀      |
+`);
+    const boat = world.assertComponents(addCell(world, { x: 6, y: 3 }, "boat")!, [POSITION]);
+    const start = { ...boat.POSITION };
+    advanceUntil(world, () => boat.POSITION.y !== start.y, 3000);
+    const landing = { ...boat.POSITION };
+    step(world, 120);
+    expect(boat.POSITION).toEqual(landing);
+    expect([2, 4]).toContain(landing.y);
+  });
+
+  it("can drift across unexplored water without passing through a rock", () => {
+    const world = createAreaWorld("| ♀ |", {size:24});
+    const level = world.metadata.gameEntity.LEVEL;
+    for (let x = 4; x < 18; x++) for (let y = 4; y < 17; y++) {
+      level.cells[x][y] = "water_deep";
+      level.initialized[x][y] = false;
+    }
+    // Only the boat and the obstacle have been explored.
+    const origin = {x:9, y:9};
+    addCell(world, origin, "water_deep");
+    const boat = world.assertComponents(addCell(world,origin,"boat")!, [POSITION]);
+    const rock = {x:9,y:8};
+    addCell(world,rock,"water_deep");
+    addCell(world,rock,"rock");
+    level.initialized[9][9] = level.initialized[9][8] = true;
+    expect(isSubmerged(world, origin)).toBe(true);
+    advanceUntil(world, () => {
+      expect(boat.POSITION).not.toEqual(rock);
+      return !isSubmerged(world, boat.POSITION) || Object.values(orientationPoints).some(offset => {
+        const p = {x:boat.POSITION.x+offset.x,y:boat.POSITION.y+offset.y};
+        return level.initialized[p.x]?.[p.y] && !isSubmerged(world,p);
+      });
+    }, 8000);
+    expect(boat.POSITION).not.toEqual(origin);
+    expect(getCellEntities(world, boat.POSITION)).toContain(boat);
   });
 
   it("boards an adjacent boat", () => {

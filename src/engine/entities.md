@@ -56,6 +56,7 @@ export type Entity = Record<LevelName, {}> & {
   [FISHABLE]: Fishable;
   [FOCUSABLE]: Focusable;
   [FOG]: Fog;
+  [CRAFTABLE]: Craftable;
   [FORGABLE]: Forgable;
   [FRAGMENT]: Fragment;
   [FREEZABLE]: Freezable;
@@ -101,6 +102,7 @@ export type Entity = Record<LevelName, {}> & {
   [STRUCTURABLE]: Structurable;
   [SWIMMABLE]: Swimmable;
   [TEMPO]: Tempo;
+  [TAMEABLE]: Tameable;
   [TOOLTIP]: Tooltip;
   [TRACKABLE]: Trackable;
   [VANISHABLE]: Vanishable;

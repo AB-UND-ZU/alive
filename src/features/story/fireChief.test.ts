@@ -133,6 +133,34 @@ describe("fire chief", () => {
 });
 
 describe("jetty guard", () => {
+  it("waits for a trailing pet, including when it approaches without the hero", () => {
+    const world = createAreaWorld("| ♀        |\n|      P   |\n|          |", {
+      size: 32,
+      legend: { P: "pet" },
+    });
+    const hero = assertHero(world);
+    const pet = world.getEntities(["TAMEABLE", "POSITION", "BEHAVIOUR"])[0];
+    pet.BEHAVIOUR.patterns = [];
+    const origin = { x: 6, y: 2 };
+    const guard = addNpc(world, "fireJettyGuard", origin, "fireJettyGuardNpc", {
+      orientation: "up",
+    });
+    advance(world, 1200);
+    expect(guard.POSITION).toEqual(origin);
+    pet.TAMEABLE.owner = world.getEntityId(hero);
+    pet.TAMEABLE.ghost = pet.SPRITE;
+    advance(world, 1200);
+    expect(guard.POSITION).toEqual(origin);
+    delete pet.TAMEABLE.ghost;
+    advanceUntil(world, () => guard.POSITION.x !== origin.x);
+    moveEntity(world, hero, { x: 6, y: 3 });
+    advance(world, 1200);
+    moveEntity(world, hero, { x: 1, y: 1 });
+    advance(world, 1200);
+    expect(guard.POSITION.x).not.toBe(origin.x);
+    moveEntity(world, pet, { x: 2, y: 1 });
+    advanceUntil(world, () => guard.POSITION.x === origin.x);
+  });
   it.each(["left", "right"])(
     "steps %s aside when approached, returns when hero leaves, and can do it again",
     (side) => {

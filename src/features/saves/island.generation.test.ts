@@ -1,3 +1,6 @@
+import { getIdentifierAndComponents } from "../../engine/utils";
+import { getCellEntities } from "../../engine/systems/map";
+import { waterWorkshops } from "../../game/levels/island/quests";
 import * as town from "../../engine/wfc/town";
 import * as igloos from "../../game/levels/island/igloos";
 import * as haven from "../../engine/wfc/haven";
@@ -24,6 +27,17 @@ test("restores a generated island and continues playing at the saved position", 
   const loaded = saveAndLoad(world);
   expect(loaded.metadata.gameEntity[LEVEL].name).toBe("LEVEL_ISLAND");
   expect(assertHero(loaded)[POSITION]).toEqual(position);
+  expect(getIdentifierAndComponents(loaded, "waterChief", [POPUP])?.POPUP.deals[0].prices)
+    .toEqual([{stackable: "letter", amount: 1}]);
+  for (const npc of ["waterTrader", "waterSmith", "waterDruid"] as const) {
+    const owner = getIdentifierAndComponents(loaded, npc, [POPUP])!;
+    const {cell, component} = waterWorkshops[npc];
+    expect(owner.POPUP.builds?.component).toBe(component);
+    const focus = getCellEntities(loaded, owner.POPUP.focuses[0].position!);
+    expect(focus.some(e => e.ENTERABLE)).toBe(true);
+    expect(focus.some(e => e[component])).toBe(false);
+    expect(focus.some(e => e.BUILDABLE?.cell === cell)).toBe(npc === "waterTrader");
+  }
   step(loaded, 60);
   expect(loaded.metadata.gameEntity[LEVEL].name).toBe("LEVEL_ISLAND");
 }, 120000);

@@ -18,8 +18,9 @@ import { ITEM } from "../components/item";
 import { rerenderEntity } from "./renderer";
 import { combine } from "../../game/math/std";
 import { LEVEL } from "../components/level";
-import { isWalkable } from "./movement";
-import { isImmersible } from "./immersion";
+import { isFloatable, isWalkable } from "./movement";
+import { initializeCell } from "./initialize";
+import { hasWater, isImmersible, isSubmerged } from "./immersion";
 import { getLootable } from "./collect";
 import { getSpikable } from "./spike";
 import { bubbleSound } from "./water";
@@ -171,8 +172,40 @@ export const unmountVessel = (world: World, entity: TypedEntity<"MOVABLE" | "PLA
   }
 };
 
+// An empty boat in deep water cannot be boarded from shore. Follow the
+// shortest navigable route back, including water beyond the explored area.
+function shoreRoute(world: World, origin: Position) {
+  const level = world.metadata.gameEntity[LEVEL];
+  const queue = [{ position: origin, parent: -1 }];
+  const visited = new Set([origin.x * level.size + origin.y]);
+  for (let i = 0; i < queue.length; i++) {
+    for (const offset of Object.values(orientationPoints)) {
+      const next = combine(level.size, queue[i].position, offset);
+      const key = next.x * level.size + next.y;
+      if (visited.has(key)) continue;
+      visited.add(key);
+      if (
+        level.initialized[next.x][next.y]
+          ? !isFloatable(world, next)
+          : !hasWater(world, next)
+      )
+        continue;
+      if (!isSubmerged(world, next)) {
+        const route = [next];
+        for (let j = i; j > 0; j = queue[j].parent)
+          route.push(queue[j].position);
+        return route;
+      }
+      queue.push({ position: next, parent: i });
+    }
+  }
+  return [];
+}
+
 export default function setupVessel(world: World) {
   let referenceGenerations = -1;
+  let lastDrift = -1;
+  const routes = new WeakMap<TypedEntity, { position: Position; steps: Position[]; retry: number }>();
   const entityReferences: Record<string, number> = {};
 
   const onUpdate = (delta: number) => {
@@ -183,6 +216,41 @@ export default function setupVessel(world: World) {
     if (referenceGenerations === generation) return;
 
     referenceGenerations = generation;
+
+    const tick = world.metadata.gameEntity[RENDERABLE].generation;
+    if (tick !== lastDrift) {
+      lastDrift = tick;
+      for (const boat of world.getEntities([MOUNTABLE, POSITION])) {
+        const position = boat[POSITION];
+        if (boat[MOUNTABLE].medium !== "water" || boat[MOUNTABLE].passenger || !isSubmerged(world, position)) {
+          routes.delete(boat);
+          continue;
+        }
+        const level = world.metadata.gameEntity[LEVEL];
+        const reachable = Object.values(orientationPoints).some(offset => {
+          const next = combine(level.size, position, offset);
+          return isWalkable(world, next) || getCellEntities(world, next).some(e => e[PLAYER]);
+        });
+        if (reachable) continue;
+
+        let route = routes.get(boat);
+        if (!route || route.position.x !== position.x || route.position.y !== position.y ||
+            (!route.steps.length && tick >= route.retry)) {
+          route = { position: { ...position }, steps: shoreRoute(world, position), retry: tick + 8 };
+          routes.set(boat, route);
+        }
+        const next = route.steps.pop();
+        if (!next) continue;
+        initializeCell(world, next.x, next.y);
+        if (!isFloatable(world, next)) {
+          routes.delete(boat);
+          continue;
+        }
+        moveEntity(world, boat, next);
+        rerenderEntity(world, boat);
+        route.position = next;
+      }
+    }
 
     // handle entities inside a vessel
     for (const entity of world.getEntities([

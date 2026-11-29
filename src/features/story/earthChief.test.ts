@@ -6,6 +6,8 @@ import { POPUP } from "../../engine/components/popup";
 import { PLAYER } from "../../engine/components/player";
 import { STATS } from "../../engine/components/stats";
 import { TypedEntity } from "../../engine/entities";
+import { addToInventory } from "../../engine/systems/collect";
+import { isQuestCompleted } from "../../engine/systems/popup";
 import { getSequence } from "../../engine/systems/sequence";
 import {
   advanceUntil,
@@ -75,7 +77,7 @@ describe("earth chief", () => {
     );
     expect(countItems(world, hero, { stackable: "resource" })).toBe(0);
     expect(getStep(world, chief)).toBe("plants");
-    expect(getLines(chief)[0]).toBe("There have been a");
+    expect(getLines(chief)[0]).toBe("Please bring me");
   });
 
   it("introduces the druid with a potion request when gathering starts", () => {
@@ -92,10 +94,13 @@ describe("earth chief", () => {
     expect(getStep(world, druid)).toBe("START_STEP");
   });
 
-  it("rewards saplings from plants with a shield or spell", () => {
+  it("rewards bread with a shield or spell", () => {
     const { world, hero, chief } = setupTown();
     skipTo(world, chief, "plants");
-    giveItems(world, hero, [{ stackable: "sapling", amount: 5 }]);
+    giveItems(world, hero, [{ stackable: "bread", amount: 19 }]);
+    expect(isQuestCompleted(world, hero, chief)).toBe(false);
+    addToInventory(world, hero, { ITEM: { stackable: "bread", amount: 1 } }, 1);
+    expect(isQuestCompleted(world, hero, chief)).toBe(true);
 
     interact(world, 30);
     press(world, "right");

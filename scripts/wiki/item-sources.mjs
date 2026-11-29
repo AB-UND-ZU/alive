@@ -83,6 +83,21 @@ export function extractNpcItemSources(text) {
         line: source.getLineAndCharacterOfPosition(node.pos).line + 1,
       });
   }
+  const arrays = new Map();
+  for (const statement of source.statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const variable of statement.declarationList.declarations)
+      if (variable.initializer && ts.isArrayLiteralExpression(variable.initializer))
+        arrays.set(key(variable.name), variable.initializer);
+  }
+  function* entries(node) {
+    const array = ts.isIdentifier(node) ? arrays.get(node.text) : node;
+    if (!array || !ts.isArrayLiteralExpression(array)) return;
+    for (const entry of array.elements) {
+      if (ts.isSpreadElement(entry)) yield* entries(entry.expression);
+      else yield entry;
+    }
+  }
   function walk(node, npc) {
     if (
       ts.isVariableDeclaration(node) &&
@@ -93,14 +108,13 @@ export function extractNpcItemSources(text) {
       npc = key(node.name).slice(0, -3);
     if (
       npc &&
-      ts.isPropertyAssignment(node) &&
-      ts.isArrayLiteralExpression(node.initializer)
+      ts.isPropertyAssignment(node)
     ) {
       if (key(node.name) === "choices")
-        for (const entry of node.initializer.elements)
+        for (const entry of entries(node.initializer))
           item(entry, npc, "quest");
       if (key(node.name) === "deals")
-        for (const entry of node.initializer.elements) {
+        for (const entry of entries(node.initializer)) {
           if (!ts.isObjectLiteralExpression(entry)) continue;
           const reward = entry.properties.find(
             (property) =>

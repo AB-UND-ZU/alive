@@ -1,3 +1,4 @@
+import type { workstationSprites } from "../../game/balancing/building";
 import type { TypedEntity } from "../entities";
 import { World } from "../ecs";
 import { Item } from "./item";
@@ -93,6 +94,7 @@ export type Popup = {
   ingredients: Ingredients[];
   recipes: Recipe[];
   lines: Sprite[][][];
+  builds?: { component: keyof typeof workstationSprites; topLeft: Position; bottomRight: Position };
   targets: Target[];
   focuses: Focus[];
   choices: Omit<Item, "carrier" | "bound">[];

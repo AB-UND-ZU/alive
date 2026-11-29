@@ -60,6 +60,7 @@ export const itemPrices: Partial<Record<Stackable, number>> = {
   crystal: 20,
 
   golem: 20,
+  book: 40,
 
   plank: 100,
 

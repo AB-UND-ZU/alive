@@ -381,7 +381,7 @@ const resourceFamilies = [
   {
     name: "quest-items",
     title: "Quest items",
-    keys: ["golem", "letter", "schema"],
+    keys: ["golem", "book", "letter", "schema"],
   },
   {
     name: "projectiles",

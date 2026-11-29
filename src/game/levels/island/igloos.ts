@@ -154,13 +154,6 @@ function tryIglooVillage(clearing: ReturnType<typeof createIglooClearing>) {
     const flipped = chief ? door === 0 : choice(true, false);
     const resident = { x: flipped ? left + w - 1 : left, y: top };
     if (!chief) {
-      const station = {
-        waterTrader: "bench",
-        waterSmith: "anvil",
-        waterDruid: "kettle",
-      } as const;
-      objects[flipped ? left : left + w - 1][top] = station[npc];
-
       const bottom = top + h - 1;
       for (let x = left + 2; x < left + w - 2; x++) {
         const roll = Math.random();
@@ -182,6 +175,9 @@ function tryIglooVillage(clearing: ReturnType<typeof createIglooClearing>) {
     houses.push({
       npc,
       resident,
+      topLeft: { x: left, y: top },
+      bottomRight: { x: left + w - 1, y: top + h - 1 },
+      station: { x: flipped ? left : left + w - 1, y: top },
       entrance,
       center: add(origin, {
         x: Math.floor((w + 1) / 2),
