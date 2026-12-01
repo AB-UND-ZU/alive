@@ -11,66 +11,21 @@ import { up4Center } from "../game/levels/tutorial/areas";
 import { normalize } from "../game/math/std";
 import { LEVEL } from "../engine/components/level";
 
-test("Bandit starts at level one with only tutorial supplies", () => {
-  expect(getPresetLoadout("bandit")).toEqual({
-    level: 1,
-    equipment: [{ weapon: "sword", material: "wood", amount: 1, bound: false }],
-    items: [
-      { consume: "potion", stat: "hp", material: "wood", amount: 10 },
-      { stackable: "apple", amount: 3 },
-      { stackable: "banana", amount: 2 },
-    ],
-  });
-});
-test("Earth and Ilex have early equipment without shields, bows or spare crafting resources", () => {
-  for (const name of ["earth", "ilex"] as const) {
+test("scenario supplies use the reproducible roll of the corresponding kit", () => {
+  for (const [name, kit, level, coins] of [
+    ["bandit", "bandit_boss", 1, 6],
+    ["island", "island_spawn", 2, 10],
+    ["earth", "island_spawn", 2, 10],
+    ["ilex", "ilex_boss", 3, 30],
+    ["oak", "oak_boss", 4, 100],
+    ["haven", "fire_nomad", 5, 250],
+    ["nomad", "fire_nomad", 5, 250],
+    ["worm", "worm_boss", 6, 500],
+  ] as const) {
     const loadout = getPresetLoadout(name);
-    expect(loadout.equipment).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ weapon: "sword", material: "wood" }),
-        expect.objectContaining({ tool: "axe" }),
-        expect.objectContaining({ accessory: "compass" }),
-      ])
-    );
-    expect(loadout.equipment).toHaveLength(name === "ilex" ? 4 : 3);
-    expect(loadout.items).toHaveLength(3);
-  }
-});
-test("Haven and Nomad use level five quest progression and switch spell, accessory and skill", () => {
-  for (const name of ["haven", "nomad"] as const) {
-    const { level, equipment, items } = getPresetLoadout(name);
-    expect(level).toBe(5);
-    expect(equipment).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ weapon: "sword", material: "iron" }),
-        expect.objectContaining({ tool: "pickaxe" }),
-        expect.objectContaining({ accessory: "amulet" }),
-        expect.objectContaining({
-          spell: name === "haven" ? "dash" : "wave",
-          material: "iron",
-          element: "earth",
-        }),
-        expect.objectContaining({
-          skill: name === "haven" ? "bow" : "slash",
-          material: "iron",
-        }),
-        expect.objectContaining({
-          accessory: name === "haven" ? "boots" : "map",
-        }),
-      ])
-    );
-    expect(equipment).not.toContainEqual(
-      expect.objectContaining({ spell: "beam" })
-    );
-    expect(items).toContainEqual({
-      stackable: "resource",
-      material: "gold",
-      amount: 3,
-    });
-    expect(items).toContainEqual({
-      stackable: name === "haven" ? "arrow" : "charge",
-      amount: 20,
-    });
+    expect(loadout).toMatchObject({ kit, level });
+    expect(loadout.items).toContainEqual({ stackable: "coin", amount: coins });
+    expect(getPresetLoadout(name)).toEqual(loadout);
   }
 });
 test("all scenario items have an existing game sprite", () => {
@@ -79,12 +34,6 @@ test("all scenario items have an existing game sprite", () => {
     for (const item of [...equipment, ...items])
       expect(getItemSprite(item).name).not.toBe(missing.name);
   }
-});
-
-test("Ilex adds the wood wave to the early loadout", () => {
-  expect(getPresetLoadout("ilex").equipment).toContainEqual(
-    expect.objectContaining({ spell: "wave", material: "wood" })
-  );
 });
 
 test("Dungeon starts empty-handed at level one in the real tutorial", () => {

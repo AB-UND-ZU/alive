@@ -19,9 +19,11 @@ export function CommandReference() {
     />
   );
 }
+
 const commandExamples: Record<string, string> = {
   help: "/help give",
   list: "/list item",
+  kit: "/kit give bandit_boss",
   give: "/give sword 1 iron fire",
   stat: "/stat hp 25",
   cast: "/cast wave wood water",
@@ -34,6 +36,7 @@ const commandExamples: Record<string, string> = {
 const commandDescriptions: Record<string, string> = {
   help: "Show usage. Without a command name, show the help prompt.",
   list: "List commands, items, cells, stats or named locations.",
+  kit: "Give, list, create, copy, edit or delete kits. Wipe empties the hero’s inventory.",
   give: "Drop an item nearby. Defaults to one item. Potion's last argument is a stat; other items use an element. Material default clears the material.",
   stat: "Read or set a stat, class, hair color, defeated-unit count or view priority.",
   cast: "Cast an ability directly. Material defaults to Wood; Zap and Block cannot be cast this way.",

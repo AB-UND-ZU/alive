@@ -8,6 +8,8 @@
 | `parseCommand`                 | Parse a slash command; expand aliases; unknown names fall back to help |
 | `executeCommand`               | Check argument count, then call the registered executor                |
 
+The kit command shares the Give item parser. It stores only custom kits, including copies of the built-ins, as recipe strings under `alive.kits` in browser storage. The give operation rolls each recipe. Each argument supports pipe-separated alternatives, and slot names expand to item alternatives. Wipe removes carried items through the normal unequip and disposal paths. The Play scenarios and the [Kits page](../../../wiki/kits.md) read the same built-in supplies.
+
 Normal text is handled by the chat dialog. `Controls` and the chat popup gate command input behind `TEST_MODE`. The wiki imports the registry rather than maintaining a separate set of names.
 
 `/mod reset` restores the current class and level stats. `/mod unlock` unlocks every class and the Island. `/mod lock` clears these unlocks.

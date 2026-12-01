@@ -228,7 +228,7 @@ export const createTab = (
   addBackground(
     addBackground(
       createText(
-        padCenter(title.toUpperCase(), width),
+        padCenter(title.startsWith("/") ? title : title.toUpperCase(), width),
         selected ? colors.black : instant ? colors.yellow : colors.white
       ),
       selected

@@ -1,4 +1,4 @@
-import { createPresetWorld, presets, PresetName } from "./presets";
+import { createPresetWorld, getPresetLoadout, presets, PresetName } from "./presets";
 import { assertHero, advanceUntil } from "../testing/harness";
 import { getIdentifierAndComponents } from "../engine/utils";
 import { getDistance } from "../game/math/std";
@@ -87,43 +87,7 @@ function expectProgression(
   expect(hero.STATS?.level).toBe(level);
   expect(hero.STATS?.mp).toBe(hero.STATS?.maxMp);
   const items = carried(world);
-  const worm = name === "worm";
-  expect(items).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({
-        weapon: "sword",
-        material: name === "island" ? "wood" : worm ? "gold" : "iron",
-      }),
-      expect.objectContaining({
-        consume: "potion",
-        stat: "hp",
-        material: worm ? "iron" : "wood",
-        amount: name === "island" ? 10 : worm ? 30 : 20,
-      }),
-    ])
-  );
-  if (name === "island") return;
-  expect(items).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({
-        spell: "beam",
-        material: worm ? "iron" : "wood",
-        ...(worm ? { element: "earth" } : {}),
-      }),
-      expect.objectContaining({
-        skill: worm ? "block" : "slash",
-        material: worm ? "iron" : "wood",
-      }),
-      expect.objectContaining({
-        stackable: "charge",
-        amount: worm ? 20 : 10,
-      }),
-      expect.objectContaining({
-        consume: "potion",
-        stat: "mp",
-        amount: worm ? 20 : 10,
-        material: worm ? "iron" : "wood",
-      }),
-    ])
-  );
+  const loadout = getPresetLoadout(name);
+  for (const item of [...loadout.items, ...loadout.equipment])
+    expect(items).toContainEqual(expect.objectContaining(item));
 }

@@ -1,3 +1,5 @@
+import { commandItems, parseGiveItem } from "./commandItems";
+import { executeKit, completeKit, kitUsage } from "./kitCommand";
 import { spriteRef } from "./spriteIds";
 import { entities, World } from "../../engine";
 import {
@@ -5,15 +7,11 @@ import {
   elements,
   ITEM,
   Item,
-  mainWeapons,
   Material,
   materials,
-  offhands,
   skills,
   skillWeapons,
   spells,
-  stackables,
-  tools,
   Weapon,
 } from "../../engine/components/item";
 import { Position, POSITION } from "../../engine/components/position";
@@ -36,12 +34,11 @@ import {
   orientations,
 } from "../../engine/components/orientable";
 import { TRACKABLE } from "../../engine/components/trackable";
-import { accessories, slots } from "../../engine/components/equippable";
+import { slots } from "../../engine/components/equippable";
 import {
   STATS,
   UnitStat,
   unitStats,
-  UnitStats,
 } from "../../engine/components/stats";
 import { rerenderEntity } from "../../engine/systems/renderer";
 import { castSkill, castSpell } from "../../engine/systems/trigger";
@@ -80,6 +77,8 @@ import { updateShoreline } from "../../engine/systems/water";
 import { isCell } from "../../engine/systems/harvest";
 import { setUnlocks } from "../unlocks";
 
+export { commandItems } from "./commandItems";
+
 export type CommandCall = {
   handler: string;
   args: string[];
@@ -96,54 +95,6 @@ export type CommandSignature = {
   usage: string;
   short: string;
 };
-
-export const commandItems: Record<
-  string,
-  Omit<Item, "carrier" | "amount" | "bound">
-> = {};
-mainWeapons.forEach((weapon) => {
-  commandItems[weapon] = { weapon, material: "wood" };
-});
-skillWeapons.forEach((weapon) => {
-  commandItems[weapon] = { weapon, skill: weapon, material: "wood" };
-});
-offhands.forEach((offhand) => {
-  commandItems[offhand] = { offhand, material: "wood" };
-});
-spells.forEach((spell) => {
-  commandItems[spell] = { spell, material: "wood" };
-});
-skills.forEach((skill) => {
-  // don't override skill weapons
-  if (skill in commandItems) return;
-
-  commandItems[skill] = { skill, material: "wood" };
-});
-tools.forEach((tool) => {
-  commandItems[tool] = { tool, material: "wood" };
-});
-stackables.forEach((stackable) => {
-  commandItems[stackable] = { stackable };
-});
-materials.forEach((material) => {
-  commandItems[material] = { stackable: "resource", material };
-});
-elements.forEach((element) => {
-  commandItems[element] = { stackable: "resource", material: "wood", element };
-});
-accessories.forEach((accessory) => {
-  commandItems[accessory] = {
-    accessory,
-    material:
-      accessory === "map" ? "gold" : accessory === "compass" ? "iron" : "wood",
-  };
-});
-unitStats.forEach((stat) => {
-  commandItems[stat] = { stat };
-});
-commandItems.key = { consume: "key", material: "iron" };
-commandItems.potion = { consume: "potion", material: "wood" };
-commandItems.bucket = { consume: "bucket", material: "iron" };
 
 export const commandSignatures: Record<string, CommandSignature> = {};
 
@@ -192,44 +143,13 @@ const executeGive = (
   material?: string,
   element?: string
 ) => {
-  if (!(itemName in commandItems)) {
-    return `No item "${itemName}"!`;
-  }
-
-  const item = { ...commandItems[itemName] };
-  const amount = amountText !== undefined
-    ? parseInt(amountText)
-    : item.stat ? classStat(entity, item.stat) : 1;
-
-  if (isNaN(amount)) {
-    return `No number "${amountText}"!`;
-  }
-
-  if (item.consume === "potion") {
-    const stat = element;
-    if (!stat) {
-      return `No "${itemName}" stat!`;
-    } else if (!unitStats.includes(stat as UnitStat)) {
-      return `No stat "${stat}"!`;
-    } else {
-      item.stat = stat as keyof UnitStats;
-      element = undefined;
-    }
-  }
-
-  if (material === "default") {
-    item.material = undefined;
-  } else if (material && !materials.includes(material as Material)) {
-    return `No material "${material}"!`;
-  } else if (material) {
-    item.material = material as Material;
-  }
-
-  if (element && !elements.includes(element as Element)) {
-    return `No element "${element}"!`;
-  } else if (element) {
-    item.element = element as Element;
-  }
+  const stat = commandItems[itemName]?.stat;
+  const parsed = parseGiveItem(
+    itemName, amountText, material, element,
+    amountText === undefined && stat ? classStat(entity, stat) : 1
+  );
+  if (typeof parsed === "string") return parsed;
+  const { amount, ...item } = parsed;
 
   const position = findAdjacentDroppable(world, requireComponent(entity, POSITION));
   createItemAsDrop(
@@ -684,6 +604,13 @@ commandSignatures.give = {
   maxArgs: 4,
   usage: "/give <item> [num] [mat] [ele]",
 };
+commandSignatures.kit = {
+  short: "k",
+  executor: (world, entity, ...args) => executeKit(world, entity, args, stat => classStat(entity, stat)),
+  minArgs: 0,
+  maxArgs: 7,
+  usage: kitUsage,
+};
 commandSignatures.stat = {
   short: "s",
   executor: executeStat,
@@ -754,6 +681,11 @@ export const completeCommand = (
 
   if (words.length === 1) {
     values = Object.keys(commandSignatures).map((name) => `/${name}`);
+  } else if (expandCommand(words[0].slice(1)) === "kit") {
+    values = completeKit(words.slice(1), stat => {
+      const actor = world.getEntity([PLAYER, STATS, SPAWNABLE]);
+      return actor && classStat(actor, stat);
+    });
   } else {
     const command = expandCommand(words[0].slice(1));
     const identifiers = () =>

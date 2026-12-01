@@ -3,7 +3,6 @@ import { createRng } from "../game/math/rng";
 import { createTestWorld, assertHero } from "../testing/harness";
 import { populateInventory } from "../bindings/creation";
 import { LEVEL, LevelName } from "../engine/components/level";
-import { Item } from "../engine/components/item";
 import { getIdentifierAndComponents } from "../engine/utils";
 import { getClassData } from "../game/balancing/classes";
 import { getLevelStats } from "../engine/systems/leveling";
@@ -14,7 +13,10 @@ import { initializeCell } from "../engine/systems/initialize";
 import { preloadLevel } from "../engine/ecs";
 import { normalize } from "../game/math/std";
 import { up4Center } from "../game/levels/tutorial/areas";
-import { commandItems } from "../game/assets/commands";
+import { builtInKits } from "../game/balancing/kits";
+import { rollKit, setKitStat } from "../game/assets/kitItems";
+import { Item } from "../engine/components/item";
+import { slots } from "../engine/components/equippable";
 
 export const presets = {
   menu: {
@@ -78,93 +80,27 @@ export type PresetName = keyof typeof presets;
 
 export const islandPreviewSeed = 2026;
 
+const presetKits: Partial<Record<PresetName, keyof typeof builtInKits>> = {
+  bandit: "bandit_boss", island: "island_spawn", earth: "island_spawn",
+  ilex: "ilex_boss", oak: "oak_boss", haven: "fire_nomad", nomad: "fire_nomad",
+  worm: "worm_boss",
+};
+
 export function getPresetLoadout(name: PresetName) {
-  if (name === "menu") return { level: undefined, items: [], equipment: [] };
-  const level =
-    name === "dungeon" || name === "bandit"
-      ? 1
-      : name === "island" || name === "earth"
-      ? 2
-      : name === "ilex"
-      ? 3
-      : name === "oak"
-      ? 4
-      : name === "worm"
-      ? 6
-      : 5;
-  const equipment: Omit<Item, "carrier">[] = [];
-  const items: Omit<Item, "carrier" | "bound">[] = [];
-  const equip = (item: Partial<Item>) =>
-    equipment.push({ ...item, amount: 1, bound: false });
-  const potion = (
-    stat: "hp" | "mp",
-    material: Item["material"],
-    amount: number
-  ) => items.push({ consume: "potion", stat, material, amount });
-  if (name === "dungeon") return { level, items, equipment };
-  equip({
-    weapon: "sword",
-    material: ["bandit", "island", "earth", "ilex"].includes(name)
-      ? "wood"
-      : name === "worm"
-      ? "gold"
-      : "iron",
-  });
-  if (["bandit", "island", "earth", "ilex"].includes(name)) {
-    potion("hp", "wood", 10);
-    items.push(
-      { stackable: "apple", amount: 3 },
-      { stackable: "banana", amount: 2 }
-    );
-    if (name === "island")
-      items.push(
-        { stackable: "resource", material: "iron", amount: 1 },
-        { stackable: "coin", amount: 5 }
-      );
-    if (name === "earth" || name === "ilex") {
-      equip(commandItems.compass);
-      equip({ tool: "axe", material: "wood" });
-    }
-    if (name === "ilex") equip({ spell: "wave", material: "wood" });
-  } else {
-    const worm = name === "worm",
-      nomad = name === "nomad",
-      haven = name === "haven";
-    equip(commandItems.compass);
-    equip({
-      spell: nomad ? "wave" : haven ? "dash" : "beam",
-      material: name === "oak" ? "wood" : "iron",
-      ...(name !== "oak" ? { element: "earth" as const } : {}),
-    });
-    equip({
-      skill: worm ? "block" : haven ? "bow" : "slash",
-      material: name === "oak" ? "wood" : "iron",
-    });
-    equip({
-      tool: haven || nomad || worm ? "pickaxe" : "axe",
-      material: "wood",
-    });
-    items.push({
-      stackable: haven ? "arrow" : "charge",
-      amount: name === "oak" ? 10 : 20,
-    });
-    potion("hp", nomad || worm ? "iron" : "wood", nomad || worm ? 30 : 20);
-    potion("mp", nomad || worm ? "iron" : "wood", nomad || worm ? 20 : 10);
-    if (haven || nomad) {
-      equip({ accessory: "amulet", material: "wood" });
-      equip(
-        nomad ? commandItems.map : { accessory: "boots", material: "wood" }
-      );
-      items.push({ stackable: "resource", material: "gold", amount: 3 });
-    }
-    if (worm) {
-      items.push(
-        { tool: "hook", material: "wood", amount: 1 },
-        { stackable: "worm", amount: 10 }
-      );
-    }
+  const kit = presetKits[name];
+  const rolled = kit ? rollKit(builtInKits[kit], createRng(islandPreviewSeed)) : [];
+  if (typeof rolled === "string") throw new Error(`${kit}: ${rolled}`);
+  const equipment: Item[] = [];
+  const items: Item[] = [];
+  const stats: Item[] = [];
+  let level = name === "menu" ? undefined : 1;
+  for (const item of rolled) {
+    if (item.stat === "level") level = item.amount;
+    else if (item.stat && !item.consume) stats.push(item);
+    else if (slots.some(slot => item[slot])) equipment.push(item);
+    else items.push(item);
   }
-  return { level, items, equipment };
+  return { kit, level, equipment, items, stats };
 }
 
 export function createPresetWorld(name: PresetName) {
@@ -202,7 +138,7 @@ export function preparePreset(
   hero.SPAWNABLE.classKey = "rogue";
   hero.SPRITE = spriteRef(classData.sprite);
   if (hero.SWIMMABLE) hero.SWIMMABLE.sprite = classData.swimming;
-  const { level: levelNumber, items, equipment } = getPresetLoadout(name);
+  const { level: levelNumber, items, equipment, stats: kitStats } = getPresetLoadout(name);
   const stats = getLevelStats("rogue", levelNumber!);
   Object.assign(hero.STATS, stats, {
     level: levelNumber,
@@ -210,6 +146,7 @@ export function preparePreset(
     hp: stats.maxHp,
     mp: stats.maxMp,
   });
+  for (const item of kitStats) setKitStat(hero.STATS, item.stat!, item.amount);
   populateInventory(world, hero, items, equipment);
   hero.LIGHT = getEntityVision(world, hero);
   const level = world.metadata.gameEntity[LEVEL];

@@ -8,6 +8,7 @@ import { underlineImage } from "./underline";
 import { JoystickReference } from "./TouchControls";
 import { DialogSnapshot } from "./DialogSnapshot";
 import { CommandReference } from "./CommandReference";
+import { KitReference, KitChoices } from "./KitReference";
 import { Literal } from "./visuals";
 import {
   itemPage,
@@ -948,6 +949,8 @@ function Markdown({
         return (
           <DialogSnapshot key={index} screens={token.text!.trim().slice(6)} />
         );
+      if (token.lang === "widget" && token.text!.trim() === "kit-choices") return <KitChoices key={index} />;
+      if (token.lang === "widget" && token.text!.trim() === "kits") return <KitReference key={index} />;
       if (token.lang === "widget" && token.text!.trim() === "command-reference")
         return <CommandReference key={index} />;
       if (token.lang === "widget" && token.text!.trim() === "warp-map")

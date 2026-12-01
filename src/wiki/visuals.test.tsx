@@ -144,13 +144,17 @@ it("leaves zero stat values out of comparison cells", () => {
   expect(view).toBe("");
 });
 
-it("renders the native frame title as ordinary font text", () => {
+it.each([
+  ["Crafting", "CRAFTING"],
+  ["/kit give bandit_boss", "/kit give bandit_boss"],
+])("renders the native frame title %s in its display case", (title, displayed) => {
   render(
-    <Frame compact title="Crafting">
+    <Frame compact title={title}>
       Ingredients
     </Frame>
   );
-  expect(readRows(screen.getByLabelText("Crafting"))[0]).toContain("CRAFTING");
+  const titleRow = readRows(screen.getByLabelText(title))[0].replace(/█/g, " ");
+  expect(titleRow).toContain(displayed);
 });
 
 it("keeps the complete native title in a narrow frame with its requested background", () => {

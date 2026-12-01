@@ -26,6 +26,14 @@ for (const [route, count] of [
       const scenario = row.locator('[data-column="0"]');
       await expect(scenario).toContainText(/\((Level|Area|Boss)\)/);
       await expect(scenario.locator("a .Pixels")).toHaveCount(1);
+      const hero = row.locator(".ScenarioEquipment");
+      const kit = hero.getByRole("link", { name: /^\/kit give / });
+      if (/No hero|Empty-handed/.test(await hero.textContent())) {
+        await expect(kit).toHaveCount(0);
+      } else {
+        const name = (await kit.textContent()).split(" ").pop();
+        expect(await kit.getAttribute("href")).toMatch(new RegExp("items/kits\\.html#" + name + "$"));
+      }
     }
     if (route.endsWith("play") || route.endsWith("dungeon")) {
       const dungeon = table.locator("tbody tr:not(.GridRule)").filter({
@@ -45,6 +53,25 @@ for (const [route, count] of [
     }
   });
 }
+
+test("kits use item frames, show every slot outcome and keep the old link", async ({ page }) => {
+  await page.goto("/game-design/interactions/kits.html#glacier_igloo");
+  await expect(page).toHaveURL(/items\/kits\.html#glacier_igloo$/);
+  const frame = page.locator("#glacier_igloo .FrameScroll");
+  await expect(frame).toHaveAttribute("aria-label", "/kit give glacier_igloo");
+  await expect(frame.locator(".FrameContent")).not.toContainText("/kit give");
+  await expect(frame).toContainText("Iron Pickaxe");
+  await expect(frame).toContainText("Earth");
+  await expect(frame).toContainText("Fire");
+  const outcomes = page.getByRole("table").filter({
+    has: page.getByRole("columnheader", { name: "Outcomes" }),
+  });
+  const weapon = outcomes.getByRole("row").filter({ hasText: "weapon" });
+  await expect(weapon).toContainText("Sword");
+  await expect(weapon).toContainText("Spear");
+  await expect(weapon).toContainText("Wand");
+  await expect(weapon.getByRole("cell").locator(".Item .Pixels")).toHaveCount(3);
+});
 
 test("Dungeon legend follows its map from room seven down to one without overlapping room labels", async ({
   page,

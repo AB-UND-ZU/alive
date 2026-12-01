@@ -38,6 +38,7 @@
   {"source": "wiki/skills.md", "title": "Skills", "route": "game-design/items/skills.html", "aliases": ["skills.html"], "chapter": "Gameplay", "group": "Items", "navigation": true},
   {"source": "wiki/tools.md", "title": "Tools", "route": "game-design/items/tools.html", "aliases": ["tools.html"], "chapter": "Gameplay", "group": "Items", "navigation": true},
   {"source": "wiki/consumables.md", "title": "Consumables", "route": "game-design/items/consumables.html", "aliases": ["consumables.html", "life.html"], "chapter": "Gameplay", "group": "Items", "navigation": true},
+  {"source": "wiki/kits.md", "title": "Kits", "route": "game-design/items/kits.html", "aliases": ["kits.html", "game-design/interactions/kits.html"], "chapter": "Gameplay", "group": "Items", "navigation": true},
   {"source": "wiki/chat.md", "title": "Chat", "route": "game-design/interactions/chat.html", "aliases": ["chat.html"], "chapter": "Gameplay", "group": "Interactions", "navigation": true},
   {"source": "wiki/dialogs.md", "title": "Dialogs", "route": "game-design/interactions/dialogs.html", "aliases": ["dialogs.html", "tips.html"], "chapter": "Gameplay", "group": "Interactions", "navigation": true},
   {"source": "wiki/signs.md", "title": "Signs", "route": "game-design/interactions/signs.html", "aliases": ["signs.html"], "chapter": "Gameplay", "group": "Interactions", "navigation": true},

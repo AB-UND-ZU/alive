@@ -54,9 +54,19 @@ describe("list command", () => {
   it("lists all commands with their short form", () => {
     const { lines } = list("/list");
 
-    expect(lines).toHaveLength(10);
+    expect(lines).toHaveLength(11);
+    expect(lines).toContain("/kit│/k");
     expect(lines).toContain("/give│/g");
     expect(lines).toContain("/tp│/t");
+  });
+
+  it.each(["/kit", "/k"])("lists each kit subcommand when given %s", (command) => {
+    const { lines, dialog } = list(command);
+    expect(lines).toEqual([
+      "/kit copy", "/kit create", "/kit delete", "/kit edit",
+      "/kit give", "/kit list", "/kit wipe",
+    ]);
+    expect(dialog).toEqual([]);
   });
 
   it("lists all lists", () => {

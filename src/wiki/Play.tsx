@@ -1,7 +1,7 @@
 import { getWikiUnitSprite } from "./catalog";
 import { useContext, useEffect, useState } from "react";
 import { GamePreview } from "./GamePreview";
-import { Button, ItemView, Pixels, PlainTable, Text } from "./visuals";
+import { Button, ItemView, Literal, Pixels, PlainTable, Text } from "./visuals";
 import {
   leverOff,
   leverOn,
@@ -148,6 +148,9 @@ export function Play({
                     {loadout.level ? `Level ${loadout.level}` : "No hero"}
                   </Text>
                 </div>
+                {loadout.kit && features.kits && (
+                  <div>{link(`${features.kits.href}#${loadout.kit}`, <Literal>{`/kit give ${loadout.kit}`}</Literal>, true)}</div>
+                )}
                 {loadout.level && !loadout.equipment.length && (
                   <div>
                     <Text>Empty-handed</Text>

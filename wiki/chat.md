@@ -29,6 +29,8 @@ Arguments use spaces and case-sensitive names. `<arg>` is required; `[arg]` is o
 command-reference
 ```
 
+Use [Kits](kits.md) to give your hero a whole set of supplies.
+
 ## Try Commands
 
 Type `/gi`. Tab accepts the gray suggestion; on touch screens, swipe right over the dialog or keyboard. Type a longer prefix to narrow the suggested word. Up and Down choose a suggestion. For `/give`, gear defaults to one. Stat suggestions use your class and level. From an empty line, Up recalls messages saved in this browser.
