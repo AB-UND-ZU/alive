@@ -100,11 +100,12 @@ export type Popup = {
 
 ## Dialog
 
-A `dialog` tab lists these entries and opens their content with VIEW. The optional single-row description appears at the right of the active list row. Every row is an array of stacked sprites; keep text within the popup's 17-cell reading width.
+A `dialog` tab lists these entries and opens their content with VIEW. Help signs show an icon and title on each row. Updates show the release date beside the selected title. Every row is an array of stacked sprites; keep text within the popup's 17-cell reading width.
 
 ```ts src/engine/components/popup.ts
 export type Dialog = {
   title: string;
+  icon?: Sprite;
   description?: Sprite[];
   content: Sprite[][];
 };

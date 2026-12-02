@@ -3863,7 +3863,7 @@ export const levelUp: Sequence<ProgressSequence, "STATS"> = (world, entity, stat
     }
     const learned = pet.skills[state.args.level - 1];
     if (finished && !pet.ghost && learned) {
-      setPetDialog(world, entity, petSkillSprite(learned), 8);
+      setPetDialog(world, entity, petSkillSprite(learned), 12);
     }
   }
 
@@ -5764,14 +5764,15 @@ export const displayDialog = displayPopupView((world, entity) => {
             index === verticalIndex ? colors.white : colors.grey
           );
           const description =
-            index === verticalIndex ? dialog.description || [] : [];
+            index === verticalIndex && !dialog.icon ? dialog.description || [] : [];
           const row = [
             ...line,
-            ...repeat(none, frameWidth - 3 - line.length - description.length),
+            ...repeat(none, frameWidth - 3 - Number(!!dialog.icon) - line.length - description.length),
             ...description,
           ];
           return [
             none,
+            ...(dialog.icon ? [dialog.icon] : []),
             ...(index === verticalIndex ? shaded(row, colors.grey) : row),
           ];
         }),

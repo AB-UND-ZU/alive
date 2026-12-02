@@ -163,6 +163,7 @@ import { HOOKABLE } from "../components/hookable";
 import {
   fishingDistributionLevels,
   habitatRegenerationChance,
+  habitatPopulationWeights,
 } from "../../game/balancing/fishing";
 import {
   rage,
@@ -2807,7 +2808,7 @@ export default function setupAi(world: World) {
           } else if (!fishEntity && entity[FISHABLE].population === 0) {
             // regenerate habitat
             if (Math.random() < habitatRegenerationChance) {
-              entity[FISHABLE].population = 1;
+              entity[FISHABLE].population = distribution(...habitatPopulationWeights) + 1;
             }
           }
         } else if (pattern.name === "ilex") {
@@ -4895,6 +4896,12 @@ export default function setupAi(world: World) {
             memory.phase = phase;
             memory.ticks = 0;
           };
+          const dropStuckArrows = (limb: TypedEntity<"POSITION">) => {
+            const shootable = limb[SHOOTABLE];
+            if (!shootable?.shots) return;
+            dropEntity(world, { [SHOOTABLE]: { shots: shootable.shots } }, limb[POSITION]);
+            shootable.shots = 0;
+          };
           const setExposed = (exposed: boolean) => {
             if (exposed) {
               if (!entity[ATTACKABLE])
@@ -4912,6 +4919,7 @@ export default function setupAi(world: World) {
                   castable: entityId,
                 });
             } else {
+              dropStuckArrows(entity);
               if (entity[ATTACKABLE])
                 world.removeComponentFromEntity(
                   world.assertComponents(entity, [ATTACKABLE]),
@@ -4995,6 +5003,29 @@ export default function setupAi(world: World) {
             ];
             entity[TOOLTIP]!.changed = true;
           };
+          const fireShieldDisc = () => {
+            if (
+              memory.shotPattern !== 2 ||
+              memory.shieldDiscs.length >= Math.max(0, memory.length - 4)
+            ) return;
+            const waypoints = memory.waypoints as Position[];
+            const ground = waypoints[0];
+            const end = waypoints[waypoints.length - 1];
+            const top = { x: ground.x, y: waypoints[1].y };
+            const corner = { x: end.x, y: top.y };
+            const rotation = memory.rotation;
+            const origin = combine(size, ground, { x: -rotation, y: 0 });
+            const disc = shootHoming(world, entity, {
+              type: "fireDisc",
+              positions: [
+                combine(size, top, { x: -rotation, y: -1 }),
+                combine(size, corner, { x: rotation, y: -1 }),
+                combine(size, end, { x: rotation, y: 0 }),
+              ],
+              ttl: 40,
+            }, origin);
+            memory.shieldDiscs.push(world.getEntityId(disc));
+          };
           const beginFlight = (intro = false) => {
             const start = copy(memory.hole);
             const rotation =
@@ -5031,7 +5062,6 @@ export default function setupAi(world: World) {
               lastShotPosition: copy(entity[POSITION]),
               flightDistance: 0,
               shotPattern: ((memory.shotPattern ?? -1) + 1) % 3,
-              shieldSegments: [],
               shieldDiscs: [],
             });
             for (const [index, limb] of memory.limbs.entries()) {
@@ -5048,6 +5078,7 @@ export default function setupAi(world: World) {
             if (entity[FOG]) entity[FOG].type = "float";
             setExposed(true);
             nextPhase("flight");
+            fireShieldDisc();
           };
           const surface = (phase: string, hole: Position) => {
             memory.surfacePhase = phase;
@@ -5316,6 +5347,7 @@ export default function setupAi(world: World) {
                 entry.summoned = true;
               }
               if (tail && !entry.evaporating) {
+                dropStuckArrows(tail);
                 entry.evaporating = true;
                 tail[SPRITE] = spriteRef(none);
                 createSequence(world, tail, "evaporate", "creatureEvaporate", {
@@ -5406,7 +5438,10 @@ export default function setupAi(world: World) {
             if (memory.ticks === 2) {
               for (const limb of memory.limbs.splice(1)) {
                 const segment = world.getEntityById(limb.id);
-                if (segment) disposeEntity(world, segment);
+                if (segment?.[POSITION]) {
+                  dropStuckArrows(world.assertComponents(segment, [POSITION]));
+                  disposeEntity(world, segment);
+                }
               }
             }
             if (memory.ticks === 3) {
@@ -5712,6 +5747,7 @@ export default function setupAi(world: World) {
                 limbEntity[MOVABLE].orientations = [];
                 limbEntity[MOVABLE].pendingOrientation = undefined;
 
+                dropStuckArrows(limbEntity);
                 if (isHead) {
                   memory.entryHole = showHole(limbEntity[POSITION]);
                   limbEntity[SPRITE] = spriteRef(none);
@@ -5761,12 +5797,11 @@ export default function setupAi(world: World) {
               : entity[POSITION];
             const mouth = combine(size, head, orientationPoints[facing]);
             const fireDisc = (origin: Position, direction: Position) => {
-              const disc = shootHoming(world, entity, {
+              shootHoming(world, entity, {
                 type: "fireDisc",
                 positions: [combine(size, origin, ...repeat(direction, 12))],
                 ttl: 14,
-              });
-              moveEntity(world, disc, origin);
+              }, origin);
             };
             const patternIndex = memory.shotPattern ?? 0;
             const horizontal = facing === "left" || facing === "right";
@@ -5798,46 +5833,12 @@ export default function setupAi(world: World) {
                   disc[SPRITE] = spriteRef(none);
                 }
               }
-              for (const limb of memory.limbs.slice(1)) {
-                if (memory.shieldSegments.includes(limb.id)) continue;
-                if (memory.shieldSegments.length >= shieldCount) continue;
-                memory.shieldSegments.push(limb.id);
-                const segment = world.getEntityByIdAndComponents(limb.id, [
-                  POSITION,
-                  MOVABLE,
-                ]);
-                if (!segment) continue;
-                const side = 1;
-                const start = combine(
-                  size,
-                  segment[POSITION],
-                  orientationPoints[segment[MOVABLE]?.orientations[0] || "up"],
-                  { x: -memory.rotation * side, y: 0 }
-                );
-                const top = memory.waypoints[1];
-                const corner = memory.waypoints[memory.waypoints.length - 2];
-                const end = memory.waypoints.at(-1);
-                const path = [
-                  combine(size, top, { x: -memory.rotation * side, y: -side }),
-                  combine(size, corner, {
-                    x: memory.rotation * side,
-                    y: -side,
-                  }),
-                  combine(size, end, { x: memory.rotation * side, y: 0 }),
-                ];
-                const disc = shootHoming(world, entity, {
-                  type: "fireDisc",
-                  positions: path,
-                  ttl: 40,
-                });
-                memory.shieldDiscs.push(world.getEntityId(disc));
-                moveEntity(world, disc, start);
-              }
             }
             if (memory.emerged < memory.segments) {
               // attach new limb
               addSegment(memory.waypoints[0], waypoints);
               memory.emerged += 1;
+              fireShieldDisc();
             }
             if (
               memory.emerged >= memory.segments &&
@@ -6090,8 +6091,7 @@ export default function setupAi(world: World) {
                   type: "fireOrbit",
                   positions,
                   ttl: 0,
-                });
-                moveEntity(world, disc, positions[0]);
+                }, positions[0]);
                 return world.getEntityId(disc);
               });
             }

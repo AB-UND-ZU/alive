@@ -199,6 +199,9 @@ const foodStat = (item: TypedEntity<"ITEM">) => {
   return food && food.amount > 0 ? food.countable : undefined;
 };
 
+const isRecoveryFood = (stat?: ReturnType<typeof foodStat>) =>
+  stat === "hp" || stat === "mp";
+
 type MoveTo = (position: Position, following?: boolean, mustReach?: boolean) => boolean;
 
 const vitalStat = (item: Item) =>
@@ -262,7 +265,7 @@ export function providePetSupplies(
     const item = world.assertByIdAndComponents(id, [ITEM, SPRITE]);
     const stat = vitalStat(item[ITEM]);
     if (!stat || item[ITEM].bound) continue;
-    if (stat === "hp" && pet[STATS].hp < pet[STATS].maxHp) return feedPet(world, pet, pet, item);
+    if (pet[STATS].hp < pet[STATS].maxHp) return feedPet(world, pet, pet, item);
     if (hero[STATS][stat] >= hero[STATS][stat === "hp" ? "maxHp" : "maxMp"] || getSequence(world, hero, "collect")) continue;
     const offered = world.getEntityByIdAndComponents(petMemory(pet)[stat + "Drop"], [LOOTABLE]);
     if (!offered || isEmpty(world, offered)) {
@@ -304,8 +307,9 @@ export const runPetForaging = (
   const carried = pet[INVENTORY].items.map((id) =>
     world.assertByIdAndComponents(id, [ITEM, SPRITE])
   );
-  const ownFood = (!tame.ghost && pet[STATS].hp < pet[STATS].maxHp && carried.find(item => vitalStat(item[ITEM]) === "hp")) ||
-    (isHungry && carried.find((item) => foodStat(item) === "hp"));
+  const needsHp = !tame.ghost && pet[STATS].hp < pet[STATS].maxHp;
+  const ownFood = (needsHp && carried.find(item => vitalStat(item[ITEM]))) ||
+    (isHungry && carried.find(item => isRecoveryFood(foodStat(item))));
   if (ownFood && feedPet(world, pet, pet, ownFood)) return true;
   if (mode !== "combat" && memory.fetch && !tame.ghost) {
     const stick = carried.find(item => item[ITEM].stackable === "stick" && !item[ITEM].bound);
@@ -342,7 +346,8 @@ export const runPetForaging = (
         carrier[HOOKABLE]?.catching
       )
         continue;
-      const collect = wantLoot && getDistance(hero[POSITION], position, level.size, 1, false) > 2;
+      const awayFromOwner = getDistance(hero[POSITION], position, level.size, 1, false) > 2;
+      const collect = wantLoot && awayFromOwner;
       for (const id of carrier[INVENTORY].items) {
         const item = world.assertByIdAndComponents(id, [ITEM]);
         if (
@@ -361,7 +366,7 @@ export const runPetForaging = (
         const offering =
           loot.droppedBy === heroId && isPetOffering(world, pet, hero, item);
         const stat = foodStat(item);
-        const food = (isHungry && stat === "hp") || (!tame.ghost && vital === "hp" && pet[STATS].hp < pet[STATS].maxHp);
+        const food = (isHungry && isRecoveryFood(stat)) || (needsHp && !!vital);
         const dug = dig && dig.x === position.x && dig.y === position.y;
         const supply =
           canGather &&
@@ -372,6 +377,7 @@ export const runPetForaging = (
         const gather =
           !memory.delivering &&
           (collect || supply || (!tame.ghost && item[ITEM].stackable === "stick") || (canGather && !resting && dug));
+        if (vital && !awayFromOwner && !reclaim && !food && !offering) continue;
         if (!(canGather && vital) && (types.length >= 4 || (!offering && !food && !gather))) continue;
         const priority = offering ? 0 : food || (mode === "combat" && vital) ? 1 : 2;
         candidates.push({

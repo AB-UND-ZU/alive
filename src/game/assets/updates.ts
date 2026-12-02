@@ -27,6 +27,8 @@ import {
   createCountable,
   createSpriteButton,
   createText,
+  spriteLabel as label,
+  spriteLine as line,
   getFacingLayers,
   getStatColor,
   getStatSprite,
@@ -35,19 +37,7 @@ import {
 } from "./ui";
 
 type Part = string | Sprite | Sprite[];
-const line = (...parts: Part[]) =>
-  parts.flatMap((part) =>
-    typeof part === "string"
-      ? createText(part, colors.silver)
-      : Array.isArray(part)
-      ? part
-      : [part]
-  );
 const accent = (text: string) => createText(text, colors.white);
-const label = (sprite: Sprite, text: string, color = colors.grey) => [
-  sprite,
-  ...createText(text, color),
-];
 const glyph = (char: string, color: string) => createText(char, color)[0];
 const stat = (key: keyof UnitStats) => item({ stat: key }, getStatColor(key));
 const change = (...rows: Part[][]) =>

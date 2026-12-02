@@ -5,6 +5,9 @@ import {
   step,
   trigger,
 } from "../../testing/harness";
+import { ACTIONABLE } from "../../engine/components/actionable";
+import { CONDITIONABLE } from "../../engine/components/conditionable";
+import { castConditionable } from "../../engine/systems/trigger";
 import { EQUIPPABLE } from "../../engine/components/equippable";
 import { INVENTORY } from "../../engine/components/inventory";
 import { ITEM } from "../../engine/components/item";
@@ -60,6 +63,25 @@ const steer = (
 };
 
 describe("boats", () => {
+  it.each(["axe", "hook", "hammer", "pickaxe"] as const)("stows the %s when boarding", tool => {
+    const { world, hero } = setup();
+    giveItems(world, hero, [
+      { weapon: "sword", material: "iron", amount: 1 },
+      { tool, material: "wood", amount: 1 },
+      { stackable: "worm", amount: 1 },
+    ]);
+    const equipped = world.assertByIdAndComponents(hero[EQUIPPABLE].tool, [ITEM]);
+    castConditionable(world, hero, equipped);
+    expect(hero[CONDITIONABLE]?.[tool]).toBeDefined();
+    mount(world);
+    expect(hero[CONDITIONABLE]?.[tool]).toBeUndefined();
+    expect(hero[ACTIONABLE]?.toolEquipped).toBe(false);
+    expect(hero[EQUIPPABLE].tool).toBe(world.getEntityId(equipped));
+    step(world, 25);
+    expect(world.assertByIdAndComponents(hero[EQUIPPABLE].weapon, [ITEM])[ITEM].amount).toBe(0);
+    expect(hero[INVENTORY].items.some(id => world.getEntityById(id)?.[ITEM]?.stackable === "worm")).toBe(true);
+  });
+
   it("washes through water while sailing and only bubbles when starting or stopping", () => {
     const { world, boat } = setup(`
 |                            |

@@ -1,9 +1,9 @@
 # Signs
 
-Approach [[unit:sign]] and choose [[button:READ]]. Signs explain nearby controls, items and hazards. Scroll within a long sign to read the rest.
+Approach [[unit:sign]] and choose [[button:READ]]. Signs explain nearby controls, items and hazards. Below each town trader’s house, the help sign lists topics. Choose [[button:VIEW]] to read one and [[button:BACK]] to return.
 
 ```widget
-popup menu_sign spawn_sign potion_sign fruit_sign guide_sign trader_sign worm_sign credits_sign
+popup menu_sign spawn_sign potion_sign fruit_sign guide_sign help_sign worm_sign credits_sign
 ```
 
 [[key:Enter]] Read the nearby Sign.

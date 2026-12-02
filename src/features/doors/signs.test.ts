@@ -9,9 +9,11 @@ import { ACTIONABLE } from "../../engine/components/actionable";
 import { PLAYER } from "../../engine/components/player";
 import { POPUP } from "../../engine/components/popup";
 import { POSITION } from "../../engine/components/position";
+import { getSequence } from "../../engine/systems/sequence";
 import { STATS } from "../../engine/components/stats";
 import { knockEntity } from "../../engine/systems/damage";
-import { getTab, isInPopup } from "../../engine/systems/popup";
+import { getTab, getTabSelections, getVerticalIndex, isInPopup } from "../../engine/systems/popup";
+import { createText } from "../../game/assets/ui";
 import { getPrompt, interact, setup } from "./helpers";
 
 // ♀ hero, S sign
@@ -27,7 +29,6 @@ const signs = [
   "fruit_sign",
   "potion_sign",
   "guide_sign",
-  "trader_sign",
   "worm_sign",
 ];
 
@@ -57,6 +58,41 @@ describe("signs", () => {
     step(world, 30);
     trigger(world, "close");
     advanceUntil(world, () => !isInPopup(world, hero), 1000);
+  });
+
+  it("opens each help topic and returns to the selected row", () => {
+    const { world, sign } = setupSign("help_sign");
+    const [first, ...rest] = sign[POPUP].dialogs!;
+    expect(sign[POPUP].dialogs!.every(topic => !topic.description)).toBe(true);
+    // Saved help signs may still contain a summary wider than the list row.
+    sign[POPUP].dialogs = [
+      { ...first, description: createText("Help the locals.") },
+      ...rest,
+    ];
+    interact(world, 30);
+    expect(getTab(world, sign)).toBe("dialog");
+    expect(getSequence(world, sign, "popup")!.args.detailsPadding).toBe(0);
+    const topics = sign[POPUP].dialogs!;
+    expect(topics.map(topic => topic.title)).toEqual([
+      "Quests", "Trading", "Crafting", "Brewing", "Forging", "Logging", "Mining",
+      "Digging", "Farming", "Fishing", "Building", "Pet", "Chicken",
+    ]);
+    for (const [index, topic] of topics.entries()) {
+      expect(topic.icon).toBeDefined();
+      expect(Math.max(...topic.content.map(row => row.length))).toBeLessThanOrEqual(17);
+      expect(getVerticalIndex(world, sign)).toBe(index);
+      trigger(world, "right");
+      advanceUntil(world, () => getTabSelections(world, sign).length === 1);
+      expect(getTabSelections(world, sign)).toEqual([index]);
+      step(world, 120);
+      trigger(world, "left");
+      advanceUntil(world, () => getTabSelections(world, sign).length === 0);
+      expect(getVerticalIndex(world, sign)).toBe(index);
+      if (index < topics.length - 1) {
+        trigger(world, "down");
+        advanceUntil(world, () => getVerticalIndex(world, sign) === index + 1);
+      }
+    }
   });
 
   it("can't read a destroyed sign", () => {

@@ -36,6 +36,7 @@ import { FRAGMENT } from "../../engine/components/fragment";
 import { BELONGABLE } from "../../engine/components/belongable";
 import { HOMING } from "../../engine/components/homing";
 import { EXERTABLE } from "../../engine/components/exertable";
+import { SHOOTABLE } from "../../engine/components/shootable";
 import { MOVABLE } from "../../engine/components/movable";
 import { LIGHT } from "../../engine/components/light";
 import { FOG } from "../../engine/components/fog";
@@ -933,6 +934,7 @@ describe("worm cave encounter", () => {
         left: { x: -1, y: 0 },
       }[facing];
       for (const disc of discs) {
+        expect(getMotion(disc)).toBeUndefined();
         expect(disc[POSITION]).toEqual({
           x: boss[POSITION].x + delta.x,
           y: boss[POSITION].y + delta.y,
@@ -1650,7 +1652,7 @@ describe("worm cave encounter", () => {
             !seen.has(world.getEntityId(disc))
         );
       if (discs.length) {
-        discs.forEach((disc) => seen.add(world.getEntityId(disc)));
+        discs.forEach(disc => seen.add(world.getEntityId(disc)));
         groups.push({
           pattern: memory.shotPattern,
           generation: world.metadata.gameEntity[RENDERABLE].generation,
@@ -1696,23 +1698,25 @@ describe("worm cave encounter", () => {
   });
 
   it.each([750, 500, 200])(
-    "starts the outer shield beside the neck and lands its last disc with the tail at %s HP",
+    "starts the outer shield on the ground and lands its last disc with the tail at %s HP",
     (hp) => {
       const { world, boss, memory } = startFight();
+      advanceUntil(world, () => memory.phase === "collapse");
+      memory.shotPattern = 1;
       advanceUntil(
         world,
         () => memory.phase === "flight" && memory.ticks === 0,
         60000
       );
       boss[STATS].hp = hp;
-      memory.shotPattern = 2;
+      const origin = {
+        x: memory.waypoints[0].x - memory.rotation,
+        y: memory.waypoints[0].y,
+      };
       const ids: number[] = [];
       let landing = -1;
       let tailLanding = -1;
-      let firstNeck: { x: number; y: number } | undefined;
-      let firstOrigin: { x: number; y: number } | undefined;
       for (let frame = 0; frame < 1000; frame++) {
-        step(world);
         for (const disc of world.getEntities([HOMING, CASTABLE, POSITION])) {
           const id = world.getEntityId(disc);
           if (
@@ -1722,14 +1726,8 @@ describe("worm cave encounter", () => {
           )
             continue;
           ids.push(id);
-          if (ids.length === 1) {
-            firstOrigin = { ...disc[POSITION] };
-            firstNeck = {
-              ...world.assertByIdAndComponents(memory.limbs[1].id, [POSITION])[
-                POSITION
-              ],
-            };
-          }
+          const motion = getMotion(disc);
+          expect(motion ? { x: motion.fromX, y: motion.fromY } : disc[POSITION]).toEqual(origin);
         }
         const last = world.getEntityByIdAndComponents(ids[ids.length - 1], [
           POSITION,
@@ -1747,23 +1745,33 @@ describe("worm cave encounter", () => {
         if (memory.phase !== "flight" && tailLanding < 0)
           tailLanding = world.metadata.gameEntity[RENDERABLE].generation;
         if (tailLanding >= 0 && landing >= 0) break;
+        step(world);
       }
-      expect(firstOrigin!.y).toBe(firstNeck!.y);
-      expect(Math.abs(firstOrigin!.x - firstNeck!.x)).toBe(1);
       expect(ids).toHaveLength(memory.segments - 4);
       expect(landing).toBe(tailLanding);
     }
   );
 
+  it("drops stuck arrows when the head and tail submerge", () => {
+    const { world, boss, memory } = startFight();
+    advanceUntil(world, () => memory.phase === "flight" && memory.emerged === memory.segments, 60000);
+    const tailId = memory.limbs.at(-1).id;
+    const tail = world.assertByIdAndComponents(tailId, [SHOOTABLE]);
+    boss[SHOOTABLE]!.shots = 2;
+    tail[SHOOTABLE].shots = 3;
+    const arrows = () => world.getEntities([ITEM]).filter(entity => entity[ITEM].stackable === "arrow")
+      .reduce((total, entity) => total + entity[ITEM].amount, 0);
+    const before = arrows();
+    advanceUntil(world, () => !world.getEntityById(tailId) && memory.phase !== "flight");
+    expect(boss[SHOOTABLE]!.shots).toBe(0);
+    expect(arrows()).toBe(before + 5);
+  });
+
   it("shortens the flying shield with damage so remaining shots land with the shorter tail", () => {
     const { world, boss, memory } = startFight();
-    advanceUntil(
-      world,
-      () => memory.phase === "flight" && memory.ticks === 0,
-      60000
-    );
-    memory.shotPattern = 2;
-    advanceUntil(world, () => memory.shieldDiscs.length === 9);
+    advanceUntil(world, () => memory.phase === "collapse");
+    memory.shotPattern = 1;
+    advanceUntil(world, () => memory.shieldDiscs?.length === 9, 60000);
     boss[STATS].hp = 500;
     advanceUntil(world, () => memory.shieldDiscs.length === 7);
     const last = world.assertByIdAndComponents(memory.shieldDiscs.at(-1), [

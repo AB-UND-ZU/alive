@@ -131,6 +131,10 @@ export const stackables = [
 ] as const;
 export type Stackable = (typeof stackables)[number];
 
+// Commands and wiki links use the current names; saves retain the original item IDs.
+export const stackableKey = (stackable: Stackable) =>
+  stackable === "raw" ? "meat" : stackable === "meat" ? "roast" : stackable;
+
 export type ConditionableStats = { absorb: number };
 export type ItemStats = Attributes &
   ProcStats &

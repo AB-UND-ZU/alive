@@ -74,6 +74,16 @@ it("connects every quadrant and the glacier-facing opening to the village center
         )
       ).size
     ).toBe(4);
+    const traderDoor = houses.find(house => house.npc === "waterTrader")!.entrance;
+    const signs: Point[] = [];
+    iterateMatrix(objects, (x, y, obj) => {
+      if (obj === "help_sign") signs.push({ x, y });
+    });
+    expect(signs).toHaveLength(1);
+    const [sign] = signs;
+    expect(matrix[sign.x][sign.y]).toBe("rubble");
+    expect(sign.y).toBeGreaterThan(traderDoor.y);
+    expect(Math.max(Math.abs(sign.x - traderDoor.x), sign.y - traderDoor.y)).toBeGreaterThan(2);
     const chief = houses.find((house) => house.npc === "waterChief")!;
     expect(Math.sign(plaza.x - center.x)).toBe(
       Math.sign(chief.center.x - center.x)

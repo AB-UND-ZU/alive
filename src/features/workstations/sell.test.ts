@@ -7,6 +7,7 @@ import {
   giveItems,
   GivenItem,
 } from "../../testing/harness";
+import { getItemSprite } from "../../game/assets/utils";
 import { playedSounds } from "../../testing/env";
 import { ACTIONABLE } from "../../engine/components/actionable";
 import { EQUIPPABLE } from "../../engine/components/equippable";
@@ -56,6 +57,25 @@ it.each(["sand", "gravel"] as const)("offers %s for one coin and cannot buy it b
 
 
 describe("selling to a trader", () => {
+  it.each([["Meat", "raw", 1], ["Roast", "meat", 6]] as const)(
+    "pays the player for %s", (name, stackable, coins) => {
+      const { world, hero } = setup([{ stackable, amount: 1 }]);
+      expect(getItemSprite({ stackable }, "display").name).toBe(name);
+      act(world, "right");
+      expect(countItems(world, hero, { stackable: "coin" })).toBe(coins);
+      expect(countItems(world, hero, { stackable })).toBe(0);
+    }
+  );
+
+  it("pays as much for a Gem as for the five Diamonds used to craft it", () => {
+    const { world, hero } = setup([{ stackable: "gem", amount: 1 }]);
+    act(world, "right");
+    expect(countItems(world, hero, { stackable: "coin" })).toBe(
+      5 * sellPrice({ stackable: "resource", material: "diamond", amount: 1 })
+    );
+    expect(countItems(world, hero, { stackable: "gem" })).toBe(0);
+  });
+
   it("lists the carried items on the sell tab", () => {
     const { world, hero, popup } = setup([
       { stackable: "apple", amount: 2 },

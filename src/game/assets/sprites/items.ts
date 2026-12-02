@@ -56,13 +56,13 @@ const drumstick = (color: string): Sprite["layers"] => [
 
 export const raw: Sprite = {
   id: "raw",
-  name: "Raw",
+  name: "Meat",
   layers: [...drumstick(colors.fuchsia), { char: "\u0106", color: colors.fuchsia }],
 };
 
 export const meat: Sprite = {
   id: "meat",
-  name: "Meat",
+  name: "Roast",
   layers: drumstick(colors.maroon),
 };
 

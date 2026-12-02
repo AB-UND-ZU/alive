@@ -43,6 +43,7 @@ export const shops = ["buy", "sell"] as const;
 
 export type Dialog = {
   title: string;
+  icon?: Sprite;
   description?: Sprite[];
   content: Sprite[][];
 };

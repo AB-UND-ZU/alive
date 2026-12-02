@@ -20,7 +20,7 @@ import {
 import Row from "../components/Row";
 import { underlineImage } from "./underline";
 import { Sprite } from "../engine/components/sprite";
-import { Item } from "../engine/components/item";
+import { Item, stackableKey } from "../engine/components/item";
 import { Equipment } from "../engine/components/equippable";
 import {
   createText,
@@ -568,7 +568,7 @@ export function ItemView({
           item.accessory ||
           (item.stackable === "resource"
             ? item.element || item.material
-            : item.stackable) ||
+            : item.stackable && stackableKey(item.stackable)) ||
           item.consume ||
           item.stat ||
           "")

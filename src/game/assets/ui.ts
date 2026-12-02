@@ -219,6 +219,20 @@ export const createText: (
   return sprites;
 };
 
+export const spriteLine = (...parts: (string | Sprite | Sprite[])[]) =>
+  parts.flatMap((part) =>
+    typeof part === "string"
+      ? createText(part, colors.silver)
+      : Array.isArray(part)
+      ? part
+      : [part]
+  );
+
+export const spriteLabel = (sprite: Sprite, text: string, color = colors.grey) => [
+  sprite,
+  ...createText(text, color),
+];
+
 export const createTab = (
   title: string,
   width: number,

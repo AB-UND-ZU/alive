@@ -162,7 +162,7 @@ describe("chick", () => {
     expect(world.getEntityById(sapling)).toBeUndefined();
   });
 
-  it.each([["chick", 1], ["hen", 2], ["rooster", 2]] as const)("drops the correct amount of Raw when a %s dies", (type, amount) => {
+  it.each([["chick", 1], ["hen", 2], ["rooster", 2]] as const)("drops the correct amount of Meat when a %s dies", (type, amount) => {
     const { world } = createCreatureWorld("|♀   B |", { B: type });
     getCreature(world, type).STATS.hp = 0;
     advanceUntil(world, () => countDrops(world, { stackable: "raw" }) === amount, 5000);

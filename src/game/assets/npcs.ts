@@ -3487,10 +3487,14 @@ export const oakRoom: Sequence<NpcSequence, "POSITION"> = (world, entity, state)
       state.args.step === "fight" && (!oakBoss || isDead(world, heroEntity)),
     isCompleted: () => true,
     onLeave: () => {
-      // remove barrier
+      // Open the room and clear any remaining towers after a victory.
+      const defeated = !oakBoss || isDead(world, oakBoss);
       world
         .getEntities([IDENTIFIABLE])
-        .filter((entity) => entity[IDENTIFIABLE].name === "oak:barrier")
+        .filter((entity) => {
+          const name = entity[IDENTIFIABLE].name;
+          return name === "oak:barrier" || (defeated && name === "oak:tower");
+        })
         .forEach((entity) => {
           disposeEntity(world, entity);
         });

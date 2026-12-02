@@ -58,6 +58,21 @@ const cast = (world: World) => {
 };
 
 describe("hook", () => {
+  it.each([[0, 1], [0.8, 2], [0.95, 3]])(
+    "starts a habitat at the weighted population %s → %s",
+    (roll, population) => {
+      const { world } = setupTools(lake, []);
+      const rng = jest.spyOn(Math, "random").mockReturnValueOnce(0).mockReturnValueOnce(roll);
+      try {
+        addHabitat(world, { x: 4, y: 5 });
+      } finally {
+        rng.mockRestore();
+      }
+      expect(world.getEntities(["FISHABLE"]).map(habitat => habitat.FISHABLE.population))
+        .toContain(population);
+    }
+  );
+
   it("clears snow before choosing a fishing direction", () => {
     const { world, hero } = setupTools(lake, [woodHook, worms]);
     const shore = { x: 1, y: 5 };

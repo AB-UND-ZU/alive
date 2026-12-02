@@ -13,6 +13,8 @@ export const itemPrices: Partial<Record<Stackable, number>> = {
   worm: 1,
   thorn: 2,
   egg: 8,
+  raw: 2,
+  meat: 12,
 
   berry: 1,
   flower: 1,
@@ -63,6 +65,7 @@ export const itemPrices: Partial<Record<Stackable, number>> = {
   book: 40,
 
   plank: 100,
+  gem: 2500,
 
   // exchange items
   nugget: 10,

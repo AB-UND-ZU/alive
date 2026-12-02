@@ -36,7 +36,7 @@ for (const screen of [
   "potion_sign",
   "fruit_sign",
   "guide_sign",
-  "trader_sign",
+  "help_sign",
   "worm_sign",
   "credits_sign",
   "equip:spell",

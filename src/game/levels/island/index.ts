@@ -117,6 +117,7 @@ import {
   assertIdentifierAndComponents,
   setIdentifier,
 } from "../../../engine/utils";
+import { placeHelpSign } from "./helpSign";
 import { createIglooClearing, generateIglooVillage, iglooRadius } from "./igloos";
 import { islandNpcDistribution } from "./units";
 import { snowFill } from "../../../engine/systems/freeze";
@@ -1128,7 +1129,7 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
             ? choice(-3, 3)
             : earthTraderHouse.position.x - earthTraderHouse.door.x),
         earthTraderHouse.position.y + 3,
-        "trader_sign"
+        "help_sign"
       );
       setMatrix(
         worldMap,
@@ -2219,6 +2220,8 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
         "hidden"
       ).cell;
       setIdentifier(world, fireBenchEntity, "fire_bench");
+
+      if (!placeHelpSign(world, fireTraderHouse.door)) throw new Error("No room for the Haven help sign");
 
       // nomad's house
       const nomadEntity = createNpc(

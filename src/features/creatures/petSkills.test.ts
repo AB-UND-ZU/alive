@@ -626,10 +626,17 @@ it("keeps spare hearts and mana without Collect, eats a heart, and offers one pi
   const { world, hero, pet } = setup("\n|       |\n| ♀P    |\n|       |", []);
   hero[STATS].hp = hero[STATS].maxHp = 20;
   hero[STATS].mp = hero[STATS].maxMp = 10;
+  const close = { stat: "mp", amount: 1 } as const;
+  const nearby = createItemAsDrop(world, { x: 3, y: 1 }, entities.createItem, {
+    [ITEM]: close, [SPRITE]: getItemSprite(close),
+  });
+  advanceTicks(world, 4);
+  expect(countItems(world, pet, { stat: "mp" })).toBe(0);
+  expect(collectItem(world, hero, world.assertByIdAndComponents(nearby[ITEM].carrier, [LOOTABLE, INVENTORY, POSITION]))).toBe(true);
   pet[STATS].hp--;
   for (const stat of ["hp", "mp"] as const) {
     const item = { stat, amount: 3 };
-    createItemAsDrop(world, { x: stat === "hp" ? 3 : 4, y: 1 }, entities.createItem, {
+    createItemAsDrop(world, { x: stat === "hp" ? 5 : 6, y: 1 }, entities.createItem, {
       [ITEM]: item, [SPRITE]: getItemSprite(item),
     });
   }
@@ -672,7 +679,7 @@ it("eats and stores hearts while its opponent is still alive, then offers the sp
   pet[STATS].hp--;
   advanceUntil(world, () => enemy[STATS].hp < 100);
   const heart = { stat: "hp", amount: 1 } as const;
-  const dropHeart = () => createItemAsDrop(world, { x: pet[POSITION].x - 2, y: pet[POSITION].y }, entities.createItem, {
+  const dropHeart = () => createItemAsDrop(world, { x: Math.max(hero[POSITION].x + 3, pet[POSITION].x - 2), y: pet[POSITION].y }, entities.createItem, {
     [ITEM]: heart, [SPRITE]: getItemSprite(heart),
   });
   dropHeart();

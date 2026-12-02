@@ -9,6 +9,7 @@ import {
 import { ClassKey, getClassData } from "../balancing/classes";
 import { LevelName, LEVEL } from "../../engine/components/level";
 import { landPets } from "../../engine/systems/vessel";
+import { refreshOwnedPetStats } from "../../engine/systems/petCare";
 import { TAMEABLE } from "../../engine/components/tameable";
 import { BEHAVIOUR } from "../../engine/components/behaviour";
 import { iterateMatrixFromCenter } from "../math/matrix";
@@ -193,6 +194,7 @@ function* generateArrival(
       ? getChangedClassStats(entity[STATS], entity[SPAWNABLE].classKey, classKey)
       : { ...stats, hp: stats.maxHp, mp: 0, xp: 0 };
     entity[SPAWNABLE].classKey = classKey;
+    refreshOwnedPetStats(world, entity);
   }
 
   if (hairColor || classKey) {

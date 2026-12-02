@@ -62,6 +62,7 @@ import {
 import { MOVABLE } from "../../engine/components/movable";
 import { IDENTIFIABLE } from "../../engine/components/identifiable";
 import { NpcType, npcTypes } from "../../engine/components/npc";
+import { refreshOwnedPetStats } from "../../engine/systems/petCare";
 import { PLAYER } from "../../engine/components/player";
 import { BELONGABLE } from "../../engine/components/belongable";
 import { SPAWNABLE } from "../../engine/components/spawnable";
@@ -199,6 +200,7 @@ const executeStat = (
         requireComponent(entity, STATS), appearance.classKey, next
       );
       appearance.classKey = next;
+      refreshOwnedPetStats(world, world.assertComponents(entity, [SPAWNABLE]));
     } else {
       if (input === undefined) {
         const hair = hairColors.find(({ color }) => color === appearance.hairColor);

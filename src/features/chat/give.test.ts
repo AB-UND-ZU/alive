@@ -29,6 +29,14 @@ describe("give command", () => {
     expect(getDrops(world)[0].item).toMatchObject({ stat: "hp", amount: 25 });
   });
 
+  it.each([["meat", "raw"], ["roast", "meat"]] as const)(
+    "gives the correct food for /give %s", (name, stackable) => {
+      const { world } = setup();
+      say(world, `/give ${name}`);
+      expect(getDrops(world)[0].item.stackable).toBe(stackable);
+    }
+  );
+
   it("drops a wooden sword next to the hero", () => {
     const { world, hero } = setup();
 

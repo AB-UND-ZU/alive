@@ -10,6 +10,8 @@ import { HOMING } from "../../engine/components/homing";
 import { FRAGMENT } from "../../engine/components/fragment";
 import { hasComponent, TypedEntity } from "../../engine/entities";
 import { getCell } from "../../engine/systems/map";
+import { TAMEABLE } from "../../engine/components/tameable";
+import { LAYER } from "../../engine/components/layer";
 import { getEnterable } from "../../engine/systems/enter";
 import { normalize } from "../../game/math/std";
 import { getClosestQuadrant } from "../../game/math/path";
@@ -74,6 +76,9 @@ export const collectScene = (
 
       for (const entityId in cell) {
         const entity = cell[entityId] as TypedEntity<"POSITION">;
+
+        // A companion under a closed facade is hidden along with its bar and particles.
+        if (entity[TAMEABLE] && entity[LAYER]?.structure && !inside) continue;
 
         // render anchored spells separately
         if (

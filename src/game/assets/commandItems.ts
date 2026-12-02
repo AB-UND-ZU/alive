@@ -10,6 +10,7 @@ import {
   skillWeapons,
   spells,
   stackables,
+  stackableKey,
   tools,
 } from "../../engine/components/item";
 import { accessories } from "../../engine/components/equippable";
@@ -41,7 +42,7 @@ tools.forEach((tool) => {
   commandItems[tool] = { tool, material: "wood" };
 });
 stackables.forEach((stackable) => {
-  commandItems[stackable] = { stackable };
+  commandItems[stackableKey(stackable)] = { stackable };
 });
 materials.forEach((material) => {
   commandItems[material] = { stackable: "resource", material };

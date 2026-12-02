@@ -43,7 +43,7 @@ import { IDENTIFIABLE } from "../components/identifiable";
 import { BEHAVIOUR } from "../components/behaviour";
 import { disc, homing, summon } from "../../game/assets/templates/particles";
 import { attemptBubbleAbsorb } from "./magic";
-import { isDead } from "./damage";
+import { getRoot, isDead } from "./damage";
 import { rerenderEntity } from "./renderer";
 import { HARVESTABLE } from "../components/harvestable";
 import { BUMPABLE } from "../components/bumpable";
@@ -237,6 +237,11 @@ export default function setupHoming(world: World) {
           if (candidate[POSITION]) registerEntity(world, candidate);
         setIdentifier(world, created.cell, "worm:tower");
       } else if (entity[HOMING].type === "oakTower" && reached) {
+        const caster = world.getEntityById(entity[CASTABLE].caster);
+        if (!caster || isDead(world, getRoot(world, caster))) {
+          disposeEntity(world, entity);
+          continue;
+        }
         const towerEntity = createCell(
           world,
           copy(entity[POSITION]),

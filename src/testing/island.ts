@@ -20,6 +20,7 @@ import { COLLIDABLE } from "../engine/components/collidable";
 import { LOCKABLE } from "../engine/components/lockable";
 import { getCellEntities, moveEntity } from "../engine/systems/map";
 import { initializeCell } from "../engine/systems/initialize";
+import { getFragment } from "../engine/systems/enter";
 import { getSequence } from "../engine/systems/sequence";
 import { orientationPoints } from "../engine/components/orientable";
 import { rotateOrientation } from "../game/math/path";
@@ -140,6 +141,38 @@ export const describeIslandSeeds = (seeds: number[]) =>
 
     it("generates within the allowed attempts", () => {
       expect(failedAttempts).toBeLessThan(islandTries);
+    });
+
+    it("places a readable help sign below each trader, clear of its door", () => {
+      const island = world;
+      const level = island.metadata.gameEntity[LEVEL];
+      const signs = level.cellPositions.help_sign;
+      expect(signs).toHaveLength(3);
+      const doors = island.getEntities(["FRAGMENT", LOCKABLE, POSITION]);
+      for (const trader of ["earthTrader", "fireTrader", "waterTrader"]) {
+        const resident = assertIdentifierAndComponents(island, trader, [POSITION]);
+        const structure = getFragment(island, resident.POSITION)!.FRAGMENT.structure;
+        const door = doors.find(entity => entity.FRAGMENT.structure === structure)!.POSITION;
+        const nearby = signs.filter(p => {
+          const depth = normalize(p.y - door.y, level.size);
+          return depth >= 1 && depth <= 3 &&
+            getFragment(island, { x: p.x, y: door.y })?.FRAGMENT.structure === structure;
+        });
+        expect(nearby).toHaveLength(1);
+        expect(getDistance(nearby[0], door, level.size, 1, false)).toBeGreaterThan(2);
+        const { x, y } = nearby[0];
+        const entities = getCellEntities(island, { x, y });
+        const sign = entities.find((entity) => entity.POPUP);
+        expect(sign?.POPUP?.dialogs).toHaveLength(13);
+        if (trader === "waterTrader") {
+          expect(level.cells[x][y]).toBe("rubble");
+          expect(level.objects[x][y]).toContain("help_sign");
+          expect(sign?.FOG?.type).toBe("object");
+          expect(
+            entities.find((entity) => entity.HARVESTABLE?.resource === "rubble")?.FOG?.type
+          ).toBe("terrain");
+        }
+      }
     });
 
     it("places two female and two male chicks around the earth town fountain", () => {

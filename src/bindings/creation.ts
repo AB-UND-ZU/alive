@@ -251,7 +251,7 @@ import {
   getItemSprite,
   npcSequence,
 } from "../game/assets/utils";
-import { craft, getOrientedSprite, shop } from "../game/assets/ui";
+import { getOrientedSprite } from "../game/assets/ui";
 import {
   generateNpcData,
   generateUnitData,
@@ -284,6 +284,7 @@ import {
 import { iterations } from "../game/math/tracing";
 import { CLICKABLE } from "../engine/components/clickable";
 import { centerLayer, centerSprites, overlay } from "../game/assets/pixels";
+import { getHelpTopics } from "../game/assets/help";
 import { levelConfig } from "../game/levels";
 import { CRAFTABLE } from "../engine/components/craftable";
 import { banditCampBook } from "../game/levels/island/units";
@@ -310,7 +311,6 @@ import {
 } from "../game/assets/ui";
 import {
   barrierDoorOpen,
-  doorClosed,
   entryClosed,
   fenceDoorOpen,
   palisadeDoorOpen,
@@ -331,7 +331,7 @@ import { brewingRecipes } from "../game/balancing/brewing";
 import { BREWABLE } from "../engine/components/brewable";
 import { FORGABLE } from "../engine/components/forgable";
 import { MOUNTABLE } from "../engine/components/mountable";
-import { habitatDistribution } from "../game/balancing/fishing";
+import { habitatDistribution, habitatPopulationWeights } from "../game/balancing/fishing";
 import { REMAINABLE } from "../engine/components/remainable";
 import { FARMABLE } from "../engine/components/farmable";
 import { invertOrientation } from "../game/math/path";
@@ -362,6 +362,7 @@ export const cellNames = [
   "igloo_roof",
   "igloo_roof_up_right",
   "kettle",
+  "help_sign",
   "bench",
   "anvil",
   "bed",
@@ -2321,12 +2322,18 @@ export const createCell = (
     all.push(menuSign);
     setIdentifier(world, menuSign, "menu_sign");
     return { cell: menuSign, all };
-  } else if (cell === "updates_sign") {
-    const updatesSign = createSign(world, { x, y }, [], ["dialog"]);
-    world.assertComponents(updatesSign, [POPUP])[POPUP].dialogs = getUpdates();
-    setIdentifier(world, updatesSign, "updates_sign");
-    all.push(updatesSign);
-    return { cell: updatesSign, all };
+  } else if (cell === "updates_sign" || cell === "help_sign") {
+    if (cell === "help_sign" && world.metadata.gameEntity[LEVEL].cells[x][y] === "rubble") {
+      const rubble = getCellEntities(world, { x, y }).find(
+        (entity) => entity[HARVESTABLE]?.resource === "rubble"
+      );
+      if (rubble?.[FOG]) rubble[FOG].type = "terrain";
+    }
+    const sign = createSign(world, { x, y }, [], ["dialog"]);
+    sign[POPUP].dialogs = cell === "help_sign" ? getHelpTopics() : getUpdates();
+    if (cell === "updates_sign") setIdentifier(world, sign, cell);
+    all.push(sign);
+    return { cell: sign, all };
   } else if (cell === "credits_sign") {
     const creditsSign = createSign(world, { x, y }, [], ["credits"]);
     all.push(creditsSign);
@@ -2539,56 +2546,6 @@ export const createCell = (
     all.push(guideSign);
     setIdentifier(world, guideSign, "guide_sign");
     return { cell: guideSign, all };
-  } else if (cell === "trader_sign") {
-    const traderSign = createSign(world, { x, y }, [
-      [
-        centerSprites(createText("Welcome"), frameWidth - 2),
-        repeat(swirl, 17),
-        [],
-        createText("This is the house"),
-        [
-          ...createText("of the "),
-          ...createUnitName("earthTrader"),
-          ...createText("."),
-        ],
-        [],
-        [
-          ...createText("In the "),
-          shop,
-          ...createText("Shop", colors.grey),
-          ...createText(", you"),
-        ],
-        createText("can buy and sell"),
-        [
-          ...createText("items for "),
-          ...createItemName({ stackable: "coin" }),
-          ...createText("s", colors.grey),
-          ...createText("."),
-        ],
-        [],
-        [
-          ...createText("The "),
-          bench,
-          ...createText("Bench", colors.grey),
-          ...createText(" is for"),
-        ],
-        [
-          craft,
-          ...createText("Crafting", colors.grey),
-          ...createText(" items."),
-        ],
-        [],
-        [
-          ...createText("Open the "),
-          doorClosed.wood.default,
-          ...createText("Door", colors.grey),
-        ],
-        createText("and come in!"),
-      ],
-    ]);
-    all.push(traderSign);
-    setIdentifier(world, traderSign, "trader_sign");
-    return { cell: traderSign, all };
   } else if (cell === "worm_sign") {
     const { harvestable: sandHarvestable } = getHarvestConfig("sand");
     all.push(
@@ -2680,7 +2637,7 @@ export const createCell = (
     } else if (habitatCell === "habitat") {
       const habitatEntity = entities.createHabitat(world, {
         [BEHAVIOUR]: { patterns: [{ name: "habitat", memory: {} }] },
-        [FISHABLE]: { population: 1 },
+        [FISHABLE]: { population: distribution(...habitatPopulationWeights) + 1 },
         [MOVABLE]: {
           orientations: [],
           reference: world.getEntityId(world.metadata.gameEntity),

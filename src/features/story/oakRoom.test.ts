@@ -1,4 +1,6 @@
 import { World } from "../../engine";
+import { createCell } from "../../bindings/creation";
+import { registerEntity } from "../../engine/systems/map";
 import { BELONGABLE } from "../../engine/components/belongable";
 import { IDENTIFIABLE } from "../../engine/components/identifiable";
 import { POSITION } from "../../engine/components/position";
@@ -7,7 +9,7 @@ import { STATS } from "../../engine/components/stats";
 import { VIEWABLE } from "../../engine/components/viewable";
 import { assertIdentifierAndComponents } from "../../engine/utils";
 import { advanceUntil, holdMove } from "../../testing/harness";
-import { createCreatureWorld, teleport, toughen } from "../creatures/helpers";
+import { createCreatureWorld, getCreatures, teleport, toughen } from "../creatures/helpers";
 import { getStep } from "./helpers";
 
 // ♀ hero, O oak boss, ô bushes
@@ -86,14 +88,25 @@ describe("oak room", () => {
     expect(barriers(world).length).toBeGreaterThan(0);
   });
 
-  it("opens the barrier again when the oak is defeated", () => {
-    const { world, room, oak } = setupOak();
+  it("clears the towers and lets a pet follow its owner out after victory", () => {
+    const { world, hero, room, oak } = setupOak();
     advanceUntil(world, () => getStep(world, room) === "enter", 2000);
     awaken(world, oak);
     advanceUntil(world, () => getStep(world, room) === "fight", 2000);
 
+    advanceUntil(world, () => getCreatures(world, "oakTower").length === 2, 15000);
     oak[STATS].hp = 0;
     advanceUntil(world, () => barriers(world).length === 0, 10000);
+    expect(getCreatures(world, "oakTower")).toHaveLength(0);
+
+    const pet = world.assertComponents(
+      createCell(world, { x: 11, y: 6 }, "pet", "visible", false).cell,
+      ["POSITION", "TAMEABLE"]
+    );
+    registerEntity(world, pet);
+    Object.assign(pet.TAMEABLE, { owner: world.getEntityId(hero), attributes: {} });
+    teleport(world, hero, { x: 11, y: 18 });
+    advanceUntil(world, () => pet[POSITION].y >= 15);
   });
 
   it("opens the barrier again when the hero dies", () => {

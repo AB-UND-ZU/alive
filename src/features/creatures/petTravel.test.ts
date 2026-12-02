@@ -6,12 +6,13 @@ import { isImmersible, isSubmerged } from "../../engine/systems/immersion";
 import { createDialog, sleep1, sleep2 } from "../../game/assets/ui";
 import { mountVessel, unmountVessel } from "../../engine/systems/vessel";
 import { createCell, assignBuilding } from "../../bindings/creation";
-import { openDoor } from "../../engine/systems/trigger";
+import { lockDoor, openDoor } from "../../engine/systems/trigger";
 import { createSequence } from "../../engine/systems/sequence";
 import { setIdentifier } from "../../engine/utils";
 import { moveEntity, registerEntity } from "../../engine/systems/map";
 import { POSITION } from "../../engine/components/position";
 import { TAMEABLE } from "../../engine/components/tameable";
+import { immersibleHeight } from "../../renderers/interface/segments";
 import { getSceneFrame } from "../../renderers/interface/frame";
 import { colors } from "../../game/assets/colors";
 import { act, advanceUntil, assertHero, countItems, giveItems, holdMove, step, walk } from "../../testing/harness";
@@ -119,14 +120,19 @@ it("collects all feeding XP before boarding its owner’s boat", () => {
 it("walks visibly onto a waiting boat, travels aboard through a save and walks ashore", () => {
   const start = createCreatureWorld("|         ≈≈≈≈≈≈≈≈ |\n|  P      ♀≈≈≈≈≈≈≈ |\n|         ≈≈≈≈≈≈≈≈ |\n|                  |", { P: "pet" });
   let world = start.world;
-  const pet = world.getEntities([TAMEABLE, POSITION])[0];
+  const pet = world.getEntities([TAMEABLE, POSITION, "BEHAVIOUR", "TOOLTIP"])[0];
   const id = world.getEntityId(pet);
   pet[TAMEABLE].owner = world.getEntityId(start.hero);
+  const memory = pet.BEHAVIOUR.patterns.find(pattern => pattern.name === "pet")!.memory;
+  memory.sleeping = world.metadata.gameEntity.RENDERABLE.generation;
+  pet.TOOLTIP.idle = sleep1;
   const boat = createCell(world, { x: start.hero.POSITION.x + 1, y: 1 }, "boat", "visible").cell!;
   const boatId = world.getEntityId(boat);
   mountVessel(world, start.hero, boat);
   const from = pet.POSITION.x;
   advanceUntil(world, () => pet.POSITION.x > from);
+  expect(memory.sleeping).toBeUndefined();
+  expect(pet.TOOLTIP.idle).toBeUndefined();
   advanceUntil(world, () => !!pet.POSITION && distanceBetween(world, pet.POSITION, boat.POSITION!) === 0);
   expect(getSceneFrame(world, 21, 9).some(entry => entry.entity === pet && !entry.hidden)).toBe(true);
   advanceUntil(world, () => !pet.POSITION);
@@ -148,8 +154,9 @@ it("waits in the shallows, then asks for its owner and sleeps ashore when the bo
   const { world, hero } = createCreatureWorld(
     "|    ≈≈≈≈≈≈≈≈≈ |\n|   ♀≈≈≈≈≈≈≈≈≈ |\n|   P≈≈≈≈≈≈≈≈≈ |\n|    ≈≈≈≈≈≈≈≈≈ |", { P: "pet" }
   );
-  const [pet] = world.getEntities([TAMEABLE, POSITION, "TOOLTIP", "STATS"]);
+  const [pet] = world.getEntities([TAMEABLE, POSITION, "TOOLTIP", "STATS", "FOG"]);
   pet[TAMEABLE].owner = world.getEntityId(hero);
+  pet.FOG.type = "float";
   const shore = { ...pet.POSITION };
   const shallows = { x: shore.x + 1, y: shore.y };
   moveEntity(world, pet, shallows);
@@ -158,6 +165,10 @@ it("waits in the shallows, then asks for its owner and sleeps ashore when the bo
   mountVessel(world, hero, boat);
   advanceTicks(world, 4);
   expect(pet.POSITION).toEqual(shallows);
+  const layers = getSceneFrame(world, 21, 13).filter(entry => entry.entity === pet && !entry.hidden);
+  expect(layers.find(entry => entry.swimming)?.z).toBe(immersibleHeight);
+  const body = layers.find(entry => entry.sprite.id === pet.SPRITE?.id);
+  expect(body!.z).toBeLessThan(immersibleHeight);
   moveEntity(world, boat, { x: shallows.x + 5, y: shallows.y });
   moveEntity(world, hero, boat.POSITION!);
   advanceUntil(world, () => pet.TOOLTIP.override === "visible");
@@ -194,6 +205,29 @@ it("shelters in the owner's building during local rain and waits outside again w
   advanceUntil(world, () => pet.LAYER.structure === world.getEntityId(building));
   storm.SEQUENCABLE.states.weather!.args.end = world.metadata.gameEntity.RENDERABLE.generation;
   advanceUntil(world, () => !pet.LAYER.structure && pet.POSITION.y > hero.POSITION.y);
+});
+
+it("hides a sleeping pet under the facade and wakes it once the owner is far away", () => {
+  const { world, hero } = createCreatureWorld(
+    "|                     |\n| ╒╦╦╕                |\n| ╠╬╬╣                |\n| ╞P╪╡                |\n| └D┴┘                |\n|  ♀                  |\n|                     |",
+    { P: "pet", D: "wood_door" }
+  );
+  const [pet] = world.getEntities([TAMEABLE, POSITION, "LAYER", "BEHAVIOUR", "TOOLTIP", "FOG"]);
+  Object.assign(pet.TAMEABLE, { owner: world.getEntityId(hero), attributes: {} });
+  registerEntity(world, createCell(world, pet.POSITION, "house", "visible", false).cell);
+  const { door } = assignBuilding(world, { x: 3, y: 2 });
+  openDoor(world, door!);
+  advanceUntil(world, () => !!pet.LAYER.structure);
+  pet.FOG.type = "float";
+  const memory = pet.BEHAVIOUR.patterns.find(pattern => pattern.name === "pet")!.memory;
+  memory.sleeping = world.metadata.gameEntity.RENDERABLE.generation;
+  pet.TOOLTIP.idle = sleep1;
+  expect(getSceneFrame(world, 21, 13).some(entry => entry.entity === pet && !entry.hidden)).toBe(false);
+  lockDoor(world, door!);
+  moveEntity(world, hero, { x: 16, y: hero.POSITION.y });
+  advanceUntil(world, () => !pet.LAYER.structure);
+  expect(memory.sleeping).toBeUndefined();
+  advanceUntil(world, () => distanceBetween(world, pet.POSITION, hero.POSITION) <= 3);
 });
 
 it("drops one Air element when a wild pet dies", () => {

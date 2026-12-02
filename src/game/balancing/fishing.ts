@@ -7,6 +7,8 @@ export const habitatDistribution = [
   [5, "pearl"],
 ] as const;
 
+export const habitatPopulationWeights = [80, 15, 5] as const;
+
 export const habitatRegenerationChance = 0.005;
 
 export const fishingDistributionLevels: [

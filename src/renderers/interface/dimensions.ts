@@ -26,6 +26,7 @@ export const pixels = 16;
 export const aspectRatio = 9 / 16; // of DOS font
 // A dungeon room includes both boundary rows.
 export const maxWorldRows = 13;
+export const minWorldColumns = 21;
 const hudHeight = 8;
 // const cutsceneHud = 14;
 const overscanColumns = 1;
@@ -38,7 +39,7 @@ export type DimensionOptions = {
 };
 
 export const calculateDimensions = ({
-  visibleColumns = 21,
+  visibleColumns = minWorldColumns,
   visibleRows = maxWorldRows + hudHeight - overscanRows,
   topHudRows = hudHeight / 2,
 }: DimensionOptions = {}): Dimensions => {

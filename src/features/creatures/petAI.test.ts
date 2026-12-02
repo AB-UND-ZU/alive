@@ -24,6 +24,10 @@ import { signedDistance } from "../../game/math/std";
 import { sleep1, sleep2 } from "../../game/assets/ui";
 import { getMessages, advance, advanceUntil, findEntityAt, giveItems, walk } from "../../testing/harness";
 import { advanceTicks, createCreatureWorld, distanceBetween, getCreatures } from "./helpers";
+import { getClassData } from "../../game/balancing/classes";
+import { getItemSprite } from "../../game/assets/utils";
+import { recolorSprite, getFacingLayers } from "../../game/assets/ui";
+import { spriteRef } from "../../game/assets/spriteIds";
 
 const room =
   "|                   |\n|  P       ♀        |\n|                   |";
@@ -103,7 +107,7 @@ it("follows on its own movement clock even when the world ticks more slowly", ()
   advanceUntil(world, () => pet[POSITION].x >= start + 3, 850);
 });
 
-it("regenerates two HP per three world ticks asleep and wakes on nearby movement", () => {
+it("regenerates four HP per three world ticks asleep and wakes on nearby movement", () => {
   const { world, hero, pet } = setup();
   const clock = world.assertByIdAndComponents(pet[MOVABLE].reference, [
     REFERENCE,
@@ -117,7 +121,8 @@ it("regenerates two HP per three world ticks asleep and wakes on nearby movement
   advanceTicks(world, 2);
   expect(pet[STATS].hp).toBe(2);
   advanceTicks(world, 1);
-  expect(pet[STATS].hp).toBe(4);
+  expect(pet[STATS].hp).toBe(6);
+  expect(pet.SEQUENCABLE?.states.marker?.args).toMatchObject({ type: "heal", amount: 4 });
   moveEntity(world, hero, { x: pet[POSITION].x, y: pet[POSITION].y + 1 });
   advanceUntil(world, () => !sleeping());
 });
@@ -387,6 +392,14 @@ it("immediately gets out of a burning cell", () => {
   advanceUntil(world, () => !getBurning(world, pet[POSITION]), 1200);
 });
 
+it("runs to nearby shallows to extinguish a burn even if it dislikes water", () => {
+  const { world, pet } = setup("|          |\n| P ~  ♀   |\n|          |");
+  pet.TAMEABLE.attributes.water = false;
+  pet.AFFECTABLE!.burn = 5;
+  advanceUntil(world, () => isImmersible(world, pet.POSITION), 2000);
+  advanceUntil(world, () => pet.AFFECTABLE!.burn === 0, 1000);
+});
+
 it("backs away after being hurt even when ready to attack", () => {
   const { world, pet } = setup("|              |\n| E P  ♀       |\n|              |");
   const caster = getCreatures(world, "eye")[0];
@@ -498,15 +511,28 @@ it("accepts the requested water within reach during a refusal", () => {
   }
 });
 
-it("sometimes shows its owner's class portrait in a speech bubble", () => {
+it("shows its owner's equipped portrait in a speech bubble", () => {
   const { world, pet, hero } = setup("|    P  ♀   |");
   Object.assign(hero.SPAWNABLE!, { classKey: "mage", hairColor: colors.aqua });
+  hero.SPRITE = spriteRef(getClassData("mage", colors.aqua).sprite);
+  const sword = { weapon: "sword", material: "gold", amount: 1 } as const;
+  const shield = { offhand: "shield", material: "iron", amount: 1 } as const;
+  giveItems(world, hero, [sword, shield]);
   pet[TAMEABLE].attributes.vocal = true;
   const roll = jest.spyOn(Math, "random").mockReturnValue(0.30);
   try {
     advanceUntil(world, () => pet[TOOLTIP].dialogs[0]?.[1]?.name === "Mage", 20000);
     expect(pet[TOOLTIP].override).toBe("visible");
-    expect(pet[TOOLTIP].dialogs[0][1].layers).toContainEqual(expect.objectContaining({ color: colors.aqua }));
+    const portrait = pet[TOOLTIP].dialogs[0][1];
+    expect(portrait.layers).toContainEqual(expect.objectContaining({ color: colors.aqua }));
+    for (const equipment of [sword, shield]) {
+      const layers = getFacingLayers(recolorSprite(getItemSprite(equipment), {
+        [colors.black]: colors.white,
+        [colors.white]: colors.black,
+        [colors.yellow]: colors.olive,
+      }));
+      expect(portrait.layers).toEqual(expect.arrayContaining(layers));
+    }
   } finally {
     roll.mockRestore();
   }

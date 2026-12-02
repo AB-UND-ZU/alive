@@ -6,6 +6,7 @@ import { requireComponent, TypedEntity } from "../../engine/entities";
 import { EQUIPPABLE } from "../../engine/components/equippable";
 import { LIGHT } from "../../engine/components/light";
 import { FOG } from "../../engine/components/fog";
+import { TAMEABLE } from "../../engine/components/tameable";
 import { TRACKABLE } from "../../engine/components/trackable";
 import { ENTERABLE } from "../../engine/components/enterable";
 import { PLAYER } from "../../engine/components/player";
@@ -120,7 +121,7 @@ export const getSegments = <Props extends RenderLayerProps>(
     ? wallHeight
     : isPlayer
     ? playerHeight
-    : isUnit || entity[PROJECTILE]
+    : isUnit || entity[PROJECTILE] || (entity[TAMEABLE] && swimming && !entity.MOVABLE?.flying)
     ? unitHeight
     : isAir
     ? fogHeight
@@ -256,13 +257,13 @@ export const createSprite = (world: World, entityId: number) => {
     layers.push(
       ...getFacingLayers(
         segment.sprite,
-        entity[TRACKABLE] ? segment.facing : undefined
+        entity[TRACKABLE] || entity[PLAYER] ? segment.facing : undefined
       )
     );
   });
 
   return customSprite({
-    name: "sprite_generic",
+    name: resolveSprite(requireComponent(entity, SPRITE)).name || "sprite_generic",
     layers,
   });
 };

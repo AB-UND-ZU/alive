@@ -16,7 +16,7 @@ import { TOOLTIP } from "../../engine/components/tooltip";
 import { act } from "../items/helpers";
 import { getSequence } from "../../engine/systems/sequence";
 import { getHasteInterval } from "../../engine/systems/movement";
-import { feedPet, gainPetXp } from "../../engine/systems/petCare";
+import { feedPet, gainPetXp, refreshOwnedPetStats } from "../../engine/systems/petCare";
 import { resolveSprite } from "../../game/assets/spriteIds";
 import {
   act as press,
@@ -87,6 +87,34 @@ describe("pet care", () => {
       pet[TAMEABLE].favourites[1].item.stackable
     );
     expect(new Set(pet[TAMEABLE].skills).size).toBe(1);
+  });
+
+  it("inherits the owner's class bonuses on taming and swaps them when the class changes", () => {
+    const { world, hero, pet } = setup();
+    const owner = world.assertComponents(hero, ["SPAWNABLE"]);
+    owner.SPAWNABLE.classKey = "rogue";
+    const basePower = pet.STATS.power;
+    const baseArmor = pet.STATS.armor;
+    const baseHaste = pet.STATS.haste;
+    gainPetXp(world, pet, world.getEntityId(hero), pet.STATS.maxXp);
+    expect(pet.STATS).toMatchObject({ power: basePower + 1, haste: baseHaste + 2 });
+    owner.SPAWNABLE.classKey = "knight";
+    refreshOwnedPetStats(world, owner);
+    expect(pet.STATS).toMatchObject({
+      power: basePower, haste: baseHaste + 1, armor: baseArmor + 1, resist: 3,
+    });
+  });
+
+  it("uses mana food to heal and displays the actual health gained", () => {
+    const { world, hero, pet } = setup();
+    pet.TAMEABLE.owner = world.getEntityId(hero);
+    pet.TAMEABLE.favourites = [{ item: { stackable: "pike" }, xp: 1 }];
+    pet.STATS.hp = pet.STATS.maxHp - 5;
+    const mana = pet.STATS.mp;
+    const [food] = giveItems(world, pet, [{ stackable: "pike", amount: 1 }]);
+    expect(feedPet(world, pet, hero, world.assertComponents(food, [ITEM]))).toBe(true);
+    expect(pet.STATS).toMatchObject({ hp: pet.STATS.maxHp - 1, mp: mana });
+    expect(pet.SEQUENCABLE?.states.marker?.args).toMatchObject({ type: "heal", amount: 4 });
   });
 
   it("grows through five levels and learns a skill and favourite at the first three", () => {

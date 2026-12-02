@@ -88,7 +88,7 @@ const openRecipe = (world: World, row: number) => {
 };
 
 describe("brewing in a kettle", () => {
-  it("cooks one Raw with one stick and accepts Meat in every tuna recipe", () => {
+  it("cooks one Meat with one stick and accepts Roast in every tuna recipe", () => {
     const { world, hero } = setup();
     const { row, recipe } = findRecipe(({ item }) => item.stackable === "meat");
     giveItems(world, hero, [{ stackable: "raw", amount: 1 }, { stackable: "stick", amount: 1 }]);

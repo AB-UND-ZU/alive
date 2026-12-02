@@ -1,4 +1,5 @@
 import type { Tameable } from "../../engine/components/tameable";
+import type { Attributes } from "../../engine/components/stats";
 
 export const petLevels = [
   { hp: 25, power: 0, armor: 1, resist: 2, haste: 1, maxXp: 3 },
@@ -9,7 +10,7 @@ export const petLevels = [
   { hp: 70, power: 2, armor: 2, resist: 2, haste: 3, maxXp: Infinity },
 ];
 
-export function getPetLevelStats(state: Tameable, level: number) {
+export function getPetLevelStats(state: Tameable, level: number, bonus?: Attributes) {
   const base = petLevels[level];
   const hpBonus =
     (state.stat === "hp" ? 15 : 0) +
@@ -17,10 +18,15 @@ export function getPetLevelStats(state: Tameable, level: number) {
   return {
     maxHp: Math.round(base.hp * (100 + hpBonus) / 100),
     maxXp: base.maxXp,
-    power: base.power + Number(state.stat === "melee") + Number(state.attributes.moody === true),
-    armor: base.armor + Number(state.stat === "armor") + Number(state.attributes.movement === false),
-    resist: base.resist,
-    haste: base.haste + Number(state.stat === "haste") + Number(state.attributes.distance === false),
+    power: base.power + Number(state.stat === "melee") + Number(state.attributes.moody === true) + (bonus?.power ?? 0),
+    armor: base.armor + Number(state.stat === "armor") + Number(state.attributes.movement === false) + (bonus?.armor ?? 0),
+    resist: base.resist + (bonus?.resist ?? 0),
+    haste: base.haste + Number(state.stat === "haste") + Number(state.attributes.distance === false) + (bonus?.haste ?? 0),
+    wisdom: bonus?.wisdom ?? 0,
+    vision: bonus?.vision ?? 0,
+    damp: bonus?.damp ?? 0,
+    thaw: bonus?.thaw ?? 0,
+    spike: bonus?.spike ?? 0,
   };
 }
 

@@ -24,9 +24,9 @@ import { SPRITE } from "../../engine/components/sprite";
 import { SEQUENCABLE } from "../../engine/components/sequencable";
 import { STATS } from "../../engine/components/stats";
 import { LEVEL } from "../../engine/components/level";
-import { moveEntity, registerEntity } from "../../engine/systems/map";
+import { disposeEntity, moveEntity, registerEntity } from "../../engine/systems/map";
 import { World } from "../../engine/ecs";
-import { setIdentifier } from "../../engine/utils";
+import { getIdentifier, setIdentifier } from "../../engine/utils";
 import { entities } from "../../engine";
 import {
   createItemAsDrop,
@@ -106,9 +106,11 @@ describe("legacy save upgrades", () => {
       stat: "hp", attributes: { survival: false, movement: false, distance: false, moody: false },
       owner: world.getEntityId(assertHero(world)), skills: ["disc"],
     });
+    assertHero(world).SPAWNABLE!.classKey = "knight";
     pet[FOG]!.type = hp === 0 ? "float" : "object";
     if (hp === 0) pet.TAMEABLE.ghost = pet[SPRITE];
-    Object.assign(pet[STATS], { level, hp, maxHp, haste, armor: 1, maxXp, xp: 2 });
+    const power = level >= 3 ? 2 : level === 2 ? 1 : 0;
+    Object.assign(pet[STATS], { level, hp, maxHp, haste, power, armor: 1, maxXp, xp: 2 });
     const clock = world.assertByIdAndComponents(pet.MOVABLE.reference, [REFERENCE]);
     clock[REFERENCE].tick = getHasteInterval(world, haste) * 1.1;
     clock[REFERENCE].delta = clock[REFERENCE].tick / 2;
@@ -121,11 +123,24 @@ describe("legacy save upgrades", () => {
     expect(companion.TAMEABLE).toEqual(pet.TAMEABLE);
     expect(companion[FOG]?.type).toBe("float");
     expect(companion[STATS]).toEqual({
-      ...pet[STATS], hp: newHp, maxHp: newMaxHp, maxXp: newMaxXp, armor: 2, haste: 3,
+      ...pet[STATS], hp: newHp, maxHp: newMaxHp, maxXp: newMaxXp, armor: 3, resist: 3, haste: 3,
     });
     const interval = getHasteInterval(loaded, 3) * 1.1;
     expect(loaded.assertByIdAndComponents(pet.MOVABLE.reference, [REFERENCE])[REFERENCE])
       .toMatchObject({ tick: interval, delta: interval / 2 });
+  });
+
+  it("removes surviving Oak towers from already-cleared saves", () => {
+    const world = createAreaWorld("|♀ O T |", { legend: { T: "oakTower" } });
+    const oak = getIdentifier(world, "oak_boss")!;
+    const tower = world.getEntities(["NPC", POSITION]).find(entity => entity.NPC.type === "oakTower")!;
+    disposeEntity(world, oak);
+    setIdentifier(world, tower, "oak:tower");
+    const save = { ...createSave(world), version: "0.10.0" };
+    const next = saveUpgrades.find(({ version }) => version === "0.11.0")!;
+    const restored = restoreSnapshot(upgradeSave(save, next, new Set()).snapshot);
+    expect(getIdentifier(restored, "oakRoom")).toBeDefined();
+    expect(getIdentifier(restored, "oak:tower")).toBeUndefined();
   });
 
   it("updates the saved boat marker to match map water, even without a pet", () => {

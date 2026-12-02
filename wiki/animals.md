@@ -4,7 +4,7 @@ A fed [[unit:chick]] has a 0.3% chance to grow each world tick, eating all its g
 
 A hurt rooster spots players within five cells. If a chase takes it beyond ten cells, it returns to where it spotted the player and resumes wandering. Feed it to calm it and restore its health. Hens also heal when fed. Healing uses all the grain and worms the bird carries.
 
-Chicks dig up planted seeds on one in five pecks. Adults dig them up twice as often. Chicks drop one [[item:raw]] and adults drop two. Brew Raw with a stick to make [[item:meat]].
+Chicks dig up planted seeds on one in five pecks. Adults dig them up twice as often. Chicks drop one [[item:meat]] and adults drop two. Brew the meat with a stick to make [[item:roast]].
 
 [[item:worm]] is carried as fishing bait. Fish are shown as their catch items; [[item:salmon]], [[item:tuna]], [[item:cod]] and [[item:pike]] can also swim in shallow water.
 
@@ -44,4 +44,4 @@ Drop a [[item:stick]] to play fetch with a pet. When your companion asks for a s
 
 Even a wild pet may occasionally scratch a chick beside it. A wild pet flees when hit and recovers health after a delay. A lethal hit kills it and drops one Air element.
 
-Your companion rests at a fountain when hurt, avoids hostile spells and fires, and chases fairies even without Attack. Food and fountains show the amount restored. It wakes if you travel too far away. It waits outside buildings in dry weather and follows you indoors during rain. Wait for it to step onto your boat before sailing. If the boat leaves it five cells behind, it says `:(` and sleeps on the nearest shore. It can cross shallow water to board. Drop a filled [[item:bucket iron water]] to give your pet a drink. It earns 1 XP and returns the empty bucket. A pet with a yellow halo shows its favourites when you stand beside it. Drop any one to revive it at full health.
+Your companion rests at a fountain when hurt, avoids hostile spells and fires, and chases fairies even without Attack. It looks for shallow water when burning. It picks up loose HP and MP for you when they are more than two cells away. Health and mana food restore the pet’s HP. Healing shows the amount restored. Your pet gains its owner’s class bonuses and wakes to follow when you travel too far away. It waits outside buildings in dry weather and follows you indoors during rain. Wait for it to step onto your boat before sailing. If the boat leaves it five cells behind, it says `:(` and sleeps on the nearest shore. It can cross shallow water to board. Drop a filled [[item:bucket iron water]] to give your pet a drink. It earns 1 XP and returns the empty bucket. A pet with a yellow halo shows its favourites when you stand beside it. Drop any one to revive it at full health.

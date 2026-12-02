@@ -1,6 +1,7 @@
-import { getIdentifierAndComponents } from "../../engine/utils";
-import { getCellEntities } from "../../engine/systems/map";
+import { getIdentifierAndComponents, setIdentifier } from "../../engine/utils";
+import { disposeEntity, getCellEntities } from "../../engine/systems/map";
 import { waterWorkshops } from "../../game/levels/island/quests";
+import { createText } from "../../game/assets/ui";
 import * as town from "../../engine/wfc/town";
 import * as igloos from "../../game/levels/island/igloos";
 import * as haven from "../../engine/wfc/haven";
@@ -40,6 +41,49 @@ test("restores a generated island and continues playing at the saved position", 
   }
   step(loaded, 60);
   expect(loaded.metadata.gameEntity[LEVEL].name).toBe("LEVEL_ISLAND");
+}, 120000);
+
+test("upgrades the released trader sign in place and adds the other two on reload", () => {
+  const world = createPresetWorld("island");
+  const level = world.metadata.gameEntity[LEVEL];
+  const [earth, ...others] = level.cellPositions.help_sign;
+  const signAt = (w: typeof world, p: typeof earth) =>
+    getCellEntities(w, p).find(e => e.POPUP)!;
+  for (const p of others) {
+    disposeEntity(world, signAt(world, p));
+    const rubble = getCellEntities(world, p).find(
+      (entity) => entity.HARVESTABLE?.resource === "rubble"
+    );
+    if (rubble?.FOG) rubble.FOG.type = "object";
+    level.objects[p.x][p.y] = level.objects[p.x][p.y]?.filter(cell => cell !== "help_sign");
+  }
+  const sign = signAt(world, earth);
+  const id = world.getEntityId(sign);
+  const viewpoint = sign.POPUP!.viewpoint;
+  setIdentifier(world, sign, "trader_sign");
+  sign.POPUP!.tabs = ["info"];
+  sign.POPUP!.lines = [[createText("Welcome")]];
+  delete sign.POPUP!.dialogs;
+  level.cellPositions.trader_sign = [earth];
+  delete level.cellPositions.help_sign;
+  const releasedCells: string[][] = level.cells;
+  releasedCells[earth.x][earth.y] = "trader_sign";
+
+  const loaded = saveAndLoad(world, "0.10.0");
+  const restored = loaded.assertByIdAndComponents(id, [POPUP]);
+  expect(restored.POPUP.viewpoint).toBe(viewpoint);
+  expect(restored.POPUP.tabs).toEqual(["dialog"]);
+  const restoredLevel = loaded.metadata.gameEntity[LEVEL];
+  const sites = restoredLevel.cellPositions.help_sign;
+  expect(sites).toHaveLength(3);
+  for (const p of sites) expect(signAt(loaded, p).POPUP?.dialogs).toHaveLength(13);
+  const waterSignSite = sites.find(({ x, y }) => restoredLevel.cells[x][y] === "rubble")!;
+  expect(signAt(loaded, waterSignSite).FOG?.type).toBe("object");
+  expect(
+    getCellEntities(loaded, waterSignSite).find(
+      (entity) => entity.HARVESTABLE?.resource === "rubble"
+    )?.FOG?.type
+  ).toBe("terrain");
 }, 120000);
 
 test("restores an island reached through the menu portal", () => {

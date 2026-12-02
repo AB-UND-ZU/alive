@@ -1,8 +1,11 @@
 import { getIdentifierAndComponents } from "../utils";
 import { boardPet } from "./vessel";
+import { isUnlockable } from "./action";
+import { unlockDoor } from "./trigger";
 import { getPrecipitation } from "./water";
+import { AFFECTABLE } from "../components/affectable";
 import { PLAYER } from "../components/player";
-import { getClassSprite, getItemSprite } from "../../game/assets/utils";
+import { getItemSprite } from "../../game/assets/utils";
 import { blocked, heart } from "../../game/assets/sprites";
 import {
   createText,
@@ -33,16 +36,18 @@ import {
   orientations,
 } from "../components/orientable";
 import { REFERENCE } from "../components/reference";
-import { SPAWNABLE } from "../components/spawnable";
+import { createSprite } from "../../renderers/interface/segments";
+import { maxWorldRows, minWorldColumns } from "../../renderers/interface/dimensions";
+import { showStatGain } from "./magic";
 import { Position, POSITION } from "../components/position";
-import { Sprite } from "../components/sprite";
+import { SPRITE, Sprite } from "../components/sprite";
 import { STATS } from "../components/stats";
 import { TAMEABLE } from "../components/tameable";
 import { TOOLTIP } from "../components/tooltip";
 import { World } from "../ecs";
 import { TypedEntity } from "../entities";
 import { bumpEntity } from "../motion";
-import { isDead, isEnemy, isFightable, isFriendlyFire, isNeutral } from "./damage";
+import { calculateHealing, isDead, isEnemy, isFightable, isFriendlyFire, isNeutral } from "./damage";
 import { getEnterable, getFragment } from "./enter";
 import { getHarvestable, getRefillElement } from "./harvest";
 import { isImmersible, isSubmerged, nearestShallows } from "./immersion";
@@ -172,6 +177,18 @@ export function updatePet(
   const canStep = (p: Position) => safe(p) && canTraverse(p, isPathable(world, p));
   const stepsBetween = (a: Position, b: Position) =>
     Math.abs(signedDistance(a.x, b.x, size)) + Math.abs(signedDistance(a.y, b.y, size));
+  const wake = () => {
+    if (memory.sleeping === undefined) return;
+    delete memory.sleeping;
+    delete memory.nextRecovery;
+    memory.idle = 0;
+    if (pet[TOOLTIP].idle?.id === sleep1.id || pet[TOOLTIP].idle?.id === sleep2.id)
+      setPetDialog(world, pet);
+  };
+  const steer = (direction: Orientation) => {
+    wake();
+    pet[MOVABLE].orientations = [direction];
+  };
   const moveTo = (target: Position, following = false, mustReach = false, stopAt = 0) => {
     if (distance(position, target) === 0) return false;
     const directions = relativeOrientations(world, position, target, 1);
@@ -200,7 +217,8 @@ export function updatePet(
         return 1;
       }
     );
-    if (path.length <= stopAt) return false;
+    const end = path[path.length - 1];
+    if (end && distance(end, target) === 0 && path.length <= stopAt) return false;
     const next = path[0];
     if (
       next &&
@@ -240,7 +258,7 @@ export function updatePet(
           if (best >= here) return false;
         }
       }
-      pet[MOVABLE].orientations = [side];
+      steer(side);
       return true;
     }
     return false;
@@ -250,10 +268,25 @@ export function updatePet(
     : tame.attributes.distance === false
     ? 4
     : 3);
-  const follow = () => {
-    if (!hero || (stepsBetween(position, hero[POSITION]) <= preference &&
+  const follow = (target?: Position) => {
+    if (!hero || (!target && stepsBetween(position, hero[POSITION]) <= preference &&
       getSightCells(hero).some(p => p.x === position.x && p.y === position.y))) return;
-    moveTo(hero[POSITION], true, false, preference);
+    const destination = target ?? hero[POSITION];
+    const stopAt = target ? 0 : preference;
+    const room = pet[LAYER]?.structure;
+    const destinationRoom = target ? getFragment(world, target)?.[FRAGMENT].structure : inside;
+    const leavingRoom = !!room && room !== destinationRoom;
+    if (moveTo(destination, true, leavingRoom, stopAt) || !leavingRoom) return;
+    const exit = world.getEntities([LOCKABLE, POSITION]).find(door =>
+      door[LOCKABLE].material === "wood" && isUnlockable(world, door) &&
+      getFragment(world, door[POSITION])?.[FRAGMENT].structure === room
+    );
+    if (!exit) {
+      moveTo(destination, true, false, stopAt);
+      return;
+    }
+    if (stepsBetween(position, exit[POSITION]) === 1) unlockDoor(world, pet, exit);
+    else moveTo(exit[POSITION], true, true);
   };
   const openStep = (side: Orientation) => {
     const next = around(position, side);
@@ -266,14 +299,14 @@ export function updatePet(
     if (crossing) {
       delete pet[MOVABLE].pendingOrientation;
       if (openStep(crossing)) {
-        pet[MOVABLE].orientations = [crossing];
+        steer(crossing);
         return true;
       }
     }
     if (distance(position, hero[POSITION]) !== 0) return false;
     const heading = crossing ? invertOrientation(crossing) : hero[ORIENTABLE]?.facing ?? "down";
     const step = [1, -1, 2, 0].map(turn => rotateOrientation(heading, turn)).find(openStep);
-    if (step) pet[MOVABLE].orientations = [step];
+    if (step) steer(step);
     return !!step;
   };
   const rest = (showIdle: boolean) => {
@@ -290,7 +323,9 @@ export function updatePet(
     if (tick >= (memory.nextRecovery ?? tick + 3)) {
       memory.nextRecovery = tick + 3;
       if (stats.hp < stats.maxHp) {
-        stats.hp = Math.min(stats.maxHp, stats.hp + 2);
+        const { hp, healing } = calculateHealing(stats, 4);
+        stats.hp = hp;
+        showStatGain(world, pet, "hp", healing);
         rerenderEntity(world, pet);
       }
     }
@@ -300,33 +335,42 @@ export function updatePet(
 
   const mount = hero?.[PLAYER]?.mount;
   const boat = world.getEntityByIdAndComponents(mount, ["MOUNTABLE", POSITION]);
-  if (memory.waitingAshore && hero && (boat
-    ? stepsBetween(position, boat[POSITION]) <= 1
-    : distance(position, hero[POSITION]) < 5)) {
+  if (memory.waitingAshore && hero && (!boat ||
+    stepsBetween(position, boat[POSITION]) <= 1)) {
     delete memory.waitingAshore;
-    delete memory.sleeping;
+    wake();
     setPetDialog(world, pet);
   }
   // A thaw can strand a walker offshore. Use the same escape direction as movement.
   if (!tame.ghost && isSubmerged(world, position) && !memory.boarding) {
     const edge = nearestShallows(world, position);
-    if (edge) pet[MOVABLE].orientations = relativeOrientations(world, position, edge, 1).slice(0, 1);
+    const heading = edge && relativeOrientations(world, position, edge, 1)[0];
+    if (heading) steer(heading);
     return;
+  }
+  if (!tame.ghost && (pet[AFFECTABLE]?.burn ?? 0) > 0 && !isImmersible(world, position)) {
+    const water = traceCircularVisiblity(world, position, 3)
+      .filter(p => isImmersible(world, p) && canStep(p))
+      .sort((a, b) => stepsBetween(position, a) - stepsBetween(position, b));
+    if (water.some(p => moveTo(p, true, true))) return;
   }
   if (boat?.MOUNTABLE.medium === "water" && !memory.waitingAshore) {
     const berth = boat[POSITION];
     const gap = distance(position, berth);
     if (!gap || memory.boarding === mount) {
+      wake();
       boardPet(world, pet);
       return;
     }
     if (gap >= 5 && (boat[MOVABLE]?.orientations.length ||
       (boat.MOUNTABLE.boardedAt && distance(berth, boat.MOUNTABLE.boardedAt)))) {
       memory.waitingAshore = true;
-      setPetDialog(world, pet, ":(", 4);
+      wake();
+      setPetDialog(world, pet, ":(", 8);
     } else {
       if (stepsBetween(position, berth) === 1 && !isSubmerged(world, berth) && safe(berth)) {
         // The owner and the boat occupy this last step. Keep the pet visible during it.
+        wake();
         moveEntity(world, pet, berth);
         memory.boarding = mount;
       } else {
@@ -348,7 +392,7 @@ export function updatePet(
           if (visited.has(key) || !canStep(next)) continue;
           const direction = first ?? side;
           if (!isImmersible(world, next)) {
-            pet[MOVABLE].orientations = [direction];
+            steer(direction);
             return;
           }
           visited.add(key);
@@ -379,9 +423,9 @@ export function updatePet(
       setPetDialog(world, pet);
     } else if (tame.ghost) {
       if (memory.requested === undefined || tick >= (memory.nextSpeech ?? 0)) {
-        setPetDialog(world, pet, tame.favourites.map(({ item }) => getItemSprite(item)), 5);
+        setPetDialog(world, pet, tame.favourites.map(({ item }) => getItemSprite(item)), 9);
         memory.requested = 0;
-        memory.nextSpeech = tick + random(8, 12);
+        memory.nextSpeech = tick + random(12, 16);
       }
     } else {
       const favourite = tame.favourites[0];
@@ -403,7 +447,7 @@ export function updatePet(
     if (structure) {
       if (shelter) {
         if (pet[LAYER]?.structure !== structure) {
-          moveTo(hero[POSITION], true);
+          follow(hero[POSITION]);
           return true;
         }
         return false;
@@ -426,13 +470,25 @@ export function updatePet(
           .filter(
             (p) => !getEnterable(world, p) && (canStep(p) || !distance(p, position))
           )[0];
-        if (waiting) moveTo(waiting, true);
+        if (waiting) follow(waiting);
       }
       return true;
     }
     memory.structure = undefined;
     return false;
   };
+  const offscreen = hero && (
+    Math.abs(signedDistance(position.x, hero[POSITION].x, size)) > Math.floor(minWorldColumns / 2) ||
+    Math.abs(signedDistance(position.y, hero[POSITION].y, size)) > Math.floor(maxWorldRows / 2)
+  );
+  if (offscreen && tick >= (memory.stubbornUntil ?? 0) && tick >= (memory.refuseUntil ?? 0)) {
+    wake();
+    memory.idle = 0;
+    memory.circle = undefined;
+    if (!showingExpression) setPetDialog(world, pet);
+    if (!waitOutside()) follow();
+    return;
+  }
   if (tame.ghost) {
     if (sidestepOwner()) return;
     if (observer && runPetForaging(world, pet, observer, moveTo, "resting")) return;
@@ -537,9 +593,7 @@ export function updatePet(
   const offering = !supporting && memory.sleeping !== undefined && !danger && observer &&
     runPetForaging(world, pet, observer, moveTo, "resting");
   if (memory.sleeping !== undefined && (stirred || moved || farFromOwner || danger || offering || supporting || needsHealing)) {
-    memory.idle = 0;
-    memory.sleeping = undefined;
-    if (!showingExpression) setPetDialog(world, pet);
+    wake();
   }
   if (supporting || offering) return;
   if (memory.sleeping !== undefined ||
@@ -575,7 +629,7 @@ export function updatePet(
       } else {
         steps.sort((a, b) => getDistance(around(position, b), threat[POSITION], size, 1) -
           getDistance(around(position, a), threat[POSITION], size, 1));
-        pet[MOVABLE].orientations = steps.slice(0, 1);
+        if (steps[0]) steer(steps[0]);
       }
       return;
     }
@@ -592,7 +646,7 @@ export function updatePet(
       tame.attributes.moody === true &&
       random(1, 32) === 1
     ) {
-      if (!showingExpression) setPetDialog(world, pet, blocked, 4);
+      if (!showingExpression) setPetDialog(world, pet, blocked, 6);
       memory.refuseUntil = tick + 3;
     }
     if (tick < (memory.refuseUntil ?? 0)) return;
@@ -658,16 +712,16 @@ export function updatePet(
         (!quiet && random(1, 5) === 1))) {
         const thirst = tame.attributes.thirst === true ? 2 : tame.attributes.thirst === false ? 9 : 5;
         tame.thirsty = random(1, thirst) === 1;
-        if (!tame.thirsty) setPetDialog(world, pet, getItemSprite(choice(...tame.favourites).item));
+        if (!tame.thirsty) setPetDialog(world, pet, getItemSprite(choice(...tame.favourites).item), 9);
       } else if (random(1, 8) === 1) {
         memory.playSince = tick;
       } else if (!quiet && random(1, chatty ? 2 : 5) === 1) {
         const skills = tame.skills.map(petSkillSprite);
-        const owner = hero[SPAWNABLE];
+        const owner = hero[SPRITE] && createSprite(world, world.getEntityId(hero));
         setPetDialog(world, pet, choice<string | Sprite | Sprite[]>(
-          heart, ...(owner ? [getClassSprite(owner.classKey, owner.hairColor)] : []),
+          heart, ...(owner ? [owner] : []),
           "...", "!", "?", ...(skills.length ? [skills] : [])
-        ), 4);
+        ), 8);
       } else {
         setPetDialog(world, pet);
       }
@@ -682,7 +736,7 @@ export function updatePet(
       memory.asks = (memory.asks ?? 0) + 1;
       setPetDialog(world, pet, getItemSprite(tame.thirsty
         ? { consume: "bucket", material: "iron", element: "water" }
-        : { stackable: "stick" }), 5);
+        : { stackable: "stick" }), 9);
     }
   }
   const gap = stepsBetween(position, hero[POSITION]);
@@ -747,7 +801,7 @@ export function updatePet(
       canStep(around(position, side)) &&
       (!waterShy || dry(around(position, side)))
     ) {
-      pet[MOVABLE].orientations = [side];
+      steer(side);
       memory.circle = index === 3 ? undefined : index + 1;
       return;
     }

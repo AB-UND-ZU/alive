@@ -2,6 +2,7 @@ import { MOVABLE } from "../../../engine/components/movable";
 import { STATS } from "../../../engine/components/stats";
 import { TAMEABLE } from "../../../engine/components/tameable";
 import { refreshPetClock } from "../../../engine/systems/petCare";
+import { classDefinitions } from "../../balancing/classes";
 import { getPetLevelStats } from "../../balancing/pets";
 import { entities } from "../../../engine";
 import { createSnapshot, restoreSnapshot } from "../../../engine/snapshot";
@@ -13,7 +14,7 @@ import {
 import { removePopup } from "../../../engine/systems/popup";
 import { createItemAsDrop } from "../../../engine/systems/drop";
 import { placePlot } from "../../../engine/systems/trigger";
-import { getIdentifierAndComponents } from "../../../engine/utils";
+import { getIdentifier, getIdentifierAndComponents } from "../../../engine/utils";
 import { spirit } from "../../assets/templates/items";
 import { book, bench, campfire, mapBoat } from "../../assets/sprites";
 import { spriteRef } from "../../assets/spriteIds";
@@ -28,31 +29,36 @@ import {
   waterWorkshops,
 } from "../../levels/island/quests";
 import { combine, normalize } from "../../math/std";
+import { getFragment } from "../../../engine/systems/enter";
+import { getHelpTopics } from "../../assets/help";
+import { placeHelpSign } from "../../levels/island/helpSign";
 import type { SaveGame } from "..";
 
 export default function upgrade(save: SaveGame): SaveGame {
   const world = restoreSnapshot(save.snapshot);
-  for (const entity of world.metadata.ecs.entities) {
+  const oakDefeated = getIdentifier(world, "oakRoom") && !getIdentifier(world, "oak_boss");
+  for (const entity of [...world.metadata.ecs.entities]) {
+    if (oakDefeated && entity.IDENTIFIABLE?.name === "oak:tower") {
+      disposeEntity(world, entity);
+      continue;
+    }
     if (entity.MOUNTABLE?.medium === "water" && entity.POI)
       entity.POI.sprite = mapBoat;
     const state = entity[TAMEABLE];
     const stats = entity[STATS];
     if (state && stats) {
       if (state.owner !== undefined && entity.FOG) entity.FOG.type = "float";
-      const next = getPetLevelStats(state, stats.level);
+      const ownerClass = world.getEntityById(state.owner)?.SPAWNABLE?.classKey;
+      const next = getPetLevelStats(state, stats.level, ownerClass && classDefinitions[ownerClass].stats);
+      const hasteChanged = stats.haste !== next.haste;
       if (stats.hp > 0 && stats.maxHp !== next.maxHp) {
         stats.hp = Math.max(
           Math.min(1, stats.hp),
           stats.hp + next.maxHp - stats.maxHp
         );
       }
-      stats.maxHp = next.maxHp;
-      stats.maxXp = next.maxXp;
-      stats.armor = next.armor;
-      if (stats.haste !== next.haste) {
-        stats.haste = next.haste;
-        if (entity[MOVABLE]) refreshPetClock(world, entity, stats, state);
-      }
+      Object.assign(stats, next);
+      if (hasteChanged && entity[MOVABLE]) refreshPetClock(world, entity, stats, state);
     }
     const popup = entity.POPUP;
     if (entity.NPC?.type === "waterChief" && popup?.tabs.includes("quest")) {
@@ -104,6 +110,35 @@ export default function upgrade(save: SaveGame): SaveGame {
   }
 
   const level = world.metadata.gameEntity.LEVEL;
+  const oldSigns = level.cellPositions.trader_sign;
+  if (oldSigns) {
+    const sign = getIdentifierAndComponents(world, "trader_sign", ["POPUP"]);
+    if (sign) {
+      sign.POPUP.tabs = ["dialog"];
+      sign.POPUP.dialogs = getHelpTopics();
+      sign.POPUP.lines = [];
+      sign.POPUP.verticalIndezes = [0];
+      world.removeComponentFromEntity(sign, "IDENTIFIABLE");
+    }
+    level.cellPositions.help_sign = oldSigns;
+    delete level.cellPositions.trader_sign;
+    for (const { x, y } of oldSigns) {
+      if (String(level.cells[x][y]) === "trader_sign") level.cells[x][y] = "help_sign";
+    }
+
+    // The old bench locates the igloo even if its trader has moved.
+    const trader = getIdentifierAndComponents(world, "waterTrader", ["POSITION"]);
+    const igloo = (level.cellPositions.bench || []).find(p =>
+      level.cells[p.x][p.y] === "igloo" && level.objects[p.x][p.y]?.includes("bench")
+    ) ?? trader?.POSITION;
+    const shops = [...(level.cellPositions.fortress_trader || []), ...(igloo ? [igloo] : [])];
+    const doors = world.getEntities(["FRAGMENT", "LOCKABLE", "POSITION"]);
+    for (const shop of shops) {
+      const structure = getFragment(world, shop)?.FRAGMENT.structure;
+      const door = doors.find(d => d.FRAGMENT.structure === structure);
+      if (door) placeHelpSign(world, door.POSITION);
+    }
+  }
   const chief = getIdentifierAndComponents(world, "waterChief", [
     "SEQUENCABLE",
   ]);

@@ -1,3 +1,4 @@
+import { helpSignSites } from "./helpSign";
 import type { CellType } from "../../../bindings/creation";
 import { aspectRatio } from "../../../renderers/interface/dimensions";
 import { createMatrix, iterateMatrix, matrixFactory } from "../../math/matrix";
@@ -110,6 +111,7 @@ function tryIglooVillage(clearing: ReturnType<typeof createIglooClearing>) {
     y: chiefQuadrant >= 2 ? 1 : -1,
   });
   const houses = [];
+  let signSites: Point[] = [];
   for (const [index, npc] of villagers.entries()) {
     const chief = npc === "waterChief";
     let w = chief ? 3 : random(8, 9);
@@ -151,6 +153,10 @@ function tryIglooVillage(clearing: ReturnType<typeof createIglooClearing>) {
     const left = origin.x + 1;
     const top = origin.y + 1;
     const entrance = { x: left + door, y: top + h };
+    if (npc === "waterTrader") {
+      const frontage = range(origin.x, left + w).map(x => ({ x, y: entrance.y }));
+      signSites = helpSignSites(width, entrance, frontage);
+    }
     const flipped = chief ? door === 0 : choice(true, false);
     const resident = { x: flipped ? left + w - 1 : left, y: top };
     if (!chief) {
@@ -196,10 +202,14 @@ function tryIglooVillage(clearing: ReturnType<typeof createIglooClearing>) {
     })
   );
   weights[inside.x][inside.y] = 20;
-  for (const target of [
-    ...houses.map((house) => add(house.entrance, { x: 0, y: 1 })),
-    inside,
-  ]) {
+  const targets = [...houses.map(house => add(house.entrance, { x: 0, y: 1 })), inside];
+  const sign = signSites.find(p => matrix[p.x]?.[p.y] === "rubble" &&
+    ![plaza, ...targets].some(t => t.x === p.x && t.y === p.y));
+  if (!sign) return;
+  weights[sign.x][sign.y] = 0;
+  objects[sign.x][sign.y] = "help_sign";
+
+  for (const target of targets) {
     const path = [plaza, ...findPathSimple(weights, plaza, target)];
     if (path.length === 1 && (target.x !== plaza.x || target.y !== plaza.y))
       return;
@@ -219,7 +229,8 @@ function tryIglooVillage(clearing: ReturnType<typeof createIglooClearing>) {
   const side = (p: Point) =>
     (p.x - gate.x) * (center.y - gate.y) - (p.y - gate.y) * (center.x - gate.x);
   const distance = (p: Point) => Math.hypot(p.x - gate.x, p.y - gate.y);
-  const posts = rubble.slice().sort((a, b) => distance(a) - distance(b));
+  const open = rubble.filter(p => !objects[p.x][p.y]);
+  const posts = open.slice().sort((a, b) => distance(a) - distance(b));
   const postOn = (sign: number) =>
     posts.find(
       (p) =>
@@ -233,7 +244,7 @@ function tryIglooVillage(clearing: ReturnType<typeof createIglooClearing>) {
 
   const plants = Math.round(rubble.length / 12);
   const planted: Point[] = [];
-  for (const point of shuffle(rubble.filter((p) => !guards.includes(p)))) {
+  for (const point of shuffle(open.filter((p) => !guards.includes(p)))) {
     if (planted.length === plants) break;
     if (
       planted.some(
