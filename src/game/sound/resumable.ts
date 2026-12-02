@@ -29,6 +29,8 @@ const AudioContext =
     : undefined;
 if (AudioContext) setAudioContext(new AudioContext());
 
+export const getMusicOutput = () => activityGain;
+
 export const setAudioActive = (enabled: boolean) => {
   if (active === enabled) return;
   active = enabled;

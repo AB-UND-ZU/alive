@@ -9,10 +9,21 @@ import {
 } from "../../testing/harness";
 import { defaultLight } from "../../engine/systems/consume";
 import { moveEntity } from "../../engine/systems/map";
+import { musicLayerCount } from "../music/player";
 import * as synthesis from "./synthesis";
-import { ensureAudio } from "./resumable";
+import { ensureAudio, getMusicOutput } from "./resumable";
+import { getMusicRoom, setMusicRoom } from "./spatial";
 
 jest.mock("./createWorker", () => ({ createSoundWorker: () => undefined }));
+jest.mock("../music/synthesis", () => ({
+  ...jest.requireActual("../music/synthesis"),
+  renderLayer: (name: string) => ({
+    name,
+    rate: 22050,
+    channels: [Float32Array.of(0.25)],
+    pan: 0,
+  }),
+}));
 
 // Exercise playback and preset selection with one sample per synthesized sound.
 const { play, loadSounds } = jest.requireActual<typeof import(".")>(".");
@@ -75,7 +86,7 @@ describe("sound", () => {
     }
   );
 
-  it("muffles outside sounds indoors, keeps the local room clear and opens the filter on leaving", () => {
+  it("moves the outside filter and backing together across a doorway", () => {
     const world = createAreaWorld(`
 |      |
 | ╒╦╦╕ |
@@ -89,6 +100,10 @@ describe("sound", () => {
     const hero = assertHero(world);
     const emitter = { POSITION: { ...hero.POSITION } };
     const options = { seed: 0 } as const;
+    const music = getMusicRoom(getMusicOutput()!);
+    setMusicRoom(false);
+    const filterFade = jest.spyOn(music.filter.frequency, "setTargetAtTime");
+    const backingFade = jest.spyOn(music.backing.gain, "setTargetAtTime");
     const filters = jest.spyOn(AudioContext.prototype, "createBiquadFilter");
     play(world, emitter, "bubble", { ...options, variant: 1 });
     expect(filters).toHaveBeenCalledTimes(1);
@@ -103,6 +118,10 @@ describe("sound", () => {
     holdMove(world, ["up"]);
     advanceUntil(world, () => !!hero.LAYER?.structure, 3000);
     expect(frequency.value).toBeLessThan(open / 4);
+    expect(filter.Q.value).toBe(music.filter.Q.value);
+    expect(filterFade.mock.calls).toEqual(transition.mock.calls);
+    const [, entered, fade] = transition.mock.calls[0];
+    expect(backingFade).toHaveBeenLastCalledWith(0, entered, fade);
     play(world, emitter, "beam", { ...options, variant: 3 });
     play(world, hero, "move", options);
     const room = filters.mock.results[1].value;
@@ -112,6 +131,9 @@ describe("sound", () => {
     advanceUntil(world, () => !hero.LAYER?.structure, 1000);
     expect(frequency.value).toBe(open);
     expect(transition).toHaveBeenCalledTimes(2);
+    expect(filterFade.mock.calls).toEqual(transition.mock.calls);
+    const [, left] = transition.mock.calls[1];
+    expect(backingFade).toHaveBeenLastCalledWith(1, left, fade);
     expect(filters).toHaveBeenCalledTimes(2);
   });
 
@@ -269,10 +291,27 @@ describe("sound", () => {
     expect(synthesized).toHaveBeenCalledTimes(1);
   });
 
+  it("starts the level-up phrase on D and uses the D Hijaz scale", () => {
+    play(undefined, undefined, "level", { notes: 12, seed: 3 });
+    const pitches = synthesized.mock.calls.map(([params]) => {
+      const frequency = 3528 * (params.p_base_freq ** 2 + 0.001);
+      return Math.round(69 + 12 * Math.log2(frequency / 440));
+    });
+    expect(pitches).toEqual([50, 51, 54, 55, 57, 58, 60, 62, 66, 69, 72, 74]);
+  });
+
   it("loads every listed variant and seed once before playback", async () => {
-    const loading = loadSounds({ move: [300, 266], open: [600] });
+    const progress = jest.fn();
+    const loading = loadSounds({ move: [300, 266], open: [600] }, progress);
     expect(loadSounds()).toBe(loading);
     await loading;
+    const total = synthesized.mock.calls.length + musicLayerCount();
+    expect(musicLayerCount()).toBeGreaterThan(0);
+    expect(progress).toHaveBeenNthCalledWith(1, 0, total);
+    expect(progress).toHaveBeenLastCalledWith(total, total);
+    const counts = progress.mock.calls.map(([count]) => count);
+    expect(counts).toEqual([...counts].sort((a, b) => a - b));
+    expect(counts).toContain(total - 1);
     synthesized.mockClear();
 
     for (const seed of [0, 1, 2, 3] as const) {

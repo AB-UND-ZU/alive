@@ -155,6 +155,7 @@ import {
 import { CLICKABLE } from "../../engine/components/clickable";
 import { iterations, pixelCircle } from "../math/tracing";
 import { getClickables } from "../../engine/systems/click";
+import { isMusicEnabled, setMusicEnabled } from "../music/player";
 import { muteAudio, unmuteAudio } from "../sound/resumable";
 import { play } from "../sound";
 import { REFERENCE } from "../../engine/components/reference";
@@ -186,6 +187,7 @@ import { brewingRecipes } from "../balancing/brewing";
 import { dotted, shaded } from "./ui";
 import { MELEE } from "../../engine/components/melee";
 import { getSaveSummaries } from "../saves";
+import { lastTitleBlock } from "../levels/menu/title";
 
 const menuOffset = { x: -8, y: 1 };
 const menuSize = { x: 17, y: 3 };
@@ -195,6 +197,7 @@ const menuItems: { name: string; disabled?: () => boolean }[] = [
   { name: "tutorial" },
   { name: "new-game" },
   { name: "continue", disabled: () => getSaveSummaries().length === 0 },
+  { name: "bg-music" },
   { name: "sound-fx" },
   { name: "controls" },
   { name: "updates" },
@@ -206,8 +209,8 @@ const circleRange = 19;
 const circleColors = [
   colors.maroon,
   colors.grey,
-  colors.navy,
-  colors.olive,
+  colors.blue,
+  colors.yellow,
   colors.purple,
   colors.green,
   colors.black,
@@ -354,6 +357,20 @@ export const menuNpc: Sequence<NpcSequence> = (world, entity, state) => {
     [CLICKABLE, SPRITE, TOOLTIP]
   );
 
+  const musicLever = assertIdentifierAndComponents(world, "settings_music", [CLICKABLE, SPRITE, TOOLTIP]);
+  if (musicLever[CLICKABLE].clicked) {
+    setMusicEnabled(!isMusicEnabled());
+    musicLever[CLICKABLE].clicked = false;
+    play(world, undefined, "lever", { intensity: 1 });
+  }
+  // The menu is generated in a worker, while the preference lives with playback.
+  if ((musicLever[SPRITE].id === leverOn.id) !== isMusicEnabled()) {
+    musicLever[SPRITE] = spriteRef(isMusicEnabled() ? leverOn : leverOff);
+    musicLever[TOOLTIP].dialogs = [createDialog(isMusicEnabled() ? "Music on" : "Music off")];
+    musicLever[TOOLTIP].changed = true;
+    rerenderEntity(world, musicLever);
+  }
+
   if (soundLever[CLICKABLE].clicked) {
     if (soundLever[SPRITE].id === leverOn.id) {
       muteAudio();
@@ -399,18 +416,16 @@ export const menuNpc: Sequence<NpcSequence> = (world, entity, state) => {
         entity[CLICKABLE].clicked && !entity[SEQUENCABLE] && !entity[COVERABLE]
     )
     .forEach((clickEntity) => {
+      const current = resolveSprite(clickEntity[SPRITE]).layers[0].color;
+      const color = circleColors[
+        (circleColors.indexOf(current) + 1) % circleColors.length
+      ];
+      lastTitleBlock.set(world.metadata.gameEntity[LEVEL], clickEntity);
       circles.push({
         generation: circleGeneration,
         position: clickEntity[POSITION],
         rendered: circleGeneration - 1,
-        color:
-          circleColors[
-            (circleColors.indexOf(
-              resolveSprite(clickEntity[SPRITE]).layers[0].color
-            ) +
-              1) %
-              circleColors.length
-          ],
+        color,
       });
       clickEntity[CLICKABLE].clicked = false;
     });

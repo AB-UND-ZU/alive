@@ -32,7 +32,7 @@ import { createPopup } from "../../../engine/systems/popup";
 import { getTraderDeals } from "../../balancing/trading";
 import { TRACKABLE } from "../../../engine/components/trackable";
 
-export const menuSize = 42;
+export const menuSize = 48;
 export const menuName: LevelName = "LEVEL_MENU";
 
 export function* generateMenu(world: World) {

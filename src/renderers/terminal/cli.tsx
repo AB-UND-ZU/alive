@@ -37,7 +37,8 @@ import {
   restoreSnapshot,
   WorldSnapshot,
 } from "../../engine/snapshot";
-import { createFrameClock, systemsFrame } from "../interface/clock";
+import { createGameClock } from "../../game/music/clock";
+import { systemsFrame } from "../interface/clock";
 import {
   createTerminalRoot,
   getTerminalFrame,
@@ -89,7 +90,7 @@ export const runTerminal = async () => {
     paused = false,
     stopped = false;
   let input = createTerminalInput(world, openTerminalLink),
-    clock = createFrameClock(world);
+    clock = createGameClock(world);
   let state = { castableQuadrants: {} };
   let saved: SaveGame | undefined;
   let pauseSelection = 0;
@@ -135,7 +136,7 @@ export const runTerminal = async () => {
     world = next;
     input.stop();
     input = createTerminalInput(world, openTerminalLink);
-    clock = createFrameClock(world);
+    clock = createGameClock(world);
     state = { castableQuadrants: {} };
     world.metadata.setFlipped = (value) => {
       flipped = value;
@@ -380,7 +381,7 @@ export const runTerminal = async () => {
   const timer = setInterval(() => {
     const now = performance.now();
     if (saveAt && (!paused || now >= saveAt)) save();
-    setAudioActive(!paused && !suspended);
+    setAudioActive(!paused);
     clock.advance(
       now - previous,
       paused ||

@@ -17,6 +17,7 @@ import {
   SaveStatus,
   WorldProvider,
 } from "../../renderers/interface/hooks";
+import { stopMusic } from "../../game/music/player";
 import { loadSounds } from "../../game/sound";
 import { heroBaseHaste } from "../../engine/components/stats";
 import { classDefinitions } from "../../game/balancing/classes";
@@ -251,6 +252,7 @@ export default function World({
 
   useEffect(
     () => () => {
+      stopMusic();
       activeWorld.current = undefined;
       generation.current?.abort();
     },

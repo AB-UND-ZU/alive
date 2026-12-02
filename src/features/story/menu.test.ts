@@ -1,3 +1,5 @@
+import { sceneMusic } from "../../game/music/mix";
+import { colors as palette } from "../../game/assets/colors";
 import { resolveSprite } from "../../game/assets/spriteIds";
 import { getBumpMotion, sampleMotion } from "../../engine/motion";
 import { clickEntity } from "../../engine/systems/click";
@@ -120,7 +122,7 @@ describe("main menu", () => {
 
     expect(getStep(world, menu)).toBe("tutorial");
     expect(arrow[SPRITE].id).toBe(popupSelection.id);
-    expect(arrow[POSITION]).toEqual({ x: 33, y: 2 });
+    expect(arrow[POSITION]).toEqual({ x: world.metadata.gameEntity.LEVEL.size - 9, y: 2 });
 
     walk(world, "up");
     step(world, 5);
@@ -138,7 +140,7 @@ describe("main menu", () => {
 
     expect(getStep(world, menu)).toBe("continue");
     expect(arrow[SPRITE].id).toBe(popupBlocked.id);
-    expect(arrow[POSITION]).toEqual({ x: 33, y: 8 });
+    expect(arrow[POSITION]).toEqual({ x: world.metadata.gameEntity.LEVEL.size - 9, y: 8 });
   });
 
   it("opens the Updates list above Credits and reads each release", () => {
@@ -147,17 +149,17 @@ describe("main menu", () => {
       POSITION,
       POPUP,
     ]);
-    expect(sign[POSITION]).toEqual({ x: 8, y: 17 });
+    expect(sign[POSITION]).toEqual({ x: 8, y: 20 });
     expect(
       world
         .getEntities([POPUP, POSITION])
         .some(
           (entity) =>
-            entity[POPUP].tabs.includes("credits") && entity[POSITION].y === 20
+            entity[POPUP].tabs.includes("credits") && entity[POSITION].y === 23
         )
     ).toBe(true);
 
-    walk(world, "down", 16);
+    walk(world, "down", 19);
     walk(world, "right", 8);
     step(world, 10);
     expect(getStep(world, menu)).toBe("updates");
@@ -223,6 +225,22 @@ describe("main menu", () => {
     expect(
       world.assertByIdAndComponents(hero[PLAYER].popup, [POPUP])[POPUP].tabs
     ).toEqual(["credits"]);
+  });
+
+  it("puts an independent music lever one menu row above Sound FX", () => {
+    const { world } = setupMenu();
+    const music = assertIdentifierAndComponents(world, "settings_music", [CLICKABLE, POSITION, SPRITE, TOOLTIP]);
+    const fx = assertIdentifierAndComponents(world, "settings_sound", [POSITION, SPRITE]);
+    expect(music[POSITION]).toEqual({ x: fx[POSITION].x, y: fx[POSITION].y - 3 });
+    click(music);
+    step(world, 5);
+    expect(getDialogs(music)).toEqual(["Music off"]);
+    expect(fx[SPRITE].id).toBe(leverOn.id);
+    const next = setupMenu();
+    expect(getDialogs(assertIdentifierAndComponents(next.world, "settings_music", [TOOLTIP]))).toEqual(["Music off"]);
+    click(music);
+    step(world, 5);
+    expect(getDialogs(music)).toEqual(["Music on"]);
   });
 
   it("toggles the sound with a lever", () => {
@@ -291,5 +309,29 @@ describe("main menu", () => {
 
     expect(block[CLICKABLE].clicked).toBe(false);
     expect(colors()).not.toBe(before);
+    expect(resolveSprite(block[SPRITE]).layers[0].color).toBe(palette.grey);
+    expect(sceneMusic(world).stone).toBe(0.65);
+
+    const titleColors = [
+      [palette.blue, { water: 0.65 }],
+      [palette.yellow, { sand: 0.65 }],
+      [palette.purple, { ice: 0.65 }],
+      [palette.green, { plants: 0.65 }],
+      [palette.black, {}],
+      [palette.maroon, { rubble: 0.65 }],
+    ] as const;
+    for (const [color, terrain] of titleColors) {
+      clickEntity(world, hero, block, "up");
+      advance(world, 500);
+      expect(resolveSprite(block[SPRITE]).layers[0].color).toBe(color);
+      expect(sceneMusic(world)).toEqual({
+        rightPad: 1,
+        innerVoice: 1,
+        quietPad: 1,
+        kick: 1,
+        bass: 1,
+        ...terrain,
+      });
+    }
   });
 });

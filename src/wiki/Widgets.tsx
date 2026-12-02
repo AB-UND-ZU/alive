@@ -5,6 +5,7 @@ import { StructureOverview } from "./StructureOverview";
 import { Minimap } from "./Minimap";
 import { FarmingProgression } from "./FarmingProgression";
 import { Sounds } from "./Sounds";
+import { Music } from "./Music";
 import { WarpMap, PortalPreview } from "./WarpMap";
 import { Literal, TableContext } from "./visuals";
 import { Damage, DamageTable } from "./Damage";
@@ -380,6 +381,7 @@ export function Widget({ name }: { name: string }) {
   if (name === "portal") return <PortalPreview />;
   if (name === "minimap") return <Minimap />;
   if (name === "sounds") return <Sounds />;
+  if (name === "music") return <Music />;
   if (name === "factions") {
     const factions = [...tribes, ...enemies, ...neutrals];
     const world = createWorld();

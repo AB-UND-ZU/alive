@@ -1,0 +1,364 @@
+import type { World } from "../../engine";
+import { slots } from "../../engine/components/equippable";
+import type { Item, Stackable } from "../../engine/components/item";
+import type { TypedEntity } from "../../engine/entities";
+import {
+  getEntityBaseStats,
+  isDead,
+  isEnemy,
+  isNeutral,
+} from "../../engine/systems/damage";
+import { isLootable } from "../../engine/systems/collect";
+import { isOutside } from "../../engine/systems/enter";
+import { getCellEntities } from "../../engine/systems/map";
+import { getActiveViewable } from "../../renderers/interface/hooks";
+import {
+  objectHeight,
+  terrainHeight,
+  wallHeight,
+} from "../../renderers/interface/segments";
+import { getDistance, normalize } from "../math/std";
+import { colors } from "../assets/colors";
+import { resolveSprite } from "../assets/spriteIds";
+import { lastTitleBlock } from "../levels/menu/title";
+import { getItemStats } from "../balancing/equipment";
+import { getItemSellPrice } from "../balancing/trading";
+import type { MusicMix } from "./player";
+import {
+  bossLayers,
+  heartbeatLayers,
+  itemMusicGroup,
+  mobMusicGroups,
+  weightedLayerGroups,
+  weightedLayerLimit,
+} from "./groups";
+import type { MusicLayer } from "./synthesis";
+
+type Terrain =
+  | "sand"
+  | "stone"
+  | "rubble"
+  | "path"
+  | "water"
+  | "ice"
+  | "trees"
+  | "plants";
+const terrains: Record<string, Terrain | undefined> = {
+  water: "water",
+  water_deep: "water",
+  water_shallow: "water",
+  sand: "sand",
+  beach: "sand",
+  mountain: "stone",
+  rock: "stone",
+  ore: "stone",
+  stone: "stone",
+  iron: "stone",
+  gold: "stone",
+  desert_rock: "stone",
+  rubble: "rubble",
+  path: "path",
+  ice: "ice",
+  snow: "ice",
+  birch: "trees",
+  tree: "trees",
+  palm: "trees",
+  palm_fruit: "trees",
+  glacier_tree: "trees",
+  stem: "trees",
+  grass: "plants",
+  bush: "plants",
+  hedge: "plants",
+  leaves: "plants",
+  flower: "plants",
+  berry: "plants",
+  leaf: "plants",
+  fruit: "plants",
+};
+const titleTerrains: Partial<Record<string, Terrain>> = {
+  [colors.maroon]: "rubble",
+  [colors.grey]: "stone",
+  [colors.blue]: "water",
+  [colors.yellow]: "sand",
+  [colors.purple]: "ice",
+  [colors.green]: "plants",
+};
+const [terrainLayers, mobLayers, itemLayers] = weightedLayerGroups;
+type TerrainLayer = (typeof terrainLayers)[number];
+type MobLayer = (typeof mobLayers)[number];
+type ItemLayer = (typeof itemLayers)[number];
+type Scores<Layer extends MusicLayer> = Partial<Record<Layer, number>>;
+
+const questLoot = new Set<Stackable>(["book", "letter", "schema", "golem"]);
+
+function itemWeight(item: Item) {
+  const important =
+    item.element ||
+    slots.some((slot) => item[slot]) ||
+    (item.stackable && questLoot.has(item.stackable));
+  const price = getItemSellPrice(item)[0]?.amount ?? 0;
+  return Math.max(price, important ? 50 : 1) * Math.max(1, item.amount);
+}
+
+const isGiant = (entity: TypedEntity) =>
+  entity.NPC?.type === "golem" &&
+  entity.BEHAVIOUR?.patterns.some(
+    (pattern) => pattern.name === "golem" && pattern.memory.phase >= 5
+  );
+
+function mobWeight(world: World, entity: TypedEntity) {
+  const stats = getEntityBaseStats(world, entity);
+  let damage = stats.spike;
+  for (const slot of ["weapon", "skill", "spell"] as const) {
+    const item = world.getEntityByIdAndComponents(entity.EQUIPPABLE?.[slot], [
+      "ITEM",
+    ])?.ITEM;
+    if (!item) continue;
+    const attack = getItemStats(item, entity.NPC?.type);
+    damage = Math.max(
+      damage,
+      attack.melee ? attack.melee + stats.power : 0,
+      attack.magic ? attack.magic + stats.wisdom : 0,
+      attack.true
+    );
+  }
+  return Math.max(1, stats.maxHp + damage * 3);
+}
+
+const strongest = <Layer extends MusicLayer>(
+  layers: readonly Layer[],
+  scores: Scores<Layer>
+) =>
+  layers
+    .filter((name) => (scores[name] ?? 0) > 0)
+    .sort((a, b) => (scores[b] ?? 0) - (scores[a] ?? 0))
+    .slice(0, weightedLayerLimit);
+
+const strength = (count: number, half: number) => count / (count + half);
+const halfWeightDistance = 4;
+
+export function sceneMusic(world: World): MusicMix {
+  const level = world.metadata.gameEntity.LEVEL;
+  const mix: MusicMix = {
+    rightPad: 1,
+    innerVoice: 1,
+    quietPad: 1,
+    kick: 1,
+    bass: 1,
+  };
+  if (level.name === "LEVEL_MENU") {
+    const block = lastTitleBlock.get(level);
+    const color = block
+      ? resolveSprite(block.SPRITE).layers[0].color
+      : colors.maroon;
+    const terrain = titleTerrains[color];
+    if (terrain) mix[terrain] = 0.65;
+    return mix;
+  }
+
+  const hero = world.getEntity(["PLAYER", "POSITION"]);
+  const structure = hero?.LAYER?.structure;
+  if (structure) mix.indoors = true;
+  const view = getActiveViewable(world.getEntities(["VIEWABLE", "POSITION"]));
+  if (!hero || !view) return mix;
+  const { renderedColumns, renderedRows } = world.metadata.dimensions;
+  const cells = {
+    water: 0,
+    ice: 0,
+    trees: 0,
+    plants: 0,
+    sand: 0,
+    stone: 0,
+    rubble: 0,
+    path: 0,
+  };
+  const weightedCells = { ...cells };
+  const terrainScores: Scores<TerrainLayer> = {};
+  const mobScores: Scores<MobLayer> = {};
+  const itemScores: Scores<ItemLayer> = {};
+  let total = 0;
+  let walls = 0;
+  let weightedWalls = 0;
+  mix.buildings = 0;
+  const columns = Math.min(renderedColumns, level.size);
+  const rows = Math.min(renderedRows, level.size);
+  const left = Math.ceil(
+    view.POSITION.x + (view.VIEWABLE.fraction?.x ?? 0) - columns / 2
+  );
+  const top = Math.ceil(
+    view.POSITION.y + (view.VIEWABLE.fraction?.y ?? 0) - rows / 2
+  );
+  for (let dx = 0; dx < columns; dx++) {
+    const x = normalize(left + dx, level.size);
+    for (let dy = 0; dy < rows; dy++) {
+      const y = normalize(top + dy, level.size);
+      const position = { x, y };
+      const distance = getDistance(hero.POSITION, position, level.size);
+      const proximity = halfWeightDistance / (halfWeightDistance + distance);
+      const entities = getCellEntities(world, position);
+      const inside =
+        !!structure &&
+        entities.find((entity) => entity.ENTERABLE)?.FRAGMENT?.structure ===
+          structure;
+      let seen =
+        (!structure || inside) &&
+        world.metadata.visibleCells.has(x * level.size + y);
+      const cell = level.cells[x]?.[y];
+      let terrain = cell?.startsWith("jetty_")
+        ? ("path" as const)
+        : terrains[cell];
+      let opaque = cell === "mountain",
+        covered = false,
+        height = terrainHeight;
+      for (const entity of entities) {
+        if (!entity.SPRITE || !entity.RENDERABLE) continue;
+        const fog = entity.FOG;
+        const visible = fog?.visibility === "visible";
+        if (
+          fog?.type === "air" ||
+          fog?.visibility === "hidden" ||
+          (fog?.type === "unit" && !visible)
+        )
+          continue;
+        const outside = !inside && isOutside(world, entity, structure);
+        if (outside && !(fog?.fixed && visible)) continue;
+        if (!outside && (fog?.type === "terrain" || fog?.type === "object")) {
+          seen = true;
+          if (fog.type === "object" && !entity.NPC) height = objectHeight;
+        }
+        if (entity.ENTERABLE && entity.FRAGMENT) mix.buildings = 1;
+        const dark = !!entity.LIGHT?.darkness;
+        if (dark) opaque = true;
+        if (entity.COVERABLE || entity.FREEZABLE?.frozen) covered = true;
+        if (entity.NPC && !isDead(world, entity)) {
+          const layer = isGiant(entity)
+            ? "bandits"
+            : mobMusicGroups[entity.NPC.type];
+          if (layer)
+            mobScores[layer] =
+              (mobScores[layer] ?? 0) + proximity * mobWeight(world, entity);
+          if (isEnemy(world, entity) && !isNeutral(world, entity)) mix.hats = 1;
+        } else if (
+          entity.BEHAVIOUR?.patterns.some(({ name }) => name === "tumbleweed") &&
+          !isDead(world, entity)
+        ) {
+          mobScores.plantMobs =
+            (mobScores.plantMobs ?? 0) + proximity * mobWeight(world, entity);
+        }
+        if (
+          !outside &&
+          entity.INVENTORY &&
+          isLootable(world, entity) &&
+          (dark
+            ? distance < (hero.LIGHT?.brightness || Infinity)
+            : visible)
+        ) {
+          for (const id of entity.INVENTORY.items) {
+            const item = world.getEntityByIdAndComponents(id, [
+              "ITEM",
+              "SPRITE",
+            ])?.ITEM;
+            if (!item) continue;
+            const layer = itemMusicGroup(item);
+            itemScores[layer] =
+              (itemScores[layer] ?? 0) + proximity * itemWeight(item);
+          }
+        }
+      }
+      if (!seen) continue;
+      total++;
+      if (covered) terrain = "ice";
+      if (terrain) {
+        cells[terrain]++;
+        weightedCells[terrain] += proximity;
+        terrainScores[terrain] =
+          (terrainScores[terrain] ?? 0) + proximity * (1 + height);
+      }
+      if (opaque) {
+        walls++;
+        weightedWalls += proximity;
+      }
+    }
+  }
+  const t = Math.max(
+    0,
+    Math.min(1, (0.85 - cells.water / Math.max(1, total)) / 0.5)
+  );
+  const land = (mix.kick = mix.bass = t * t * (3 - 2 * t));
+  const ground = cells.sand + cells.stone + cells.rubble + cells.path;
+  const foliage = cells.trees + cells.plants;
+  const shaker = foliage + 0.23 * cells.water;
+  const terrainVolumes: Scores<TerrainLayer> = {
+    snare: strength(walls, 6),
+    frameDrum: strength(ground, 25) * land,
+    rim: strength(ground + foliage, 25) * land,
+    seedShaker: strength(shaker, 25),
+  };
+  for (const key of Object.keys(cells) as Terrain[]) {
+    terrainVolumes[key] = strength(
+      cells[key],
+      key === "stone" ? 7 : key === "ice" ? 18 : key === "path" ? 14 : 24
+    );
+  }
+  const weightedGround =
+    weightedCells.sand +
+    weightedCells.stone +
+    weightedCells.rubble +
+    weightedCells.path;
+  const weightedFoliage = weightedCells.trees + weightedCells.plants;
+  terrainScores.snare = weightedWalls * (1 + wallHeight);
+  const groundPercussionWeight = land / 3;
+  terrainScores.frameDrum = weightedGround * groundPercussionWeight;
+  terrainScores.rim = (weightedGround + weightedFoliage) * groundPercussionWeight;
+  terrainScores.seedShaker =
+    (1 + objectHeight) * weightedFoliage + 0.23 * weightedCells.water;
+
+  for (const layer of strongest(terrainLayers, terrainScores))
+    mix[layer] = terrainVolumes[layer];
+  for (const layer of strongest(mobLayers, mobScores)) mix[layer] = 1;
+  for (const layer of strongest(itemLayers, itemScores)) mix[layer] = 1;
+
+  if (isDead(world, hero)) return mix;
+  const health = hero.STATS && hero.STATS.hp / hero.STATS.maxHp;
+  if (health && health < 0.3) {
+    const urgency = health <= 0.1 ? 2 : health <= 0.2 ? 1 : 0;
+    mix[heartbeatLayers[urgency]] = 1 - 1.5 * health;
+  }
+  // Encounter heads can be just beyond the visible rows, or underground during a phase.
+  let nearestBoss: (typeof bossLayers)[number] | undefined;
+  let nearestDistance = Infinity;
+  for (const entity of world.getEntities(["NPC", "POSITION", "STATS"])) {
+    const type = entity.NPC.type;
+    if (
+      !(
+        type.endsWith("Boss") ||
+        type.endsWith("Elite") ||
+        type === "fireNomad" ||
+        type === "golem"
+      )
+    )
+      continue;
+    if (isDead(world, entity)) continue;
+    if (
+      type !== "ilexElite" &&
+      (!isEnemy(world, entity) || isNeutral(world, entity))
+    )
+      continue;
+    if (type === "golem" && !isGiant(entity)) continue;
+    const position =
+      type === "ilexElite" || type === "oakBoss"
+        ? { x: entity.POSITION.x, y: entity.POSITION.y + 1 }
+        : entity.POSITION;
+    const distance = getDistance(position, hero.POSITION, level.size);
+    const range = type === "fireNomad" ? 15 : type === "golem" ? 7 : 10;
+    if (distance > range || distance >= nearestDistance) continue;
+
+    const fraction = entity.STATS.hp / entity.STATS.maxHp;
+    const octave =
+      fraction > 0.75 ? 0 : fraction > 0.5 ? 1 : fraction > 0.25 ? 2 : 3;
+    nearestBoss = bossLayers[octave];
+    nearestDistance = distance;
+  }
+  if (nearestBoss) mix[nearestBoss] = 1;
+  return mix;
+}

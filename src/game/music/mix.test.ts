@@ -1,0 +1,401 @@
+import {
+  advanceUntil,
+  assertHero,
+  createAreaWorld,
+  holdMove,
+  step,
+  trigger,
+} from "../../testing/harness";
+import { assignBuilding, createCell, createNpc } from "../../bindings/creation";
+import { NpcType } from "../../engine/components/npc";
+import { entities } from "../../engine";
+import { createItemAsDrop } from "../../engine/systems/drop";
+import { moveEntity, registerEntity } from "../../engine/systems/map";
+import { getItemSprite } from "../assets/utils";
+import { sceneMusic } from "./mix";
+import {
+  bossLayers,
+  heartbeatLayers,
+  itemMusicGroup,
+  itemGroups,
+  mobGroups,
+  weightedLayerGroups,
+} from "./groups";
+import type { Item } from "../../engine/components/item";
+import { musicLayers } from "./synthesis";
+
+function arena() {
+  const world = createAreaWorld("|♀   |", { size: 64 });
+  const hero = assertHero(world);
+  for (const view of world.getEntities(["VIEWABLE"]))
+    view.VIEWABLE.active = view === hero;
+  world.metadata.visibleCells.clear();
+  world.metadata.dimensions = {
+    ...world.metadata.dimensions,
+    renderedColumns: 9,
+    renderedRows: 7,
+  };
+  return { world, hero, level: world.metadata.gameEntity.LEVEL };
+}
+
+it("builds the mix from visible cells, loose items and living units", () => {
+  const { world, level } = arena();
+  for (let x = 0; x < 4; x++) {
+    level.cells[x][0] = "water_deep";
+    world.metadata.visibleCells.add(x * 64);
+  }
+  const pet = createNpc(world, "pet", { x: 2, y: 0 });
+  registerEntity(world, pet);
+  pet.FOG!.visibility = "visible";
+  expect(sceneMusic(world)).toMatchObject({
+    kick: 0,
+    bass: 0,
+    water: 4 / 28,
+    pet: 1,
+    quietPad: 1,
+  });
+  world.metadata.visibleCells.delete(2 * 64);
+  pet.FOG!.visibility = "fog";
+  expect(sceneMusic(world).pet).toBeUndefined();
+  pet.FOG!.type = "float";
+  expect(sceneMusic(world).pet).toBe(1);
+  for (let x = 0; x < 4; x++) level.cells[x][0] = "mountain";
+  expect(sceneMusic(world)).toMatchObject({
+    kick: 1,
+    bass: 1,
+    stone: 3 / 10,
+    snare: 3 / 9,
+  });
+  const apple = { stackable: "apple", amount: 1, bound: false } as const;
+  const item = createItemAsDrop(world, { x: 1, y: 0 }, entities.createItem, {
+    ITEM: apple,
+    SPRITE: getItemSprite(apple),
+  });
+  const drop = world.assertByIdAndComponents(item.ITEM.carrier, [
+    "FOG",
+    "INVENTORY",
+    "POSITION",
+  ]);
+  registerEntity(world, drop);
+  drop.FOG.visibility = "visible";
+  expect(sceneMusic(world).fruit).toBe(1);
+  drop.FOG.visibility = "fog";
+  expect(sceneMusic(world).fruit).toBeUndefined();
+  drop.FOG.visibility = "visible";
+  drop.INVENTORY.items = [];
+  expect(sceneMusic(world).fruit).toBeUndefined();
+});
+
+it("counts explored terrain at the wrapped viewport edge and skips hidden and offscreen cells", () => {
+  const { world, level } = arena();
+  const place = (
+    x: number,
+    terrain: "water_deep" | "mountain",
+    fog: "fog" | "hidden"
+  ) => {
+    level.cells[x][0] = terrain;
+    const { cell } = createCell(world, { x, y: 0 }, terrain, fog, false);
+    const tile = world.assertComponents(cell, ["FOG", "POSITION"]);
+    registerEntity(world, tile);
+    return tile;
+  };
+
+  place(63, "water_deep", "fog");
+  place(5, "mountain", "fog");
+  const hidden = place(2, "mountain", "hidden");
+  expect(world.metadata.visibleCells.size).toBe(0);
+  expect(sceneMusic(world)).toMatchObject({ water: 1 / 25 });
+  expect(sceneMusic(world).stone).toBeUndefined();
+  expect(sceneMusic(world).snare).toBeUndefined();
+  hidden.FOG.visibility = "fog";
+  expect(sceneMusic(world)).toMatchObject({ water: 1 / 25, snare: 1 / 7 });
+});
+
+it("counts ore still drawn in explored fog while it is within light range", () => {
+  const { world, hero } = arena();
+  const { cell } = createCell(world, { x: 2, y: 0 }, "ore", "fog", false);
+  registerEntity(world, world.assertComponents(cell, ["POSITION"]));
+  const { LIGHT } = world.assertComponents(hero, ["LIGHT"]);
+  LIGHT.brightness = 3;
+  expect(sceneMusic(world).mining).toBe(1);
+  LIGHT.brightness = 0.5;
+  expect(sceneMusic(world).mining).toBeUndefined();
+});
+
+it("ranks terrain by both cell count and height, including its percussion", () => {
+  const { world, level } = arena();
+  const put = (
+    x: number,
+    y: number,
+    cell: "mountain" | "sand" | "water_deep"
+  ) => {
+    level.cells[x][y] = cell;
+    world.metadata.visibleCells.add(x * level.size + y);
+  };
+  const chosen = () => {
+    const mix = sceneMusic(world);
+    return weightedLayerGroups[0].filter((layer) => mix[layer]);
+  };
+
+  put(1, 1, "mountain");
+  put(2, 1, "sand");
+  put(3, 1, "water_deep");
+  expect(chosen()).toEqual(["stone", "snare"]);
+  for (let x = 0; x < 5; x++) put(x, 0, "water_deep");
+  expect(chosen()).toEqual(["water", "snare"]);
+});
+
+it("plays the sand melody and wall snare beside a desert cliff", () => {
+  const { world, level } = arena();
+  for (let x = 0; x < 5; x++) {
+    for (let y = 0; y < 4; y++) {
+      level.cells[x][y] = y === 3 && x < 3 ? "mountain" : "sand";
+      world.metadata.visibleCells.add(x * level.size + y);
+    }
+  }
+
+  const mix = sceneMusic(world);
+  expect(weightedLayerGroups[0].filter((layer) => mix[layer])).toEqual([
+    "sand",
+    "snare",
+  ]);
+  expect(mix).toMatchObject({ sand: 17 / 41, snare: 3 / 9 });
+});
+
+it("ranks terrain and wall percussion by distance from the hero across the map edge", () => {
+  const { world, hero, level } = arena();
+  const wallY = level.size - 3;
+  level.cells[0][wallY] = "mountain";
+  world.metadata.visibleCells.add(wallY);
+  for (const x of [0, 1, level.size - 1, level.size - 2]) {
+    level.cells[x][0] = "water_deep";
+    level.cells[x][level.size - 2] = "sand";
+    world.metadata.visibleCells.add(x * level.size);
+    world.metadata.visibleCells.add(x * level.size + level.size - 2);
+  }
+
+  const waterMix = sceneMusic(world);
+  expect(waterMix).toMatchObject({ water: 4 / 28, snare: 1 / 7 });
+  expect(waterMix.sand).toBeUndefined();
+
+  moveEntity(world, hero, { x: 0, y: level.size - 2 }, false);
+  const sandMix = sceneMusic(world);
+  expect(sandMix).toMatchObject({ sand: 4 / 28, snare: 1 / 7 });
+  expect(sandMix.water).toBeUndefined();
+});
+
+it("ranks mob groups by HP, attack threat, and distance while preserving hats", () => {
+  const { world } = arena();
+  const add = (type: NpcType, maxHp: number, power = 0) => {
+    const unit = createNpc(world, type, { x: 1, y: 1 });
+    registerEntity(world, unit);
+    unit.FOG!.visibility = "visible";
+    Object.assign(unit.STATS, { maxHp, hp: maxHp, power });
+    return unit;
+  };
+  const eye = add("eye", 1);
+  add("prism", 18);
+  add("pet", 36);
+  const chosen = () => {
+    const mix = sceneMusic(world);
+    expect(mix.hats).toBe(1);
+    return weightedLayerGroups[1].filter((layer) => mix[layer]);
+  };
+
+  expect(chosen()).toEqual(["prisms", "pet"]);
+  eye.STATS.power = 12;
+  expect(chosen()).toEqual(["eyes", "pet"]);
+  add("prism", 18);
+  add("prism", 18);
+  expect(chosen()).toEqual(["eyes", "prisms"]);
+  moveEntity(world, eye, { x: 4, y: 3 }, false);
+  expect(chosen()).toEqual(["prisms", "pet"]);
+  moveEntity(world, eye, { x: 63, y: 0 }, false);
+  expect(chosen()).toEqual(["eyes", "prisms"]);
+});
+
+it("ranks item groups by stack sale value and distance with a floor for important loot", () => {
+  const { world } = arena();
+  const add = (item: Item) => {
+    const drop = createItemAsDrop(world, { x: 1, y: 1 }, entities.createItem, {
+      ITEM: item,
+      SPRITE: getItemSprite(item),
+    });
+    const carrier = world.assertByIdAndComponents(drop.ITEM.carrier, [
+      "FOG",
+      "POSITION",
+    ]);
+    carrier.FOG.visibility = "visible";
+    registerEntity(world, carrier);
+    return drop.ITEM;
+  };
+  const fruit = add({ stackable: "banana", amount: 1 });
+  const fish = add({ stackable: "cod", amount: 2 });
+  add({ weapon: "sword", material: "wood", amount: 1 });
+  add({ stackable: "letter", amount: 1 });
+  add({ stackable: "resource", material: "wood", element: "air", amount: 1 });
+  const chosen = () => {
+    const mix = sceneMusic(world);
+    return weightedLayerGroups[2].filter((layer) => mix[layer]);
+  };
+
+  expect(chosen()).toEqual(["elements", "gear"]);
+  fruit.amount = 15;
+  expect(chosen()).toEqual(["fruit", "gear"]);
+  fish.amount = 11;
+  expect(chosen()).toEqual(["fishing", "gear"]);
+  const carrier = world.assertByIdAndComponents(fish.carrier, ["POSITION"]);
+  moveEntity(world, carrier, { x: 4, y: 3 }, false);
+  expect(chosen()).toEqual(["fruit", "gear"]);
+  moveEntity(world, carrier, { x: 63, y: 0 }, false);
+  expect(chosen()).toEqual(["fishing", "gear"]);
+});
+
+it("selects one heartbeat pattern as health falls and clears it on death", () => {
+  const { world, hero } = arena();
+  const { STATS } = world.assertComponents(hero, ["STATS"]);
+  STATS.maxHp = 100;
+  for (const [hp, expected] of [
+    [30, []],
+    [29, ["heartbeat"]],
+    [21, ["heartbeat"]],
+    [20, ["heartbeatFrequent"]],
+    [11, ["heartbeatFrequent"]],
+    [10, ["heartbeatCritical"]],
+    [1, ["heartbeatCritical"]],
+    [0, []],
+  ] as const) {
+    STATS.hp = hp;
+    const mix = sceneMusic(world);
+    expect(heartbeatLayers.filter((name) => mix[name])).toEqual(expected);
+  }
+});
+
+it("switches from Golem toms to Bandit percussion when the Giant unfolds", () => {
+  const { world } = arena();
+  const unit = createNpc(world, "golem", { x: 63, y: 0 });
+  registerEntity(world, unit);
+  unit.FOG!.visibility = "visible";
+
+  expect(sceneMusic(world).golem).toBe(1);
+  expect(sceneMusic(world).bandits).toBeUndefined();
+  unit.BEHAVIOUR.patterns = [{ name: "golem", memory: { phase: 5 } }];
+  expect(sceneMusic(world).golem).toBeUndefined();
+  expect(sceneMusic(world).bandits).toBe(1);
+});
+
+it.each<NpcType>([
+  "tutorialBoss",
+  "ilexElite",
+  "oakBoss",
+  "fireNomad",
+  "wormBoss",
+  "chestBoss",
+  "golem",
+])("gates the %s piano by proximity, encounter state and death", (type) => {
+  const { world, hero } = arena();
+  const unit = createNpc(world, type, { x: 63, y: 0 });
+  unit.BELONGABLE.faction = "unit";
+  expect(sceneMusic(world).bossD3).toBe(type === "ilexElite" ? 1 : undefined);
+  unit.BELONGABLE.faction = type === "fireNomad" ? "hostile" : "wild";
+  expect(sceneMusic(world).bossD3).toBe(type === "golem" ? undefined : 1);
+  if (type === "golem") {
+    unit.BEHAVIOUR.patterns = [{ name: "golem", memory: { phase: 5 } }];
+  }
+  expect(sceneMusic(world).bossD3).toBe(1);
+  unit.STATS.maxHp = 100;
+  for (const [hp, pitch] of [
+    [76, "bossD3"],
+    [75, "bossD4"],
+    [50, "bossD5"],
+    [25, "bossD6"],
+  ] as const) {
+    unit.STATS.hp = hp;
+    expect(
+      bossLayers.filter((layer) => sceneMusic(world)[layer] === 1)
+    ).toEqual([pitch]);
+  }
+  unit.POSITION.y = 25;
+  expect(bossLayers.some((layer) => sceneMusic(world)[layer])).toBe(false);
+  unit.POSITION.y = 0;
+  hero.STATS!.hp = 0;
+  expect(bossLayers.some((layer) => sceneMusic(world)[layer])).toBe(false);
+  hero.STATS!.hp = 1;
+  unit.STATS.hp = 0;
+  expect(bossLayers.some((layer) => sceneMusic(world)[layer])).toBe(false);
+});
+
+it("assigns a score layer to every item and mob group", () => {
+  for (const name of [...Object.keys(itemGroups), ...Object.keys(mobGroups)])
+    expect(musicLayers).toContain(name);
+});
+
+it.each<[Partial<Item>, keyof typeof itemGroups]>([
+  [{ stackable: "fruit" }, "fruit"],
+  [{ stackable: "thorn" }, "plantItems"],
+  [{ stackable: "resource", material: "wood" }, "plantItems"],
+  [{ stackable: "resource", material: "gold" }, "gold"],
+  [{ stackable: "resource", material: "iron" }, "mining"],
+  [{ stackable: "crystal" }, "mining"],
+  [{ stackable: "resource", material: "diamond" }, "gems"],
+  [{ stackable: "algae" }, "fishing"],
+  [{ stackable: "soup" }, "brewing"],
+  [{ stackable: "resource", element: "fire", material: "wood" }, "elements"],
+  [{ consume: "potion", stat: "hp" }, "potions"],
+  [{ weapon: "sword", material: "gold", element: "fire" }, "gear"],
+  [{ stackable: "arrow" }, "gear"],
+  [{ stat: "xp" }, "potions"],
+])("groups %j with %s", (item, group) => {
+  expect(itemMusicGroup({ amount: 1, ...item })).toBe(group);
+});
+
+it("uses the closer boss when two encounters are in range", () => {
+  const { world } = arena();
+  createNpc(world, "tutorialBoss", { x: 6, y: 1 });
+  const nearby = createNpc(world, "tutorialBoss", { x: 1, y: 0 });
+  nearby.STATS.hp = nearby.STATS.maxHp / 4;
+  const mix = sceneMusic(world);
+  expect(bossLayers.filter((layer) => mix[layer] === 1)).toEqual(["bossD6"]);
+});
+
+it("plays the piano at one gain for buildings drawn in explored fog", () => {
+  const { world } = arena();
+  expect(sceneMusic(world).buildings).toBe(0);
+  const buildings = [1, 2].map((x) => {
+    const { cell } = createCell(world, { x, y: 0 }, "house", "fog", false);
+    world.addComponentToEntity(cell, "FRAGMENT", {
+      structure: world.getEntityId(cell),
+    });
+    const building = world.assertComponents(cell, ["FOG", "POSITION"]);
+    registerEntity(world, building);
+    expect(sceneMusic(world).buildings).toBe(1);
+    return building;
+  });
+  for (const building of buildings) building.FOG.visibility = "hidden";
+  expect(sceneMusic(world).buildings).toBe(0);
+});
+
+it("marks the mix as indoors only while the hero is inside a building", () => {
+  const world = createAreaWorld(`
+|      |
+| ╒╦╦╕ |
+| ╠╬╬╣ |
+| ╞╪╪╡ |
+| └D┴┘ |
+|  ♀   |
+|      |
+`, { legend: { D: "wood_door" } });
+  assignBuilding(world, { x: 3, y: 2 });
+  const hero = assertHero(world);
+  expect(sceneMusic(world).indoors).toBeUndefined();
+
+  step(world, 15);
+  trigger(world, "interact");
+  holdMove(world, ["up"]);
+  advanceUntil(world, () => !!hero.LAYER?.structure, 3000);
+  expect(sceneMusic(world).indoors).toBe(true);
+
+  holdMove(world, ["down"]);
+  advanceUntil(world, () => !hero.LAYER?.structure, 1000);
+  expect(sceneMusic(world).indoors).toBeUndefined();
+});

@@ -21,7 +21,7 @@ import { LEVEL } from "../../../engine/components/level";
 import { PLAYER } from "../../../engine/components/player";
 import { isOutside } from "../../../engine/systems/enter";
 import { useEffect, useMemo, useRef } from "react";
-import { createFrameClock } from "../../interface/clock";
+import { createGameClock } from "../../../game/music/clock";
 import { collectScene } from "../../interface/scene";
 import { LAYER } from "../../../engine/components/layer";
 import { LIGHT } from "../../../engine/components/light";
@@ -80,7 +80,7 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
     config: shakeSpring,
     pause: paused,
   }));
-  const clock = useMemo(() => (ecs ? createFrameClock(ecs) : undefined), [ecs]);
+  const clock = useMemo(() => (ecs ? createGameClock(ecs) : undefined), [ecs]);
   const castableQuadrants = useRef<Record<number, Position>>({});
 
   // rerender on explicit systems updates

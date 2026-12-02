@@ -14,6 +14,7 @@ import { Params, waveforms } from "jsfxr";
 import { createRng } from "../math/rng";
 import { random } from "../math/std";
 import { synthesizeSound } from "./synthesis";
+import { loadMusic, musicLayerCount } from "../music/player";
 import { synthesizeSounds } from "./loading";
 
 export const npcVariants: Partial<Record<NpcType, SoundVariant<"slide">>> = {
@@ -261,7 +262,7 @@ class Presets extends Params {
   fountain(options: SoundOptions) {
     this.wave_type = waveforms.SINE;
     this.sound_vol = 1 / 105;
-    this.p_base_freq = options.variant === 2 ? 0.3318 : 0.2705;
+    this.p_base_freq = options.variant === 2 ? 0.3318 : 0.286772;
     this.p_env_attack = 0.36;
     this.p_env_sustain = 0.5;
     this.p_env_decay = 0.46;
@@ -812,14 +813,14 @@ class Presets extends Params {
     this.wave_type = waveforms.SINE;
 
     if (variant === 1) {
-      // warm rise from C4 to E4 on summon
+      // warm rise from D4 to F♯4 on summon
       this.sound_vol = 1 / 40;
       this.p_env_attack = 0.06;
       this.p_env_sustain = 0.12;
       this.p_env_punch = 0.2;
       this.p_env_decay = 0.5 + frnd(0.01);
-      this.p_base_freq = 0.2705;
-      this.p_arp_mod = 0.479;
+      this.p_base_freq = 0.286772;
+      this.p_arp_mod = 0.478771;
       this.p_arp_speed = 0.6;
       this.p_vib_strength = 0.04;
       this.p_vib_speed = 0.3;
@@ -829,7 +830,7 @@ class Presets extends Params {
       this.p_env_attack = 0.26;
       this.p_env_sustain = 0.32;
       this.p_env_decay = 0.66;
-      this.p_base_freq = 0.2705;
+      this.p_base_freq = 0.286772;
     }
 
     return this;
@@ -1354,10 +1355,10 @@ class Presets extends Params {
     this.p_env_sustain = 0.05;
     this.p_env_punch = 0.15;
     this.p_env_decay = 0.75 + frnd(0.01);
-    // C sus4 climbing from C3 without resolving, one chord tone per ring
+    // D3 to D4 in Hijaz, then rise through D chord tones to D5.
     this.p_base_freq = [
-      0.1899, 0.2336, 0.2705, 0.313, 0.3318, 0.3838, 0.4068, 0.4703, 0.5437,
-      0.5762, 0.6659, 0.7696,
+      0.2015419, 0.2075908, 0.2267969, 0.2335699, 0.247706, 0.255081,
+      0.2704753, 0.2867722, 0.3222944, 0.3517336, 0.3838148, 0.4067882,
     ][Math.min(variant, 12) - 1];
     this.p_lpf_freq = 0.6;
     this.p_hpf_freq = 0.05;
@@ -1490,6 +1491,7 @@ const listeners = new Set<SoundProgress>();
 let prepared = 0;
 let total = 0;
 const reportPrepared = (count: number) => {
+  if (prepared === count && count !== 0) return;
   prepared = count;
   listeners.forEach((listener) => listener(count, total));
 };
@@ -1521,10 +1523,26 @@ export const loadSounds = (
       }
     }
     const pending = [...catalog.values()];
-    total = pending.length;
+    let effectsPrepared = 0;
+    let musicPrepared = 0;
+    total = pending.length + musicLayerCount();
     reportPrepared(0);
-    if (!pending.length) return;
-    const samples = await synthesizeSounds(pending, reportPrepared);
+    const [samples] = await Promise.all([
+      pending.length
+        ? synthesizeSounds(pending, (count) => {
+            effectsPrepared = Math.max(effectsPrepared, count);
+            reportPrepared(effectsPrepared + musicPrepared);
+          }).then((result) => {
+            effectsPrepared = pending.length;
+            reportPrepared(effectsPrepared + musicPrepared);
+            return result;
+          })
+        : [],
+      loadMusic((count) => {
+        musicPrepared = count;
+        reportPrepared(effectsPrepared + musicPrepared);
+      }),
+    ]);
     pending.forEach((params, index) => {
       const key = getSoundKey(params);
       if (!sounds.has(key)) {

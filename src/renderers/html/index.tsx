@@ -3,7 +3,7 @@ import { RendererProps } from "../interface/types";
 import { Cell } from "../../components/Row";
 import { getSceneFrame, SceneSprite } from "../interface/frame";
 import "./style.css";
-import { createFrameClock } from "../interface/clock";
+import { createGameClock } from "../../game/music/clock";
 import {
   updateCameraMotion,
   releaseCameraMotion,
@@ -38,7 +38,7 @@ export default function HtmlRenderer({
     if (!suspended) onReady?.();
   }, [onReady, suspended]);
   const [, render] = useReducer((value) => value + 1, 0);
-  const clock = useMemo(() => createFrameClock(world), [world]);
+  const clock = useMemo(() => createGameClock(world), [world]);
   const pausedRef = useRef(paused);
   pausedRef.current = paused || suspended;
   useEffect(() => {

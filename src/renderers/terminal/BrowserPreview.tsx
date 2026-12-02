@@ -10,7 +10,7 @@ import {
 } from "react";
 import { codePage437 } from "../../game/assets/characters";
 import { colors } from "../../game/assets/colors";
-import { createFrameClock } from "../interface/clock";
+import { createGameClock } from "../../game/music/clock";
 import { LoadingContext, useWorld } from "../interface/hooks";
 import { RendererProps } from "../interface/types";
 import { getSceneFrame } from "../interface/frame";
@@ -58,7 +58,7 @@ export default function BrowserPreview({
   selectionRef.current = pauseSelection;
   const [focused, setFocused] = useState(false);
   const [, render] = useReducer((value) => value + 1, 0);
-  const clock = useMemo(() => createFrameClock(world), [world]);
+  const clock = useMemo(() => createGameClock(world), [world]);
   const input = useMemo(
     () =>
       createTerminalInput(

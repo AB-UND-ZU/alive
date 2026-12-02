@@ -75,14 +75,54 @@ type Voice = {
 const voices = new Map<TypedEntity, Set<Voice>>();
 let outputs = new WeakMap<World, Map<number | undefined, BiquadFilterNode>>();
 
-const cutoff = (
-  listener: TypedEntity,
-  layer: number | undefined,
-  filter: BiquadFilterNode
-) =>
-  listener[LAYER]?.structure && listener[LAYER].structure !== layer
-    ? 1350
-    : filter.context.sampleRate / 2;
+const roomFade = 0.28;
+const roomCutoff = (filter: BiquadFilterNode, muffled: boolean) =>
+  muffled ? 1350 : filter.context.sampleRate / 2;
+
+function createRoomFilter(output: GainNode, muffled: boolean) {
+  const filter = output.context.createBiquadFilter();
+  filter.type = "lowpass";
+  filter.Q.value = -6;
+  filter.frequency.value = roomCutoff(filter, muffled);
+  filter.connect(output);
+  return filter;
+}
+
+type MusicRoom = {
+  output: GainNode;
+  filter: BiquadFilterNode;
+  backing: GainNode;
+  indoors?: boolean;
+};
+let musicRoom: MusicRoom | undefined;
+
+export function getMusicRoom(output: GainNode) {
+  if (musicRoom?.output === output) return musicRoom;
+  const filter = createRoomFilter(output, false);
+  const backing = output.context.createGain();
+  backing.connect(filter);
+  return (musicRoom = { output, filter, backing });
+}
+
+export function setMusicRoom(indoors: boolean, when?: number) {
+  const room = musicRoom;
+  if (!room || room.indoors === indoors) return;
+  const { filter, backing } = room;
+  const cutoff = roomCutoff(filter, indoors);
+  const volume = indoors ? 0 : 1;
+  if (room.indoors === undefined) {
+    filter.frequency.value = cutoff;
+    backing.gain.value = volume;
+  } else {
+    const now = when ?? filter.context.currentTime;
+    filter.frequency.setTargetAtTime(cutoff, now, roomFade);
+    backing.gain.setTargetAtTime(volume, now, roomFade);
+  }
+  room.indoors = indoors;
+}
+
+const isMuffled = (listener: TypedEntity, layer: number | undefined) =>
+  !!listener[LAYER]?.structure && listener[LAYER].structure !== layer;
 
 function outputFor(source: SoundSource, master: GainNode) {
   const { world, origin, listener } = source;
@@ -100,26 +140,24 @@ function outputFor(source: SoundSource, master: GainNode) {
   if (!layers) outputs.set(world, (layers = new Map()));
   let filter = layers.get(layer);
   if (!filter) {
-    filter = master.context.createBiquadFilter();
-    filter.Q.value = -3;
-    filter.frequency.value = cutoff(listener, layer, filter);
-    filter.connect(master);
+    filter = createRoomFilter(master, isMuffled(listener, layer));
     layers.set(layer, filter);
   }
   return filter;
 }
 
 export function changeSoundLayer(world: World, mover: TypedEntity) {
-  if (mover[PLAYER])
-    outputs
-      .get(world)
-      ?.forEach((filter, layer) =>
-        filter.frequency.setTargetAtTime(
-          cutoff(mover, layer, filter),
-          filter.context.currentTime,
-          0.12
-        )
-      );
+  if (mover[PLAYER]) {
+    const when = musicRoom?.filter.context.currentTime;
+    setMusicRoom(!!mover[LAYER]?.structure, when);
+    outputs.get(world)?.forEach((filter, layer) =>
+      filter.frequency.setTargetAtTime(
+        roomCutoff(filter, isMuffled(mover, layer)),
+        when ?? filter.context.currentTime,
+        roomFade
+      )
+    );
+  }
   voices.get(mover)?.forEach((voice) => {
     const output = outputFor(voice.source, voice.master);
     if (output === voice.output) return;
@@ -188,4 +226,5 @@ export function moveSound(world: World, mover: TypedEntity, animate: boolean) {
 export function clearSoundSources() {
   voices.clear();
   outputs = new WeakMap();
+  musicRoom = undefined;
 }

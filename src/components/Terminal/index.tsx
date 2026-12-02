@@ -7,7 +7,12 @@ import Row from "../Row";
 import { colors } from "../../game/assets/colors";
 import { overscanRows } from "../Dimensions/sizing";
 import { createText } from "../../game/assets/ui";
-import { useWorld } from "../../renderers/interface/hooks";
+import { getActiveViewable, useWorld } from "../../renderers/interface/hooks";
+import { getCameraMotion, sampleMotion } from "../../engine/motion";
+import { getClickable } from "../../engine/systems/click";
+import { isInPopup } from "../../engine/systems/popup";
+import { TEST_MODE } from "../../engine/utils";
+import { normalize } from "../../game/math/std";
 import BrowserRenderer from "../../renderers/browser";
 
 export const frameColor = colors.silver;
@@ -21,10 +26,58 @@ export default function Terminal({
 
   const [ready, setReady] = useState(false);
   const onReady = useCallback(() => setReady(true), []);
-  const preparingMap = !ready && ecs?.metadata.gameEntity[LEVEL]?.name === "LEVEL_ISLAND";
+  const preparingMap =
+    !ready && ecs?.metadata.gameEntity[LEVEL]?.name === "LEVEL_ISLAND";
+
+  const clickTitle = (event: React.MouseEvent<HTMLElement>) => {
+    const level = ecs?.metadata.gameEntity[LEVEL];
+    if (
+      TEST_MODE ||
+      level?.name !== "LEVEL_MENU" ||
+      !ecs ||
+      paused ||
+      suspended
+    )
+      return;
+    const hero = ecs.getEntity(["PLAYER"]);
+    if (hero && isInPopup(ecs, hero)) return;
+    const view = getActiveViewable(ecs.getEntities(["VIEWABLE", "POSITION"]));
+    if (!view) return;
+    const motion = getCameraMotion(ecs);
+    const camera = motion
+      ? sampleMotion(motion, ecs.metadata.renderTime)
+      : view.POSITION;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const position = {
+      x: normalize(
+        Math.round(
+          camera.x +
+            (event.clientX - rect.left - rect.width / 2) / dimensions.cellWidth
+        ),
+        level.size
+      ),
+      y: normalize(
+        Math.round(
+          camera.y +
+            (event.clientY - rect.top - rect.height / 2) / dimensions.cellHeight
+        ),
+        level.size
+      ),
+    };
+    const block = getClickable(ecs, position);
+    if (
+      block?.FOG?.visibility === "visible" &&
+      block.CLICKABLE &&
+      block.SPRITE &&
+      !block.SEQUENCABLE &&
+      !block.COVERABLE
+    ) {
+      block.CLICKABLE.clicked = true;
+    }
+  };
 
   return (
-    <main className="Terminal">
+    <main className="Terminal" onClick={clickTitle}>
       <div className="LeftEdge">
         {Array.from({ length: dimensions.renderedRows - overscanRows + 1 }).map(
           (_, index) => (

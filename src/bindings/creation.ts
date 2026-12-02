@@ -980,6 +980,7 @@ export const insertArea = (
       else if (cell === "Π") entity = "continue_portal";
       else if (cell === "⌠") entity = "fountain";
       else if (cell === "1") entity = "1";
+      else if (cell === "⅔") entity = "settings_music";
       else if (cell === "½") entity = "settings_sound";
       else if (cell === "¼") entity = "settings_controls";
       else if (cell === "¾") entity = "credits_sign";
@@ -4682,6 +4683,7 @@ export const createCell = (
     });
     return { cell: portalEntity, all };
   } else if (
+    cell === "settings_music" ||
     cell === "settings_sound" ||
     cell === "settings_controls" ||
     cell === "lever"
@@ -4696,7 +4698,9 @@ export const createCell = (
       [SPRITE]: cell === "lever" ? leverOff : leverOn,
       [TOOLTIP]: {
         dialogs:
-          cell === "settings_sound"
+          cell === "settings_music"
+            ? [createDialog("Music on")]
+            : cell === "settings_sound"
             ? [createDialog("Sound on")]
             : cell === "settings_controls"
             ? [createDialog("Left side")]
@@ -4938,6 +4942,9 @@ export const createCell = (
       [],
       [],
       [..."Continue  ", ".\x00:", ..."  ", ".\x00:"],
+      [],
+      [],
+      [..."BG Music  ", ".\x00:", ..."  ", ".\x00:"],
       [],
       [],
       [..."Sound FX  ", ".\x00:", ..."  ", ".\x00:"],
