@@ -83,6 +83,22 @@ let history: Dialog[] | undefined;
 // Build once after game modules initialize; the history uses the normal popup labels.
 export const getUpdates = (): Dialog[] =>
   (history ||= [
+    update("0x0B", "20261202", [
+      ...change(
+        ["Theme ", label(note, "Music"), " and"],
+        ["adaptive tracks"]
+      ),
+      ...change(["New ", label(sprites.ice, "Glacier", colors.aqua), " map"]),
+      ...change(["Dungeon before"], [unit("giantBoss"), " boss"]),
+      ...change(
+        [label(spirit.wood.water, "Water Town", colors.blue)],
+        ["quests & ", label(sprites.book, "Books")]
+      ),
+      ...change([label(sprites.sign, "Town Help"), " signs"]),
+      ...change(["Better ", label(sprites.pet, "Pet"), " move"], ["and fighting"]),
+      ...change(["Reduce item drop"], ["rates"]),
+      ...change(["New ", accent("/kit"), " command"]),
+    ]),
     update("0x0A", "20261128", [
       ...change(
         ["Add ", label(sprites.pet, "Pet"), " with"],

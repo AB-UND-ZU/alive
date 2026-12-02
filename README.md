@@ -45,4 +45,4 @@ Verify the affected behavior in your worktree. Follow the [merge checks](AGENTS.
 
 After changing the package version, run `npm run media:titles` to regenerate the transparent `media/title-*.png` images. Requires ImageMagick 7 (`magick`). The script uses the bundled DOS font, game colors, and cell proportions.
 
-Also capture a fresh [in-game title screen](media/game.png) with the new version visible. Save it as `media/game.png` alongside the other media assets, and inspect both the screenshot and regenerated title images.
+Also capture a fresh [in-game title screen](media/game.png) with the new version visible. Wait until the opening visibility animation finishes and the movement hint is fully drawn. Capture a frame with no snow particle covering the hero. Save it as `media/game.png` alongside the other media assets, and inspect both the screenshot and regenerated title images.

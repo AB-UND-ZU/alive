@@ -1,5 +1,6 @@
 import { receiveGeneratedWorld } from "../../testing/saves";
 import {
+  act,
   advance,
   assertHero,
   findEntityAt,
@@ -31,7 +32,7 @@ import { POSITION } from "../../engine/components/position";
 import { SPAWNABLE } from "../../engine/components/spawnable";
 import { STATS } from "../../engine/components/stats";
 import { WARPABLE } from "../../engine/components/warpable";
-import { getTab } from "../../engine/systems/popup";
+import { getTab, getVerticalIndex } from "../../engine/systems/popup";
 import { canWarp, unlockDoor } from "../../engine/systems/trigger";
 import { getSelectedLevel, levelConfig } from "../../game/levels";
 import { addCell } from "../world/helpers";
@@ -122,6 +123,26 @@ describe("portals", () => {
 
     selectLevel(world, portal, "LEVEL_GLACIER");
     expect(canWarp(world, hero, portal)).toBe(false);
+  });
+
+  it("keeps Glacier selected at the bottom of the map with either scroll control", () => {
+    const { world, hero } = setup(area, { level: "LEVEL_ISLAND" });
+    const portal = getPortal(world);
+    interact(world, 30);
+    press(world, "down", 12);
+
+    const lastRow = levelConfig.LEVEL_GLACIER.mapOffsetY;
+    expect(getVerticalIndex(world, portal)).toBe(lastRow);
+    expect(getSelectedLevel(world, portal)).toBe("LEVEL_GLACIER");
+
+    hero[PLAYER].contentTriggered = 0;
+    act(world, "scroll");
+    expect(getVerticalIndex(world, portal)).toBe(0);
+
+    hero[PLAYER].contentTriggered = 1;
+    act(world, "scroll");
+    expect(getVerticalIndex(world, portal)).toBe(lastRow);
+    expect(getSelectedLevel(world, portal)).toBe("LEVEL_GLACIER");
   });
 
   it("unlocks Glacier for new characters when the island igloo opens", () => {

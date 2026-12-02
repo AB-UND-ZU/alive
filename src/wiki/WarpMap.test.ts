@@ -3,6 +3,19 @@ import { getWarpMap, warpBlink } from "../game/assets/warp";
 import { levelConfig } from "../game/levels";
 import { frameWidth } from "../game/assets/utils";
 import { colors } from "../game/assets/colors";
+import {
+  bandit,
+  diamondChest,
+  gravel1,
+  gravel2,
+  ice,
+  portal as portalSprite,
+  portalVortex,
+  sand,
+  wall,
+  waterDeep,
+} from "../game/assets/sprites";
+import { mergeSprites } from "../game/assets/ui";
 
 describe("portal world map", () => {
   it.each([
@@ -41,6 +54,53 @@ describe("portal world map", () => {
       char: "\u010b",
       color: colors.lime,
     });
+  });
+
+  it("keeps a sand shore between the Island interior and the water", () => {
+    const { world, portal } = portalMap("LEVEL_ISLAND");
+    const { background } = getWarpMap(world, portal);
+    const island = background.slice(
+      levelConfig.LEVEL_ISLAND.mapOffsetY,
+      levelConfig.LEVEL_GLACIER.mapOffsetY
+    );
+
+    expect(island.at(-1)?.slice(-4, -1)).toEqual([sand, sand, sand]);
+    island.forEach((row, y) =>
+      row.forEach((cell, x) => {
+        if ([sand, waterDeep, ice].includes(cell)) return;
+        const neighbors = island
+          .slice(Math.max(0, y - 1), y + 2)
+          .flatMap((line) => line.slice(Math.max(0, x - 1), x + 2));
+        expect(neighbors).not.toContain(waterDeep);
+      })
+    );
+  });
+
+  it("draws the Glacier room around the portal and keeps its art beside the marker", () => {
+    const { world, portal } = portalMap("LEVEL_GLACIER", "LEVEL_GLACIER");
+    const { mapOffsetX, mapOffsetY } = levelConfig.LEVEL_GLACIER;
+    const x = Math.floor((frameWidth - 2) / 2) + mapOffsetX;
+    const y = mapOffsetY + 2;
+    const { background, content } = getWarpMap(world, portal);
+
+    expect(background[mapOffsetY].slice(x - 5, x + 6)).toEqual(
+      Array(11).fill(wall)
+    );
+    const room = background.slice(mapOffsetY + 1, mapOffsetY + 4);
+    expect(
+      room.flat().filter((cell) => cell.name === "Fossilized Tree")
+    ).toHaveLength(3);
+    expect(background[y][x]).toBe(gravel1);
+    expect(content[y][x - 1].layers).toEqual(
+      mergeSprites(gravel2, portalVortex, portalSprite).layers
+    );
+    expect(content[y][x + 2].layers).toEqual(mergeSprites(gravel1, bandit).layers);
+    expect(content[y][x + 3].layers).toEqual(
+      mergeSprites(gravel2, diamondChest).layers
+    );
+    expect(background.slice(mapOffsetY + 5).flat()).toEqual(
+      Array(4 * (frameWidth - 2)).fill(ice)
+    );
   });
 
   it("shows Island as reachable from Dungeon using the level connections", () => {

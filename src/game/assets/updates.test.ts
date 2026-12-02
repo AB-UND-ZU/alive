@@ -9,6 +9,7 @@ import { createText } from "./ui";
 it("offers every release newest first with readable 17-cell rows", () => {
   const updates = getUpdates();
   expect(updates.map((update) => update.title)).toEqual([
+    "V0x0B",
     "V0x0A",
     "V0x09",
     "V0x08",
