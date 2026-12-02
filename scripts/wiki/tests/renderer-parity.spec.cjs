@@ -22,6 +22,7 @@ const openScene = async (page, renderer, scene) => {
 for (const renderer of ["three-js", "html"]) {
   test(`${renderer} keeps momentum through an opened building door after key release`, async ({
     page,
+    freezeGameClock,
   }) => {
     await openScene(page, renderer, "structures");
     await page.keyboard.press("Enter");
@@ -34,32 +35,34 @@ for (const renderer of ["three-js", "html"]) {
         )
       )
       .toBe(true);
+    const clock = await freezeGameClock();
     for (const [key, beyond, inside] of [
       ["ArrowUp", 3, true],
       ["ArrowDown", 5, false],
     ]) {
       await page.keyboard.down(key);
-      await page.waitForFunction(
-        () =>
-          window.rendererWorld.getEntities(["PLAYER", "POSITION"])[0].POSITION
-            .y === 4
-      );
-      await page.keyboard.up(key);
       await expect
-        .poll(() =>
-          page.evaluate(() => {
-            const world = window.rendererWorld;
-            const hero = world.getEntities(["PLAYER", "POSITION"])[0];
-            const reference = world.getEntityById(hero.MOVABLE.reference);
-            return {
-              y: hero.POSITION.y,
-              inside: !!hero.LAYER.structure,
-              stopped: reference.REFERENCE.suspended,
-              momentum: hero.MOVABLE.momentum || null,
-            };
-          })
-        )
-        .toEqual({ y: beyond, inside, stopped: true, momentum: null });
+        .poll(async () => {
+          await clock.runFor(50);
+          return page.evaluate(
+            () => window.rendererWorld.getEntities(["PLAYER", "POSITION"])[0].POSITION.y
+          );
+        })
+        .toBe(4);
+      await page.keyboard.up(key);
+      await clock.runFor(1000);
+      const after = await page.evaluate(() => {
+        const world = window.rendererWorld;
+        const hero = world.getEntities(["PLAYER", "POSITION"])[0];
+        const reference = world.getEntityById(hero.MOVABLE.reference);
+        return {
+          y: hero.POSITION.y,
+          inside: !!hero.LAYER.structure,
+          stopped: reference.REFERENCE.suspended,
+          momentum: hero.MOVABLE.momentum || null,
+        };
+      });
+      expect(after).toEqual({ y: beyond, inside, stopped: true, momentum: null });
     }
   });
 }
