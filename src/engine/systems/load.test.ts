@@ -13,6 +13,7 @@ import {
   walk,
 } from "../../testing/harness";
 import { frameWidth, getItemSprite } from "../../game/assets/utils";
+import { worldLoading } from "../../game/assets/loading";
 import { resolveSprite } from "../../game/assets/spriteIds";
 import { RESTORABLE } from "../components/restorable";
 import { closePopup } from "./popup";
@@ -324,8 +325,36 @@ describe("continue portal", () => {
     expect(eraseGame).not.toHaveBeenCalled();
   });
 
-  it("denies loading saves of newer game versions", () => {
-    setSaveSummaries([createSummary({ name: "newer", version: "99.0.0" })]);
+  it.each([undefined, "LEVEL_UNKNOWN"])(
+    "loads a save when its summary has an unavailable level (%s)",
+    (level) => {
+      const save = createSummary({
+        name: "20261106-090000",
+        level: level as SaveSummary["level"],
+      });
+      setSaveSummaries([save]);
+      const { world, hero } = openSaves();
+      const loadGame = jest.fn();
+      const setLoading = jest.fn();
+      world.metadata.loadGame = loadGame;
+      world.metadata.setLoading = setLoading;
+
+      confirm(world, () => !hero[MOVABLE]);
+      expect(setLoading).toHaveBeenCalledWith(worldLoading("save"));
+      advanceUntil(world, () => loadGame.mock.calls.length > 0, 5000);
+
+      expect(loadGame).toHaveBeenCalledWith(save.id);
+    }
+  );
+
+  it("denies a newer save even when its level is unavailable", () => {
+    setSaveSummaries([
+      createSummary({
+        name: "newer",
+        version: "99.0.0",
+        level: "LEVEL_FUTURE" as SaveSummary["level"],
+      }),
+    ]);
     const { world, hero } = openSaves();
 
     confirm(world, () => playedSounds.includes("deny"));

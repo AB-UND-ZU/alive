@@ -229,7 +229,7 @@ export const initiateLoad = (
     portal,
     entity,
     { saveId },
-    worldLoading(saved ? levelConfig[saved.level].name : "save")
+    worldLoading((saved && levelConfig[saved.level]?.name) ?? "save")
   );
 };
 

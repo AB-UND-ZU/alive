@@ -5957,7 +5957,7 @@ export const displayLoad: Sequence<PopupSequence, "POPUP"> = (world, entity, sta
             [
               mergeSprites(portalVortex, portal),
               ...createText(
-                levelConfig[selectedSave.level].name,
+                levelConfig[selectedSave.level]?.name ?? "Unknown",
                 colors.silver
               ),
             ]
