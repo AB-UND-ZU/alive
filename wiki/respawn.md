@@ -1,9 +1,9 @@
 # Respawn
 
-At zero HP, the hero dies and drops unbound items. Respawn and return to the grave to recover them.
+On death, your equipped gear travels with the halo and returns to the same slots when you respawn. If you carried anything else, a lime chest appears by the grave.
 
 ```widget
 respawn
 ```
 
-Dropped items occupy nearby free cells. Current mana and XP are not restored by collecting belongings. Pausing saves the current world. See [Savegames](savegames.md).
+Follow the grave marker and break the chest like any wood chest. If you have no weapon, find a stick first. Current mana and XP are lost on death. See [Savegames](savegames.md).

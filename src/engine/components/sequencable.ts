@@ -108,7 +108,6 @@ export type ReviveSequence = {
   target: Position;
   viewable: Viewable;
   light: Light;
-  compassId?: number;
 } & (
   | {
       tombstoneId?: number;

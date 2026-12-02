@@ -223,14 +223,19 @@ export const consumeItem = (
   return consumed;
 };
 
+type EquipmentLimits = Pick<UnitStats, "maxHp" | "maxMp">;
+const appliedEquipmentLimits = new WeakMap<TypedEntity, EquipmentLimits>();
+
+export function rememberEquipmentLimits(entity: TypedEntity, { maxHp, maxMp }: EquipmentLimits) {
+  appliedEquipmentLimits.set(entity, { maxHp, maxMp });
+}
+
 export default function setupConsume(world: World) {
   let worldGeneration = -1;
   let worldName = world.metadata.gameEntity[LEVEL]?.name || "";
   let nextConsumptions: Record<number, Record<number, number>> = {};
   let entityHaste: Record<number, number> = {};
   let entityVision: Record<number, number> = {};
-  let entityHp: Record<number, number> = {};
-  let entityMp: Record<number, number> = {};
 
   // continue from restored players, so loading neither changes vision nor adds
   // equipment stats again
@@ -240,8 +245,7 @@ export default function setupConsume(world: World) {
     entityVision[entityId] =
       getSequence(world, entity, "vision")?.args.light?.visibility ??
       getEntityVision(world, entity).visibility;
-    entityHp[entityId] = equipmentStats.maxHp;
-    entityMp[entityId] = equipmentStats.maxMp;
+    rememberEquipmentLimits(entity, equipmentStats);
   }
 
   const onUpdate = (delta: number) => {
@@ -366,10 +370,10 @@ export default function setupConsume(world: World) {
         rerenderEntity(world, entity);
       }
 
-      const maxHp = equipmentStats.maxHp;
-      if (maxHp !== entityHp[entityId]) {
-        const hpDelta = maxHp - (entityHp[entityId] || 0);
-        entityHp[entityId] = maxHp;
+      const { maxHp, maxMp } = equipmentStats;
+      const previous = appliedEquipmentLimits.get(entity);
+      if (maxHp !== previous?.maxHp) {
+        const hpDelta = maxHp - (previous?.maxHp ?? 0);
         entity[STATS].maxHp = clamp(
           entity[STATS].maxHp + hpDelta,
           1,
@@ -379,10 +383,8 @@ export default function setupConsume(world: World) {
         rerenderEntity(world, entity);
       }
 
-      const maxMp = equipmentStats.maxMp;
-      if (maxMp !== entityMp[entityId]) {
-        const mpDelta = maxMp - (entityMp[entityId] || 0);
-        entityMp[entityId] = maxMp;
+      if (maxMp !== previous?.maxMp) {
+        const mpDelta = maxMp - (previous?.maxMp ?? 0);
         entity[STATS].maxMp = clamp(
           entity[STATS].maxMp + mpDelta,
           0,
@@ -391,6 +393,9 @@ export default function setupConsume(world: World) {
         entity[STATS].mp = clamp(entity[STATS].mp, 0, entity[STATS].maxMp);
         rerenderEntity(world, entity);
       }
+
+      if (maxHp !== previous?.maxHp || maxMp !== previous?.maxMp)
+        rememberEquipmentLimits(entity, equipmentStats);
     }
   };
 

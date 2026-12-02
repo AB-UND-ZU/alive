@@ -12,7 +12,6 @@ export type Spawnable = {
   position: Position;
   light: Light;
   viewable: Viewable;
-  compassId?: number;
   quest?: SequenceState<QuestSequence>;
 };
 

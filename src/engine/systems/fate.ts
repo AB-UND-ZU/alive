@@ -1,10 +1,10 @@
 import { RENDERABLE } from "../components/renderable";
 import { World } from "../ecs";
-import { landPets } from "./vessel";
+import { landPets, unmountVessel } from "./vessel";
 import { TAMEABLE } from "../components/tameable";
 import { REFERENCE } from "../components/reference";
 import { ATTACKABLE } from "../components/attackable";
-import { isDead } from "./damage";
+import { getEntityEquipmentStats, isDead } from "./damage";
 import {
   PerishSequence,
   PointerSequence,
@@ -24,7 +24,6 @@ import { TOOLTIP } from "../components/tooltip";
 import { none, tombstone1 } from "../../game/assets/sprites";
 import { ITEM } from "../components/item";
 import { SWIMMABLE } from "../components/swimmable";
-import { removeFromInventory } from "./trigger";
 import { copy } from "../../game/math/std";
 import { emptyReceivedStats, PLAYER } from "../components/player";
 import { LIGHT } from "../components/light";
@@ -32,7 +31,7 @@ import { VIEWABLE } from "../components/viewable";
 import { SPAWNABLE } from "../components/spawnable";
 import { EQUIPPABLE } from "../components/equippable";
 import { MOVABLE } from "../components/movable";
-import { findAdjacentDroppable, isDecayed } from "./drop";
+import { findAdjacentDroppable, isDecayed, MAX_DROP_RADIUS } from "./drop";
 import { REVIVABLE } from "../components/revivable";
 import { ACTIONABLE } from "../components/actionable";
 import { COLLECTABLE } from "../components/collectable";
@@ -48,7 +47,7 @@ import { heroBaseHaste, STATS } from "../components/stats";
 import { getHasteInterval } from "./movement";
 import { PUSHABLE } from "../components/pushable";
 import { AFFECTABLE, getEmptyAffectable } from "../components/affectable";
-import { defaultLight } from "./consume";
+import { defaultLight, rememberEquipmentLimits } from "./consume";
 import { LAYER } from "../components/layer";
 import {
   getIdentifier,
@@ -62,6 +61,9 @@ import { CONDITIONABLE } from "../components/conditionable";
 import { SHOOTABLE } from "../components/shootable";
 import { colors } from "../../game/assets/colors";
 import { BUMPABLE } from "../components/bumpable";
+import { createChest } from "../../bindings/creation";
+import { graveChest } from "../../game/assets/templates/units";
+import { spriteRef } from "../../game/assets/spriteIds";
 
 export const isGhost = (world: World, entity: TypedEntity) => !!entity[PLAYER]?.ghost;
 
@@ -108,7 +110,6 @@ export const reviveEntity = (world: World, entity: TypedEntity, target: TypedEnt
       target: spawn.position,
       viewable: spawn.viewable,
       light: spawn.light,
-      compassId: spawn.compassId,
     }
   );
 };
@@ -244,6 +245,8 @@ export default function setupFate(world: World) {
       DROPPABLE,
       RENDERABLE,
       POSITION,
+      INVENTORY,
+      MOVABLE,
       LAYER,
       LIGHT,
       VIEWABLE,
@@ -261,6 +264,11 @@ export default function setupFate(world: World) {
         if (entity[PLAYER].popup) {
           closePopup(world, entity, world.assertById(entity[PLAYER].popup));
         }
+
+        const vessel = world.getEntityByIdAndComponents(entity[PLAYER].mount, [
+          "MOUNTABLE", POSITION, MOVABLE,
+        ]);
+        if (vessel) unmountVessel(world, entity, vessel);
 
         const defaultVision =
           entity[LIGHT].visibility === defaultLight.visibility &&
@@ -290,6 +298,28 @@ export default function setupFate(world: World) {
         );
         registerEntity(world, tombstoneEntity);
 
+        const equipment = { ...entity[EQUIPPABLE] };
+        const equipped = new Set(Object.values(equipment));
+        const belongings = entity[INVENTORY].items.filter(id => !equipped.has(id));
+        const carried = entity[INVENTORY].items.filter(id => equipped.has(id));
+        if (belongings.length) {
+          const position = findAdjacentDroppable(world, tombstonePosition, MAX_DROP_RADIUS, false);
+          const chest = createChest(world, "woodChest", position, []);
+          chest[SPRITE] = spriteRef(graveChest);
+          chest[FOG].visibility = "visible";
+          chest[LAYER].structure = entity[LAYER].structure;
+          chest[INVENTORY].items = belongings;
+          const chestId = world.getEntityId(chest);
+          for (const id of belongings) {
+            const { ITEM: item } = world.assertByIdAndComponents(id, [ITEM]);
+            item.carrier = chestId;
+            item.bound = false;
+          }
+          registerEntity(world, chest);
+        }
+        entity[INVENTORY].items = [];
+        entity[EQUIPPABLE] = {};
+
         // create halo and reduce vision radius
         const frameId = world.getEntityId(
           entities.createFrame(world, {
@@ -313,7 +343,7 @@ export default function setupFate(world: World) {
           [BELONGABLE]: { faction: entity[BELONGABLE].faction },
           [BUMPABLE]: { generation: 0 },
           [EQUIPPABLE]: {},
-          [INVENTORY]: { items: [] },
+          [INVENTORY]: { items: carried },
           [LAYER]: { structure: entity[LAYER].structure },
           [LIGHT]: { ...entity[SPAWNABLE].light },
           [MOVABLE]: {
@@ -349,6 +379,7 @@ export default function setupFate(world: World) {
               maxMp: entity[STATS].maxMp,
               maxXp: entity[STATS].maxXp,
             },
+            equipment,
             ready: false,
             tombstoneId: world.getEntityId(tombstoneEntity),
           },
@@ -358,7 +389,6 @@ export default function setupFate(world: World) {
             position: copy(entity[SPAWNABLE].position),
             light: { ...entity[SPAWNABLE].light },
             viewable: { ...entity[VIEWABLE] },
-            compassId: entity[SPAWNABLE].compassId,
             quest: entity[SEQUENCABLE].states.quest,
           },
           [SPRITE]: none,
@@ -382,6 +412,9 @@ export default function setupFate(world: World) {
             fast: defaultVision,
           }
         );
+        const haloId = world.getEntityId(haloEntity);
+        for (const id of carried)
+          world.assertByIdAndComponents(id, [ITEM])[ITEM].carrier = haloId;
         transferPets(world, entity, haloEntity);
         registerEntity(world, haloEntity);
       }
@@ -397,6 +430,8 @@ export default function setupFate(world: World) {
       POSITION,
       VIEWABLE,
       SPAWNABLE,
+      EQUIPPABLE,
+      INVENTORY,
       PLAYER,
     ])) {
       if (!isSoulReady(world, entity)) continue;
@@ -406,30 +441,17 @@ export default function setupFate(world: World) {
       transferPets(world, entity, heroEntity);
 
       const heroId = world.getEntityId(heroEntity);
-      const compassEntity = world.getEntityByIdAndComponents(
-        entity[SPAWNABLE].compassId,
-        [ITEM, TRACKABLE]
-      );
-      const entityId = world.getEntityId(entity);
+      heroEntity[EQUIPPABLE] = entity[SOUL].equipment ?? entity[EQUIPPABLE];
+      heroEntity[INVENTORY].items = entity[INVENTORY].items;
+      entity[INVENTORY].items = [];
+      entity[EQUIPPABLE] = {};
+      for (const id of heroEntity[INVENTORY].items)
+        world.assertByIdAndComponents(id, [ITEM])[ITEM].carrier = heroId;
+      rememberEquipmentLimits(heroEntity, getEntityEquipmentStats(world, heroEntity));
 
-      if (compassEntity && compassEntity[ITEM].carrier === entityId) {
-        const compassId = world.getEntityId(compassEntity);
-
-        // transfer compass to player
-        removeFromInventory(world, entity, compassEntity);
-        compassEntity[ITEM].carrier = heroId;
-        heroEntity[INVENTORY].items.push(compassId);
-        heroEntity[EQUIPPABLE].compass = compassId;
-
-        // set needle to spawn
-        const spawnEntity = getIdentifier(world, "spawn");
-        if (spawnEntity) {
-          setNeedle(world, spawnEntity);
-        }
-      } else if (compassEntity) {
-        // only update needle
-        compassEntity[TRACKABLE].target = heroId;
-      }
+      const compass = world.getEntityByIdAndComponents(heroEntity[EQUIPPABLE].compass, [TRACKABLE]);
+      const spawn = getIdentifier(world, "spawn");
+      if (compass && spawn) compass[TRACKABLE].target = world.getEntityId(spawn);
 
       // set waypoint quest to tombstone
       const tombstoneEntity = world.getEntityById(entity[SOUL].tombstoneId);

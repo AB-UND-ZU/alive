@@ -94,6 +94,7 @@ import { getItemDescription } from "../game/assets/descriptions";
 import "./catalog.css";
 
 import { colors } from "../game/assets/colors";
+import { graveChest } from "../game/assets/templates/units";
 import {
   missing,
   ghost,
@@ -433,14 +434,16 @@ export function Widget({ name }: { name: string }) {
             <StatLabel stat="hp" value={0} />
             <Text> → </Text>
             <Pixels rows={[[tombstone1]]} label="Grave" />
-            <Text> Grave + unbound items</Text>
+            <Text> Grave + </Text>
+            <Pixels rows={[[graveChest]]} label="Belongings chest" />
+            <Text> Belongings</Text>
           </div>
           <div>
             <Text> ↓</Text>
           </div>
           <div>
             <Pixels rows={[[ghost]]} label="Soul" />
-            <Text> Return to spawn</Text>
+            <Text> Return with equipped gear</Text>
           </div>
           <div>
             <Text> ↓</Text>

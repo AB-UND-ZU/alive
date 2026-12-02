@@ -81,7 +81,7 @@ export const canSave = (world: World) =>
 
 const getEquippedItems = (world: World, player: TypedEntity): SaveItem[] =>
   Array.from(
-    new Set(equipments.map((equipment) => player[EQUIPPABLE]?.[equipment]))
+    new Set(equipments.map((equipment) => (player[SOUL]?.equipment ?? player[EQUIPPABLE])?.[equipment]))
   ).flatMap((itemId) => {
     const itemEntity = world.getEntityByIdAndComponents(itemId, [ITEM]);
     if (!itemEntity) return [];

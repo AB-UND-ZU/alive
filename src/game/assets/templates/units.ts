@@ -2,7 +2,14 @@ import { namedSprite } from "../spriteIds";
 import { createTemplate, TEMPLATE_COLORS } from ".";
 import { Sprite, SpriteArtwork } from "../../../engine/components/sprite";
 import { colors } from "../colors";
-import { recolorSprite } from "../ui";
+import { mergeSprites, recolorSprite, slotShadow } from "../ui";
+import { woodChest } from "../sprites";
+
+export const graveChest = recolorSprite(
+  mergeSprites(slotShadow, woodChest),
+  { [colors.maroon]: colors.lime },
+  "grave_chest"
+);
 
 // doors
 

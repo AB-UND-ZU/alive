@@ -11,7 +11,6 @@ import { INVENTORY } from "../../engine/components/inventory";
 import { LOOTABLE } from "../../engine/components/lootable";
 import { POSITION } from "../../engine/components/position";
 import { RENDERABLE } from "../../engine/components/renderable";
-import { SPAWNABLE } from "../../engine/components/spawnable";
 import { SHOOTABLE } from "../../engine/components/shootable";
 import { EQUIPPABLE } from "../../engine/components/equippable";
 import { TypedEntity } from "../../engine/entities";
@@ -254,26 +253,6 @@ describe("dropping a hero's items", () => {
     ]);
     expect(hero[EQUIPPABLE].weapon).toBeUndefined();
     expect(countItems(world, hero, { stackable: "coin" })).toBe(2);
-  });
-
-  it("remembers the dropped compass for the next life", () => {
-    const world = createAreaWorld(area);
-    const hero = world.assertComponents(setupHero(world), [
-      INVENTORY,
-      POSITION,
-      SPAWNABLE,
-    ]);
-    const [compass] = giveItems(world, hero, [
-      { accessory: "compass", material: "iron", amount: 1 },
-    ]);
-
-    dropEntity(world, hero, hero[POSITION]);
-    step(world, 30);
-
-    expect(hero[SPAWNABLE].compassId).toBe(world.getEntityId(compass));
-    expect(getDrops(world)).toEqual([
-      expect.objectContaining({ item: "compass" }),
-    ]);
   });
 
   it("drops arrows that hit the hero", () => {

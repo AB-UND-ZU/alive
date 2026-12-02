@@ -65,7 +65,6 @@ import { isUnlocked } from "../../engine/systems/action";
 import {
   addToInventory,
   carriesLoot,
-  collectItem,
   getLootable,
   isEmpty,
 } from "../../engine/systems/collect";
@@ -8705,14 +8704,9 @@ const soulSpeed = 1 / 70;
 export const soulRespawn: Sequence<ReviveSequence, "MOVABLE" | "POSITION" | "SOUL" | "VIEWABLE"> = (world, entity, state) => {
   let updated = false;
   const size = world.metadata.gameEntity[LEVEL].size;
-  const entityId = world.getEntityId(entity);
   const origin =
     state.args.origin ||
     world.assertByIdAndComponents(state.args.tombstoneId, [POSITION])[POSITION];
-  const compassEntity = world.getEntityByIdAndComponents(state.args.compassId, [
-    ITEM,
-  ]);
-
   if (!state.args.origin) state.args.origin = origin;
 
   const delta = {
@@ -8720,14 +8714,9 @@ export const soulRespawn: Sequence<ReviveSequence, "MOVABLE" | "POSITION" | "SOU
     y: signedDistance(origin.y, state.args.target.y, size),
   };
 
-  const lootDelay =
-    world.assertByIdAndComponents(entity[MOVABLE].reference, [REFERENCE])[
-      REFERENCE
-    ].tick - 50;
   const spawnDistance = Math.sqrt(delta.x ** 2 + delta.y ** 2);
   const soulDuration = spawnDistance / soulSpeed;
-  const collectTime = state.args.compassId ? soulTime + lootDelay : soulTime;
-  const moveTime = collectTime + soulDuration;
+  const moveTime = soulTime + soulDuration;
   const finished = state.elapsed > moveTime + arriveTime;
 
   // create soul particle
@@ -8749,20 +8738,8 @@ export const soulRespawn: Sequence<ReviveSequence, "MOVABLE" | "POSITION" | "SOU
     updated = true;
   }
 
-  // collect compass
-  if (
-    state.elapsed > soulTime &&
-    state.elapsed < moveTime &&
-    state.args.compassId &&
-    compassEntity &&
-    compassEntity[ITEM].carrier !== entityId
-  ) {
-    collectItem(world, entity, world.assertById(compassEntity[ITEM].carrier));
-    updated = true;
-  }
-
   // exit any buildings by marking as flying
-  if (state.elapsed > collectTime && !entity[MOVABLE].flying) {
+  if (state.elapsed > soulTime && !entity[MOVABLE].flying) {
     entity[MOVABLE].flying = true;
     updated = true;
   }
@@ -8770,7 +8747,7 @@ export const soulRespawn: Sequence<ReviveSequence, "MOVABLE" | "POSITION" | "SOU
   // update viewpoint if moved
   const ratio = Math.max(
     0,
-    Math.min(1, (state.elapsed - collectTime) / soulDuration)
+    Math.min(1, (state.elapsed - soulTime) / soulDuration)
   );
   const flightLocation = origin && {
     x: normalize(origin.x + delta.x * ratio, size),
@@ -8781,7 +8758,7 @@ export const soulRespawn: Sequence<ReviveSequence, "MOVABLE" | "POSITION" | "SOU
     y: normalize(Math.round(flightLocation.y), size),
   };
 
-  if (state.elapsed > collectTime && state.elapsed < moveTime) {
+  if (state.elapsed > soulTime && state.elapsed < moveTime) {
     if (
       roundedLocation.x !== entity[POSITION].x ||
       roundedLocation.y !== entity[POSITION].y

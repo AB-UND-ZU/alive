@@ -1,15 +1,26 @@
 import {
   advanceUntil,
-  countItems,
   createAreaWorld,
   findInArea,
   getHero,
   getItems,
   giveItems,
+  holdMove,
   step,
   walk,
 } from "../../testing/harness";
-import { World } from "../../engine";
+import { entities, World } from "../../engine";
+import { createSystems, preloadLevel } from "../../engine/ecs";
+import { restoreSnapshot } from "../../engine/snapshot";
+import { createItemAsDrop } from "../../engine/systems/drop";
+import { getSequence } from "../../engine/systems/sequence";
+import { moveEntity, registerEntity } from "../../engine/systems/map";
+import { getItemSprite } from "../../game/assets/utils";
+import { graveChest } from "../../game/assets/templates/units";
+import { generateUnitData } from "../../game/balancing/units";
+import { createSave } from "../../game/saves";
+import { saveUpgrades, upgradeSave } from "../../game/saves/upgrades";
+import { saveAndLoad } from "../../testing/saves";
 import { EQUIPPABLE } from "../../engine/components/equippable";
 import { FOCUSABLE } from "../../engine/components/focusable";
 import { INVENTORY } from "../../engine/components/inventory";
@@ -157,46 +168,145 @@ describe("death and respawn", () => {
     expect(pet[TAMEABLE].owner).toBe(world.getEntityId(hero));
   });
 
-  it("keeps defeated units but drops carried items at the grave", () => {
+  it("keeps equipped gear and puts every other item in one normal wood chest by the grave", () => {
     const world = createAreaWorld(area);
     const hero = assertUnit(world);
     hero[PLAYER].defeatedUnits = { prism: 2 };
-    giveItems(world, hero, [
+    const [sticks, sword, spareSword, key] = giveItems(world, hero, [
       { stackable: "stick", amount: 3 },
       { weapon: "sword", material: "iron", amount: 2 },
+      { weapon: "sword", material: "wood", amount: 1 },
+      { consume: "key", material: "iron", amount: 1, bound: true },
     ]);
-
+    const swordId = world.getEntityId(sword);
     die(world);
+    advanceUntil(world, () => isTombstoneReady(world));
+    const chest = world.getEntities([INVENTORY, POSITION, STATS, "SPRITE"])
+      .find(entity => entity.SPRITE.id === graveChest.id)!;
+    expect(chest).toBeDefined();
+    expect(chest[STATS]).toEqual(generateUnitData("woodChest").stats);
+    expect(chest[INVENTORY].items).toEqual([sticks, spareSword, key].map(item => world.getEntityId(item)));
+    const chestId = world.getEntityId(chest);
+    expect([sticks, spareSword, key].every(item => item[ITEM].carrier === chestId)).toBe(true);
+    expect(key[ITEM].bound).toBe(false);
+    expect(Math.max(Math.abs(chest[POSITION].x - grave.x), Math.abs(chest[POSITION].y - grave.y))).toBe(1);
+    expect(getDrops(world)).toEqual([]);
+
     const revived = respawn(world);
-
-    expect(getItems(world, revived)).toEqual([]);
+    expect(revived[EQUIPPABLE].weapon).toBe(swordId);
+    expect(revived[INVENTORY].items).toEqual([swordId]);
     expect(revived[PLAYER].defeatedUnits).toEqual({ prism: 2 });
-
-    const drops = getDrops(world);
-    expect(drops.map(({ item }) => item)).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ stackable: "stick", amount: 3 }),
-        expect.objectContaining({ weapon: "sword", material: "iron" }),
-      ])
-    );
-    drops.forEach(({ position }) => {
-      expect(Math.abs(position.x - grave.x)).toBeLessThanOrEqual(1);
-      expect(Math.abs(position.y - grave.y)).toBeLessThanOrEqual(1);
-    });
+    expect(world.getEntityById(chestId)).toBe(chest);
   });
 
-  it("loses bound items instead of dropping them", () => {
+  it("requires a weapon to recover belongings from the chest", () => {
+    const world = createAreaWorld(area);
+    const hero = assertUnit(world);
+    giveItems(world, hero, [{ stackable: "coin", amount: 5 }]);
+    die(world);
+    const revived = respawn(world);
+    const chest = world.getEntities([POSITION, STATS, "SPRITE"]).find(e => e.SPRITE.id === graveChest.id)!;
+    const { x, y } = chest[POSITION];
+    const hp = chest[STATS].hp;
+    expect(revived[EQUIPPABLE].weapon).toBeUndefined();
+    moveEntity(world, revived, { x: x - 1, y });
+    holdMove(world, ["right"]);
+    step(world, 90);
+    holdMove(world, []);
+    expect(chest[STATS].hp).toBe(hp);
+    expect(revived[INVENTORY].items).toEqual([]);
+  });
+
+  it("keeps a backup wood sword intact when the recovery chest is broken", () => {
     const world = createAreaWorld(area);
     const hero = assertUnit(world);
     giveItems(world, hero, [
-      { consume: "key", material: "iron", amount: 1, bound: true },
+      { weapon: "sword", material: "iron", amount: 1 },
+      { weapon: "sword", material: "wood", amount: 1 },
     ]);
-
     die(world);
     const revived = respawn(world);
+    const chest = world.getEntities([POSITION, STATS, "SPRITE"]).find(e => e.SPRITE.id === graveChest.id)!;
+    const { x, y } = chest[POSITION];
+    // Approach the chest normally so the ordinary melee and drop systems open it.
+    moveEntity(world, revived, { x: x - 1, y });
+    holdMove(world, ["right"]);
+    advanceUntil(world, () => chest[STATS].hp === 0);
+    holdMove(world, []);
+    advanceUntil(world, () => getDrops(world).some(({ item }) => item.weapon === "sword" && item.material === "wood"));
+    expect(getDrops(world).some(({ item }) => item.stackable === "stick")).toBe(false);
+  });
 
-    expect(countItems(world, revived, { consume: "key" })).toBe(0);
+  it.each(["skill", "tool"] as const)("restores the same equipped items, including the %s slot, from a saved ghost", ability => {
+    const world = createAreaWorld(area);
+    const hero = assertUnit(world);
+    giveItems(world, hero, [
+      { weapon: "sword", material: "wood", amount: 1, bound: true },
+      { offhand: "shield", material: "wood", amount: 1 },
+      { spell: "beam", material: "wood", element: "fire", amount: 1 },
+      ability === "skill" ? { skill: "block", material: "wood", amount: 1 } :
+        { tool: "axe", material: "iron", amount: 1 },
+      { accessory: "ring", material: "iron", amount: 1 },
+      { accessory: "amulet", material: "gold", amount: 1 },
+      { accessory: "boots", material: "iron", amount: 1 },
+      { accessory: "torch", material: "iron", amount: 1 },
+      { accessory: "map", amount: 1 },
+      { accessory: "compass", material: "iron", amount: 1 },
+    ]);
+    step(world, 45);
+    const equipment = { ...hero[EQUIPPABLE] };
+    expect(equipment[ability]).toBeDefined();
+    const items = getItems(world, hero).map(({ carrier, ...item }) => item);
+    const { maxHp, maxMp } = hero[STATS];
+    die(world);
+    advanceUntil(world, () => isTombstoneReady(world));
+    const halo = world.assertComponents(assertPlayer(world), [SOUL, EQUIPPABLE, INVENTORY]);
+    expect(halo[EQUIPPABLE]).toEqual({});
+    expect(halo[SOUL].equipment).toEqual(equipment);
+    expect([...halo[INVENTORY].items].sort()).toEqual(Object.values(equipment).sort());
+    expect(world.getEntities(["SPRITE"]).some(e => e.SPRITE.id === graveChest.id)).toBe(false);
     expect(getDrops(world)).toEqual([]);
+
+    const loaded = saveAndLoad(world);
+    const revived = respawn(loaded);
+    const revivedId = loaded.getEntityId(revived);
+    expect(revived[EQUIPPABLE]).toEqual(equipment);
+    expect(getItems(loaded, revived)).toEqual(items.map(item => ({ ...item, carrier: revivedId })));
+    step(loaded, 45);
+    expect(revived[STATS]).toMatchObject({ hp: maxHp, maxHp, maxMp });
+  });
+
+  it("keeps a reserved loose compass when upgrading a saved 0.11.0 halo", () => {
+    const world = createAreaWorld(area);
+    die(world);
+    advanceUntil(world, () => isTombstoneReady(world));
+    const halo = world.assertComponents(assertPlayer(world), ["SPAWNABLE", SOUL]);
+    delete halo[SOUL].equipment;
+    const item = { accessory: "compass", material: "iron", amount: 1 } as const;
+    const compass = createItemAsDrop(world, { x: grave.x + 1, y: grave.y }, entities.createCompass, {
+      ITEM: { ...item, bound: false },
+      SPRITE: getItemSprite(item),
+      ORIENTABLE: {},
+      SEQUENCABLE: { states: {} },
+      TRACKABLE: {},
+    });
+    const compassId = world.getEntityId(compass);
+    registerEntity(world, world.assertByIdAndComponents(compass[ITEM].carrier, [POSITION]));
+    Object.assign(halo.SPAWNABLE, { compassId });
+    const upgrade = saveUpgrades.find(entry => entry.version === "0.12.0")!;
+    const save = { ...createSave(world), version: "0.11.0" };
+    const loaded = restoreSnapshot(upgradeSave(save, upgrade, new Set()).snapshot);
+    loaded.metadata.initial = false;
+    createSystems(loaded);
+    preloadLevel(loaded);
+    const loadedHalo = loaded.assertComponents(assertPlayer(loaded), [SOUL, EQUIPPABLE, INVENTORY]);
+    expect(loadedHalo[EQUIPPABLE]).toEqual({});
+    expect(loadedHalo[SOUL].equipment).toEqual({ compass: compassId });
+    expect(loadedHalo[INVENTORY].items).toEqual([compassId]);
+    const revived = respawn(loaded);
+    expect(revived[EQUIPPABLE].compass).toBe(compassId);
+    expect(getSequence(loaded, revived, "collect")).toBeUndefined();
+    expect(getDrops(loaded)).toEqual([]);
   });
 
   it("guides the respawned hero back to the grave until reaching it", () => {

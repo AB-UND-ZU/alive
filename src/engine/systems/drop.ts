@@ -47,14 +47,13 @@ import {
 } from "../components/sequencable";
 import { createSequence, getSequence } from "./sequence";
 import { requireComponent, hasComponent, TypedEntity } from "../entities";
-import { EQUIPPABLE, slots } from "../components/equippable";
+import { slots } from "../components/equippable";
 import {
   ORIENTABLE,
   Orientation,
   orientationPoints,
 } from "../components/orientable";
 import { decayTime, getItemSprite, lootSpeed } from "../../game/assets/utils";
-import { SPAWNABLE } from "../components/spawnable";
 import { LAYER } from "../components/layer";
 import { RECHARGABLE } from "../components/rechargable";
 import { IDENTIFIABLE } from "../components/identifiable";
@@ -89,6 +88,7 @@ import { iterateMatrixFromCenter } from "../../game/math/matrix";
 import { REMAINABLE } from "../components/remainable";
 import { BEHAVIOUR } from "../components/behaviour";
 import { MOVABLE } from "../components/movable";
+import { graveChest } from "../../game/assets/templates/units";
 
 export const isDecayed = (world: World, entity: TypedEntity) =>
   entity[DROPPABLE]?.decayed || entity[VANISHABLE]?.decayed;
@@ -415,7 +415,7 @@ export const dropEntity = (
   placeRemains(world, entity, position);
 
   // convert wood sword back to stick
-  const stickId = inventory.find((itemId: number) => {
+  const stickId = entity[SPRITE]?.id !== graveChest.id && inventory.find((itemId: number) => {
     const itemEntity = world.assertByIdAndComponents(itemId, [ITEM]);
     return (
       !itemEntity[ITEM].bound &&
@@ -441,11 +441,6 @@ export const dropEntity = (
       [SPRITE]: getItemSprite({ stackable: "stick" }),
     });
     requireComponent(entity, INVENTORY).items.push(world.getEntityId(stickEntity));
-  }
-
-  // remember if entity was holding a compass
-  if (entity[EQUIPPABLE]?.compass && entity[SPAWNABLE]) {
-    entity[SPAWNABLE].compassId = entity[EQUIPPABLE].compass;
   }
 
   const arrowHits = entity[SHOOTABLE]?.shots || 0;
@@ -614,15 +609,16 @@ export default function setupDrop(world: World) {
           "creatureDecay",
           { fast: false }
         );
-        dropEntity(
-          world,
-          entity,
-          entity[POSITION],
-          undefined,
-          MAX_DROP_RADIUS,
-          undefined,
-          lootSpeed + decayTime / 2
-        );
+        if (!entity[PLAYER])
+          dropEntity(
+            world,
+            entity,
+            entity[POSITION],
+            undefined,
+            MAX_DROP_RADIUS,
+            undefined,
+            lootSpeed + decayTime / 2
+          );
       }
     }
 
