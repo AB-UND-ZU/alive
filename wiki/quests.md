@@ -21,7 +21,7 @@ Talk to [[unit:earthChief]] and complete these stages in order.
 | First conversation | [[item:compass iron]]<br>[[stat:xp]] |
 | Bring [[item:1 wood]] | Tool choice<br>[[item:bucket iron]]<br>[[stat:xp]] |
 | Bring to [[unit:earthDruid]], as requested:<br>[[item:5 potion wood hp]]<br>or [[item:5 potion wood mp]] | [[item:iron]]<br>[[stat:xp]]<br>[Brewing](brewing.md) becomes available through [[unit:earthDruid]] |
-| Bring [[item:20 bread]] | Equipment choice<br>[[item:iron]]<br>[[stat:xp]] |
+| Bring [[item:5 sapling]] | Equipment choice<br>[[item:iron]]<br>[[stat:xp]] |
 | Defeat [[unit:ilexElite]] | [[item:key gold]]<br>[[item:iron]]<br>[[stat:xp]]<br>Skill choice |
 | Bring the food requested by [[unit:earthSmith]] | [[item:iron]]<br>[[item:coin]]<br>[[stat:xp]]<br>Access to [Forging](forging.md) |
 | Defeat [[unit:oakBoss]] | [[item:50 coin]]<br>[[item:1 letter]]<br>Accessory choice |

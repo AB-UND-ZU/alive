@@ -17,11 +17,7 @@ import { getSequence } from "../../../engine/systems/sequence";
 import { spriteRef } from "../../assets/spriteIds";
 import { spirit } from "../../assets/templates/items";
 import { campfire, letter } from "../../assets/sprites";
-import {
-  banditCampLine,
-  breadRequestLines,
-  waterWelcomeLine,
-} from "../../levels/island/quests";
+import { banditCampLine, waterWelcomeLine } from "../../levels/island/quests";
 import { createText } from "../../assets/ui";
 import upgrade from "./0.11.0";
 
@@ -117,7 +113,7 @@ it("upgrades a released workshop, shop stock, occupied forge and both intact and
   );
 });
 
-it.each(["sapling", "bread"] as const)("converts an outstanding five-%s Earth Chief request and retains the selected reward on reload", (stackable) => {
+it("preserves an outstanding Earth Chief sapling request and its selected reward on reload", () => {
   const world = createAreaWorld("| ♀  |");
   const chief = addNpc(world, "earthChief", { x: 3, y: 0 });
   createPopup(world, chief, {
@@ -126,7 +122,7 @@ it.each(["sapling", "bread"] as const)("converts an outstanding five-%s Earth Ch
       {
         item: { stat: "xp", amount: 5 },
         stock: 1,
-        prices: [{ stackable, amount: 5 }],
+        prices: [{ stackable: "sapling", amount: 5 }],
       },
     ],
     choices: [
@@ -146,14 +142,14 @@ it.each(["sapling", "bread"] as const)("converts an outstanding five-%s Earth Ch
       {
         item: { stat: "xp", amount: 5 },
         stock: 1,
-        prices: [{ stackable: "bread", amount: 20 }],
+        prices: [{ stackable: "sapling", amount: 5 }],
       },
     ],
     choices: chief.POPUP.choices,
     selections: [[0]],
     verticalIndezes: [1],
   });
-  expect(POPUP.lines[0]).toEqual(breadRequestLines());
+  expect(POPUP.lines).toEqual(chief.POPUP.lines);
 });
 
 it.each(["letter", "book", "gravel", "sand"] as const)(

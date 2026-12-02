@@ -77,7 +77,7 @@ describe("earth chief", () => {
     );
     expect(countItems(world, hero, { stackable: "resource" })).toBe(0);
     expect(getStep(world, chief)).toBe("plants");
-    expect(getLines(chief)[0]).toBe("Please bring me");
+    expect(getLines(chief)[0]).toBe("There have been a");
   });
 
   it("introduces the druid with a potion request when gathering starts", () => {
@@ -94,12 +94,15 @@ describe("earth chief", () => {
     expect(getStep(world, druid)).toBe("START_STEP");
   });
 
-  it("rewards bread with a shield or spell", () => {
+  it("rewards five saplings with a shield or spell", () => {
     const { world, hero, chief } = setupTown();
     skipTo(world, chief, "plants");
-    giveItems(world, hero, [{ stackable: "bread", amount: 19 }]);
+    giveItems(world, hero, [
+      { stackable: "bread", amount: 20 },
+      { stackable: "sapling", amount: 4 },
+    ]);
     expect(isQuestCompleted(world, hero, chief)).toBe(false);
-    addToInventory(world, hero, { ITEM: { stackable: "bread", amount: 1 } }, 1);
+    addToInventory(world, hero, { ITEM: { stackable: "sapling", amount: 1 } }, 1);
     expect(isQuestCompleted(world, hero, chief)).toBe(true);
 
     interact(world, 30);

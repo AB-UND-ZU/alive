@@ -23,8 +23,6 @@ import { getConstruction } from "../../balancing/building";
 import { getHarvestConfig } from "../../balancing/harvesting";
 import {
   banditCampLine,
-  breadRequest,
-  breadRequestLines,
   waterWelcomeLine,
   startWorkshopQuest,
   waterWorkshops,
@@ -57,16 +55,6 @@ export default function upgrade(save: SaveGame): SaveGame {
       }
     }
     const popup = entity.POPUP;
-    const price = popup?.deals[0]?.prices[0];
-    if (
-      entity.NPC?.type === "earthChief" &&
-      popup?.tabs.includes("quest") &&
-      price?.amount === 5 &&
-      (price.stackable === "sapling" || price.stackable === "bread")
-    ) {
-      Object.assign(price, breadRequest);
-      popup.lines[popup.tabs.indexOf("quest")] = breadRequestLines();
-    }
     if (entity.NPC?.type === "waterChief" && popup?.tabs.includes("quest")) {
       const prices = popup.deals[0]?.prices ?? [];
       const lines = popup.lines[popup.tabs.indexOf("quest")];

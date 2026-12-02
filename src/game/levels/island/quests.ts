@@ -5,15 +5,10 @@ import type { Deal } from "../../../engine/components/popup";
 import { createPopup } from "../../../engine/systems/popup";
 import { colors } from "../../assets/colors";
 import { spirit } from "../../assets/templates/items";
-import { campfire, fire, kettle } from "../../assets/sprites";
+import { campfire, fire } from "../../assets/sprites";
 import { workstationSprites } from "../../balancing/building";
-import { brew, createText, mergeSprites } from "../../assets/ui";
-import {
-  createItemName,
-  createItemText,
-  createUnitName,
-  npcSequence,
-} from "../../assets/utils";
+import { createText, mergeSprites } from "../../assets/ui";
+import { createUnitName, npcSequence } from "../../assets/utils";
 
 export const waterWelcomeLine = () => [
   ...createText("Welcome to "),
@@ -26,17 +21,6 @@ export const banditCampLine = () => [
   mergeSprites(campfire, fire),
   ...createText("Camps", colors.grey),
   ...createText("."),
-];
-
-export const breadRequest = { stackable: "bread", amount: 20 } as const;
-
-export const breadRequestLines = () => [
-  createText("Please bring me"),
-  [...createItemText(breadRequest), ...createText(".")],
-  [],
-  [brew, ...createText("Brew", colors.grey), ...createText(" it from")],
-  [...createItemName({ stackable: "wheat" }), ...createText(" at the")],
-  [kettle, ...createText("Kettle", colors.grey), ...createText(".")],
 ];
 
 export const questRewards = (

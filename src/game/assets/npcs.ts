@@ -158,7 +158,7 @@ import { getClickables } from "../../engine/systems/click";
 import { muteAudio, unmuteAudio } from "../sound/resumable";
 import { play } from "../sound";
 import { REFERENCE } from "../../engine/components/reference";
-import { banditCampLine, breadRequest, breadRequestLines, questRewards, waterWelcomeLine } from "../levels/island/quests";
+import { banditCampLine, questRewards, waterWelcomeLine } from "../levels/island/quests";
 import { getTraderDeals } from "../balancing/trading";
 import { Deal, POPUP, Target } from "../../engine/components/popup";
 import { isTouch } from "../../renderers/interface/platform";
@@ -1300,7 +1300,7 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
               amount: 5,
             },
             stock: 1,
-            prices: [{ ...breadRequest }],
+            prices: [{ stackable: "sapling", amount: 5 }],
           },
           {
             item: {
@@ -1313,7 +1313,41 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
           },
         ],
         choices: [{ offhand: "shield", material: "wood", amount: 1 }, ...spellChoices],
-        lines: [breadRequestLines()],
+        lines: [
+          [
+            createText("There have been a"),
+            createText("few dangerous"),
+            [
+              getUnitSprite("rose"),
+              getUnitSprite("clover"),
+              getUnitSprite("violet"),
+              ...createText("Plants", colors.maroon),
+              ...createText(" around."),
+            ],
+            [],
+            createText("Fight them and"),
+            [
+              ...createText("get "),
+              ...createItemText({
+                stackable: "sapling",
+                amount: 5,
+              }),
+              ...createText(", or"),
+            ],
+            [
+              brew,
+              ...createText("Brew", colors.grey),
+              ...createText(" from "),
+              ...createItemName({ stackable: "leaf" }),
+            ],
+            [
+              ...createText("at the "),
+              kettle,
+              ...createText("Kettle", colors.grey),
+              ...createText("."),
+            ],
+          ],
+        ],
         tabs: ["quest"],
       });
 
