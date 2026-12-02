@@ -89,7 +89,7 @@ export const islandPreviewSeed = 2026;
 const presetKits: Partial<Record<PresetName, keyof typeof builtInKits>> = {
   bandit: "bandit_boss", island: "island_spawn", earth: "island_spawn",
   ilex: "ilex_boss", oak: "oak_boss", haven: "fire_nomad", nomad: "fire_nomad",
-  worm: "worm_boss",
+  worm: "worm_boss", giant: "giant_boss",
 };
 
 export function getPresetLoadout(name: PresetName) {
@@ -105,23 +105,6 @@ export function getPresetLoadout(name: PresetName) {
     else if (item.stat && !item.consume) stats.push(item);
     else if (slots.some(slot => item[slot])) equipment.push(item);
     else items.push(item);
-  }
-  if (name === "giant") {
-    level = 7;
-    const equip = (item: Partial<Item>) =>
-      equipment.push({ ...item, amount: 1, bound: false });
-    const potion = (
-      stat: "hp" | "mp",
-      material: Item["material"],
-      amount: number
-    ) => items.push({ consume: "potion", stat, material, amount });
-    equip({ weapon: "sword", material: "gold" });
-    equip({ offhand: "shield", material: "gold" });
-    equip({ spell: "wave", material: "iron", element: "fire" });
-    equip({ skill: "slash", material: "iron" });
-    items.push({ stackable: "charge", amount: 20 });
-    potion("hp", "iron", 20);
-    potion("mp", "iron", 10);
   }
   return { kit, level, equipment, items, stats };
 }

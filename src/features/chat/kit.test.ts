@@ -188,6 +188,7 @@ it.each([
   ["oak_boss", 4, 100],
   ["fire_nomad", 5, 250],
   ["worm_boss", 6, 500],
+  ["giant_boss", 7, 0],
   ["glacier_igloo", 8, 1000],
 ] as const)("applies the built-in %s kit", (name, level, coins) => {
   const { world, hero, chat } = setup();

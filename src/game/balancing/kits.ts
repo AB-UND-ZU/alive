@@ -29,6 +29,10 @@ export const builtInKits = {
     "jewelry", ...ammo, "boots|torch 1 iron", earlyTool, "potion 20 iron hp",
     "potion 10 iron mp", ...supplies, "iron 10", "gold 3", "coin 500",
   ],
+  giant_boss: [
+    "level 7", "sword 1 gold", "shield 1 gold", "wave 1 iron fire",
+    "slash 1 iron", "charge 20", "potion 20 iron hp", "potion 10 iron mp",
+  ],
   glacier_igloo: [
     "level 8", "sword 1 diamond earth|fire", "compass", "spell 1 gold earth|fire",
     "skill 1 gold", "pickaxe 1 iron", "jewelry 1 iron air", ...ammo, "boots|torch 1 iron",
