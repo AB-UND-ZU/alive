@@ -41,6 +41,7 @@ export type GlacierRoom = {
   doors: Position[]; // towards spawn first; the optional gold door is last
   goldObjective?: "trees" | "lake" | "mountain" | "golem";
   discLanes?: {
+    castable?: number;
     towers: { id: number; target: Position; phase: number }[];
     lastTick?: number;
   };

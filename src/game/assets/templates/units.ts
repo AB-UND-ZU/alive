@@ -566,3 +566,7 @@ export const lock = createTemplate("lock", {
   elementSprite: lockElementTemplate,
 });
 lock.default.fire = fireLock;
+for (const template of [entryClosed, entryClosedDisplay, lock]) {
+  const water = template.default.water;
+  template.default.water = recolorSprite(water, { [colors.navy]: colors.blue }, water.id);
+}

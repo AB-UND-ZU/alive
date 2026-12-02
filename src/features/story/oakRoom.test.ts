@@ -78,14 +78,19 @@ describe("oak room", () => {
     expect(hero[LIGHT].brightness).toBe(hero[LIGHT].visibility);
   });
 
-  it("closes the room with a barrier once the oak wakes up", () => {
-    const { world, room, oak } = setupOak();
+  it("closes the room and brings the hero's companion in once the oak wakes up", () => {
+    const { world, hero, room, oak } = setupOak();
     advanceUntil(world, () => getStep(world, room) === "enter", 2000);
+    const pet = world.assertComponents(
+      createCell(world, { x: 10, y: 23 }, "pet", "visible", false).cell,
+      ["POSITION", "TAMEABLE"]
+    );
+    registerEntity(world, pet);
+    pet.TAMEABLE.owner = world.getEntityId(hero);
 
     awaken(world, oak);
-    advanceUntil(world, () => getStep(world, room) === "fight", 2000);
-
-    expect(barriers(world).length).toBeGreaterThan(0);
+    advanceUntil(world, () => barriers(world).length > 0, 2000);
+    expect(pet.POSITION).toEqual(hero.POSITION);
   });
 
   it("clears the towers and lets a pet follow its owner out after victory", () => {

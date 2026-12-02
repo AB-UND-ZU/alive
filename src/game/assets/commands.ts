@@ -18,6 +18,7 @@ import { Position, POSITION } from "../../engine/components/position";
 import {
   createItemAsDrop,
   findAdjacentDroppable,
+  findNearbyDroppable,
 } from "../../engine/systems/drop";
 import { Sprite, SPRITE } from "../../engine/components/sprite";
 import {
@@ -313,7 +314,7 @@ const executeTp = (world: World, entity: TypedEntity, idOrLoc?: string) => {
   } else {
     const target = getIdentifierAndComponents(world, idOrLoc, [POSITION]);
     if (!target) return `No id "${idOrLoc}"!`;
-    position = findAdjacentDroppable(world, target[POSITION]);
+    position = findNearbyDroppable(world, target[POSITION]);
   }
 
   moveEntity(world, entity, position, false);

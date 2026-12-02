@@ -3,13 +3,20 @@ import { World } from "../ecs";
 import { rewardPetKill } from "./petSkills";
 import { checkUnlocks } from "../../game/unlocks";
 import { REFERENCE } from "../components/reference";
-import { attemptEquipItem, isEmpty } from "./collect";
+import { attemptEquipItem, getCollecting, getLootable, isEmpty } from "./collect";
 import { LOOTABLE } from "../components/lootable";
 import { TAMEABLE } from "../components/tameable";
 import { petKnockout } from "./petCare";
-import { getLimbs, getRoot, getStructure, isDead } from "./damage";
+import {
+  getLimbs,
+  getRoot,
+  getStructure,
+  isAttackable,
+  isDead,
+  isFriendlyFire,
+} from "./damage";
 import { entities } from "..";
-import { disposeEntity, registerEntity } from "./map";
+import { disposeEntity, getCellEntities, registerEntity } from "./map";
 import { DROPPABLE } from "../components/droppable";
 import { FOG } from "../components/fog";
 import { INVENTORY } from "../components/inventory";
@@ -22,8 +29,14 @@ import { rerenderEntity } from "./renderer";
 import { customSprite, spriteRef } from "../../game/assets/spriteIds";
 import { getFacingLayers } from "../../game/assets/ui";
 import { removeFromInventory, spendItem } from "./trigger";
-import { Level, LEVEL } from "../components/level";
-import { combine, copy, shuffle } from "../../game/math/std";
+import { LEVEL } from "../components/level";
+import {
+  combine,
+  copy,
+  getDistance,
+  shuffle,
+  signedDistance,
+} from "../../game/math/std";
 import {
   CollectSequence,
   DecaySequence,
@@ -52,7 +65,8 @@ import { NPC } from "../components/npc";
 import { play } from "../../game/sound";
 import { STATS } from "../components/stats";
 import { updateShoreline } from "./water";
-import { isImmersible } from "./immersion";
+import { isImmersible, isSubmerged } from "./immersion";
+import { getClickable } from "./click";
 import { POPUP } from "../components/popup";
 import { createPopup } from "./popup";
 import { HARVESTABLE } from "../components/harvestable";
@@ -133,46 +147,121 @@ export const placeRemains = (
 };
 
 export const MAX_DROP_RADIUS = 5;
+
+const dropSteps = Object.values(orientationPoints);
+
+function createDropSearch(world: World, center: Position, radius: number) {
+  const level = world.metadata.gameEntity[LEVEL];
+  const size = level.size;
+  const key = ({ x, y }: Position) => x * size + y;
+  let hero: TypedEntity<"PLAYER" | "POSITION"> | undefined;
+  let source: Position | undefined;
+  let checkedSource = false;
+  let flood: { queue: Position[]; head: number; visited: Map<number, boolean> } | undefined;
+
+  // Collectible loot and enemies can be cleared from the route.
+  const canCross = (position: Position) => {
+    if (!level.initialized[position.x]?.[position.y] || isSubmerged(world, position))
+      return false;
+
+    const occupants = getCellEntities(world, position);
+    for (const entity of occupants) {
+      if (entity.LIGHT?.darkness || entity.BLOCKABLE || entity.LOCKABLE?.locked)
+        return false;
+      const target = entity.FRAGMENT ? getRoot(world, entity) : entity;
+      if (target === hero) continue;
+      const attackable = isAttackable(world, target);
+      if (!entity.COLLIDABLE && !attackable) continue;
+      if (!attackable) return false;
+      if (isDead(world, target) && (target.DROPPABLE || target.VANISHABLE)) continue;
+      if (!hero || isFriendlyFire(world, hero, target)) return false;
+    }
+    return !occupants.some(entity => entity.CLICKABLE || entity.FRAGMENT) ||
+      !getClickable(world, position, true);
+  };
+
+  const hasShortPath = (position: Position, origin: Position) => {
+    const dx = signedDistance(origin.x, position.x, size);
+    const dy = signedDistance(origin.y, position.y, size);
+    if (Math.abs(dx) > 1 || Math.abs(dy) > 1 || !canCross(position)) return false;
+    return !dx || !dy || canCross({ x: position.x, y: origin.y }) ||
+      canCross({ x: origin.x, y: position.y });
+  };
+
+  const canReach = (position: Position, origin: Position) => {
+    flood ??= { queue: [origin], head: 0, visited: new Map([[key(origin), true]]) };
+    const { visited, queue } = flood;
+    const target = key(position);
+    while (!visited.has(target) && flood.head < queue.length) {
+      const current = queue[flood.head++];
+      for (const step of dropSteps) {
+        const next = combine(size, current, step);
+        const index = key(next);
+        if (visited.has(index)) continue;
+        const crosses = getDistance(center, next, size, 1, false) <= radius &&
+          canCross(next);
+        visited.set(index, crosses);
+        if (crosses) queue.push(next);
+      }
+    }
+    return visited.get(target) === true;
+  };
+
+  const search = (origin: Position, limit: number, reaches: typeof hasShortPath) =>
+    iterateMatrixFromCenter(
+      level.cells,
+      center,
+      (x, y) => {
+        if (x === center.x && y === center.y) return false;
+        const position = { x, y };
+        return isDroppable(world, position) && reaches(position, origin);
+      },
+      limit,
+      true
+    );
+
+  return (overrideCenterWalkable?: boolean) => {
+    // Generation supplies the drop position before walkability exists.
+    if (level.walkable.length === 0 || radius < 1) return center;
+    if (overrideCenterWalkable && !getLootable(world, center) && !getCollecting(world, center))
+      return center;
+
+    if (overrideCenterWalkable !== false && isDroppable(world, center) &&
+        !getCellEntities(world, center).some(entity => entity.LIGHT?.darkness))
+      return center;
+
+    if (!checkedSource) {
+      checkedSource = true;
+      hero = world.getEntity([PLAYER, POSITION]);
+      if (canCross(center)) source = center;
+      // A hero beside a hard blocker establishes which side the drop can reach.
+      else if (hero && getDistance(center, hero.POSITION, size, 1) === 1 &&
+          canCross(hero.POSITION))
+        source = hero.POSITION;
+    }
+    if (!source) return center;
+    return search(source, 1, hasShortPath) ?? search(source, radius, canReach) ?? center;
+  };
+}
+
 export const findAdjacentDroppable = (
   world: World,
   position: Position,
   maxRadius: number = MAX_DROP_RADIUS,
   overrideCenterWalkable?: boolean
-) => {
-  const level = world.metadata.gameEntity[LEVEL] as Level;
+) => createDropSearch(world, position, maxRadius)(overrideCenterWalkable);
 
-  // allow using dropEntity during world generation
-  if (level.walkable.length === 0) return position;
-
-  if (
-    overrideCenterWalkable !== false &&
-    (overrideCenterWalkable === true || isDroppable(world, position))
-  ) {
-    return position;
-  }
-
-  let drop: Position | undefined;
-  iterateMatrixFromCenter(
+// Placement callers supply a target, which does not have to be reachable on foot.
+export const findNearbyDroppable = (world: World, position: Position) => {
+  const level = world.metadata.gameEntity[LEVEL];
+  if (!level.walkable.length || isDroppable(world, position)) return position;
+  return iterateMatrixFromCenter(
     level.cells,
     position,
-    (x, y) => {
-      if (isDroppable(world, { x, y })) {
-        drop = { x, y };
-        return true;
-      }
-    },
-    maxRadius,
+    (x, y) => isDroppable(world, { x, y }),
+    MAX_DROP_RADIUS,
     true
-  );
-
-  if (drop) return drop;
-
-  console.error(
-    Date.now(),
-    "Unable to find free adjacent drop location at:",
-    position
-  );
-  return position;
+  ) ?? position;
 };
 
 type InventoryItemData<T> = Omit<T, "ITEM" | "RENDERABLE"> &
@@ -400,20 +489,12 @@ export const dropEntity = (
       : []),
   ];
 
+  if (!items.length) return [];
+  const findDrop = createDropSearch(world, position, maxRadius);
   return shuffle(items).map((itemId, index) => {
     const dropPosition = orientation
       ? combine(size, position, orientationPoints[orientation])
-      : findAdjacentDroppable(
-          world,
-          position,
-          maxRadius,
-          overrideCenterWalkable
-            ? index === 0
-              ? overrideCenterWalkable
-              : undefined
-            : overrideCenterWalkable
-        );
-
+      : findDrop(overrideCenterWalkable && index > 0 ? undefined : overrideCenterWalkable);
     const isCentered =
       dropPosition.x === position.x &&
       dropPosition.y === position.y &&

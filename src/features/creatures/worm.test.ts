@@ -163,7 +163,15 @@ describe("worm cave encounter", () => {
     expect(room[VIEWABLE].active).toBe(false);
     expect(bait[STATS].hp).toBe(1);
     expect(getIdentifier(world, "worm_boss")).toBeUndefined();
+    const pet = world.assertComponents(
+      createCell(world, { x: 36, y: 18 }, "pet", "visible", false).cell,
+      ["POSITION", "TAMEABLE"]
+    );
+    registerEntity(world, pet);
+    pet.TAMEABLE.owner = world.getEntityId(hero);
     bait[STATS].hp = 0;
+    advanceUntil(world, () => !!getIdentifier(world, "worm:barrier"));
+    expect(pet.POSITION).toEqual(hero.POSITION);
     advanceUntil(
       world,
       () => getSequence(world, room, "npc")?.args.step === "quake"

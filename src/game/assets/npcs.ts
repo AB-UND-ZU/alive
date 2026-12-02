@@ -1,4 +1,4 @@
-import { createRoomBarrier } from "../levels/tutorial/barrier";
+import { bringPetsToHero, createRoomBarrier } from "../levels/tutorial/barrier";
 import { revealRoom } from "../../engine/systems/visibility";
 import { resolveSprite, spriteRef } from "./spriteIds";
 import { entities } from "../../engine";
@@ -3511,6 +3511,7 @@ export const oakRoom: Sequence<NpcSequence, "POSITION"> = (world, entity, state)
         });
         setIdentifier(world, barrierEntity, "oak:barrier");
       }
+      bringPetsToHero(world);
       return true;
     },
   });
@@ -3953,6 +3954,7 @@ export const wormRoom: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
         registerEntity(world, barrierEntity);
         setIdentifier(world, barrierEntity, "worm:barrier");
       }
+      bringPetsToHero(world);
       return true;
     },
     isCompleted: () =>

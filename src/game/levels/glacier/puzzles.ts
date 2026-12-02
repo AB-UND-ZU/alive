@@ -192,6 +192,29 @@ const spikeFrames = [
 ];
 const inactive = spriteRef(none);
 
+function createHazardCast(
+  world: World,
+  center: Point,
+  damage: { true: number } | { magic: number }
+) {
+  const caster = entities.createSpell(world, {
+    BELONGABLE: { faction: "hostile" },
+    CASTABLE: getEmptyCastable(world, world.metadata.gameEntity),
+    ORIENTABLE: {},
+    POSITION: { ...center },
+    RENDERABLE: { generation: 0 },
+    SEQUENCABLE: { states: {} },
+    SPRITE: none,
+  });
+  const id = world.getEntityId(caster);
+  caster.CASTABLE.caster = id;
+  Object.assign(caster.CASTABLE, damage, { knock: 1, retrigger: 1, reproc: 1 });
+  return id;
+}
+
+export const createDiscCast = (world: World, center: Point) =>
+  createHazardCast(world, center, { magic: 1 });
+
 export function placeGlacierPuzzle(world: World, room: GlacierRoom) {
   if (room.goldObjective) placeGoldKey(world, room);
   if (room.kind === "workshop") return workshop(world, room);
@@ -231,18 +254,7 @@ export function placeGlacierPuzzle(world: World, room: GlacierRoom) {
   }
   if (room.kind === "discs") return placeDiscTowers(world, room, doors[0]);
   if (room.kind !== "spikes") return;
-  const caster = entities.createSpell(world, {
-    BELONGABLE: { faction: "hostile" },
-    CASTABLE: getEmptyCastable(world, world.metadata.gameEntity),
-    ORIENTABLE: {},
-    POSITION: { ...room.center },
-    RENDERABLE: { generation: 0 },
-    SEQUENCABLE: { states: {} },
-    SPRITE: none,
-  });
-  const id = world.getEntityId(caster);
-  caster.CASTABLE.caster = id;
-  Object.assign(caster.CASTABLE, { true: 2, knock: 1, retrigger: 1, reproc: 1 });
+  const id = createHazardCast(world, room.center, { true: 2 });
   const ids: number[] = [];
   room.hazards = { caster: id, spikes: ids };
   const floor = spikeMaze();
@@ -320,7 +332,7 @@ function placeDiscTowers(world: World, room: GlacierRoom, side: Orientation) {
   for (const spot of wallSpots.slice(0, 2))
     place(world, spot, choice("pot", "box", "woodChest", "ironChest"));
   place(world, room.center, "iron_key");
-  room.discLanes = { towers };
+  room.discLanes = { towers, castable: createDiscCast(world, room.center) };
 }
 
 export function updateGlacierPuzzle(world: World, room: GlacierRoom, elapsed: number) {
@@ -340,7 +352,9 @@ export function updateGlacierPuzzle(world: World, room: GlacierRoom, elapsed: nu
       const disc = shootHoming(world, tower, { type: "ironDisc", positions: [target], ttl }, origin, audible);
       audible = false;
       disc.BELONGABLE.faction = tower.BELONGABLE!.faction;
-      disc.CASTABLE.knock = 1;
+      const { castable } = room.discLanes;
+      if (castable === undefined) disc.CASTABLE.knock = 1;
+      else disc.EXERTABLE.castable = castable;
       disc.ORIENTABLE.facing = facing;
     }
     return false;

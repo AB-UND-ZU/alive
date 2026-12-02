@@ -5,6 +5,7 @@ import {
   step,
 } from "../../testing/harness";
 import { World } from "../../engine";
+import * as geometry from "../../game/math/std";
 import { ITEM } from "../../engine/components/item";
 import { INVENTORY } from "../../engine/components/inventory";
 import { LOOTABLE } from "../../engine/components/lootable";
@@ -62,7 +63,10 @@ describe("dropping items", () => {
       { stackable: "ore", amount: 3 },
     ]);
 
+    const distance = jest.spyOn(geometry, "getDistance");
     const containers = dropEntity(world, stash, center);
+    expect(distance.mock.calls.filter(([, , , , euclidean]) => euclidean === false)).toHaveLength(0);
+    distance.mockRestore();
     step(world, 30);
 
     expect(containers).toHaveLength(3);
@@ -112,22 +116,102 @@ describe("dropping items", () => {
     const world = createAreaWorld(area);
     const center = { x: 2, y: 3 };
     expect(isWalkable(world, { x: 2, y: 1 })).toBe(true);
-    jest.spyOn(console, "error").mockImplementation(() => {});
 
     expect(findAdjacentDroppable(world, { x: 2, y: 1 }, 1, false)).toEqual({
       x: 2,
       y: 1,
     });
     expect(findAdjacentDroppable(world, center, 1)).toEqual(center);
-    expect(findAdjacentDroppable(world, { x: 2, y: 0 }, 1)).toEqual({
-      x: 2,
-      y: 1,
+    expect(findAdjacentDroppable(world, { x: 2, y: 0 }, 1)).toEqual({ x: 2, y: 0 });
+    expect(findAdjacentDroppable(world, { x: 2, y: 0 }, 0)).toEqual({ x: 2, y: 0 });
+  });
+
+  it("does not drop diagonally through a closed corner", () => {
+    const world = createAreaWorld(`
+|█████|
+|█♀███|
+|██ ██|
+|█████|
+`);
+    expect(isWalkable(world, { x: 2, y: 2 })).toBe(true);
+    expect(findAdjacentDroppable(world, { x: 1, y: 1 }, 1, false)).toEqual({ x: 1, y: 1 });
+  });
+
+  it("finds a diagonal landing without flooding when either cardinal approach can be cleared", () => {
+    const world = createAreaWorld(`
+|█████|
+|█♀H██|
+|██ ██|
+|█████|
+`, { legend: { H: "hedge" } });
+    const distance = jest.spyOn(geometry, "getDistance");
+    expect(findAdjacentDroppable(world, { x: 1, y: 1 }, 1, false)).toEqual({ x: 2, y: 2 });
+    expect(distance.mock.calls.filter(([, , , , euclidean]) => euclidean === false)).toHaveLength(0);
+    distance.mockRestore();
+  });
+
+  it("reuses the flood through loot and melee targets for each drop in a walled corridor", () => {
+    const world = createAreaWorld(`
+|███████████|
+|███████████|
+|██♀HLB    █|
+|███████████|
+|█         █|
+|███████████|
+`, {
+      level: "LEVEL_GLACIER",
+      legend: { H: "hedge", L: "iron_key", B: "diamondEye" },
     });
-    expect(findAdjacentDroppable(world, { x: 2, y: 0 }, 0)).toEqual({
-      x: 2,
-      y: 0,
-    });
-    expect(console.error).toHaveBeenCalledTimes(1);
+    const center = { x: 3, y: 2 };
+    const stash = createStash(world, center);
+    giveItems(world, stash, [
+      { stackable: "coin", amount: 1 },
+      { stackable: "berry", amount: 1 },
+      { stackable: "ore", amount: 1 },
+    ]);
+    const distance = jest.spyOn(geometry, "getDistance");
+    const drops = dropEntity(world, stash, center).map(drop => drop.POSITION);
+    const examined = distance.mock.calls
+      .filter(([from, , , , euclidean]) => from === center && euclidean === false)
+      .map(([, { x, y }]) => `${x},${y}`);
+    distance.mockRestore();
+    expect(examined.length).toBeGreaterThan(0);
+    expect(new Set(examined).size).toBe(examined.length);
+    expect(drops).toEqual([{ x: 6, y: 2 }, { x: 7, y: 2 }, { x: 8, y: 2 }]);
+  });
+
+  it.each(["fossil_tree", "iron_entry", "guide"])(
+    "stops the search at a %s even with free floor beyond it",
+    (blocker) => {
+      const world = createAreaWorld(`
+|██████|
+|█♀B  █|
+|██████|
+`, { legend: { B: blocker } });
+      expect(isWalkable(world, { x: 3, y: 1 })).toBe(true);
+      expect(findAdjacentDroppable(world, { x: 1, y: 1 }, 3, false)).toEqual({ x: 1, y: 1 });
+    }
+  );
+
+  it("piles excess loot at the supplied origin when it runs out of reachable cells", () => {
+    const world = createAreaWorld(`
+|█████|
+|█♀L██|
+|█████|
+`, { legend: { L: "iron_key" } });
+    const origin = { x: 1, y: 1 };
+    const stash = createStash(world, origin);
+    giveItems(world, stash, [
+      { stackable: "coin", amount: 1 },
+      { stackable: "berry", amount: 1 },
+    ]);
+    const drops = dropEntity(world, stash, origin, false, 1);
+    expect(drops.map(drop => drop.POSITION)).toEqual([origin, origin]);
+    expect(getDrops(world)).toEqual(expect.arrayContaining([
+      { ...origin, item: "coin", amount: 1 },
+      { ...origin, item: "berry", amount: 1 },
+    ]));
+    expect(getDrops(world)).toHaveLength(3);
   });
 
   it("drops items in front when given an orientation", () => {

@@ -1,10 +1,25 @@
 import { entities, World } from "../../../engine";
 import { Position } from "../../../engine/components/position";
-import { registerEntity } from "../../../engine/systems/map";
+import { isDead } from "../../../engine/systems/damage";
+import { moveEntity, registerEntity } from "../../../engine/systems/map";
+import { rerenderEntity } from "../../../engine/systems/renderer";
 import { barrierCorner, barrierSide } from "../../assets/sprites";
 import { add } from "../../math/std";
 import { iterations } from "../../math/tracing";
 import { roomSize } from "./areas";
+
+export function bringPetsToHero(world: World) {
+  const hero = world.getEntity(["PLAYER", "POSITION"]);
+  if (!hero || isDead(world, hero)) return;
+  const owner = world.getEntityId(hero);
+  for (const pet of world.getEntities(["TAMEABLE", "POSITION", "MOVABLE", "RENDERABLE"])) {
+    if (pet.TAMEABLE.owner !== owner) continue;
+    pet.MOVABLE.orientations = [];
+    delete pet.MOVABLE.pendingOrientation;
+    moveEntity(world, pet, hero.POSITION, false);
+    rerenderEntity(world, pet);
+  }
+}
 
 export function createRoomBarrier(world: World, center: Position, size = roomSize) {
   const barriers = [];
@@ -28,5 +43,6 @@ export function createRoomBarrier(world: World, center: Position, size = roomSiz
       barriers.push(barrier);
     }
   }
+  bringPetsToHero(world);
   return barriers;
 }

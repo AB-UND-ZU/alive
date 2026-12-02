@@ -18,6 +18,9 @@ import { NPC } from "../../engine/components/npc";
 import { POSITION } from "../../engine/components/position";
 import { STATS } from "../../engine/components/stats";
 import { World } from "../../engine";
+import { colors } from "../../game/assets/colors";
+import { resolveSprite } from "../../game/assets/spriteIds";
+import { entryClosedDisplay, lock as lockSprites } from "../../game/assets/templates/units";
 import { getLock, getPrompt, interact, setup } from "./helpers";
 
 // ♀ hero, D lock
@@ -94,6 +97,21 @@ describe("lock kinds", () => {
 
     walk(world, "right", 2);
     expect(hero[POSITION].x).toBe(lock[POSITION].x + 1);
+  });
+
+  it("draws the Water key and entry lock in blue in the game and terminal views", () => {
+    const { world, hero } = setup(area, { legend: { D: "water_entry" } });
+    const door = getLock(world, area, "D");
+    const [key] = giveItems(world, hero, [{ consume: "key", element: "water", amount: 1 }]);
+    expect(key.SPRITE?.id).toBe("key_water");
+    expect(door.SPRITE?.id).toBe("entry_closed_water");
+    for (const sprite of [
+      resolveSprite(key.SPRITE!), resolveSprite(door.SPRITE!),
+      entryClosedDisplay.default.water, lockSprites.default.water,
+    ]) {
+      expect(sprite.layers.at(-1)?.color).toBe(colors.blue);
+      expect(sprite.terminal?.layers.at(-1)?.color).toBe(colors.blue);
+    }
   });
 
   it.each(["entrance", "fire_entrance"])(

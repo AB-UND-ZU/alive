@@ -8,7 +8,7 @@ import { getClassData } from "../game/balancing/classes";
 import { getLevelStats } from "../engine/systems/leveling";
 import { getEntityVision } from "../engine/systems/visibility";
 import { disposeEntity, moveEntity } from "../engine/systems/map";
-import { findAdjacentDroppable } from "../engine/systems/drop";
+import { findNearbyDroppable } from "../engine/systems/drop";
 import { initializeCell } from "../engine/systems/initialize";
 import { preloadLevel } from "../engine/ecs";
 import { normalize } from "../game/math/std";
@@ -185,7 +185,7 @@ export function preparePreset(
           normalize(target.x + dx, level.size),
           normalize(target.y + dy, level.size)
         );
-    const position = name === "giant" ? { x: target.x, y: target.y - 1 } : findAdjacentDroppable(world, target);
+    const position = name === "giant" ? { x: target.x, y: target.y - 1 } : findNearbyDroppable(world, target);
     moveEntity(world, hero, position);
     if (hero.SPAWNABLE) hero.SPAWNABLE.position = { ...position };
   }

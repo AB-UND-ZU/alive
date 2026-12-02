@@ -19,7 +19,7 @@ function fight(phase: EvilPetCombat["phase"], offset = 0) {
   moveEntity(world, hero, { x: 16, y: 19 });
   const state: EvilPetCombat = { phase };
   pet.BEHAVIOUR.patterns = [{ name: "evil_pet", memory: { home: center, combat: state } }];
-  pet.BELONGABLE.faction = "wild";
+  pet.BELONGABLE.faction = "hostile";
   pet.STATS.hp = 100;
   delete pet.TOOLTIP.idle;
   delete pet.TOOLTIP.override;
@@ -117,8 +117,22 @@ it("shoots five four-way iron volleys, then stays exposed until the last disc di
   expect(new Set(exposed)).toEqual(new Set([true]));
   expect(volleys).toEqual([1, 5, 9, 13, 17]);
   expect(seen.size).toBe(20);
+  expect(pet.STATS.hp).toBe(100);
   expect([...new Set(quadrants)].map(q => quadrants.filter(s => s === q).length)).toEqual([5, 5, 5, 5]);
   expect([...seen].every(id => !world.getEntityById(id))).toBe(true);
+});
+
+it("can hit the hero without spending the Evil Pet's shield at launch", () => {
+  const { world, hero, pet } = fight("discs");
+  const hp = hero.STATS.hp;
+  advanceUntil(world, () => world.getEntities(["HOMING", "POSITION"])
+    .some(disc => disc.POSITION.x !== pet.POSITION.x || disc.POSITION.y !== pet.POSITION.y));
+  const shot = world.getEntities(["HOMING", "POSITION"])
+    .find(disc => disc.POSITION.x !== pet.POSITION.x || disc.POSITION.y !== pet.POSITION.y)!;
+  moveEntity(world, hero, shot.POSITION);
+  advanceUntil(world, () => hero.STATS.hp < hp);
+  expect(pet.CONDITIONABLE!.block?.amount).toBe(3);
+  expect(pet.STATS.hp).toBe(100);
 });
 
 it("alternates chasing and vulnerable sleep three times, dealing melee damage on contact", () => {

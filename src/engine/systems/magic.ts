@@ -73,7 +73,7 @@ import { LAYER } from "../components/layer";
 import { SHOOTABLE } from "../components/shootable";
 import { DROPPABLE } from "../components/droppable";
 import { getHasteInterval } from "./movement";
-import { findAdjacentDroppable } from "./drop";
+import { findNearbyDroppable } from "./drop";
 import { HOOKABLE } from "../components/hookable";
 import { LOOTABLE } from "../components/lootable";
 import { isLootable } from "./collect";
@@ -269,7 +269,7 @@ export const summonTotem = (world: World, entity: TypedEntity, totem: TypedEntit
   const totemUnit = generateUnitData(
     totemUnits[totem[ITEM].material as Material]
   );
-  const target = findAdjacentDroppable(
+  const target = findNearbyDroppable(
     world,
     combine(
       size,
@@ -470,7 +470,12 @@ export default function setupMagic(world: World) {
         continue;
       }
 
-      const casterEntity = world.getEntityById(castableEntity[CASTABLE].caster);
+      // Moving areas can share a cast and still track their own impact.
+      const projectile =
+        entity[HOMING] && entity !== castableEntity ? entity[CASTABLE] : undefined;
+      const casterEntity = world.getEntityById(
+        projectile?.caster ?? castableEntity[CASTABLE].caster
+      );
       const aura = getSequence(world, castableEntity, "aura");
       const trap = aura?.name === "trapAura" ? aura : undefined;
       // Magic runs before sequences advance by this update's delta.
@@ -492,6 +497,8 @@ export default function setupMagic(world: World) {
 
         if (
           isDead(world, targetEntity) ||
+          (entity[HOMING] && rootEntity === casterEntity &&
+            !castableEntity[CASTABLE].heal) ||
           (castableEntity[HOMING]?.type === "healDisc" &&
             castableEntity[HOMING].target !== affectableId) ||
           (["wormBoss", "wormTower"].includes(rootEntity[NPC]?.type || "") &&
@@ -503,6 +510,7 @@ export default function setupMagic(world: World) {
               ))) ||
           (isFriendlyFire(world, castableEntity, targetEntity) &&
             !castableEntity[CASTABLE].heal) ||
+          projectile?.affected[affectableId] ||
           !hasTriggered(
             world,
             previousAffected,
@@ -579,7 +587,7 @@ export default function setupMagic(world: World) {
         } else {
           const orientation = relativeOrientations(
             world,
-            castableEntity[POSITION],
+            projectile ? entity[POSITION] : castableEntity[POSITION],
             requireComponent(targetEntity, POSITION)
           )[0];
 
@@ -668,6 +676,12 @@ export default function setupMagic(world: World) {
                 delta: worldDelta,
               };
 
+          if (projectile)
+            projectile.affected[affectableId] = {
+              generation: worldGeneration,
+              delta: worldDelta,
+            };
+
           // start ticking empty frame to ensure next tick is called in time
           if (
             castableEntity[CASTABLE].retrigger > 0 &&
@@ -699,11 +713,14 @@ export default function setupMagic(world: World) {
         for (const drop of getCellEntities(world, entity[POSITION])) {
           if (!drop[HOOKABLE] || !drop[LOOTABLE]?.disposable || !isLootable(world, drop)) continue;
           const id = world.getEntityId(drop);
-          if (!hasTriggered(world, spell.affected[id], spell.retrigger || spell.reproc)) continue;
+          if (projectile?.affected[id] ||
+              !hasTriggered(world, spell.affected[id], spell.retrigger || spell.reproc)) continue;
           const direction = entity[ORIENTABLE]?.facing ||
-            relativeOrientations(world, castableEntity[POSITION], drop[POSITION])[0];
+            relativeOrientations(world, projectile ? entity[POSITION] : castableEntity[POSITION], drop[POSITION])[0];
           knockEntity(world, drop, direction, spell.knock, casterEntity);
-          spell.affected[id] = { generation: worldGeneration, delta: worldDelta };
+          const impact = { generation: worldGeneration, delta: worldDelta };
+          spell.affected[id] = impact;
+          if (projectile) projectile.affected[id] = impact;
         }
       }
 

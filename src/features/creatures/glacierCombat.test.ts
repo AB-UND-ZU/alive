@@ -1,5 +1,6 @@
 import type { NpcType } from "../../engine/components/npc";
-import { getCellEntities, moveEntity } from "../../engine/systems/map";
+import { createCell } from "../../bindings/creation";
+import { getCellEntities, moveEntity, registerEntity } from "../../engine/systems/map";
 import { getSequence } from "../../engine/systems/sequence";
 import { resolveSprite } from "../../game/assets/spriteIds";
 import { colors } from "../../game/assets/colors";
@@ -74,6 +75,35 @@ it("seals the sleeping pet's room and releases its key and potions after combat"
   advanceUntil(world, () => { update(); return !blocked(); });
   advanceUntil(world, () => countDrops(world, { consume: "key", material: "iron" }) === 1);
   expect(countDrops(world, { consume: "potion", stat: "hp", material: "iron" })).toBe(5);
+});
+
+it("brings a companion through the room barrier and lets it step off the hero's tile", () => {
+  const { world, hero, room, update, blocked } = setup("bandits", false);
+  const outside = { x: room.center.x, y: room.doors[0].y + 1 };
+  const spawnPet = (x: number) => {
+    const pet = world.assertComponents(
+      createCell(world, { ...outside, x }, "pet", "visible", false).cell,
+      ["POSITION", "TAMEABLE", "MOVABLE"]
+    );
+    registerEntity(world, pet);
+    return pet;
+  };
+  const pet = spawnPet(outside.x);
+  const wild = spawnPet(outside.x + 1);
+  pet.TAMEABLE.owner = world.getEntityId(hero);
+  pet.TAMEABLE.attributes = {};
+  pet.MOVABLE.orientations = ["down"];
+  pet.MOVABLE.pendingOrientation = "down";
+
+  update();
+  expect(blocked()).toBe(true);
+  expect(pet.POSITION).toEqual(hero.POSITION);
+  expect(pet.MOVABLE.orientations).toEqual([]);
+  expect(pet.MOVABLE.pendingOrientation).toBeUndefined();
+  expect(wild.POSITION).toEqual({ ...outside, x: outside.x + 1 });
+
+  advanceUntil(world, () => pet.POSITION.x !== hero.POSITION.x || pet.POSITION.y !== hero.POSITION.y);
+  expect(pet.POSITION.y).toBeLessThan(room.doors[0].y);
 });
 
 it("wakes the optional gold golem when hit and drops its gold key with its treasure", () => {
