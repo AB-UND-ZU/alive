@@ -173,9 +173,10 @@ describe("prism", () => {
     giveSword(world, hero);
 
     attackUntilDead(world, prism, "right");
-    advanceUntil(world, () => countDrops(world, { stat: "xp" }) > 0);
+    advanceUntil(world, () => countDrops(world, { stackable: "coin" }) > 0);
+    advanceUntil(world, () => hero[STATS].xp >= 1);
 
     expect(countDrops(world, { stackable: "coin" })).toBe(1);
-    expect(countDrops(world, { stat: "xp" })).toBe(1);
+    expect(hero[STATS].xp).toBe(1);
   });
 });

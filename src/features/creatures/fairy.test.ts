@@ -94,6 +94,7 @@ describe("fairy", () => {
       world,
       () => countDrops(world, { stackable: "resource", element: "air" }) > 0
     );
+    advanceUntil(world, () => countDrops(world, { stat: "xp" }) > 0);
 
     expect(countDrops(world, { stat: "xp" })).toBe(3);
   });

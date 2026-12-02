@@ -2,7 +2,6 @@ import { namedSprite } from "../spriteIds";
 import { createTemplate, TEMPLATE_COLORS } from ".";
 import { Sprite, SpriteArtwork } from "../../../engine/components/sprite";
 import { colors } from "../colors";
-import { recolorSprite } from "../ui";
 
 // craftables
 
@@ -49,11 +48,9 @@ const fireKey: Sprite = namedSprite("fire_key", {
 export const key = createTemplate("key", {
   sprite: keyTemplate,
   elementSprite: keyElementTemplate,
+  elementSecondary: { water: colors.blue },
 });
 key.default.fire = fireKey;
-key.default.water = recolorSprite(
-  key.default.water, { [colors.navy]: colors.blue }, key.default.water.id
-);
 
 const flaskTemplate: SpriteArtwork = {
   name: "Flask",

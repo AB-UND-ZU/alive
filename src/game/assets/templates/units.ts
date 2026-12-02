@@ -255,6 +255,7 @@ const entryClosedFire: Sprite = namedSprite("entry_closed_fire_locked", {
 export const entryClosed = createTemplate("entry_closed", {
   sprite: entryClosedTemplate,
   elementSprite: entryClosedElementTemplate,
+  elementSecondary: { water: colors.blue },
 });
 entryClosed.wood.default = entryClosedWood;
 entryClosed.iron.default = entryClosedIron;
@@ -336,6 +337,7 @@ const entryClosedDisplayFire: Sprite = namedSprite("entry_closed_display_fire_lo
 export const entryClosedDisplay = createTemplate("entry_closed_display", {
   sprite: entryClosedDisplayTemplate,
   elementSprite: entryClosedDisplayElementTemplate,
+  elementSecondary: { water: colors.blue },
 });
 entryClosedDisplay.wood.default = entryClosedDisplayWood;
 entryClosedDisplay.iron.default = entryClosedDisplayIron;
@@ -571,9 +573,6 @@ const fireLock: Sprite = namedSprite("fire_lock", {
 export const lock = createTemplate("lock", {
   sprite: lockTemplate,
   elementSprite: lockElementTemplate,
+  elementSecondary: { water: colors.blue },
 });
 lock.default.fire = fireLock;
-for (const template of [entryClosed, entryClosedDisplay, lock]) {
-  const water = template.default.water;
-  template.default.water = recolorSprite(water, { [colors.navy]: colors.blue }, water.id);
-}

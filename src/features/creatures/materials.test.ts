@@ -57,12 +57,13 @@ describe("material variants", () => {
   });
 
   it("rewards a gold prism with three coins and two xp", () => {
-    const { world } = fightPrism("goldPrism");
+    const { world, hero } = fightPrism("goldPrism");
 
-    advanceUntil(world, () => countDrops(world, { stat: "xp" }) > 0);
+    advanceUntil(world, () => countDrops(world, { stackable: "coin" }) > 0);
+    advanceUntil(world, () => hero[STATS].xp >= 2);
 
     expect(countDrops(world, { stackable: "coin" })).toBe(3);
-    expect(countDrops(world, { stat: "xp" })).toBe(2);
+    expect(hero[STATS].xp).toBe(2);
   });
 
   it("hits for five damage with a diamond orb beam", () => {

@@ -52,11 +52,13 @@ export const createTemplate = (
     sprite,
     elementSprite,
     materialElementSprite,
+    elementSecondary,
     invertWoodIron,
   }: {
     sprite: SpriteArtwork;
     elementSprite?: SpriteArtwork;
     materialElementSprite?: SpriteArtwork;
+    elementSecondary?: Partial<Record<Element, string>>;
     invertWoodIron?: boolean;
   }
 ) => {
@@ -105,7 +107,7 @@ export const createTemplate = (
           ? elementPalette.primary
           : colors.black,
         [TEMPLATE_COLORS.elementSecondary]: elementSprite
-          ? elementPalette.secondary
+          ? elementSecondary?.[element] ?? elementPalette.secondary
           : colors.black,
       },
       `${id}_${element}`
