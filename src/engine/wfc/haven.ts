@@ -11,9 +11,12 @@ const havenDefinition: Definition = {
   tiles: {
     ...definition.tiles,
     air: {
-      weight: 400,
+      weight: 160,
       tags: ["air"],
     },
+    // Favor both upper roof corners so the layout fits the three resident houses.
+    upperRoofLeft: { ...definition.tiles.upperRoofLeft, weight: 240 },
+    upperRoofRight: { ...definition.tiles.upperRoofRight, weight: 240 },
     sand: {
       weight: 0,
       tags: ["sand"],
