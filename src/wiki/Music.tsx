@@ -13,7 +13,9 @@ const groups = {
     "Trees",
     "Plants",
     "Path",
+    "Houses",
     "Buildings",
+    "Igloos",
     "Snare",
     "Frame drum",
     "Rim",
@@ -28,6 +30,7 @@ const groups = {
 const labels: Partial<Record<string, string>> = {
   Snare: "Wall snare",
   Hats: "Hostile hats",
+  Buildings: "Forts",
   "Frame drum": "Ground drum",
   Rim: "Land rim",
   "Seed shaker": "Plant shaker",

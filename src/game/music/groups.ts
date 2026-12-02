@@ -96,6 +96,7 @@ export function itemMusicGroup(item: Item): ItemGroup {
   return item.stat ? "potions" : "gear";
 }
 
+export const buildingLayers = ["houses", "buildings", "igloos"] as const;
 export const bossLayers = ["bossD3", "bossD4", "bossD5", "bossD6"] as const;
 export const heartbeatLayers = [
   "heartbeat",

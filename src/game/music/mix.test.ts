@@ -358,21 +358,45 @@ it("uses the closer boss when two encounters are in range", () => {
   expect(bossLayers.filter((layer) => mix[layer] === 1)).toEqual(["bossD6"]);
 });
 
-it("plays the piano at one gain for buildings drawn in explored fog", () => {
-  const { world } = arena();
-  expect(sceneMusic(world).buildings).toBe(0);
-  const buildings = [1, 2].map((x) => {
-    const { cell } = createCell(world, { x, y: 0 }, "house", "fog", false);
-    world.addComponentToEntity(cell, "FRAGMENT", {
-      structure: world.getEntityId(cell),
+it("selects one piano by the most common distinct building type in sight", () => {
+  const { world, level } = arena();
+  const cells: string[][] = level.cells;
+  const fragment = (
+    x: number,
+    y: number,
+    style: "house" | "fortress_house" | "igloo",
+    id?: number
+  ) => {
+    cells[x][y] = style;
+    const { cell } = createCell(world, { x, y }, style, "fog", false);
+    const tile = world.assertComponents(cell, ["FOG", "POSITION"]);
+    world.addComponentToEntity(tile, "FRAGMENT", {
+      structure: id ?? world.getEntityId(tile),
     });
-    const building = world.assertComponents(cell, ["FOG", "POSITION"]);
-    registerEntity(world, building);
-    expect(sceneMusic(world).buildings).toBe(1);
-    return building;
-  });
-  for (const building of buildings) building.FOG.visibility = "hidden";
-  expect(sceneMusic(world).buildings).toBe(0);
+    registerEntity(world, tile);
+    return tile;
+  };
+  const piano = () => {
+    const { buildings, houses, igloos } = sceneMusic(world);
+    return [houses ?? 0, buildings ?? 0, igloos ?? 0];
+  };
+  expect(piano()).toEqual([0, 0, 0]);
+  const fort = fragment(1, 0, "fortress_house");
+  for (const y of [1, 2, 3]) fragment(1, y, "fortress_house", world.getEntityId(fort));
+  expect(piano()).toEqual([0, 1, 0]);
+  const igloo = fragment(2, 1, "igloo");
+  const otherIgloo = fragment(3, 1, "igloo");
+  expect(piano()).toEqual([0, 0, 1]);
+  const house = fragment(2, 0, "house");
+  expect(piano()).toEqual([0, 0, 1]);
+  const otherHouse = fragment(3, 0, "house");
+  expect(piano()).toEqual([1, 0, 0]);
+  otherHouse.FOG.visibility = "hidden";
+  house.FOG.visibility = "hidden";
+  expect(piano()).toEqual([0, 0, 1]);
+  igloo.FOG.visibility = "hidden";
+  otherIgloo.FOG.visibility = "hidden";
+  expect(piano()).toEqual([0, 1, 0]);
 });
 
 it("marks the mix as indoors only while the hero is inside a building", () => {
@@ -393,7 +417,7 @@ it("marks the mix as indoors only while the hero is inside a building", () => {
   trigger(world, "interact");
   holdMove(world, ["up"]);
   advanceUntil(world, () => !!hero.LAYER?.structure, 3000);
-  expect(sceneMusic(world).indoors).toBe(true);
+  expect(sceneMusic(world)).toMatchObject({ indoors: true, houses: 1 });
 
   holdMove(world, ["down"]);
   advanceUntil(world, () => !hero.LAYER?.structure, 1000);

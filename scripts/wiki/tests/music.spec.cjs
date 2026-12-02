@@ -41,12 +41,16 @@ test("Music layers join the same beat and stop when leaving the mixer", async ({
   await page.waitForFunction(() => window.loopStarts.length === 1);
   await button("Ice").click();
   await page.waitForFunction(() => window.loopStarts.length === 2);
-  await button("Buildings").click();
+  await button("Houses").click();
   await page.waitForFunction(() => window.loopStarts.length === 3);
-  await button("Critical HP").click();
+  await button("Forts").click();
   await page.waitForFunction(() => window.loopStarts.length === 4);
-  await button("50-75%").click();
+  await button("Igloos").click();
   await page.waitForFunction(() => window.loopStarts.length === 5);
+  await button("Critical HP").click();
+  await page.waitForFunction(() => window.loopStarts.length === 6);
+  await button("50-75%").click();
+  await page.waitForFunction(() => window.loopStarts.length === 7);
   expect(
     await page.evaluate(() =>
       window.loopStarts.every(

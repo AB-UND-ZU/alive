@@ -1,6 +1,7 @@
 import { createSoundWorker } from "../sound/createWorker";
 import {
   bossLayers,
+  buildingLayers,
   heartbeatLayers,
   weightedLayerGroups,
   weightedLayerLimit,
@@ -46,7 +47,7 @@ const phraseSeconds = 2 * barSeconds;
 const phraseFadeSeconds = 0.015;
 const keepEndingAcrossWorlds = new Set<MusicLayer>([
   "hats",
-  "buildings",
+  ...buildingLayers,
   ...bossLayers,
 ]);
 const musicVolume = 0.5;
@@ -169,7 +170,9 @@ function startMusic(bus: GainNode) {
   const { filter, backing } = getMusicRoom(bus);
   for (const [name, { buffer, pan }] of tracks) {
     const destination =
-      name === "buildings" ? bus : backingLayers.has(name) ? backing : filter;
+      buildingLayers.some((layer) => layer === name)
+        ? bus
+        : backingLayers.has(name) ? backing : filter;
     const source = ctx.createBufferSource();
     source.loop = true;
     source.buffer = buffer;
@@ -221,8 +224,8 @@ export function applyMusicMix(mix: MusicMix, newWorld = false) {
   if (!output || origin === undefined || !enabled) return;
   const when = output.context.currentTime;
   setMusicRoom(!!mix.indoors, when);
-  const activeVariants = [bossLayers, heartbeatLayers].filter((layers) =>
-    layers.some((name) => mix[name])
+  const activeVariants = [bossLayers, heartbeatLayers, buildingLayers].filter(
+    (layers) => layers.some((name) => mix[name])
   );
   const occupied = weightedLayerGroups.map(() => 0);
   for (const [name, track] of playing) {

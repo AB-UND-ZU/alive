@@ -29,6 +29,8 @@ jest.mock("./synthesis", () => ({
     "ice",
     "sand",
     "buildings",
+    "houses",
+    "igloos",
   ],
   beatMs: 350,
   renderLayer: jest.fn(),
@@ -187,6 +189,23 @@ it.each([false, true])(
       expect(fade.mock.calls[0][0]).toBe(0);
       expect(fade.mock.calls[0][1]).toBeCloseTo(5.7, 4);
     }
+  }
+);
+
+it.each(["houses", "igloos"] as const)(
+  "crossfades from the fort melody to %s on the shared clock",
+  async (layer) => {
+    const { context, gains, nodes } = await startPlayback();
+    const fort = gains.get("buildings")!;
+    expect(nodes.get(layer)!.connect).toHaveBeenCalledWith(getMusicOutput());
+    const fade = jest.spyOn(fort, "setTargetAtTime");
+    const ramp = jest.spyOn(fort, "linearRampToValueAtTime");
+    applyMusicMix({ buildings: 1 });
+    setTime(context, 1.5);
+    applyMusicMix({ [layer]: 1 });
+    expect(fade).toHaveBeenLastCalledWith(0, 1.5, 0.075);
+    expect(ramp).not.toHaveBeenCalled();
+    expect(gains.get(layer)!.value).toBe(0.5);
   }
 );
 

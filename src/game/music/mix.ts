@@ -26,6 +26,7 @@ import { getItemSellPrice } from "../balancing/trading";
 import type { MusicMix } from "./player";
 import {
   bossLayers,
+  buildingLayers,
   heartbeatLayers,
   itemMusicGroup,
   mobMusicGroups,
@@ -179,7 +180,8 @@ export function sceneMusic(world: World): MusicMix {
   let total = 0;
   let walls = 0;
   let weightedWalls = 0;
-  mix.buildings = 0;
+  const buildingCounts = { houses: 0, buildings: 0, igloos: 0 };
+  const seenBuildings = new Set<number>();
   const columns = Math.min(renderedColumns, level.size);
   const rows = Math.min(renderedRows, level.size);
   const left = Math.ceil(
@@ -226,7 +228,21 @@ export function sceneMusic(world: World): MusicMix {
           seen = true;
           if (fog.type === "object" && !entity.NPC) height = objectHeight;
         }
-        if (entity.ENTERABLE && entity.FRAGMENT) mix.buildings = 1;
+        if (entity.ENTERABLE && entity.FRAGMENT) {
+          const id = entity.FRAGMENT.structure;
+          if (!seenBuildings.has(id)) {
+            seenBuildings.add(id);
+            const center = world.getEntityByIdAndComponents(id, ["POSITION"])
+              ?.POSITION;
+            const style = center
+              ? level.cells[normalize(center.x, level.size)][normalize(center.y, level.size)]
+              : cell;
+            if (style?.startsWith("fortress_")) buildingCounts.buildings++;
+            else if (style === "igloo" || style?.startsWith("igloo_"))
+              buildingCounts.igloos++;
+            else buildingCounts.houses++;
+          }
+        }
         const dark = !!entity.LIGHT?.darkness;
         if (dark) opaque = true;
         if (entity.COVERABLE || entity.FREEZABLE?.frozen) covered = true;
@@ -280,6 +296,11 @@ export function sceneMusic(world: World): MusicMix {
       }
     }
   }
+  const piano = buildingLayers.reduce((best, layer) =>
+    buildingCounts[layer] > buildingCounts[best] ? layer : best
+  );
+  if (buildingCounts[piano]) mix[piano] = 1;
+
   const t = Math.max(
     0,
     Math.min(1, (0.85 - cells.water / Math.max(1, total)) / 0.5)

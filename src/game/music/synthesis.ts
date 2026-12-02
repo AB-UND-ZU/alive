@@ -1,7 +1,31 @@
-import score from "./copper.json";
+import score from "./alive.json";
 import { bossLayers, heartbeatLayers } from "./groups";
 
-const { boss, heartbeat, ...parts } = score;
+const { boss, buildings, heartbeat, houses, igloos, ...parts } = score;
+export const beatMs = 350;
+const loopBeats = 64;
+const loopRows = loopBeats * 4;
+export const loopSeconds = (loopBeats * beatMs) / 1000;
+const sampleRate = 44100;
+
+type Voice = (typeof score.kick)[number];
+
+const buildingPiano = (melody: Voice["notes"]): Voice[] =>
+  buildings.map((voice, index) => {
+    // Reuse the dry piano, eight alternating stereo echoes, and bright tines.
+    const delay = index < 9 ? index * 4 : index === 11 ? 4 : 0;
+    const notes = index === 9 ? melody.filter((_, i) => i % 2) : melody;
+    return {
+      ...voice,
+      notes: notes
+        .map(([row, pitch, velocity]) => [
+          (row + delay) % loopRows,
+          pitch,
+          index >= 10 ? velocity ** 2 : velocity,
+        ])
+        .sort(([a], [b]) => a - b),
+    };
+  });
 const heartbeatEvery = (bars: number) =>
   heartbeat.map((voice) => ({
     ...voice,
@@ -10,6 +34,9 @@ const heartbeatEvery = (bars: number) =>
 const [lowHealth, veryLowHealth, criticalHealth] = heartbeatLayers;
 const layers = {
   ...parts,
+  buildings,
+  houses: buildingPiano(houses),
+  igloos: buildingPiano(igloos),
   [lowHealth]: heartbeatEvery(4),
   [veryLowHealth]: heartbeatEvery(2),
   [criticalHealth]: heartbeat,
@@ -20,15 +47,8 @@ export const musicLayers = [
   ...(Object.keys(layers) as (keyof typeof layers)[]),
   ...bossLayers,
 ];
-export const beatMs = 350;
-const loopBeats = 64;
-const loopRows = loopBeats * 4;
-export const loopSeconds = (loopBeats * beatMs) / 1000;
-const sampleRate = 44100;
 
-type Voice = (typeof score.kick)[number];
-
-/*! Copper Tracks oscillator adapted from ZzFX. MIT License.
+/*! Oscillator adapted from ZzFX. MIT License.
  * Copyright (c) 2019 Frank Force.
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy

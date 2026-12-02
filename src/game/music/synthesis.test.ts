@@ -1,4 +1,4 @@
-import score from "./copper.json";
+import score from "./alive.json";
 import { bossLayers, heartbeatLayers, mobGroups } from "./groups";
 import { beatMs, loopSeconds, musicLayers, renderLayer } from "./synthesis";
 
@@ -53,6 +53,17 @@ it("plays every note of the opening menu phrase on the middle-register piano", (
     [30, 39],
   ]);
 });
+
+it.each(["houses", "igloos"] as const)(
+  "renders %s on the same clock with stereo piano echoes",
+  (layer) => {
+    const { rate, channels } = renderLayer(layer);
+    expect(channels).toHaveLength(2);
+    expect(channels[0].length / rate).toBe(loopSeconds);
+    expect(channels[0]).not.toEqual(channels[1]);
+    expect(channels[0]).not.toEqual(renderLayer("buildings").channels[0]);
+  }
+);
 
 it("uses fixed drum hits for the percussion groups", () => {
   const rhythms = new Set<string>();
