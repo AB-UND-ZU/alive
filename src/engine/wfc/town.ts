@@ -13,6 +13,12 @@ import { getDefinition } from "./utils";
 import { Wave, WaveFunctionCollapse } from "./wfc";
 
 const definition = getDefinition("air");
+// Favor both roof edges so the three resident houses usually fit in one solve.
+definition.tiles.roofLeft.weight = 3000;
+definition.tiles.roofRight.weight = 3000;
+definition.tiles.lowerRoof0.weight = 1200;
+definition.tiles.upperRoof.weight = 2;
+
 export const townTiles: Readonly<Record<string, string>> = {
   air: "",
   gap: "",

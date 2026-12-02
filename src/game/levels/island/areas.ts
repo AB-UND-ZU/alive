@@ -1,4 +1,4 @@
-export const townSize = { x: 26, y: 16 };
+export const townSize = { x: 30, y: 20 };
 export const spawnArea = `\
 ???ßßß???
 ?ßß   ßß?

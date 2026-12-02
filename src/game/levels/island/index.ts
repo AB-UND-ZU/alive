@@ -221,21 +221,21 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
   const airDepth = 6;
   const treeChance = 0.04;
   const rottenChance = 0.035;
-  const stoneChance = 0.07;
+  const stoneChance = 0.055;
   const oreChance = 0.1;
-  const ironChance = 0.4;
-  const mountainIronChance = 0.03;
+  const ironChance = 0.39;
+  const mountainIronChance = 0.028;
   const terrainDepth = 10;
-  const grassDepth = 50;
-  const bushDepth = 65;
+  const grassDepth = 54;
+  const bushDepth = 67;
   const cactusDepth = 70;
   const rockDepth = 20;
   const palmDepth = 8;
   const palmChance = 0.3;
-  const wallDepth = 60;
+  const wallDepth = 61;
   const ironDepth = 100;
-  const hedgeDepth = 55;
-  const treeDepth = 60;
+  const hedgeDepth = 56.2;
+  const treeDepth = 61;
   const mountainDepth = 125;
   const freezeTemperature = 0;
   const heatTemperature = 40;
@@ -272,7 +272,7 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
         size,
         { x: 0, y: 0 },
         townAngle,
-        mainlandRadius * 0.7,
+        mainlandRadius * 0.67,
         mainlandRatio
       );
       const spawnWalkAngle = spawnAngle + 180;
@@ -795,8 +795,8 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
               cell = "stem";
             } else cell = "tree";
           } else if (terrain > hedgeDepth) {
-            if (spawn > 95) cell = "fruit";
-            else if (spawn > 80) cell = "wood";
+            if (spawn > 95.75) cell = "fruit";
+            else if (spawn > 81.25) cell = "wood";
             else if (
               x > 1 &&
               Math.random() < rottenChance &&
@@ -818,10 +818,10 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
               }
             } else cell = "hedge";
           } else if (greens > bushDepth)
-            cell = spawn > 98 ? "leaf" : spawn > 89 ? "berry" : "bush";
+            cell = spawn > 98.25 ? "leaf" : spawn > 89.5 ? "berry" : "bush";
           else if (greens > grassDepth)
-            cell = spawn > 98 ? "leaf" : spawn > 95 ? "flower" : "grass";
-          else if (mobSpawn < -95) objects.push(generateNpcKey(distribution));
+            cell = spawn > 98.25 ? "leaf" : spawn > 95.25 ? "flower" : "grass";
+          else if (mobSpawn < -96.5) objects.push(generateNpcKey(distribution));
         } else if (biome === "desert") {
           // place mountains first
           if (terrain > wallDepth) cell = "mountain";
@@ -860,7 +860,7 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
               // spawn ore in mountain only if accessible from outside
               matrix[x + targetDelta[0]][y + targetDelta[1]] = "ore";
             } else if (
-              mobSpawn > 96 &&
+              mobSpawn > 97.5 &&
               largeSquareDeltas.every(
                 ([deltaX, deltaY]) => matrix[x + deltaX][y + deltaY] === "sand"
               )
@@ -882,7 +882,7 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
           if (
             terrain <= wallDepth &&
             terrain > rockDepth &&
-            terrain < rockDepth + 5
+            terrain < rockDepth + 4.25
           ) {
             cell = "sand";
             objects.push("rock");
@@ -895,12 +895,12 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
             // spawn palms around water level but avoid in flattened areas
             cell = "sand";
             objects.push(random(0, 9) === 0 ? "palm_fruit" : "palm");
-          } else if (greens > cactusDepth && greens < cactusDepth + 2) {
+          } else if (greens > cactusDepth && greens < cactusDepth + 1.75) {
             cell = "sand";
             objects.push("cactus");
-          } else if (cell === "sand" && mobSpawn < -97)
+          } else if (cell === "sand" && mobSpawn < -97.55)
             objects.push(generateNpcKey(distribution));
-          else if (cell === "sand" && spawn > 97) objects.push("tumbleweed");
+          else if (cell === "sand" && spawn > 97.65) objects.push("tumbleweed");
         } else if (biome === "glacier" && cell === "air") {
           // don't place anything in igloo town and in glacier center
           const outsideClearing =
@@ -916,13 +916,13 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
 
           if (!outsideClearing) {
             // nothing
-          } else if (rock > wallDepth + 2) {
+          } else if (rock > wallDepth + 1) {
             cell = "mountain";
             if (spawnMatrix[x][y] > 60) glacierDeposits.push({ x, y });
             objects.length = 0;
-          } else if (terrain > treeDepth + 8)
+          } else if (terrain > treeDepth + 7)
             cell = Math.random() < treeChance ? "birch" : "glacier_tree";
-          else if (mobSpawn < -97) objects.push(generateNpcKey(distribution));
+          else if (mobSpawn < -97.45) objects.push(generateNpcKey(distribution));
           else campCandidates.push({ x, y });
         }
 

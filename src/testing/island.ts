@@ -130,10 +130,12 @@ export const describeIslandSeeds = (seeds: number[]) =>
 
     it("places a wild pet on an Earth Town street", () => {
       const [pet] = world.getEntities(["TAMEABLE", POSITION]);
-      const town = assertIdentifierAndComponents(world, "earth_town", [POSITION]);
+      const level = world.metadata.gameEntity[LEVEL];
+      const town = assertIdentifierAndComponents(world, "earth_town", ["SEQUENCABLE"]);
+      const { topLeft, bottomRight } = getSequence(world, town, "npc")!.args.memory;
       expect(pet.TAMEABLE.owner).toBeUndefined();
-      expect(getDistance(pet[POSITION], town[POSITION]!, world.metadata.gameEntity[LEVEL].size, 1, false)).toBeLessThan(13);
-      expect(world.metadata.gameEntity[LEVEL].cells[pet[POSITION].x][pet[POSITION].y]).toBe("path");
+      expect(within(topLeft, bottomRight, pet[POSITION], level.size)).toBe(true);
+      expect(level.cells[pet[POSITION].x][pet[POSITION].y]).toBe("path");
     });
 
     it("generates within the allowed attempts", () => {

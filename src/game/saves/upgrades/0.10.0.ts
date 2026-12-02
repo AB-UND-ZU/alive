@@ -10,7 +10,6 @@ import { getStackable } from "../../../engine/systems/collect";
 import { placeTownPet } from "../../../engine/systems/petCare";
 import { isWalkable } from "../../../engine/systems/movement";
 import { getIdentifierAndComponents } from "../../../engine/utils";
-import { townSize } from "../../levels/island/areas";
 import { signedDistance } from "../../math/std";
 import { createSnapshot } from "../../../engine/snapshot";
 import { rock1, rock2 } from "../../assets/sprites";
@@ -42,9 +41,10 @@ export default function upgrade(save: SaveGame): SaveGame {
   const level = world.metadata.gameEntity.LEVEL;
   const town = getIdentifierAndComponents(world, "earth_town", [POSITION]);
   if (town && !level.cellPositions.pet?.length && !world.getEntity(["TAMEABLE"])) {
+    // Earth Town in these saves measured 26 by 16 cells.
     const streets = (level.cellPositions.path || []).filter(p =>
-      Math.abs(signedDistance(town.POSITION.x, p.x, level.size)) < townSize.x / 2 &&
-      Math.abs(signedDistance(town.POSITION.y, p.y, level.size)) < townSize.y / 2 &&
+      Math.abs(signedDistance(town.POSITION.x, p.x, level.size)) < 13 &&
+      Math.abs(signedDistance(town.POSITION.y, p.y, level.size)) < 8 &&
       level.cells[p.x][p.y] === "path" && isWalkable(world, p)
     );
     placeTownPet(world, streets);

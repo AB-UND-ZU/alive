@@ -9,9 +9,9 @@ export const islandNpcDistribution: Record<BiomeName, NpcDistribution> = {
     prism: 30,
     eye: 24,
     orb: 20,
-    rose: 8,
-    violet: 8,
-    clover: 8,
+    rose: 9,
+    violet: 9,
+    clover: 9,
     fairy: 2,
   },
   desert: {
