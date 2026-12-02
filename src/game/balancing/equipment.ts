@@ -259,6 +259,7 @@ export const gearStats: Partial<
     },
   },
 
+  giantBoss: { sword: { iron: { default: { melee: 0, true: 1 } } } },
   pet: { sword: { iron: { default: { melee: 1, heal: 1 } } } },
   prism: {
     sword: {
@@ -298,6 +299,9 @@ export const gearStats: Partial<
   banditRogue: {
     sword: { iron: { water: { melee: 3, freeze: 2 } } },
   },
+  glacierLily: { sword: { default: { earth: { heal: 4 } } } },
+  glacierClover: { sword: { wood: { default: { melee: 4 } } } },
+  goldGolem: { sword: { gold: { default: { melee: 8 } } } },
   clover: {
     sword: {
       wood: { default: { melee: 2 } },
@@ -309,6 +313,7 @@ export const gearStats: Partial<
     },
   },
   rooster: { sword: { wood: { default: { melee: 1 } } } },
+  evilRooster: { sword: { wood: { default: { melee: 1 } } } },
   golem: {
     sword: {
       gold: { default: { melee: 4 } },

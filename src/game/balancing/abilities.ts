@@ -9,6 +9,15 @@ import {
 } from "../../engine/components/item";
 import { NpcType } from "../../engine/components/npc";
 
+import { giantSize } from "../levels/glacier/rooms";
+
+const bossDashDuration = 21;
+export const beamSpeed = 100;
+export const beamSpacing = 3;
+
+// A wave moves one cell per ring along the two axes.
+const giantWaveRange = (giantSize.x + giantSize.y) / 2;
+
 export const abilityStats: Partial<
   Record<
     NpcType | "default",
@@ -398,11 +407,16 @@ export const abilityStats: Partial<
     },
   },
 
+  evilPet: {
+    wave: { iron: { default: { magic: 3, knock: 1, retrigger: 2 } } },
+    dash: { iron: { default: { duration: bossDashDuration } } },
+  },
+
   tutorialBoss: {
     dash: {
       wood: {
         default: {
-          duration: 21,
+          duration: bossDashDuration,
           magic: 1,
         },
       },
@@ -420,6 +434,9 @@ export const abilityStats: Partial<
     },
   },
 
+  giantBoss: {
+    wave: { default: { water: { freeze: 30, retrigger: 1, range: giantWaveRange, duration: giantWaveRange + 2 } } },
+  },
   oakBoss: {
     wave: {
       gold: {
@@ -438,6 +455,17 @@ export const abilityStats: Partial<
     },
   },
 
+  glacierViolet: { bolt: { iron: { default: { magic: 4 } } } },
+  glacierTower: { wave: { gold: { default: { magic: 2, knock: 1, retrigger: 2 } } } },
+  goldGolem: {
+    default: { default: { default: { melee: 4, knock: 1, retrigger: 1, reproc: 1 } } },
+    wave: { diamond: { default: { magic: 4, range: 4, duration: 4, knock: 1, retrigger: 1, reproc: 1 } } },
+    bolt: { diamond: { default: { magic: 8 } } },
+  },
+  giantTower: {
+    beam: { iron: { water: { magic: 1, freeze: 6 } } },
+    wave: { iron: { water: { magic: 1, freeze: 6 } } },
+  },
   oakTower: {
     wave: {
       iron: {

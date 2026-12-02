@@ -12,6 +12,7 @@ import {
   diamondChest,
   fairy,
   ghost,
+  halo,
   hedge1,
   hedge2,
   knight,
@@ -64,7 +65,7 @@ import {
 } from "../../engine/components/stats";
 import { classDefinitions, ClassKey } from "./classes";
 import { hairColors } from "../assets/pixels";
-import { colors } from "../assets/colors";
+import { colors, goldGolemColors } from "../assets/colors";
 import { Harvestable, Resource } from "../../engine/components/harvestable";
 import { Droppable } from "../../engine/components/droppable";
 import { Vanishable } from "../../engine/components/vanishable";
@@ -78,6 +79,7 @@ import {
 } from "../assets/templates/creatures";
 import { banner, evaporate } from "../assets/templates/particles";
 import { getHarvestConfig } from "./harvesting";
+import type { LevelName } from "../../engine/components/level";
 import { CellType } from "../../bindings/creation";
 import {
   barrierDoorClosed,
@@ -299,6 +301,69 @@ const chicken = (sprite: Sprite, scratch: string, hp: number): UnitDefinition =>
   ] }],
   patternNames: ["chick"],
   sprite: namedSprite("unit_" + sprite.id, { ...sprite, name: "" }),
+});
+
+const towerStats = { hp: 100, mp: 1, armor: 2 };
+
+const ironGolem: UnitDefinition = {
+  faction: "wild",
+  scratch: colors.grey,
+  spring: {
+    mass: 0.2,
+    friction: 50,
+    tension: 500,
+  },
+  stats: {
+    hp: 100,
+    mp: 1,
+    armor: 2,
+    offsetY: 1,
+  },
+  equipments: [
+    {
+      weapon: "sword",
+      material: "gold",
+      bound: true,
+      amount: 0,
+    },
+  ],
+  drops: [
+    {
+      chance: 100,
+      items: [
+        { stackable: "golem", amount: 1 },
+        { stackable: "resource", material: "iron", amount: 1 },
+        { stackable: "nugget", amount: 1 },
+        { stat: "xp", amount: 3 },
+      ],
+    },
+  ],
+  patternNames: ["golem", "chase_slow"],
+  sprite: golemUnit,
+  vanish: {
+    cells: [],
+    type: "evaporate",
+    evaporate: { sprite: stoneEvaporate, fast: true },
+  },
+};
+
+const glacierFlower = (
+  sprite: Sprite, potion: "hp" | "mp", patternNames: UnitDefinition["patternNames"] = [],
+  equipments: UnitDefinition["equipments"] = []
+): UnitDefinition => ({
+  faction: "unit", dormant: true, scratch: colors.grey, stats: { hp: 56, mp: 1 }, patternNames,
+  equipments,
+  drops: [{
+    chance: 100,
+    items: [
+      { stackable: "nugget", amount: 1 },
+      { stat: "xp", amount: 3 },
+      { stackable: "sapling", amount: 1 },
+      { consume: "potion", material: "gold", stat: potion, amount: 1 },
+    ],
+  }],
+  evaporate: { sprite: plantEvaporate, fast: true },
+  sprite: recolorSprite(sprite, { [colors.green]: colors.grey }, `glacier_${sprite.id}`),
 });
 
 export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
@@ -1604,6 +1669,40 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
   chick: chicken(chick, colors.yellow, 1),
   hen: chicken(hen, colors.grey, 6),
   rooster: chicken(rooster, colors.white, 10),
+  evilRooster: {
+    faction: "hostile", scratch: colors.white,
+    stats: { hp: 15, armor: 2, resist: 2 },
+    equipments: [{ weapon: "sword", material: "wood", bound: true, amount: 0 }],
+    drops: [{
+      chance: 100,
+      items: [
+        { consume: "potion", material: "iron", stat: "hp", amount: 1 },
+        { stat: "xp", amount: 1 },
+      ],
+    }],
+    patternNames: ["enrage", "chase"],
+    sprite: rooster,
+  },
+  evilPet: {
+    faction: "animal",
+    scratch: colors.grey,
+    stats: { hp: 250, mp: 1, armor: 3, resist: -1 },
+    equipments: [{ weapon: "sword", material: "iron", amount: 0, bound: true }],
+    drops: [{
+      chance: 100,
+      items: [
+        { consume: "key", material: "iron", amount: 1 },
+        { consume: "key", element: "water", amount: 1 },
+        { stackable: "salmon", amount: 5 },
+        { stackable: "pike", amount: 5 },
+        { consume: "potion", stat: "hp", material: "iron", amount: 5 },
+      ],
+    }],
+    patternNames: ["evil_pet"],
+    sprite: pet,
+    remains: "tombstone2",
+    evaporate: { sprite: mergeSprites(recolorSprite(pet, colors.grey), halo), fast: false },
+  },
   pet: {
     faction: "animal",
     scratch: colors.grey,
@@ -1891,6 +1990,18 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
     patternNames: [],
     sprite: namedSprite("unit_ilex_chest", mergeSprites(slotShadow, ironChest)),
   },
+  giantBoss: {
+    faction: "wild",
+    scratch: colors.aqua,
+    stats: { hp: 500, mp: 1 },
+    equipments: [{ weapon: "sword", material: "iron", amount: 0, bound: true }],
+    drops: [],
+    patternNames: ["invincible", "giant_boss"],
+    sprite: namedSprite("unit_giant", {
+      ...recolorSprite(bandit, { [colors.white]: colors.aqua }),
+      name: "Giant",
+    }),
+  },
   oakBoss: {
     faction: "unit",
     scratch: colors.maroon,
@@ -1921,11 +2032,7 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
   oakTower: {
     faction: "wild",
     scratch: colors.silver,
-    stats: {
-      hp: 100,
-      mp: 1,
-      armor: 2,
-    },
+    stats: towerStats,
     equipments: [
       {
         spell: "wave",
@@ -1941,6 +2048,49 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
       name: "",
     }),
     evaporate: { sprite: evaporate.iron.default, fast: true },
+  },
+  glacierTulip: glacierFlower(tulip, "hp"),
+  glacierViolet: glacierFlower(violet, "mp", ["violet"], [
+    { spell: "bolt", material: "iron", amount: 1, bound: true },
+  ]),
+  glacierClover: glacierFlower(clover, "hp", ["clover", "chase_slow"], [
+    { weapon: "sword", material: "wood", amount: 0, bound: true },
+  ]),
+  glacierLily: glacierFlower(lily, "mp", ["rose"], [
+    { weapon: "sword", element: "earth", amount: 0, bound: true },
+  ]),
+  glacierTower: {
+    faction: "wild",
+    scratch: colors.grey,
+    stats: { ...towerStats, resist: -2 },
+    equipments: [],
+    drops: [],
+    patternNames: [],
+    sprite: namedSprite("unit_glacier_tower", { ...waveTower.gold.default, name: "" }),
+    evaporate: { sprite: evaporate.gold.default, fast: true },
+  },
+  discTower: {
+    faction: "hostile",
+    scratch: colors.yellow,
+    stats: { ...towerStats, hp: 150, resist: -2 },
+    equipments: [],
+    drops: [],
+    patternNames: [],
+    sprite: namedSprite("unit_disc_tower", {
+      ...beamTower.iron.fire,
+      name: "",
+    }),
+    evaporate: { sprite: evaporate.gold.default, fast: true },
+  },
+  giantTower: {
+    faction: "wild",
+    scratch: colors.silver,
+    stats: towerStats,
+    equipments: [],
+    drops: [],
+    patternNames: ["giant_tower"],
+    sprite: namedSprite("unit_giant_tower", { ...beamTower.iron.water, name: "" }),
+    evaporate: { sprite: evaporate.iron.water, fast: true },
   },
   oakLily: {
     faction: "wild",
@@ -2060,46 +2210,20 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
       mergeSprites(slotShadow, goldChest)
     ),
   },
-  golem: {
-    faction: "wild",
-    scratch: colors.grey,
-    spring: {
-      mass: 0.2,
-      friction: 50,
-      tension: 500,
-    },
-    stats: {
-      hp: 100,
-      mp: 1,
-      armor: 2,
-      offsetY: 1,
-    },
-    equipments: [
-      {
-        weapon: "sword",
-        material: "gold",
-        bound: true,
-        amount: 0,
-      },
-    ],
-    drops: [
-      {
-        chance: 100,
-        items: [
-          { stackable: "golem", amount: 1 },
-          { stackable: "resource", material: "iron", amount: 1 },
-          { stackable: "nugget", amount: 1 },
-          { stat: "xp", amount: 3 },
-        ],
-      },
-    ],
-    patternNames: ["golem", "chase_slow"],
-    sprite: golemUnit,
-    vanish: {
-      cells: [],
-      type: "evaporate",
-      evaporate: { sprite: stoneEvaporate, fast: true },
-    },
+  golem: ironGolem,
+  goldGolem: {
+    ...ironGolem, sprite: recolorSprite(golemUnit, goldGolemColors),
+    stats: { ...ironGolem.stats, hp: 300, armor: 4 },
+    drops: [{
+      chance: 100,
+      items: [
+        { consume: "key", material: "gold", amount: 1 },
+        { stackable: "resource", material: "gold", amount: 1 },
+        { stackable: "ingot", amount: 4 },
+        { stat: "xp", amount: 3 },
+        { consume: "potion", material: "gold", stat: "hp", amount: 3 },
+      ],
+    }],
   },
   golemLimb: {
     faction: "wild",
@@ -2278,11 +2402,28 @@ export const generateUnitData = (unitKey: UnitKey): UnitData => {
 
 export const getChickSprite = () => Math.random() < 0.5 ? chickFemale : unitDefinitions.chick.sprite;
 
-export const generateNpcData = (npcKey: NpcType): NpcData => ({
-  type: npcKey,
-  ...generateUnitData(npcKey),
-  ...(npcKey === "chick" ? { sprite: getChickSprite() } : {}),
-});
+const nativeGlacierDrops = new Set<NpcType>([
+  "diamondEye", "diamondOrb", "diamondPrism",
+  "banditKnight", "banditRogue", "banditPriest", "banditMage",
+  "golem", "goldGolem", "evilRooster",
+  "glacierViolet", "glacierLily", "glacierClover", "glacierTulip",
+]);
+
+export const generateNpcData = (npcKey: NpcType, level?: LevelName): NpcData => {
+  const unit = generateUnitData(npcKey);
+  if (
+    level === "LEVEL_GLACIER" && !nativeGlacierDrops.has(npcKey) &&
+    (unit.dormant || unit.faction === "wild" || unit.faction === "hostile")
+  ) {
+    unit.items = unit.items.filter(item => item.consume === "key");
+    unit.items.push({ consume: "potion", stat: "hp", material: "wood", amount: 1, bound: false });
+  }
+  return {
+    type: npcKey,
+    ...unit,
+    ...(npcKey === "chick" ? { sprite: getChickSprite() } : {}),
+  };
+};
 
 export const unitBackdrops: Partial<
   Record<UnitKey | ClassKey, Record<string, Sprite>>
