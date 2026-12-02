@@ -152,12 +152,24 @@ export const portClosed = createTemplate("port_closed", {
 portClosed.wood.default = portClosedWood;
 portClosed.default.fire = portClosedFire;
 
-const frame = (id: string, port: Sprite): Sprite => namedSprite(id, {
-  ...recolorSprite(port, { [colors.silver]: colors.teal }),
+const frame = (id: string, port: SpriteArtwork, lock: Record<string, string> = {}): Sprite => namedSprite(id, {
+  ...recolorSprite(port, { [colors.silver]: colors.teal, ...lock }),
   name: "Frame",
 });
-export const frameOpen = { wood: { default: frame("frame_open", portOpen.wood.default) } };
-export const frameClosed = { wood: { default: frame("frame_closed", portClosed.wood.default) } };
+const openFrame = frame("frame_open", portOpen.wood.default);
+export const frameOpen = {
+  default: { air: openFrame },
+  wood: { default: openFrame },
+  diamond: { default: openFrame },
+};
+export const frameClosed = {
+  default: { air: frame("frame_closed_air", portClosedElementTemplate, {
+    [TEMPLATE_COLORS.elementSecondary]: colors.silver,
+    [TEMPLATE_COLORS.transparent]: colors.black,
+  }) },
+  wood: { default: frame("frame_closed", portClosed.wood.default) },
+  diamond: { default: frame("frame_closed_diamond", portClosed.diamond.default) },
+};
 
 const entryClosedTemplate: SpriteArtwork = {
   name: "Entry",

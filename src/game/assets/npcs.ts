@@ -1,3 +1,5 @@
+import { createRoomBarrier } from "../levels/tutorial/barrier";
+import { revealRoom } from "../../engine/systems/visibility";
 import { resolveSprite, spriteRef } from "./spriteIds";
 import { entities } from "../../engine";
 import { TAMEABLE } from "../../engine/components/tameable";
@@ -153,13 +155,13 @@ import {
   orientationPoints,
 } from "../../engine/components/orientable";
 import { CLICKABLE } from "../../engine/components/clickable";
-import { iterations, pixelCircle } from "../math/tracing";
+import { pixelCircle } from "../math/tracing";
 import { getClickables } from "../../engine/systems/click";
 import { isMusicEnabled, setMusicEnabled } from "../music/player";
 import { muteAudio, unmuteAudio } from "../sound/resumable";
 import { play } from "../sound";
 import { REFERENCE } from "../../engine/components/reference";
-import { banditCampLine, questRewards, waterWelcomeLine } from "../levels/island/quests";
+import { banditCampLine, questRewards, startGiantQuest, waterWelcomeLine } from "../levels/island/quests";
 import { getTraderDeals } from "../balancing/trading";
 import { Deal, POPUP, Target } from "../../engine/components/popup";
 import { isTouch } from "../../renderers/interface/platform";
@@ -670,21 +672,7 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
 
         entity[VIEWABLE].active = true;
 
-        // reveal area
-        for (let x = topLeft.x; x <= bottomRight.x; x += 1) {
-          for (let y = topLeft.y; y <= bottomRight.y; y += 1) {
-            const cell = getCell(world, { x, y });
-            Object.values(cell).forEach((cellEntity) => {
-              if (
-                cellEntity[FOG]?.visibility === "hidden" &&
-                cellEntity[RENDERABLE]
-              ) {
-                cellEntity[FOG].visibility = "fog";
-                rerenderEntity(world, cellEntity);
-              }
-            });
-          }
-        }
+        revealRoom(world, topLeft, bottomRight);
 
         // clear float
         world
@@ -710,49 +698,8 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
             setIdentifier(world, mountainEntity, `${name}:blocker`);
           });
 
-          // create barrier
-          const horizontalOffset = roomSize.x / 2;
-          const verticalOffset = roomSize.y / 2;
-          for (const iteration of iterations) {
-            const delta = orientationPoints[iteration.orientation];
-            const corner = {
-              x: (delta.x - iteration.normal.x) * horizontalOffset + offsetX,
-              y: (delta.y - iteration.normal.y) * verticalOffset + offsetY,
-            };
-            const cornerEntity = entities.createBarrier(world, {
-              [BLOCKABLE]: {},
-              [COLLIDABLE]: {},
-              [FOG]: { visibility: "visible", type: "float", fixed: true },
-              [ORIENTABLE]: { facing: iteration.orientation },
-              [POSITION]: corner,
-              [SPRITE]: barrierCorner,
-              [RENDERABLE]: { generation: 0 },
-            });
-            setIdentifier(world, cornerEntity, `${name}:barrier`);
-
-            const length = Math.abs(
-              (roomSize.x - 1) * iteration.normal.x +
-                (roomSize.y - 1) * iteration.normal.y
-            );
-
-            for (let sideOffset = 1; sideOffset <= length; sideOffset += 1) {
-              const sideEntity = entities.createBarrier(world, {
-                [BLOCKABLE]: {},
-                [COLLIDABLE]: {},
-                [FOG]: { visibility: "visible", type: "float", fixed: true },
-                [ORIENTABLE]: { facing: iteration.orientation },
-                [POSITION]: add(
-                  {
-                    x: sideOffset * iteration.normal.x,
-                    y: sideOffset * iteration.normal.y,
-                  },
-                  corner
-                ),
-                [SPRITE]: barrierSide,
-                [RENDERABLE]: { generation: 0 },
-              });
-              setIdentifier(world, sideEntity, `${name}:barrier`);
-            }
+          for (const barrier of createRoomBarrier(world, { x: offsetX, y: offsetY })) {
+            setIdentifier(world, barrier, `${name}:barrier`);
           }
 
           // activate spawners
@@ -2122,18 +2069,21 @@ export const waterChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
     onEnter: () => {
       createPopup(world, entity, {
         tabs: ["quest"],
-        deals: questRewards(10, [
-          { stackable: "resource", material: "wood", amount: 10 },
-          { stackable: "resource", material: "iron", amount: 10 },
-          { stackable: choice("bread", "fruit", "herb"), amount: 20 },
-          {
-            consume: "potion",
-            material: "iron",
-            stat: choice("hp", "mp"),
-            amount: 20,
-          },
-          { stackable: choice("sand", "gravel"), amount: 30 },
-        ]),
+        deals: [
+          ...questRewards(10, [
+            { stackable: "resource", material: "wood", amount: 10 },
+            { stackable: "resource", material: "iron", amount: 10 },
+            { stackable: choice("bread", "fruit", "herb"), amount: 20 },
+            {
+              consume: "potion",
+              material: "iron",
+              stat: choice("hp", "mp"),
+              amount: 20,
+            },
+            { stackable: choice("sand", "gravel"), amount: 30 },
+          ]),
+          { item: { consume: "key", material: "diamond", amount: 1 }, stock: 1, prices: [] },
+        ],
         choices: [
           ...spellChoices,
           ...skillChoices,
@@ -2156,6 +2106,10 @@ export const waterChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
       return true;
     },
     isCompleted: () => !entity[POPUP],
+    onLeave: () => {
+      startGiantQuest(world, entity);
+      return END_STEP;
+    },
   });
   return { finished: stage.finished, updated: stage.updated };
 };
@@ -4078,3 +4032,5 @@ export const wormRoom: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
   });
   return { finished: stage.finished, updated: stage.updated };
 };
+
+export { glacierRoomsNpc } from "../levels/glacier";

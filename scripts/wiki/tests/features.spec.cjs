@@ -710,7 +710,7 @@ test("Play starts with the game and loads presets with optional Test Mode", asyn
       .evaluate((element) => element.firstElementChild.dataset.scene)
   ).toBe("game");
   const table = page.locator("main table");
-  await expect(table.locator("tbody tr:not(.GridRule)")).toHaveCount(10);
+  await expect(table.locator("tbody tr:not(.GridRule)")).toHaveCount(11);
   await page
     .getByRole("region", { name: "Scenarios", exact: true })
     .locator("tbody tr:not(.GridRule)")

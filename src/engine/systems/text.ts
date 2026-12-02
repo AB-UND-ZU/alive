@@ -1,3 +1,4 @@
+import { shoutStart } from "../../game/assets/sprites";
 import { resolveSprite } from "../../game/assets/spriteIds";
 import { World } from "../ecs";
 import { Position, POSITION } from "../components/position";
@@ -213,6 +214,7 @@ export default function setupText(world: World) {
       const isTooltip = !(isIdle && idle) && !dialog;
       const isEnemy =
         !!tooltipEntity[TOOLTIP].enemy ||
+        text[0]?.id === shoutStart.id ||
         (isTooltip &&
           hero &&
           !isNeutral(world, tooltipEntity) &&
@@ -257,7 +259,9 @@ export default function setupText(world: World) {
         // play sound
         if (!isIdle && !!dialog) {
           play(world, tooltipEntity, "talk", {
-            variant: tooltipEntity[TOOLTIP].enemy || tooltipEntity[NPC]?.type === "rooster"
+            variant: tooltipEntity[NPC]?.type === "giantBoss" && (tooltipEntity.STATS?.scale ?? 1) === 1
+              ? 1
+              : tooltipEntity[TOOLTIP].enemy || tooltipEntity[NPC]?.type === "rooster"
               ? 2
               : tooltipEntity[NPC]?.type === "chick"
               ? 0.5

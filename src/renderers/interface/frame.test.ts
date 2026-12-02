@@ -1,6 +1,7 @@
 import { gainPetXp } from "../../engine/systems/petCare";
 import { resolveSprite } from "../../game/assets/spriteIds";
 import { createCell } from "../../bindings/creation";
+import { addCell } from "../../features/world/helpers";
 import { HOMING } from "../../engine/components/homing";
 import { shootHoming } from "../../engine/systems/homing";
 import {
@@ -67,6 +68,38 @@ describe("Scene frame", () => {
         (entry) => entry.entity === hero && entry.layers.length
       )
     ).toEqual([]);
+  });
+
+  it("keeps pots, chests and fountain tiles in front of rubble in sight and in fog", () => {
+    const world = createAreaWorld("|♀            |", { size: 32 });
+    const positions = [
+      { x: 2, y: 0 },
+      { x: 3, y: 0 },
+      { x: 5, y: 0 },
+      { x: 6, y: 0 },
+    ];
+    addCell(world, positions[0], "pot");
+    addCell(world, positions[1], "woodChest");
+    addCell(world, positions[3], "fountain");
+    for (const point of positions) addCell(world, point, "rubble");
+
+    for (const visibility of ["visible", "fog"] as const) {
+      for (const entity of world.getEntities([FOG])) entity.FOG.visibility = visibility;
+      const frame = getSceneFrame(world, 21, 11);
+      for (const point of positions) {
+        const entries = frame.filter(entry => !entry.hidden &&
+          entry.entity.POSITION?.x === point.x && entry.entity.POSITION.y === point.y &&
+          entry.sprite.id === entry.entity.SPRITE?.id
+        );
+        const rubble = entries.find(entry => entry.entity.HARVESTABLE?.resource === "rubble")!;
+        const objects = entries.filter(entry => entry.entity.FOG?.type === "object");
+        expect(objects.length).toBeGreaterThan(0);
+        for (const object of objects) {
+          expect(object.z).toBeGreaterThan(rubble.z);
+          expect(object.fog).toBe(visibility === "fog");
+        }
+      }
+    }
   });
 
   it("shows a pet in explored fog only after taming", () => {

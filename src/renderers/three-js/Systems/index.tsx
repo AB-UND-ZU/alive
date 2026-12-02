@@ -92,7 +92,7 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
 
     clock.advance(delta * 1000);
 
-    const quake = viewable?.[VIEWABLE].quake;
+    const quake = viewable?.[VIEWABLE]?.quake;
     if (quake !== undefined && game && quake > game[RENDERABLE].generation) {
       api.start({
         to: async (next) => {

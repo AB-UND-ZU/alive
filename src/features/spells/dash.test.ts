@@ -62,6 +62,21 @@ describe("dash spell", () => {
     expect(elapsed).toBeLessThan(release + FRAME + 1);
   });
 
+  it("walks at normal intervals when a direction is held after landing", () => {
+    const area = createArea(range + 4, 5, { "♀": { x: 1, y: 1 } });
+    const { world, hero } = createSpellWorld(area, dash, { size: 30 });
+    const clock = world.assertByIdAndComponents(hero[MOVABLE]!.reference, [REFERENCE])[REFERENCE];
+    setMovementOrientations(world, hero, []);
+    advanceUntil(world, () => clock.suspended);
+    cast(world, "right");
+    advanceUntil(world, () => hero[POSITION].x === 1 + range);
+    setMovementOrientations(world, hero, ["down"]);
+    advanceUntil(world, () => hero[POSITION].y === 2);
+    const frames = advanceUntil(world, () => hero[POSITION].y === 3);
+    expect(frames * FRAME).toBeGreaterThanOrEqual(clock.tick - FRAME);
+    expect(frames * FRAME).toBeLessThanOrEqual(clock.tick + FRAME);
+  });
+
   it("passes through hostile units and hits each once", () => {
     const area = `
 |          |

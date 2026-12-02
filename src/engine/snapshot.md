@@ -6,7 +6,7 @@
 
 A snapshot lists each entity ID with its components, the next free ID, the playtime and the IDs of the game, sequence and render entities in world metadata. Systems, listeners and React callbacks are not part of it.
 
-Only one level exists at a time, because warping removes the old level. The level component, including its cell matrices and position map, is stored like any other component.
+The snapshot keeps every visited game level, including its cell matrices, position map and entities. Only the current level runs systems. Returning through a portal restores its own quest, defeat counts and reference clocks.
 
 ## References
 

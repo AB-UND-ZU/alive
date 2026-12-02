@@ -2,14 +2,25 @@ import type { TypedEntity } from "../entities";
 import { World } from "../ecs";
 import { Matrix } from "../../game/math/matrix";
 import { Position } from "./position";
+import type { Player } from "./player";
+import type { Sequencable } from "./sequencable";
+import type { Focusable } from "./focusable";
 import { CellType } from "../../bindings/creation";
 
-export type LevelName = "LEVEL_MENU" | "LEVEL_TUTORIAL" | "LEVEL_ISLAND";
+export type LevelName = "LEVEL_MENU" | "LEVEL_TUTORIAL" | "LEVEL_ISLAND" | "LEVEL_GLACIER";
 
 export type BiomeName = "jungle" | "desert" | "ocean" | "glacier";
 
 export type Level = {
   name: LevelName;
+  departure?: {
+    sequence: number;
+    render: number;
+    defeatedUnits: Player["defeatedUnits"];
+    quest?: Sequencable["states"]["quest"];
+    focus?: Focusable;
+    spawn: Position;
+  };
   // map[x][y][entityId] = entity
   map: Record<number, Record<number, Record<string, TypedEntity<"POSITION">>>>;
   walkable: Matrix<0 | 1>;

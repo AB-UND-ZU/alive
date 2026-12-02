@@ -48,13 +48,14 @@ test("bosses have one playable scenario preview and native preview and sprite ro
   const choices = page.getByRole("region", { name: "Scenarios", exact: true });
   await expect(
     choices.getByRole("button", { name: "Load", exact: true })
-  ).toHaveCount(5);
+  ).toHaveCount(6);
   for (const unit of [
     "tutorialBoss",
     "ilexElite",
     "oakBoss",
     "fireNomad",
     "wormBoss",
+    "giantBoss",
   ]) {
     const table = page.locator(`[data-catalog-unit="${unit}"] table`);
     await expect(table.locator("thead")).toContainText("Name");

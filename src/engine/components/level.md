@@ -11,12 +11,13 @@ Stores the active level’s dimensions, cell matrices, spatial map, and generati
 | `objects`     | Object kinds stored at each [x][y] cell.              |
 | `initialized` | Whether the entities for each cell have been created. |
 | `map`         | Registered entities grouped by x, y and entity ID.    |
+| `departure`   | Clocks, quest and respawn state kept between visits.  |
 <!-- source-types -->
 
 ## LevelName
 
 ```ts src/engine/components/level.ts
-export type LevelName = "LEVEL_MENU" | "LEVEL_TUTORIAL" | "LEVEL_ISLAND";
+export type LevelName = "LEVEL_MENU" | "LEVEL_TUTORIAL" | "LEVEL_ISLAND" | "LEVEL_GLACIER";
 ```
 
 ## BiomeName
@@ -30,6 +31,14 @@ export type BiomeName = "jungle" | "desert" | "ocean" | "glacier";
 ```ts src/engine/components/level.ts
 export type Level = {
   name: LevelName;
+  departure?: {
+    sequence: number;
+    render: number;
+    defeatedUnits: Player["defeatedUnits"];
+    quest?: Sequencable["states"]["quest"];
+    focus?: Focusable;
+    spawn: Position;
+  };
   // map[x][y][entityId] = entity
   map: Record<number, Record<number, Record<string, TypedEntity<"POSITION">>>>;
   walkable: Matrix<0 | 1>;

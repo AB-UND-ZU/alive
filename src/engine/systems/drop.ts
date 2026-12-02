@@ -466,12 +466,12 @@ export const dropEntity = (
   });
 };
 
-function hatchEgg(world: World, drop: TypedEntity<"LOOTABLE" | "POSITION">) {
+export function hatchEgg(world: World, drop: TypedEntity<"LOOTABLE" | "POSITION">, start = false) {
   const item = world.getEntityByIdAndComponents(drop[INVENTORY]?.items[0], [ITEM, SPRITE]);
   if (item?.[ITEM].stackable !== "egg" || !Number.isFinite(item[ITEM].amount)) return;
 
   const stage = drop[LOOTABLE].crack || 0;
-  if (!stage && Math.random() >= 0.001) return;
+  if (!stage && !start && Math.random() >= 0.001) return;
   if (stage < 3) {
     drop[LOOTABLE].crack = stage + 1;
     item[SPRITE] = spriteRef(customSprite({
@@ -482,7 +482,9 @@ function hatchEgg(world: World, drop: TypedEntity<"LOOTABLE" | "POSITION">) {
     delete drop[LOOTABLE].crack;
     item[SPRITE] = spriteRef(egg);
     spendItem(world, drop, { ...item[ITEM], amount: 1 }, item);
-    createCell(world, drop[POSITION], "chick", drop[FOG]?.visibility || "fog", false);
+    const chick = createCell(world, drop[POSITION], "chick", drop[FOG]?.visibility || "fog", false).cell;
+    rerenderEntity(world, drop);
+    return chick;
   }
   rerenderEntity(world, drop);
 }

@@ -11,7 +11,7 @@ test("Portals composes native green frames with sizes and onward connections", a
   const table = page.locator(".WarpMap table");
   await expect(table.locator("thead")).toContainText("Size");
   await expect(table.locator("thead")).not.toContainText("Vision");
-  await expect(table.locator("tbody")).toContainText(/No onward[\s\S]*Portal/);
+  await expect(table.locator('[data-warp-level="LEVEL_GLACIER"]').last()).toContainText(/Island[\s\S]*Dungeon/);
   expect(
     (await page.locator(".WarpMap .TableScroll").boundingBox()).width
   ).toBeGreaterThan(400);
@@ -22,6 +22,7 @@ test("Portals composes native green frames with sizes and onward connections", a
     ["LEVEL_MENU", 2],
     ["LEVEL_TUTORIAL", 8],
     ["LEVEL_ISLAND", 14],
+    ["LEVEL_GLACIER", 20],
   ]) {
     const row = await table
       .locator(`[data-warp-level="${level}"]`)
@@ -36,7 +37,7 @@ test("Portals composes native green frames with sizes and onward connections", a
   const menuExits = table.locator('[data-warp-level="LEVEL_MENU"]').last();
   await expect(menuExits.locator('a[href$="/dungeon.html"]')).toHaveCount(1);
   await expect(menuExits.locator('a[href$="/island.html"]')).toHaveCount(1);
-  await expect(levelLinks).toHaveCount(6);
+  await expect(levelLinks).toHaveCount(9);
   for (const link of await levelLinks.all())
     await expect(link.locator('.Pixels[aria-label="Map"]')).toHaveCount(1);
   await expect(page).toHaveURL(/world\/portals.html$/);
@@ -47,7 +48,7 @@ test("Portals composes native green frames with sizes and onward connections", a
   await page.goto("/game-design/world/island.html");
   await expect(
     page.getByLabel(
-      "Island schematic: ocean and glacier; jungle with the start, Earth Town and Ilex; central mountains and Oak; desert with Fire Haven and the Nomad",
+      "Island schematic: ocean and glacier with the portal; jungle with the start, Earth Town and Ilex; central mountains and Oak; desert with Fire Haven and the Nomad",
       {
         exact: true,
       }

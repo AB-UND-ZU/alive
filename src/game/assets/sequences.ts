@@ -1,3 +1,4 @@
+import { beamSpeed, beamSpacing } from "../balancing/abilities";
 import { petLevels } from "../balancing/pets";
 import { gainPetXp, petSkillSprite, setPetDialog } from "../../engine/systems/petCare";
 import { inPetAuraRange } from "../../engine/systems/petSkills";
@@ -63,6 +64,7 @@ import { TRACKABLE } from "../../engine/components/trackable";
 import { isUnlocked } from "../../engine/systems/action";
 import {
   addToInventory,
+  carriesLoot,
   collectItem,
   getLootable,
   isEmpty,
@@ -90,7 +92,7 @@ import {
   getSelectedConstruction,
   openDoor,
 } from "../../engine/systems/trigger";
-import { brighten, colors, darken } from "../../game/assets/colors";
+import { brighten, colors, darken, goldGolemColors } from "../../game/assets/colors";
 import {
   add,
   clamp,
@@ -543,7 +545,7 @@ import {
 } from "../../engine/systems/harvest";
 import { requireComponent, hasComponent, TypedEntity } from "../../engine/entities";
 import { BUMPABLE } from "../../engine/components/bumpable";
-import { getSequence } from "../../engine/systems/sequence";
+import { drawArtilleryTrail, getSequence } from "../../engine/systems/sequence";
 import { POI } from "../../engine/components/poi";
 import { isWalkable } from "../../engine/systems/movement";
 import {
@@ -2098,9 +2100,6 @@ export const chargeSpear: Sequence<SlashSequence, "CASTABLE"> = (world, entity, 
   return { finished, updated };
 };
 
-const beamSpeed = 100;
-const beamTicks = 3;
-
 export const castBeam1: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POSITION"> = (world, entity, state) => {
   const entityId = world.getEntityId(entity);
   const size = world.metadata.gameEntity[LEVEL].size;
@@ -2207,7 +2206,7 @@ export const castBeam1: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POS
     // create bolts
     if (
       progress <= state.args.duration - state.args.range &&
-      (progress - 1) % beamTicks === 0
+      (progress - 1) % beamSpacing === 0
     ) {
       const boltParticle = entities.createParticle(world, {
         [PARTICLE]: {
@@ -2584,7 +2583,11 @@ export const castDash: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POSI
       const release = (Math.ceil(teleportTicks * dashTime / tick) + 1) * tick;
       // Compare whole milliseconds so fractional frames cannot miss the release tick.
       finished = Math.round(state.elapsed) >= release || isDead(world, casterEntity);
-      if (finished) world.addComponentToEntity(casterEntity, MOVABLE, movable);
+      if (finished) {
+        // Start held movement on a fresh player tick when recovery ends.
+        if (casterEntity[PLAYER]) reference[REFERENCE].delta = tick;
+        world.addComponentToEntity(casterEntity, MOVABLE, movable);
+      }
     }
   }
 
@@ -4936,6 +4939,7 @@ const cellColorWeights: Partial<Record<CellType, [string, number]>> = {
   // TODO: draw path using line chars
   // path: [colors.white, 5],
   mountain: [colors.silver, 4],
+  granite: [colors.silver, 4],
   ore: [colors.silver, 4],
   iron: [colors.silver, 4],
   gold: [colors.silver, 4],
@@ -8366,10 +8370,11 @@ export const doorUnlock: Sequence<UnlockSequence, "POSITION"> = (world, entity, 
   return { finished, updated };
 };
 
-export const enterPortal: Sequence<PortalSequence> = (world, portal, state) => {
+export const enterPortal: Sequence<PortalSequence, "VIEWABLE"> = (world, portal, state) => {
   if (state.elapsed < 3000) return { finished: false, updated: false };
 
   const { traveler, movable, destination } = state.args;
+  world.removeComponentFromEntity(portal, VIEWABLE, false);
   world.addComponentToEntity(world.assertById(traveler), MOVABLE, movable);
   if ("saveId" in destination) world.metadata.loadGame(destination.saveId);
   else world.metadata.generateLevel(destination);
@@ -8450,6 +8455,20 @@ export const tragicDeath: Sequence<PerishSequence, "REVIVABLE" | "TOOLTIP"> = (w
   return { finished, updated };
 };
 
+export const artilleryWarning: Sequence<DisposeSequence, "SPRITE"> = (world, marker, state) => {
+  const progress = state.elapsed / world.metadata.gameEntity[REFERENCE].tick;
+  if (progress >= 6) {
+    disposeEntity(world, marker, false);
+    return { finished: true, updated: true };
+  }
+  const sprite = Math.floor(progress * 2) % 2 ? warnOff : warnOn;
+  const falling = progress >= 4 && !state.particles.artillery0;
+  if (falling) drawArtilleryTrail(world, state.particles, { x: 0, y: 0 }, false);
+  const updated = marker[SPRITE].id !== sprite.id || falling;
+  if (updated) marker[SPRITE] = spriteRef(sprite);
+  return { finished: false, updated };
+};
+
 // keep entities around to keep swimmable animation for collecting particles
 const disposeTime = 200;
 
@@ -8518,7 +8537,7 @@ export const itemCollect: Sequence<CollectSequence, "INVENTORY" | "LOOTABLE" | "
         entity[SPRITE] = spriteRef(shadow);
       }
       rerenderEntity(world, entity);
-    } else if (!entity[TAMEABLE]) {
+    } else if (!carriesLoot(entity)) {
       addToInventory(world, entity, itemEntity, state.args.amount);
     }
 
@@ -8542,7 +8561,7 @@ export const itemCollect: Sequence<CollectSequence, "INVENTORY" | "LOOTABLE" | "
         amount: state.args.amount,
       },
       [RENDERABLE]: { generation: 1 },
-      [SPRITE]: getItemSprite(entity[TAMEABLE] ? { ...itemEntity[ITEM], amount: state.args.amount } : itemEntity[ITEM]),
+      [SPRITE]: getItemSprite(carriesLoot(entity) ? { ...itemEntity[ITEM], amount: state.args.amount } : itemEntity[ITEM]),
     });
     state.particles.loot = world.getEntityId(lootParticle);
     updated = true;
@@ -10273,6 +10292,8 @@ export const unitLimbs: Sequence<LimbSequence, "ORIENTABLE" | "POSITION"> = (wor
 
   // create limb particles and assume correct orientation
   if (!state.particles.limb) {
+    const golden = state.args.type === "golemFist" && entity[FRAGMENT] &&
+      world.getEntityById(entity[FRAGMENT].structure)?.[NPC]?.type === "goldGolem";
     limbConfig[state.args.type].forEach((limbConfig) => {
       const limbParticle = entities.createFibre(world, {
         [ORIENTABLE]: { facing: orientation },
@@ -10282,7 +10303,7 @@ export const unitLimbs: Sequence<LimbSequence, "ORIENTABLE" | "POSITION"> = (wor
           offsetZ: entity[FOG]?.fixed ? fixedHeight + 0.1 : floatHeight,
         },
         [RENDERABLE]: { generation: 1 },
-        [SPRITE]: limbConfig.sprite,
+        [SPRITE]: golden ? recolorSprite(limbConfig.sprite, goldGolemColors) : limbConfig.sprite,
       });
       state.particles[limbConfig.name] = world.getEntityId(limbParticle);
 

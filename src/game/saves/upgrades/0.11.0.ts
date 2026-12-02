@@ -1,3 +1,6 @@
+import { getPortalMapLines, populateInventory } from "../../../bindings/creation";
+import { getStackable } from "../../../engine/systems/collect";
+import { installGlacierPortal } from "./glacierPortal";
 import { MOVABLE } from "../../../engine/components/movable";
 import { STATS } from "../../../engine/components/stats";
 import { TAMEABLE } from "../../../engine/components/tameable";
@@ -26,6 +29,7 @@ import {
   banditCampLine,
   waterWelcomeLine,
   startWorkshopQuest,
+  startGiantQuest,
   waterWorkshops,
 } from "../../levels/island/quests";
 import { combine, normalize } from "../../math/std";
@@ -33,8 +37,11 @@ import { getFragment } from "../../../engine/systems/enter";
 import { getHelpTopics } from "../../assets/help";
 import { placeHelpSign } from "../../levels/island/helpSign";
 import type { SaveGame } from "..";
+import { checkUnlocks, type Unlock } from "../../unlocks";
 
-export default function upgrade(save: SaveGame): SaveGame {
+const giantKey = { consume: "key", material: "diamond", amount: 1 } as const;
+
+export default function upgrade(save: SaveGame, earned?: Set<Unlock>): SaveGame {
   const world = restoreSnapshot(save.snapshot);
   const oakDefeated = getIdentifier(world, "oakRoom") && !getIdentifier(world, "oak_boss");
   for (const entity of [...world.metadata.ecs.entities]) {
@@ -42,6 +49,8 @@ export default function upgrade(save: SaveGame): SaveGame {
       disposeEntity(world, entity);
       continue;
     }
+    if (entity.HARVESTABLE?.resource === "rubble" && entity.FOG)
+      entity.FOG.type = "terrain";
     if (entity.MOUNTABLE?.medium === "water" && entity.POI)
       entity.POI.sprite = mapBoat;
     const state = entity[TAMEABLE];
@@ -61,6 +70,11 @@ export default function upgrade(save: SaveGame): SaveGame {
       if (hasteChanged && entity[MOVABLE]) refreshPetClock(world, entity, stats, state);
     }
     const popup = entity.POPUP;
+    if (entity.WARPABLE) {
+      if (!entity.LAYER) world.addComponentToEntity(entity, "LAYER", {});
+      if (popup?.tabs.includes("warp"))
+        popup.lines[popup.tabs.indexOf("warp")] = getPortalMapLines();
+    }
     if (entity.NPC?.type === "waterChief" && popup?.tabs.includes("quest")) {
       const prices = popup.deals[0]?.prices ?? [];
       const lines = popup.lines[popup.tabs.indexOf("quest")];
@@ -81,6 +95,8 @@ export default function upgrade(save: SaveGame): SaveGame {
       );
       if (ground) {
         ground.amount = 30;
+        if (!popup.deals.some(deal => deal.item.consume === "key" && deal.item.material === "diamond"))
+          popup.deals.push({ item: giantKey, stock: 1, prices: [] });
         if (!popup.choices.some((item) => item.offhand === "shield"))
           popup.choices.push({
             offhand: "shield",
@@ -228,5 +244,16 @@ export default function upgrade(save: SaveGame): SaveGame {
       });
     }
   }
+  if (installGlacierPortal(world) && chief) {
+    const quest = chief.SEQUENCABLE.states.npc;
+    // Closing the last reward screen removes both the popup and the NPC sequence.
+    const wallsClaimed = !legacyVillage && ((!quest && !chief.POPUP) ||
+      (quest?.args.step === "walls" && !chief.POPUP?.deals.length));
+    const hero = world.getEntity(["PLAYER", "INVENTORY", "POSITION"]);
+    if (wallsClaimed && !quest) startGiantQuest(world, chief);
+    if (wallsClaimed && hero && !getStackable(world, hero, giantKey))
+      populateInventory(world, hero, [giantKey]);
+  }
+  if (earned) checkUnlocks(world, key => earned.add(key));
   return { ...save, snapshot: createSnapshot(world) };
 }

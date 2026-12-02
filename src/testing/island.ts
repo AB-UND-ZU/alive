@@ -304,7 +304,6 @@ export const describeIslandSeeds = (seeds: number[]) =>
       const frames = world
         .getEntities([LOCKABLE, "FRAGMENT"])
         .filter((door) => door[LOCKABLE].type === "frame");
-      expect(frames).toHaveLength(4);
       const structures = new Set<number>();
       for (const name of ["waterTrader", "waterSmith", "waterDruid", "waterChief"] as const) {
         const npc = assertIdentifierAndComponents(world, name, [
@@ -317,9 +316,7 @@ export const describeIslandSeeds = (seeds: number[]) =>
         )!;
         const id = part.FRAGMENT!.structure;
         structures.add(id);
-        expect(frames.some((door) => door.FRAGMENT.structure === id)).toBe(
-          true
-        );
+        expect(frames.filter((door) => door.FRAGMENT.structure === id)).toHaveLength(1);
         if (name === "waterChief") continue;
         const { cell, component } = waterWorkshops[name];
         const popup = npc.POPUP!;
@@ -365,6 +362,26 @@ export const describeIslandSeeds = (seeds: number[]) =>
         expect(isWalkable(world, hero[POSITION], hero)).toBe(true);
       }
       moveEntity(world, hero, origin);
+    });
+
+    it("places a diamond-locked Glacier portal inside the central igloo", () => {
+      const level = world.metadata.gameEntity[LEVEL];
+      const center = level.size / 2;
+      const door = assertIdentifierAndComponents(world, "glacier_port", [POSITION, LOCKABLE]);
+      const portal = assertIdentifierAndComponents(world, "glacier_portal", [POSITION, "WARPABLE"]);
+      expect(door[LOCKABLE]).toMatchObject({ type: "frame", locked: true, material: "diamond" });
+      expect(door[POSITION]).toEqual({ x: center - 1, y: center + 1 });
+      expect(level.cells[center - 2][center]).toBe("igloo_house_left");
+      expect(portal[POSITION]).toEqual({ x: center + 1, y: center });
+      expect(getIdentifiers(world,"giantBoss")).toHaveLength(0);
+      expect(level.cells[center][center + 5]).toBe("rubble");
+      const fires = pixelCircle({ x: center, y: center }, 5, 0.5, true).filter(
+        ({ x, y }) => level.objects[x][y]?.includes("campfire")
+      );
+      expect(fires).toHaveLength(2);
+      expect(fires).toEqual(expect.arrayContaining([-4, 4].map(dx => ({ x: center + dx, y: center }))));
+      for (const point of fires)
+        expect(getCellEntities(world, point).some(e => e.BURNABLE?.burning)).toBe(true);
     });
 
     it("splits glacier rock into separate mineable walls with iron and occasional gold", () => {
@@ -562,7 +579,7 @@ export const describeIslandSeeds = (seeds: number[]) =>
       ).toBe(true);
     });
 
-    it("reaches all waypoints from the spawn", () => {
+    it("connects the mainland waypoints and leads from Water Town to the Glacier portal", () => {
       const spawn = toMatrix(world, assertHero(world)[POSITION]);
       const matrix = getPlayableMatrix(world);
 
@@ -583,5 +600,13 @@ export const describeIslandSeeds = (seeds: number[]) =>
       });
 
       expect(unreachable).toEqual([]);
+
+      const waterGate = world.metadata.gameEntity[LEVEL].cellPositions.palisade_door.find(
+        p => world.metadata.gameEntity[LEVEL].biomes[p.x][p.y] === "glacier"
+      )!;
+      const door = assertIdentifierAndComponents(world, "glacier_port", [POSITION]);
+      const approach = { x: door[POSITION].x, y: door[POSITION].y + 1 };
+      expect(findPath(matrix, toMatrix(world, waterGate), toMatrix(world, approach), false, true).length)
+        .toBeGreaterThan(0);
     });
   });

@@ -38,4 +38,4 @@ See [Quests](quests.md#fire-haven) for the settlements' progression and [Trading
 glacier-village-map
 ```
 
-Follow the wooden paths to the [[unit:waterChief]]. Bandits guard treasure in the surrounding snow.
+Follow the wooden paths to the [[unit:waterChief]]. Bandits guard treasure in the surrounding snow. The locked igloo in the central rubble ring holds the portal to the [Glacier](glacier.md).

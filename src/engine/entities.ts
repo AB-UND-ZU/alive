@@ -1074,6 +1074,7 @@ export const createPort = entityFactory([
 export const createPortal = entityFactory([
   COLLIDABLE,
   FOG,
+  LAYER,
   POSITION,
   RENDERABLE,
   SEQUENCABLE,

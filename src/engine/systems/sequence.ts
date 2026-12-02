@@ -1,4 +1,4 @@
-import { spriteRef } from "../../game/assets/spriteIds";
+import { customSprite, spriteRef } from "../../game/assets/spriteIds";
 import { RENDERABLE } from "../components/renderable";
 import { World } from "../ecs";
 import {
@@ -14,10 +14,33 @@ import { hasComponent, requireComponent, TypedEntity } from "../entities";
 import { disposeFrame, disposeParticles, disposeSequence } from "./map";
 import { entities } from "..";
 import { PARTICLE } from "../components/particle";
-import { lootHeight } from "../../renderers/interface/segments";
+import { lootHeight, particleHeight } from "../../renderers/interface/segments";
 import { SPRITE } from "../components/sprite";
 import { shotHit } from "../../game/assets/sprites";
+import { colors } from "../../game/assets/colors";
+import { Position } from "../components/position";
 import { SHOOTABLE } from "../components/shootable";
+
+export function drawArtilleryTrail(
+  world: World, particles: SequenceState<unknown>["particles"], offset: Position, rising: boolean
+) {
+  for (let line = 0; line < 3; line++) {
+    const shot = entities.createFibre(world, {
+      ORIENTABLE: { facing: line === 1 ? "up" : undefined },
+      PARTICLE: {
+        offsetX: offset.x, offsetY: offset.y - (rising ? 9 : 0) - line, offsetZ: particleHeight,
+        animatedOrigin: { x: offset.x, y: offset.y - (rising ? 0 : 9) - line },
+        duration: world.metadata.gameEntity.REFERENCE.tick * (rising ? 1 : 2),
+      },
+      RENDERABLE: { generation: 1 },
+      SPRITE: customSprite({
+        name: "", layers: [{ char: "│", color: colors.red }],
+        facing: { up: [{ char: "║", color: colors.red }] },
+      }),
+    });
+    particles[`artillery${line}`] = world.getEntityId(shot);
+  }
+}
 
 export const getSequences: (
   world: World,

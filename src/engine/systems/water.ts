@@ -200,7 +200,7 @@ export const updateShoreline = (world: World, position: Position) => {
       const target = combine(level.size, position, { x: dx, y: dy });
       const { x, y } = target;
       const kind = level.cells[x][y];
-      if (applyWaterCell(world, target)) continue;
+      if (kind === "jetty_vertical" || kind === "jetty_horizontal" || applyWaterCell(world, target)) continue;
 
       const nearbyWater = [-1, 0, 1].some((x) =>
         [-1, 0, 1].some((y) => hasWater(world, add(target, { x, y })))

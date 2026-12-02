@@ -16,6 +16,7 @@ import {
 } from "../../game/levels/island/quests";
 import { getItemSellPrice } from "../../game/balancing/trading";
 import { saveAndLoad } from "../../testing/saves";
+import { setIdentifier } from "../../engine/utils";
 
 const area = "|            |\n|  ♀         |\n|            |";
 const resident = { x: 3, y: 1 };
@@ -75,9 +76,12 @@ it("delivers the letter and books, then pays the saved wall request for the wood
     "totem",
     "shield",
   ]);
+  const key = { consume: "key", material: "diamond" } as const;
+  expect(countItems(world, hero, key)).toBe(0);
   giveItems(world, hero, prices);
   revisit(world);
   claim(11);
+  expect(countItems(world, hero, key)).toBe(1);
   expect(countItems(world, hero, { offhand: "shield", material: "wood" })).toBe(
     1
   );
@@ -86,7 +90,16 @@ it("delivers the letter and books, then pays the saved wall request for the wood
   ).toBe(2);
   step(world, 300);
   expect(hero.STATS).toMatchObject({ xp: 25 });
-  expect(chief.POPUP).toBeUndefined();
+  expect(chief.POPUP.targets).toEqual([{ unit: "giantBoss", amount: 1 }]);
+  const port = addCell(world, { x: 10, y: 1 }, "diamond_frame")!;
+  setIdentifier(world, port, "glacier_port");
+  revisit(world);
+  interact(world, 30);
+  press(world, "right");
+  expect(getFocus(world).target).toBe(world.getEntityId(port));
+  expect(isQuestCompleted(world, hero, chief)).toBe(false);
+  hero.PLAYER.defeatedUnits.giantBoss = 1;
+  expect(isQuestCompleted(world, hero, chief)).toBe(true);
 });
 
 it.each(["waterTrader", "waterSmith", "waterDruid"] as const)(

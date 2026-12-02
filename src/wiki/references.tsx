@@ -73,6 +73,7 @@ export const featureSprites: Record<string, Sprite> = {
   portals: mapDiscovery,
   portal,
   island: mapDiscovery,
+  glacier: mapDiscovery,
   world: mapDiscovery,
   "world map": mapDiscovery,
   map: mapDiscovery,

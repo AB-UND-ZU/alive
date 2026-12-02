@@ -28,7 +28,7 @@ import { disposeEntity, getCellEntities } from "./map";
 import { getSelectedConstruction } from "./trigger";
 import { orientationDelta } from "../../game/math/path";
 import { HARVESTABLE } from "../components/harvestable";
-import { isImmersible } from "./immersion";
+import { isImmersible, isSubmerged } from "./immersion";
 import { colors } from "../../game/assets/colors";
 import {
   addBackground,
@@ -41,6 +41,7 @@ import { COLLIDABLE } from "../components/collidable";
 import { FOG } from "../components/fog";
 import { LOCKABLE } from "../components/lockable";
 import { ENTERABLE } from "../components/enterable";
+import { updateShoreline } from "./water";
 import { play } from "../../game/sound";
 
 export const canPlot = (world: World, entity: TypedEntity, position: Position) => {
@@ -75,7 +76,7 @@ export const canPlot = (world: World, entity: TypedEntity, position: Position) =
       return true;
     if (
       ground === "water" &&
-      isImmersible(world, position) &&
+      isImmersible(world, position) && !isSubmerged(world, position) &&
       cells.every((cell) => hasComponent(cell, IMMERSIBLE))
     )
       return true;
@@ -170,6 +171,9 @@ export default function setupBuild(world: World) {
             disposeEntity(world, cell);
           }
         });
+        const { x, y } = entity[POSITION];
+        world.metadata.gameEntity.LEVEL.cells[x][y] = entity[BUILDABLE].cell;
+        updateShoreline(world, entity[POSITION]);
       }
     }
 

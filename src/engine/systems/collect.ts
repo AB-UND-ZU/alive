@@ -75,11 +75,15 @@ export const getCollecting = (world: World, position: Position) =>
     isCollecting(world, entity)
   ) as TypedEntity<"POSITION" | "INVENTORY" | "LOOTABLE"> | undefined;
 
+// Pets carry collected items while the pickup animation is still playing.
+export const carriesLoot = (entity: TypedEntity) =>
+  !!entity[TAMEABLE] || entity.NPC?.type === "evilPet";
+
 export const getStackable = (world: World, entity: TypedEntity, item: Item) => {
   const stackId = requireComponent(entity, INVENTORY).items.find((itemId: number) => {
     const inventoryItem = world.assertByIdAndComponents(itemId, [ITEM]);
     return (
-      (!entity[TAMEABLE] || !inventoryItem[ITEM].bound) &&
+      (!carriesLoot(entity) || !inventoryItem[ITEM].bound) &&
       inventoryItem[ITEM].stackable === item.stackable &&
       inventoryItem[ITEM].stat === item.stat &&
       inventoryItem[ITEM].consume === item.consume &&
@@ -123,7 +127,8 @@ export const collectItem = (
   orientation?: Orientation,
   selected?: number
 ) => {
-  if (entity[TAMEABLE] && getSequence(world, entity, "collect")) return false;
+  const carried = carriesLoot(entity);
+  if (carried && getSequence(world, entity, "collect")) return false;
   // handle pick up
   for (
     let itemIndex = requireComponent(target, INVENTORY).items.length - 1;
@@ -152,10 +157,10 @@ export const collectItem = (
       ? itemEntity[ITEM].amount
       : 1;
 
-    if (entity[TAMEABLE] || isEquipment) {
+    if (carried || isEquipment) {
       removeFromInventory(world, target, itemEntity);
       itemEntity[ITEM].carrier = world.getEntityId(entity);
-      if (entity[TAMEABLE]) {
+      if (carried) {
         const stack = !isEquipment && mergeStack(world, entity, itemEntity, collectAmount);
         if (stack) {
           collectedId = world.getEntityId(stack);

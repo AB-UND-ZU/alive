@@ -1,4 +1,4 @@
-import { hasUnlock } from "../../game/unlocks";
+import { checkUnlocks, hasUnlock } from "../../game/unlocks";
 import { resolveSprite, spriteRef } from "../../game/assets/spriteIds";
 import type { Destination } from "../../game/levels/generation";
 import { World } from "../ecs";
@@ -167,23 +167,24 @@ export const canWarp = (world: World, entity: TypedEntity, warp: TypedEntity) =>
   // allow warping everywhere else in test mode
   if (TEST_MODE) return true;
 
-  if (currentLevel === "LEVEL_MENU" && selectedLevel === "LEVEL_ISLAND") {
+  if (!levelConfig[currentLevel].warps.includes(selectedLevel)) return false;
+  if (selectedLevel === "LEVEL_GLACIER" ||
+      (currentLevel === "LEVEL_MENU" && selectedLevel === "LEVEL_ISLAND"))
     return hasUnlock(selectedLevel);
-  }
-  return levelConfig[currentLevel].warps.includes(selectedLevel);
+  return true;
 };
 
 const portalLight = { visibility: 1.5, brightness: 1.5, darkness: 0 };
 
 // step into portal and close vision before switching worlds
-const enterPortal = (
+export const enterPortal = (
   world: World,
   portal: TypedEntity,
   entity: TypedEntity<"PLAYER">,
   destination: Destination,
   line: Sprite[]
 ) => {
-  closePopup(world, entity, portal);
+  if (portal[POPUP]) closePopup(world, entity, portal);
   const discovery = getSequence(world, portal, "discovery");
   if (discovery) {
     discovery.args.idle = none;
@@ -197,6 +198,7 @@ const enterPortal = (
   delete movable.pendingOrientation;
   delete movable.momentum;
   world.removeComponentFromEntity(entity as TypedEntity<"MOVABLE">, MOVABLE);
+  world.addComponentToEntity(portal, VIEWABLE, { active: true, priority: 90 });
   world.metadata.setLoading?.(line);
   const tooltip = requireComponent(portal, TOOLTIP);
   tooltip.dialogs = [line];
@@ -287,6 +289,7 @@ export const unlockDoor = (world: World, entity: TypedEntity<"POSITION">, lockab
 export const openDoor = (world: World, entity: TypedEntity) => {
   const lock = requireComponent(entity, LOCKABLE);
   lock.locked = false;
+  if (entity[IDENTIFIABLE]?.name === "glacier_port") checkUnlocks(world);
   entity[SPRITE] = spriteRef(lock.sprite || none);
 
   if (entity[LIGHT]) {
@@ -975,7 +978,7 @@ export const castSpell = (
     );
     play(world, entity, "wave", {
       intensity:
-        castableEntity[NPC]?.type === "wormBoss"
+        castableEntity[NPC]?.type === "wormBoss" || castableEntity[NPC]?.type === "giantBoss"
           ? Math.min(spellStats.duration / 7, 1.25)
           : spellStats.duration / 7,
     });

@@ -2199,6 +2199,7 @@ export const elementSprites: Partial<
     resource: doorClosed,
     display: doorClosed,
   },
+  frame: materialSprites.frame,
   port: {
     sprite: portOpen,
     resource: portClosed,

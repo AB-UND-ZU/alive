@@ -156,6 +156,18 @@ const commitVisibility = (world: World, changes: Change[]) => {
   }
 };
 
+export function revealRoom(world: World, topLeft: Position, bottomRight: Position) {
+  for (let x = topLeft.x; x <= bottomRight.x; x++) {
+    for (let y = topLeft.y; y <= bottomRight.y; y++) {
+      for (const entity of getCellEntities(world, { x, y })) {
+        if (entity[FOG]?.visibility !== "hidden" || !entity[RENDERABLE]) continue;
+        entity[FOG].visibility = "fog";
+        rerenderEntity(world, entity);
+      }
+    }
+  }
+}
+
 export const getEntityVision = (world: World, entity: TypedEntity): Light => {
   const level = world.metadata.gameEntity[LEVEL].name;
   const vision =

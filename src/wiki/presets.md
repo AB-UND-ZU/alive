@@ -4,6 +4,8 @@
 
 Dungeon starts empty-handed at level 1. The other playable scenarios use the [built-in kits](../../wiki/kits.md). Earth Town uses Island Spawn, and Fire Haven uses Fire Nomad. The scenario table and game preview use the same seeded choices, level and quantities. Starting health and mana come from native class leveling.
 
+Giant starts at level 7 inside the Giant’s room with a gold sword and shield, an iron Fire Wave and Slash.
+
 The Worm Boss preset starts beside the one-health bait worm in the generated cave. Attacking the bait starts the ordinary encounter sequence.
 
 Every preset starts a new world with wiki seed 2026, temporarily scoping the native random source during generation. The Island preview and static Island/town references share that seed. Menu uses the ordinary game menu. Play presets and feature snippets use read-only save access. Continue in the main menu can load an existing game.

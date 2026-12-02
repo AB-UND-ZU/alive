@@ -75,6 +75,12 @@ export const presets = {
     level: "LEVEL_ISLAND",
     cell: "worm_bait",
   },
+  giant: {
+    title: "Giant",
+    description: "Enter the Giant’s room.",
+    level: "LEVEL_GLACIER",
+    target: "giant_entry",
+  },
 } as const;
 export type PresetName = keyof typeof presets;
 
@@ -99,6 +105,23 @@ export function getPresetLoadout(name: PresetName) {
     else if (item.stat && !item.consume) stats.push(item);
     else if (slots.some(slot => item[slot])) equipment.push(item);
     else items.push(item);
+  }
+  if (name === "giant") {
+    level = 7;
+    const equip = (item: Partial<Item>) =>
+      equipment.push({ ...item, amount: 1, bound: false });
+    const potion = (
+      stat: "hp" | "mp",
+      material: Item["material"],
+      amount: number
+    ) => items.push({ consume: "potion", stat, material, amount });
+    equip({ weapon: "sword", material: "gold" });
+    equip({ offhand: "shield", material: "gold" });
+    equip({ spell: "wave", material: "iron", element: "fire" });
+    equip({ skill: "slash", material: "iron" });
+    items.push({ stackable: "charge", amount: 20 });
+    potion("hp", "iron", 20);
+    potion("mp", "iron", 10);
   }
   return { kit, level, equipment, items, stats };
 }
@@ -169,7 +192,7 @@ export function preparePreset(
           break;
         }
   }
-  if (name !== "island" && name !== "dungeon" && !target)
+  if ((name === "bandit" || "target" in preset || "cell" in preset) && !target)
     throw new Error(`No start position for ${preset.title}`);
   if (target) {
     for (let dx = -4; dx <= 4; dx++)
@@ -179,7 +202,7 @@ export function preparePreset(
           normalize(target.x + dx, level.size),
           normalize(target.y + dy, level.size)
         );
-    const position = findAdjacentDroppable(world, target);
+    const position = name === "giant" ? { x: target.x, y: target.y - 1 } : findAdjacentDroppable(world, target);
     moveEntity(world, hero, position);
     if (hero.SPAWNABLE) hero.SPAWNABLE.position = { ...position };
   }

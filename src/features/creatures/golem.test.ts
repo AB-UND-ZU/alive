@@ -1,3 +1,6 @@
+import { resolveSprite } from "../../game/assets/spriteIds";
+import { colorPalettes } from "../../game/assets/templates";
+import { getSequence } from "../../engine/systems/sequence";
 import { BEHAVIOUR, Pattern } from "../../engine/components/behaviour";
 import { EQUIPPABLE } from "../../engine/components/equippable";
 import { MELEE } from "../../engine/components/melee";
@@ -31,6 +34,7 @@ import {
 import { castAs } from "../spells/helpers";
 import { CASTABLE } from "../../engine/components/castable";
 import { moveEntity, registerEntity } from "../../engine/systems/map";
+import { applySnow } from "../../engine/systems/freeze";
 import { getFragment } from "../../engine/systems/enter";
 import { add } from "../../game/math/std";
 import { MOVABLE } from "../../engine/components/movable";
@@ -45,9 +49,9 @@ const area = `
 |     ♀     |
 `;
 
-const setup = (terrainFirst?: boolean) => {
+const setup = (terrainFirst?: boolean, type: "golem" | "goldGolem" = "golem") => {
   const { world, hero } = createCreatureWorld(area, {
-    G: terrainFirst === undefined ? "golem" : "air",
+    G: terrainFirst === undefined ? type : "air",
   });
   if (terrainFirst !== undefined) {
     const origin = findInArea(area, "G");
@@ -62,13 +66,13 @@ const setup = (terrainFirst?: boolean) => {
       }
     };
     if (terrainFirst) createFloor();
-    create(origin, "golem");
+    create(origin, type);
     if (!terrainFirst) createFloor();
     step(world);
   }
   toughen(hero);
   giveSword(world, hero);
-  const golem = getCreature(world, "golem");
+  const golem = getCreature(world, type);
   const phases = () =>
     golem[BEHAVIOUR].patterns
       .filter((pattern: Pattern) => pattern.name === "golem")
@@ -153,6 +157,24 @@ describe("golem", () => {
       expect(getSpells(world, golem)).toHaveLength(0);
     }
   );
+
+  it("breaks snow across the leading limbs before moving its whole body forward", () => {
+    const { world, hero, golem, phases } = setup();
+    provoke(world, golem);
+    advanceUntil(world, () => phases().includes(11));
+    const start = { ...golem.POSITION };
+    moveEntity(world, hero, add(start, { x: 0, y: 4 }));
+    const snow = [{ x: -1, y: 1 }, { x: 0, y: 2 }, { x: 1, y: 1 }].map(offset => {
+      const tile = applySnow(world, add(start, offset));
+      registerEntity(world, tile);
+      return world.getEntityId(tile);
+    });
+    advanceUntil(world, () => snow.every(id => !world.getEntityById(id)));
+    expect(golem.POSITION).toEqual(start);
+    advanceUntil(world, () => golem.POSITION.y > start.y);
+    expect(getFragment(world, add(golem.POSITION, { x: -1, y: 0 }))?.ORIENTABLE?.facing).toBe("left");
+    expect(getFragment(world, add(golem.POSITION, { x: 1, y: 0 }))?.ORIENTABLE?.facing).toBe("right");
+  });
 
   it("cannot melee attack through a limb without its root weapon", () => {
     const { world, hero, golem, phases } = setup();
@@ -290,32 +312,32 @@ describe("golem", () => {
     expect(rootHp - golem[STATS].hp).toBe(armHp - arm[STATS].hp);
   });
 
-  it("casts bolts at the hero once both arms are broken off", () => {
-    const { world, golem, phases } = setup();
-    provoke(world, golem);
+  it.each([
+    ["golem", "gold", 4], ["goldGolem", "diamond", 8],
+  ] as const)("aims its %s head in its bolt colors and fires after losing both arms", (type, material, damage) => {
+    const { world, golem, phases } = setup(undefined, type);
+    golem.STATS.hp--;
     advanceUntil(world, () => phases().includes(11), 10000);
 
-    (["left", "right"] as const).forEach((side) => {
-      const arm = getFragment(
-        world,
-        add(golem[POSITION], orientationPoints[side])
-      );
-      if (arm?.[STATS]) arm[STATS].hp = 0;
-    });
+    for (const side of ["left", "right"] as const) {
+      const arm = getFragment(world, add(golem.POSITION, orientationPoints[side]));
+      if (arm?.STATS) arm.STATS.hp = 0;
+    }
 
-    advanceUntil(world, () => phases().includes(40), 20000);
-    advanceUntil(
-      world,
-      () =>
-        world
-          .getEntities([CASTABLE])
-          .some(
-            (spell) =>
-              spell !== golem &&
-              spell[CASTABLE].caster === world.getEntityId(golem)
-          ),
-      10000
+    advanceUntil(world, () => phases().includes(41) && !!golem.ORIENTABLE.facing, 20000);
+    const facing = golem.ORIENTABLE.facing!;
+    const head = resolveSprite(golem.SPRITE)!.facing![facing]!;
+    expect(head.slice(-2).map(layer => layer.color)).toEqual([
+      colorPalettes[material].primary, colorPalettes[material].secondary,
+    ]);
+    const bolt = () => world.getEntities([CASTABLE]).find(spell =>
+      spell !== golem && spell.CASTABLE.caster === world.getEntityId(golem) && getSequence(world, spell, "aura")
     );
+    advanceUntil(world, () => !!bolt(), 10000);
+    const spell = bolt()!;
+    expect(getSequence(world, spell, "aura")?.args.material).toBe(material);
+    expect(spell.CASTABLE.magic).toBe(damage);
+    expect(spell.ORIENTABLE?.facing).toBe(facing);
   });
 
   it("leaves a golem trophy when defeated", () => {
@@ -345,18 +367,23 @@ describe("golem", () => {
       world.assertComponents(hero, [PLAYER])[PLAYER].defeatedUnits.golem
     ).toBe(1);
   });
-  it("stomps with an arm and sends a wave when the hero is close", () => {
-    const { world, hero, golem, phases } = setup();
-    provoke(world, golem);
+  it.each([
+    ["golem", "gold", 2], ["goldGolem", "diamond", 4],
+  ] as const)("stomps with its %s arm and casts its wave when the hero is close", (type, material, damage) => {
+    const { world, hero, golem, phases } = setup(undefined, type);
+    golem.STATS.hp--;
     advanceUntil(
       world,
       () => {
-        hero[STATS].hp = hero[STATS].maxHp;
+        hero.STATS.hp = hero.STATS.maxHp;
         return phases().includes(21);
       },
       60000
     );
     advanceUntil(world, () => getSpells(world, golem).length > 0, 3000);
+    const [wave] = getSpells(world, golem);
+    expect(wave.CASTABLE.magic).toBe(damage);
+    expect(getSequence(world, wave, "spell")?.args.material).toBe(material);
   });
 
   it("strikes with a fist that extends towards the hero and retracts", () => {

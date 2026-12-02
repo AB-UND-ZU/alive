@@ -46,10 +46,12 @@ export default function createWorld() {
     releaseMotion(ecs, entity);
     ECS.removeEntity(world, entity, deferredRemoval);
   };
-  const getEntity = <C extends keyof Entity>(componentNames: C[]) =>
+  const getEntity = <C extends keyof Entity>(
+    componentNames: C[], level?: LevelName
+  ): TypedEntity<C> | undefined =>
     ECS.getEntity(world, [
       ...componentNames,
-      world.ecs.metadata.gameEntity[LEVEL].name,
+      level ?? world.ecs.metadata.gameEntity[LEVEL].name,
     ]) as TypedEntity<C> | undefined;
   const getEntityById = <I extends number>(entityId?: I) => {
     if (!entityId) return;

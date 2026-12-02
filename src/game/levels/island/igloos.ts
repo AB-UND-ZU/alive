@@ -242,9 +242,19 @@ function tryIglooVillage(clearing: ReturnType<typeof createIglooClearing>) {
   if (!left || !right) return;
   const guards = [left, right].sort((a, b) => a.y - b.y || a.x - b.x);
 
+  plantIglooClearing(matrix, rubble, [...guards, ...rubble.filter(p => objects[p.x][p.y])]);
+
+  return { matrix, objects, center, plaza, houses, gate, guards };
+}
+
+export function plantIglooClearing(
+  cells: (CellType | undefined)[][],
+  rubble: Point[],
+  keepClear: Point[] = []
+) {
   const plants = Math.round(rubble.length / 12);
   const planted: Point[] = [];
-  for (const point of shuffle(open.filter((p) => !guards.includes(p)))) {
+  for (const point of shuffle(rubble.filter((p) => !keepClear.includes(p)))) {
     if (planted.length === plants) break;
     if (
       planted.some(
@@ -252,10 +262,8 @@ function tryIglooVillage(clearing: ReturnType<typeof createIglooClearing>) {
       )
     )
       continue;
-    matrix[point.x][point.y] =
+    cells[point.x][point.y] =
       Math.random() < 0.3 ? choice("flower", "berry") : choice("grass", "bush");
     planted.push(point);
   }
-
-  return { matrix, objects, center, plaza, houses, gate, guards };
 }

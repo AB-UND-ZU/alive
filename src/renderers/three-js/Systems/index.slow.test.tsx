@@ -6,7 +6,9 @@ import {
 import { executeCommand } from "../../../game/assets/commands";
 import * as scene from "../../interface/scene";
 import {
+  advance,
   assertHero,
+  createTestWorld,
   createAreaWorld,
   findInArea,
   holdMove,
@@ -14,6 +16,7 @@ import {
 } from "../../../testing/harness";
 import { renderScene } from "../testing";
 import { getActiveViewable } from "../../interface/hooks";
+import { enterPortal } from "../../../engine/systems/trigger";
 import { VIEWABLE } from "../../../engine/components/viewable";
 import { RENDERABLE } from "../../../engine/components/renderable";
 import { LEVEL } from "../../../engine/components/level";
@@ -118,6 +121,24 @@ describe("Systems", () => {
       await renderer.unmount();
     }
   );
+
+  it("releases the portal camera on the frame that starts the next world", async () => {
+    const world = createTestWorld();
+    const portal = world.getEntities(["WARPABLE", "POPUP"])[0];
+    const generate = jest.fn();
+    world.metadata.generateLevel = generate;
+    enterPortal(world, portal, assertHero(world), { level: "LEVEL_TUTORIAL" }, []);
+    advance(world, 2900);
+    expect(getActiveViewable(world.getEntities([VIEWABLE, POSITION]))).toBe(portal);
+    const { renderer, advanceFrames } = await renderScene(world, <Systems />);
+    try {
+      await advanceFrames(12);
+      expect(generate).toHaveBeenCalledWith({ level: "LEVEL_TUTORIAL" });
+      expect(portal.VIEWABLE).toBeUndefined();
+    } finally {
+      await renderer.unmount();
+    }
+  });
 
   it("shakes only while the active viewpoint's earthquake is running", async () => {
     const world = createWorld();

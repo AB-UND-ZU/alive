@@ -152,7 +152,7 @@ export default function World({
       generation.current?.abort();
       const controller = new AbortController();
       generation.current = controller;
-      const menu = destination.level === initialLevel;
+      const menu = destination.level === "LEVEL_MENU";
       // Defeat counters belong to the departing level.
       checkUnlocks(source);
       try {
@@ -165,7 +165,7 @@ export default function World({
         const snapshot = await loadLevel(
           {
             ...destination,
-            source: menu || preview ? undefined : createSnapshot(source),
+            source: !menu && !preview && source.getEntity(["PLAYER"]) ? createSnapshot(source) : undefined,
             seed: preview?.seed,
           },
           setLoading,

@@ -52,8 +52,10 @@ const keyLocks: [string, GivenItem][] = [
   ["gold_door", { consume: "key", material: "gold", amount: 1 }],
   ["earth_door", { consume: "key", element: "earth", amount: 1 }],
   ["iron_port", { consume: "key", material: "iron", amount: 1 }],
+  ["diamond_frame", { consume: "key", material: "diamond", amount: 1 }],
   ["fire_port", { consume: "key", element: "fire", amount: 1 }],
   ["iron_entry", { consume: "key", material: "iron", amount: 1 }],
+  ["water_entry", { consume: "key", element: "water", amount: 1 }],
   ["gold_entry", { consume: "key", material: "gold", amount: 1 }],
 ];
 

@@ -155,7 +155,7 @@ export const getActiveViewable = (
   viewables: TypedEntity<"VIEWABLE" | "POSITION">[]
 ) =>
   viewables
-    .filter((entity) => entity[VIEWABLE].active)
+    .filter((entity) => entity[VIEWABLE]?.active)
     .sort(
       (left, right) => right[VIEWABLE].priority - left[VIEWABLE].priority
     )[0];

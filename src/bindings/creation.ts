@@ -83,7 +83,7 @@ import {
   setIdentifier,
   setPoi,
 } from "../engine/utils";
-import { colors } from "../game/assets/colors";
+import { colors, goldGolemColors } from "../game/assets/colors";
 import {
   apple,
   banana,
@@ -251,7 +251,7 @@ import {
   getItemSprite,
   npcSequence,
 } from "../game/assets/utils";
-import { getOrientedSprite } from "../game/assets/ui";
+import { getOrientedSprite, sleep1 } from "../game/assets/ui";
 import {
   generateNpcData,
   generateUnitData,
@@ -283,7 +283,7 @@ import {
 } from "../game/math/std";
 import { iterations } from "../game/math/tracing";
 import { CLICKABLE } from "../engine/components/clickable";
-import { centerLayer, centerSprites, overlay } from "../game/assets/pixels";
+import { centerLayer, centerSprites } from "../game/assets/pixels";
 import { getHelpTopics } from "../game/assets/help";
 import { levelConfig } from "../game/levels";
 import { CRAFTABLE } from "../engine/components/craftable";
@@ -348,9 +348,18 @@ export const cellNames = [
   "path",
   "campfire",
   "bandit_camp",
+  "full_bandit_camp",
   "jetty_horizontal",
   "jetty_vertical",
   "wood_frame",
+  "air_frame",
+  "diamond_frame",
+  "iron_entry",
+  "gold_entry",
+  "water_entry",
+  "granite",
+  "portal",
+  "iron_key",
   "igloo",
   "igloo_wall",
   "igloo_house_left",
@@ -397,6 +406,7 @@ export const cellNames = [
   "rock",
   "tree",
   "glacier_tree",
+  "fossil_tree",
   "birch",
   "apple",
   "leaves",
@@ -460,11 +470,19 @@ export const cellNames = [
 ] as const;
 export type CellType = (typeof cellNames)[number];
 
+const goldRock = recolorSprite(rock2, goldGolemColors);
+const goldLimbRock = recolorSprite(rock1, goldGolemColors);
 const glacierBark = { [colors.maroon]: colors.silver };
 const trees = [tree1, tree2];
 export const glacierTrees = trees.map((tree) =>
   recolorSprite(tree, glacierBark)
 );
+
+const fossilTrees = trees.map((tree) => recolorSprite(
+  { ...tree, name: "Fossilized Tree" },
+  { [colors.maroon]: colors.grey, [colors.green]: colors.white },
+  `fossil_${tree.id}`
+));
 
 const stumps = [treeBurnt1, treeBurnt2];
 export const glacierStumps = stumps.map((stump) =>
@@ -588,9 +606,9 @@ export const smoothenSandColumn = (
   }
 };
 
-export const smoothenBeaches = (cellMatrix: Matrix<CellType>) => {
+export const smoothenBeaches = (cellMatrix: Matrix<CellType>, shoreOnAir = false) => {
   iterateMatrix(cellMatrix, (x, y, cell) => {
-    if (cell !== "sand") return;
+    if (cell !== "sand" && !(shoreOnAir && cell === "air")) return;
 
     for (let offsetX = -1; offsetX <= 1; offsetX += 1) {
       for (let offsetY = -1; offsetY <= 1; offsetY += 1) {
@@ -725,7 +743,7 @@ export const createNpc = (
   position: Position,
   identifier: string = npcKey
 ) => {
-  const npcUnit = generateNpcData(npcKey);
+  const npcUnit = generateNpcData(npcKey, world.metadata.gameEntity[LEVEL].name);
   const npcEntity = entities.createVillager(world, {
     [ACTIONABLE]: {
       spellTriggered: false,
@@ -1059,6 +1077,103 @@ export const createWormBait = (
   return wormEntity;
 };
 
+export const getPortalMapLines = () => [
+  [],
+  [],
+  [],
+  centerSprites(createText("ALIVE", colors.maroon), frameWidth - 2),
+  centerSprites(
+    [
+      ...createText(`${"─".repeat(3)}-`, colors.grey),
+      mergeSprites(portalVortex, portal),
+    ],
+    frameWidth - 2
+  ),
+  centerSprites(createText("─".repeat(5), colors.grey), frameWidth - 2),
+  [],
+  [],
+  [...repeat(none, 16), sand],
+  [
+    none,
+    getOrientedSprite(fountainCorner, "left"),
+    getOrientedSprite(fountainSide, "up"),
+    getOrientedSprite(fountainCorner, "up"),
+    none,
+    mergeSprites(portalVortex, portal),
+    ...repeat(none, 9),
+    ...repeat(sand, 2),
+  ],
+  [
+    none,
+    getOrientedSprite(fountainSide, "left"),
+    mergeSprites(fountainCorner, fountain),
+    getOrientedSprite(fountainSide, "right"),
+    ...repeat(none, 4),
+    mergeSprites(campfire, maxCountable(fire)),
+    ...repeat(none, 3),
+    ...repeat(sand, 5),
+  ],
+  [
+    none,
+    getOrientedSprite(fountainCorner, "down"),
+    getOrientedSprite(fountainSide, "down"),
+    getOrientedSprite(fountainCorner, "right"),
+    ...repeat(none, 6),
+    ...repeat(sand, 4),
+    ...repeat(waterDeep, 3),
+  ],
+  [...repeat(none, 5), ...repeat(sand, 6), ...repeat(waterDeep, 6)],
+  [...repeat(sand, 6), ...repeat(waterDeep, 11)],
+  repeat(waterDeep, 17),
+  [...repeat(waterDeep, 10), ...repeat(sand, 6), waterDeep],
+  [
+    ...repeat(waterDeep, 7),
+    ...repeat(sand, 4),
+    none,
+    mergeSprites(portalVortex, portal),
+    grass,
+    tree1,
+    sand,
+    waterDeep,
+  ],
+  [
+    ...repeat(waterDeep, 7),
+    sand,
+    palm1,
+    palm2,
+    sand,
+    ...repeat(none, 2),
+    bush,
+    tree2,
+    sand,
+    waterDeep,
+  ],
+  [
+    ice,
+    ...repeat(waterDeep, 6),
+    ...repeat(sand, 5),
+    none,
+    ...repeat(sand, 3),
+    waterDeep,
+  ],
+  [
+    ...repeat(ice, 2),
+    ...repeat(waterDeep, 9),
+    ...repeat(sand, 3),
+    ...repeat(waterDeep, 3),
+  ],
+  [...repeat(ice, 6), ...repeat(waterDeep, 11)],
+  [...repeat(ice, 9), ...repeat(waterDeep, 8)],
+  [...repeat(ice, 13), ...repeat(waterDeep, 4)],
+  repeat(ice, 17),
+  repeat(ice, 17),
+  repeat(ice, 17),
+  [...repeat(ice, 5), mergeSprites(portalVortex, portal), ...repeat(ice, 11)],
+  repeat(ice, 17),
+  repeat(ice, 17),
+  repeat(ice, 17),
+];
+
 export const createCell = (
   world: World,
   position: Position,
@@ -1201,7 +1316,7 @@ export const createCell = (
         light: {
           ...(world.metadata.gameEntity[LEVEL].name === "LEVEL_MENU"
             ? spawnLight
-            : world.metadata.gameEntity[LEVEL].name === "LEVEL_TUTORIAL"
+            : ["LEVEL_TUTORIAL", "LEVEL_GLACIER"].includes(world.metadata.gameEntity[LEVEL].name)
             ? roomLight
             : defaultLight),
         },
@@ -1225,6 +1340,16 @@ export const createCell = (
     });
     all.push(mountainEntity);
     return { cell: mountainEntity, all };
+  } else if (cell === "fossil_tree") {
+    const tree = entities.createTerrain(world, {
+      [COLLIDABLE]: {},
+      [FOG]: { visibility, type: "object" },
+      [POSITION]: { x, y },
+      [RENDERABLE]: { generation: 0 },
+      [SPRITE]: choice(...fossilTrees),
+    });
+    all.push(tree);
+    return { cell: tree, all };
   } else if (cell === "granite") {
     const mountainEntity = entities.createGranite(world, {
       [COLLIDABLE]: {},
@@ -1958,7 +2083,7 @@ export const createCell = (
     };
     const remainsEntity = entities.createRemains(world, {
       [DROPPABLE]: { decayed: false },
-      [FOG]: { visibility, type: "object" },
+      [FOG]: { visibility, type: cell === "rubble" ? "terrain" : "object" },
       [HARVESTABLE]: harvestable,
       [POSITION]: { x, y },
       [SPRITE]: mergeSprites(slotShadow, remainsSprite[kind]),
@@ -2081,12 +2206,14 @@ export const createCell = (
     cell === "wood_port" ||
     cell === "fire_port" ||
     cell === "iron_port" ||
+    cell === "air_frame" ||
+    cell === "diamond_frame" ||
     cell === "wood_frame"
   ) {
-    const type = cell === "wood_frame" ? "frame" : "port";
+    const type = cell.endsWith("_frame") ? "frame" : "port";
     const material =
-      cell === "fire_port" ? undefined : cell === "iron_port" ? "iron" : "wood";
-    const element = cell === "fire_port" ? "fire" : undefined;
+      cell === "fire_port" || cell === "air_frame" ? undefined : cell === "iron_port" ? "iron" : cell === "diamond_frame" ? "diamond" : "wood";
+    const element = cell === "fire_port" ? "fire" : cell === "air_frame" ? "air" : undefined;
     const sprite = getItemSprite(
       { materialized: type, material, element },
       "resource"
@@ -2118,30 +2245,25 @@ export const createCell = (
     cell === "entry" ||
     cell === "wood_entry" ||
     cell === "iron_entry" ||
-    cell === "gold_entry"
+    cell === "gold_entry" ||
+    cell === "water_entry"
   ) {
+    const element = cell === "water_entry" ? "water" : undefined;
+    const material = element ? undefined : cell === "gold_entry" ? "gold" :
+      cell === "iron_entry" ? "iron" : "wood";
     const entryEntity = entities.createEntry(world, {
       [FOG]: { visibility, type: "float" },
       [LIGHT]: { brightness: 0, darkness: 1, visibility: 0 },
       [LOCKABLE]: {
         locked: true,
-        material:
-          cell === "iron_entry"
-            ? "iron"
-            : cell === "gold_entry"
-            ? "gold"
-            : "wood",
+        material,
+        element,
         type: "entry",
       },
       [POSITION]: { x, y },
       [RENDERABLE]: { generation: 0 },
       [SEQUENCABLE]: { states: {} },
-      [SPRITE]:
-        cell === "iron_entry"
-          ? entryClosed.iron.default
-          : cell === "gold_entry"
-          ? entryClosed.gold.default
-          : entryClosed.wood.default,
+      [SPRITE]: entryClosed[material || "default"][element || "default"],
     });
     all.push(entryEntity);
     if (cell === "entry") {
@@ -2678,7 +2800,7 @@ export const createCell = (
   } else if (
     cell === "campfire" ||
     cell === "fireplace" ||
-    cell === "bandit_camp"
+    cell === "bandit_camp" || cell === "full_bandit_camp"
   ) {
     const fireEntity = entities.createFire(world, {
       [BURNABLE]: {
@@ -2695,7 +2817,7 @@ export const createCell = (
       [SPRITE]: campfire,
     });
     all.push(fireEntity);
-    if (cell === "bandit_camp") {
+    if (cell === "bandit_camp" || cell === "full_bandit_camp") {
       const positions = shuffle(Object.values(orientationPoints));
       const corners = shuffle(
         iterations.map(({ direction, normal }) => add(direction, normal))
@@ -2716,7 +2838,7 @@ export const createCell = (
         "banditMage",
         "banditKnight",
         "banditRogue",
-      ]).slice(0, random(2, 3));
+      ]).slice(0, cell === "full_bandit_camp" ? 4 : random(2, 3));
       const group = world.getEntityId(fireEntity);
       roles.forEach((role, index) => {
         const member = createCell(
@@ -2748,7 +2870,9 @@ export const createCell = (
           populateInventory(
             world,
             world.assertComponents(chest.cell, [INVENTORY, POSITION]),
-            [banditCampBook]
+            cell === "full_bandit_camp"
+              ? [{ consume: "key", material: "iron", amount: 1 }]
+              : [banditCampBook]
           );
         }
         all.push(...chest.all);
@@ -3219,8 +3343,8 @@ export const createCell = (
     });
     all.push(spawnerEntity);
     return { cell: spawnerEntity, all };
-  } else if (cell === "golem") {
-    const eliteUnit = generateNpcData("golem");
+  } else if (cell === "golem" || cell === "goldGolem") {
+    const eliteUnit = generateNpcData(cell, world.metadata.gameEntity[LEVEL].name);
 
     // create unit and base
     const eliteEntity = entities.createRoaming(world, {
@@ -3263,7 +3387,7 @@ export const createCell = (
       [RENDERABLE]: { generation: 0 },
       [SEQUENCABLE]: { states: {} },
       [SHOOTABLE]: { shots: 0 },
-      [SPRITE]: rock2,
+      [SPRITE]: cell === "goldGolem" ? goldRock : rock2,
       [STATS]: eliteUnit.stats,
       [STRUCTURABLE]: { rigid: true },
       [SWIMMABLE]: { swimming: false },
@@ -3292,7 +3416,7 @@ export const createCell = (
     eliteEntity[EXERTABLE].castable = eliteId;
 
     // create stem and leaves
-    const limbRock = mergeSprites(shadow, rock1);
+    const limbRock = mergeSprites(shadow, cell === "goldGolem" ? goldLimbRock : rock1);
     const golemLimbs: {
       offset: Position;
       sprite: Sprite;
@@ -3306,6 +3430,10 @@ export const createCell = (
 
     for (const { offset, sprite, orientation } of golemLimbs) {
       const limbUnit = generateNpcData("golemLimb");
+      if (cell === "goldGolem") {
+        limbUnit.stats.hp = limbUnit.stats.maxHp *= 3;
+        limbUnit.stats.armor *= 2;
+      }
       const limbEntity = entities.createSegment(world, {
         [ACTIONABLE]: {
           spellTriggered: false,
@@ -3352,7 +3480,7 @@ export const createCell = (
   } else if (cell === "chicken" || cell === "chick_male" || cell === "chick_female" || npcTypes.includes(cell as NpcType)) {
     const type = cell === "chicken" ? choice("hen", "rooster") :
       cell === "chick_male" || cell === "chick_female" ? "chick" : cell as NpcType;
-    const mobUnit = generateNpcData(type);
+    const mobUnit = generateNpcData(type, world.metadata.gameEntity[LEVEL].name);
     if (cell === "chick_female") mobUnit.sprite = chickFemale;
     if (cell === "chick_male") mobUnit.sprite = unitDefinitions.chick.sprite;
 
@@ -3462,6 +3590,7 @@ export const createCell = (
       });
     }
     all.push(mobEntity);
+    if (type === "discTower") world.removeComponentFromEntity(mobEntity, TOOLTIP, false);
     if (mobUnit.harvestable.resource === "plant") addBurnable(world, mobEntity);
     populateInventory(world, mobEntity, mobUnit.items, mobUnit.equipments);
 
@@ -3472,8 +3601,12 @@ export const createCell = (
     if (mobUnit.faction === "unit") {
       mobEntity[FOG].type = "object";
     }
-    if (cell === "banditPriest") {
+    if (cell === "banditPriest" || cell === "evilPet") {
       world.addComponentToEntity(mobEntity, CONDITIONABLE, {});
+    }
+    if (cell === "evilPet") {
+      mobEntity.TOOLTIP.idle = sleep1;
+      mobEntity.TOOLTIP.override = "idle";
     }
     if (cell === "pet") initializePet(world, mobEntity);
     if (cell === "dummy" || cell === "ilexTulip") {
@@ -4493,6 +4626,7 @@ export const createCell = (
     const portalEntity = entities.createPortal(world, {
       [COLLIDABLE]: {},
       [FOG]: { visibility, type: "float" },
+      [LAYER]: {},
       [POSITION]: { x, y },
       [RENDERABLE]: { generation: 0 },
       [SEQUENCABLE]: { states: {} },
@@ -4523,116 +4657,7 @@ export const createCell = (
         generation: 0,
       }
     );
-    const mapText = [
-      [],
-      [],
-      [],
-      centerSprites(createText("ALIVE", colors.maroon), frameWidth - 2),
-      centerSprites(
-        [
-          ...createText(`${"─".repeat(3)}-`, colors.grey),
-          mergeSprites(portalVortex, portal),
-        ],
-        frameWidth - 2
-      ),
-      centerSprites(createText("─".repeat(5), colors.grey), frameWidth - 2),
-      [],
-      [],
-      [...repeat(none, 16), sand],
-      [
-        none,
-        getOrientedSprite(fountainCorner, "left"),
-        getOrientedSprite(fountainSide, "up"),
-        getOrientedSprite(fountainCorner, "up"),
-        none,
-        mergeSprites(portalVortex, portal),
-        ...repeat(none, 9),
-        ...repeat(sand, 2),
-      ],
-      [
-        none,
-        getOrientedSprite(fountainSide, "left"),
-        mergeSprites(fountainCorner, fountain),
-        getOrientedSprite(fountainSide, "right"),
-        ...repeat(none, 4),
-        mergeSprites(campfire, maxCountable(fire)),
-        ...repeat(none, 3),
-        ...repeat(sand, 5),
-      ],
-      [
-        none,
-        getOrientedSprite(fountainCorner, "down"),
-        getOrientedSprite(fountainSide, "down"),
-        getOrientedSprite(fountainCorner, "right"),
-        ...repeat(none, 6),
-        ...repeat(sand, 4),
-        ...repeat(waterDeep, 3),
-      ],
-      [...repeat(none, 5), ...repeat(sand, 6), ...repeat(waterDeep, 6)],
-      [...repeat(sand, 6), ...repeat(waterDeep, 11)],
-      repeat(waterDeep, 17),
-      [...repeat(waterDeep, 10), ...repeat(sand, 6), waterDeep],
-      [
-        ...repeat(waterDeep, 7),
-        ...repeat(sand, 4),
-        none,
-        mergeSprites(portalVortex, portal),
-        grass,
-        tree1,
-        sand,
-        waterDeep,
-      ],
-      [
-        ...repeat(waterDeep, 7),
-        sand,
-        palm1,
-        palm2,
-        sand,
-        ...repeat(none, 2),
-        bush,
-        tree2,
-        sand,
-        waterDeep,
-      ],
-      [
-        ice,
-        ...repeat(waterDeep, 6),
-        ...repeat(sand, 5),
-        none,
-        ...repeat(sand, 3),
-        waterDeep,
-      ],
-      [
-        ...repeat(ice, 2),
-        ...repeat(waterDeep, 9),
-        ...repeat(sand, 3),
-        ...repeat(waterDeep, 3),
-      ],
-      [...repeat(ice, 6), ...repeat(waterDeep, 11)],
-      [...repeat(ice, 9), ...repeat(waterDeep, 8)],
-      [...repeat(ice, 13), ...repeat(waterDeep, 4)],
-      repeat(ice, 17),
-      repeat(ice, 17),
-      repeat(ice, 17),
-      overlay(
-        [createText("█".repeat(frameWidth - 2), colors.teal)],
-        [
-          [
-            ...repeat(swirl, 3),
-            ...createText("coming soon", colors.grey),
-            ...repeat(swirl, 3),
-          ].map((char) =>
-            recolorSprite(char, {
-              [colors.grey]: colors.aqua,
-              [colors.black]: colors.teal,
-            })
-          ),
-        ]
-      )[0],
-      repeat(ice, 17),
-      repeat(ice, 17),
-      repeat(ice, 17),
-    ];
+    const mapText = getPortalMapLines();
     createPopup(world, portalEntity, {
       tabs: inMenu ? ["class", "style", "warp"] : ["warp"],
       lines: inMenu ? [[], [], mapText] : [mapText],

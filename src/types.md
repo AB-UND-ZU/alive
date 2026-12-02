@@ -43,6 +43,7 @@
 | [CollectSequence](engine/components/sequencable.md#type-collectsequence) | `src/engine/components/sequencable.ts` |
 | [Collectable](engine/components/collectable.md#type-collectable) | `src/engine/components/collectable.ts` |
 | [Collidable](engine/components/collidable.md#type-collidable) | `src/engine/components/collidable.ts` |
+| [CombatPet](engine/systems/evilPetCombat.md#type-combatpet) | `src/engine/systems/evilPetCombat.ts` |
 | [CommandCall](game/assets/commands.md#type-commandcall) | `src/game/assets/commands.ts` |
 | [CommandSignature](game/assets/commands.md#type-commandsignature) | `src/game/assets/commands.ts` |
 | [ConditionSequence](engine/components/sequencable.md#type-conditionsequence) | `src/engine/components/sequencable.ts` |
@@ -87,6 +88,9 @@
 | [Equipment](engine/components/equippable.md#type-equipment) | `src/engine/components/equippable.ts` |
 | [Equippable](engine/components/equippable.md#type-equippable) | `src/engine/components/equippable.ts` |
 | [EvaporateSequence](engine/components/sequencable.md#type-evaporatesequence) | `src/engine/components/sequencable.ts` |
+| [EvilPetCombat](engine/systems/evilPetCombat.md#type-evilpetcombat) | `src/engine/systems/evilPetCombat.ts` |
+| [EvilPetMemory](engine/systems/evilPet.md#type-evilpetmemory) | `src/engine/systems/evilPet.ts` |
+| [EvilPetRequests](engine/systems/evilPet.md#type-evilpetrequests) | `src/engine/systems/evilPet.ts` |
 | [Exertable](engine/components/exertable.md#type-exertable) | `src/engine/components/exertable.ts` |
 | [Faction](engine/components/belongable.md#type-faction) | `src/engine/components/belongable.ts` |
 | [Farmable](engine/components/farmable.md#type-farmable) | `src/engine/components/farmable.ts` |
@@ -211,6 +215,8 @@
 | [RendererCapabilities](renderers/interface/types.md#type-renderercapabilities) | `src/renderers/interface/types.ts` |
 | [RendererName](renderers/interface/types.md#type-renderername) | `src/renderers/interface/types.ts` |
 | [RendererProps](renderers/interface/types.md#type-rendererprops) | `src/renderers/interface/types.ts` |
+| [RequestPet](engine/systems/evilPet.md#type-requestpet) | `src/engine/systems/evilPet.ts` |
+| [Request](engine/systems/evilPet.md#type-request) | `src/engine/systems/evilPet.ts` |
 | [ResourceItem](engine/components/item.md#type-resourceitem) | `src/engine/components/item.ts` |
 | [Resource](engine/components/harvestable.md#type-resource) | `src/engine/components/harvestable.ts` |
 | [Restorable](engine/components/restorable.md#type-restorable) | `src/engine/components/restorable.ts` |

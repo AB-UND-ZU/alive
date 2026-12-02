@@ -7,6 +7,7 @@ import { STATS } from "../../engine/components/stats";
 import { AFFECTABLE } from "../../engine/components/affectable";
 import {
   magicHit,
+  mapDiscovery,
   wall,
   path,
   sand,
@@ -26,6 +27,7 @@ import {
   createAreaWorld,
   createTestWorld,
   advanceUntil,
+  walk,
 } from "../../testing/harness";
 import { PLAYER } from "../../engine/components/player";
 import { BUMPABLE } from "../../engine/components/bumpable";
@@ -50,6 +52,8 @@ import React from "react";
 import { getSceneFrame } from "../interface/frame";
 import { moveEntity } from "../../engine/systems/map";
 import { assignBuilding } from "../../bindings/creation";
+import { addCell } from "../../features/world/helpers";
+import { openDoor } from "../../engine/systems/trigger";
 import { queueMessage } from "../../game/assets/utils";
 
 const sprite = (char: string, x: number, y: number, z = 0): TerminalSprite => ({
@@ -950,6 +954,35 @@ it("hides opened gate bodies and keeps fogged stumps as comma silhouettes", () =
     foreground: colors.maroon,
     background: colors.grey,
   });
+});
+
+it("shows the warp marker above a portal inside a building", () => {
+  const world = createAreaWorld(
+    `
+|         |
+| ╒╦╦╦╕   |
+| ╠╬╬╬╣   |
+| ╞╪╪╪╡   |
+| └D┴┴┘   |
+|  ♀      |
+`,
+    { size: 48, legend: { D: "wood_door" } }
+  );
+  const { door } = assignBuilding(world, { x: 3, y: 2 });
+  const portal = addCell(world, { x: 4, y: 3 }, "portal")!;
+  openDoor(world, door!);
+  walk(world, "up", 2);
+  advance(world, 500);
+  const frame = getSceneFrame(world, 17, 13, undefined, { instant: true });
+  const body = frame.find(
+    (entry) => entry.entity === portal && /body\d+$/.test(entry.key)
+  )!;
+  const marker = frame.find(
+    (entry) => entry.entity === portal && entry.particleSequence === "discoveryIdle"
+  )!;
+  expect(body.hidden).toBe(false);
+  expect(marker.sprite.id).toBe(mapDiscovery.id);
+  expect(marker.y).toBe(body.y - 1);
 });
 
 it("uses an undiscovered marker for a visible entity hidden by the current building layer", () => {

@@ -347,13 +347,18 @@ describe("hammer", () => {
     expect(getPlot(world, target)?.[BUILDABLE].cell).toBe("fence");
   });
 
-  it("builds a jetty over water and removes the water below", () => {
+  it("extends a jetty from shallow water and exposes the next shallow cell", () => {
     const jetty = getConstruction("jetty_horizontal");
-    const { world, hero } = setup([ironHammer, ...jetty.parts]);
-    const water = { x: hero[POSITION].x + 2, y: hero[POSITION].y };
-
-    holdUntil(world, "right", () => hero[POSITION].x === water.x - 1);
+    const { world, hero } = setupTools(`
+|  ~~~~ |
+| ♀~~~~ |
+|  ~~~~ |
+`, [ironHammer, ...jetty.parts]);
+    const water = { x: hero[POSITION].x + 1, y: hero[POSITION].y };
+    const next = { x: water.x + 1, y: water.y };
     selectPlan(world, "jetty_vertical");
+    expect(canPlot(world, hero, next)).toBe(false);
+    expect(canPlot(world, hero, water)).toBe(true);
     placePlot(world);
     hammerPlot(world, water);
 
@@ -364,6 +369,8 @@ describe("hammer", () => {
     expect(
       getEntitiesAt(world, water).some((entity) => IMMERSIBLE in entity)
     ).toBe(false);
+    expect(findEntityAt(world, next, [IMMERSIBLE])?.IMMERSIBLE.deep).toBe(false);
+    expect(canPlot(world, hero, next)).toBe(true);
     holdUntil(world, "right", () => hero[POSITION].x === water.x);
   });
 

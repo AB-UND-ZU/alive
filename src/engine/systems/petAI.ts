@@ -67,6 +67,7 @@ type Pet = TypedEntity<
   "BEHAVIOUR" | "TAMEABLE" | "POSITION" | "MOVABLE" | "STATS" | "TOOLTIP" | "INVENTORY"
 >;
 type Memory = {
+  portal?: Position;
   target?: number;
   opponent?: number;
   attacker?: number;
@@ -263,6 +264,14 @@ export function updatePet(
     }
     return false;
   };
+  if (memory.portal) {
+    if (!distance(position, memory.portal)) {
+      const exit = near.find(canStep);
+      if (exit) moveTo(exit, true);
+      return;
+    }
+    delete memory.portal;
+  }
   const preference = Number(!!tame.ghost) + (tame.attributes.distance === true
     ? 2
     : tame.attributes.distance === false

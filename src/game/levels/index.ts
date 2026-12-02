@@ -3,6 +3,8 @@ import type { TypedEntity } from "../../engine/entities";
 import { World } from "../../engine";
 import { LevelName } from "../../engine/components/level";
 import { islandSize, generateIsland } from "./island";
+import { generateGlacier } from "./glacier";
+import { glacierSize } from "./glacier/rooms";
 import { generateMenu, menuSize } from "./menu";
 import { generateTutorial, tutorialSize } from "./tutorial";
 import { getVerticalIndex } from "../../engine/systems/popup";
@@ -32,7 +34,7 @@ export const levelConfig: Record<
 > = {
   LEVEL_MENU: {
     name: "Menu",
-    warps: ["LEVEL_TUTORIAL", "LEVEL_ISLAND"],
+    warps: ["LEVEL_TUTORIAL", "LEVEL_ISLAND", "LEVEL_GLACIER"],
     mapOffsetX: 0,
     mapOffsetY: 2,
     size: menuSize,
@@ -50,11 +52,20 @@ export const levelConfig: Record<
   },
   LEVEL_ISLAND: {
     name: "Island",
-    warps: [],
+    warps: ["LEVEL_GLACIER", "LEVEL_TUTORIAL"],
     mapOffsetX: 3,
     mapOffsetY: 14,
     size: islandSize,
     generator: generateIsland,
     vision: 0,
+  },
+  LEVEL_GLACIER: {
+    name: "Glacier",
+    warps: ["LEVEL_ISLAND", "LEVEL_TUTORIAL"],
+    mapOffsetX: -2,
+    mapOffsetY: 20,
+    size: glacierSize,
+    generator: generateGlacier,
+    vision: 23,
   },
 };

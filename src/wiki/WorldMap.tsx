@@ -1,4 +1,5 @@
 import { customSprite } from "../game/assets/spriteIds";
+
 import snapshot from "./island.json";
 import { WorldDiagram } from "./WorldDiagram";
 import { UnitKey } from "../game/balancing/units";
@@ -10,6 +11,7 @@ import {
   ice,
   ilex,
   mapFortress,
+  portal,
   mapHouse,
   mapNomad,
   mapSpawn,
@@ -83,6 +85,7 @@ const label = (x: number, y: number, title: string, sprite?: Sprite) => {
 };
 
 label(2, 2, "Glacier");
+label(5, 3, "", portal);
 label(12, 0, "Ocean");
 label(8, 7, "", ilex);
 label(6, 9, "Jungle");
@@ -122,12 +125,13 @@ export function WorldMap() {
       <div className="WorldMapContent">
         <Pixels
           rows={rows}
-          label="Island schematic: ocean and glacier; jungle with the start, Earth Town and Ilex; central mountains and Oak; desert with Fire Haven and the Nomad"
+          label="Island schematic: ocean and glacier with the portal; jungle with the start, Earth Town and Ilex; central mountains and Oak; desert with Fire Haven and the Nomad"
         />
         <div className="WorldMapLegend">
           <div>
             <Literal>{`${levelConfig.LEVEL_ISLAND.size} x ${levelConfig.LEVEL_ISLAND.size}`}</Literal>
           </div>
+          {mention(portal, "Glacier Portal", "glacier")}
           <div>
             <UnitView unit="ilexElite" />
           </div>

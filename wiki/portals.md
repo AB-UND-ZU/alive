@@ -14,4 +14,4 @@ portal
 
 Open a portal, select a destination and choose [[button:GO!]]. Green marks an available destination, white the current level and red a locked one. The overview above shows every level in green.
 
-The Island has no onward portal in normal play. Test Mode allows travel between levels.
+The [[unit:waterChief]] awards the [[item:key diamond]] for the island’s glacier igloo. Opening the igloo also unlocks the [Glacier](glacier.md) from the Menu for new characters. The portal in the Glacier returns to the Island or Dungeon.

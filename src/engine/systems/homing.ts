@@ -92,7 +92,8 @@ export const shootHoming = (
   world: World,
   caster: TypedEntity,
   homingData: Omit<Homing, "generation">,
-  origin = requireComponent(caster, POSITION)
+  origin = requireComponent(caster, POSITION),
+  audible = true
 ) => {
   const size = world.metadata.gameEntity[LEVEL].size;
   const { sprite, orbit, ...castable } = discConfig[homingData.type];
@@ -128,7 +129,7 @@ export const shootHoming = (
   discEntity[EXERTABLE].castable = world.getEntityId(discEntity);
   registerEntity(world, discEntity);
 
-  play(world, discEntity, "disc", { actor: caster });
+  if (audible) play(world, discEntity, "disc", { actor: caster });
 
   return discEntity;
 };

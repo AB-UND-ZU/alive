@@ -647,6 +647,14 @@ export default function setupMagic(world: World) {
         }
 
         if (hasAffected) {
+          const reveal = entity[EXERTABLE].revealOnHit;
+          if (reveal) {
+            if (entity[SPRITE]?.id === none.id) {
+              entity[SPRITE] = reveal;
+              rerenderEntity(world, entity);
+            }
+            delete entity[EXERTABLE].revealOnHit;
+          }
           // set affected generation
           castableEntity[CASTABLE].affected[affectableId] = previousAffected
             ? {

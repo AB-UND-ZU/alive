@@ -19,6 +19,7 @@ const bosses: Partial<Record<PresetName, UnitKey>> = {
   ilex: "ilexElite",
   oak: "oakBoss",
   worm: "wormBoss",
+  giant: "giantBoss",
   nomad: "fireNomad",
 };
 export function Play({

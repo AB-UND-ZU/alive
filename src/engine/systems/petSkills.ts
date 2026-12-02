@@ -207,8 +207,8 @@ type MoveTo = (position: Position, following?: boolean, mustReach?: boolean) => 
 const vitalStat = (item: Item) =>
   !item.material && (item.stat === "hp" || item.stat === "mp") ? item.stat : undefined;
 
-const deliverItem = (
-  world: World, pet: Pet, hero: TypedEntity<"POSITION">, item: TypedEntity<"ITEM" | "SPRITE">,
+export const deliverItem = (
+  world: World, pet: TypedEntity<"INVENTORY" | "POSITION">, hero: TypedEntity<"POSITION">, item: TypedEntity<"ITEM" | "SPRITE">,
   amount: number, moveTo: MoveTo
 ) => {
   const level = world.metadata.gameEntity[LEVEL];
@@ -228,8 +228,8 @@ const deliverItem = (
   });
 };
 
-function returnThrownStick(
-  world: World, pet: Pet, hero: TypedEntity<"POSITION">, stick: TypedEntity<"ITEM" | "SPRITE">,
+export function returnThrownStick(
+  world: World, pet: TypedEntity<"INVENTORY" | "POSITION">, hero: TypedEntity<"POSITION">, stick: TypedEntity<"ITEM" | "SPRITE">,
   moveTo: MoveTo, fetch: { step: number; playing: boolean; waitUntil?: number }
 ) {
   const generation = world.metadata.gameEntity[RENDERABLE].generation;
@@ -247,14 +247,7 @@ function returnThrownStick(
   fetch.waitUntil ??= generation + 2;
   if (generation < fetch.waitUntil) return true;
   deliverItem(world, pet, hero, stick, stick[ITEM].amount, moveTo);
-  if (!pet[INVENTORY].items.includes(world.getEntityId(stick))) {
-    delete petMemory(pet).fetch;
-    if (fetch.playing) {
-      dropPetXp(world, pet, world.getEntityId(hero), 1);
-      showPetHeart(world, pet);
-    }
-  }
-  return true;
+  return pet[INVENTORY].items.includes(world.getEntityId(stick));
 }
 
 export function providePetSupplies(
@@ -313,7 +306,16 @@ export const runPetForaging = (
   if (ownFood && feedPet(world, pet, pet, ownFood)) return true;
   if (mode !== "combat" && memory.fetch && !tame.ghost) {
     const stick = carried.find(item => item[ITEM].stackable === "stick" && !item[ITEM].bound);
-    if (stick) return returnThrownStick(world, pet, hero, stick, moveTo, memory.fetch);
+    if (stick) {
+      if (!returnThrownStick(world, pet, hero, stick, moveTo, memory.fetch)) {
+        if (memory.fetch.playing) {
+          dropPetXp(world, pet, world.getEntityId(hero), 1);
+          showPetHeart(world, pet);
+        }
+        delete memory.fetch;
+      }
+      return true;
+    }
     delete memory.fetch;
   }
   const canGather = tame.owner !== undefined && !tame.ghost;

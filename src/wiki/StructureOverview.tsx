@@ -247,6 +247,7 @@ const doorTypes = [
   "wood_entry",
   "iron_entry",
   "gold_entry",
+  "water_entry",
   "fence_door",
   "palisade_door",
   "entrance",
@@ -347,6 +348,7 @@ function StructureDetails() {
                 <Text>Not needed</Text>
               ) : (
                 <ItemView
+                  details
                   item={
                     {
                       consume: "key",

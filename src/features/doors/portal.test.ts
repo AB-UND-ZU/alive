@@ -14,13 +14,15 @@ import { World } from "../../engine";
 import {
   assertIdentifierAndComponents,
   setGenerationTestMode,
+  setIdentifier,
   TEST_MODE,
 } from "../../engine/utils";
 import { collectItem } from "../../engine/systems/collect";
 import { moveEntity } from "../../engine/systems/map";
 import { getMotion, sampleMotion } from "../../engine/motion";
 import { ACTIONABLE } from "../../engine/components/actionable";
-import { setUnlocks } from "../../game/unlocks";
+import { createSave, getSaveSummaries, getSummary, setSaveSummaries } from "../../game/saves";
+import { hasUnlock, loadUnlocks, setUnlocks } from "../../game/unlocks";
 import { LEVEL } from "../../engine/components/level";
 import { MOVABLE } from "../../engine/components/movable";
 import { PLAYER } from "../../engine/components/player";
@@ -30,8 +32,9 @@ import { SPAWNABLE } from "../../engine/components/spawnable";
 import { STATS } from "../../engine/components/stats";
 import { WARPABLE } from "../../engine/components/warpable";
 import { getTab } from "../../engine/systems/popup";
-import { canWarp } from "../../engine/systems/trigger";
+import { canWarp, unlockDoor } from "../../engine/systems/trigger";
 import { getSelectedLevel, levelConfig } from "../../game/levels";
+import { addCell } from "../world/helpers";
 import { finishCollecting, placeDrop } from "../items/helpers";
 import { getMessages, getPrompt, interact, setup } from "./helpers";
 
@@ -116,6 +119,61 @@ describe("portals", () => {
 
     selectLevel(world, portal, "LEVEL_ISLAND");
     expect(canWarp(world, hero, portal)).toBe(false);
+
+    selectLevel(world, portal, "LEVEL_GLACIER");
+    expect(canWarp(world, hero, portal)).toBe(false);
+  });
+
+  it("unlocks Glacier for new characters when the island igloo opens", () => {
+    setUnlocks(false);
+    try {
+      const { world, hero } = setup(area, { level: "LEVEL_ISLAND" });
+      const portal = getPortal(world);
+      const door = world.assertComponents(
+        addCell(world, { x: 10, y: 5 }, "diamond_frame"),
+        ["POSITION", "LOCKABLE"]
+      );
+      setIdentifier(world, door, "glacier_port");
+      portal.POPUP.verticalIndezes[0] = levelConfig.LEVEL_GLACIER.mapOffsetY;
+      expect(canWarp(world, hero, portal)).toBe(false);
+      giveItems(world, hero, [{ consume: "key", material: "diamond", amount: 1 }]);
+      expect(hasUnlock("LEVEL_GLACIER")).toBe(false);
+      unlockDoor(world, hero, door);
+      advance(world, 1500);
+      expect(door.LOCKABLE.locked).toBe(false);
+      expect(canWarp(world, hero, portal)).toBe(true);
+
+      loadUnlocks();
+      const menu = setup(area, { level: "LEVEL_MENU" });
+      const start = getPortal(menu.world);
+      interact(menu.world, 30);
+      press(menu.world, "right", 2);
+      selectLevel(menu.world, start, "LEVEL_GLACIER");
+      expect(canWarp(menu.world, menu.hero, start)).toBe(true);
+    } finally {
+      setUnlocks(false);
+    }
+  });
+
+  it("offers Glacier immediately when an existing save is already there", () => {
+    const summaries = getSaveSummaries();
+    setUnlocks(false);
+    try {
+      const glacier = setup(area, { level: "LEVEL_GLACIER" });
+      setSaveSummaries([getSummary(createSave(glacier.world))]);
+      const { world, hero } = setup(area, { level: "LEVEL_MENU" });
+      const portal = getPortal(world);
+      interact(world, 30);
+      press(world, "right", 2);
+      selectLevel(world, portal, "LEVEL_GLACIER");
+      expect(canWarp(world, hero, portal)).toBe(true);
+      setSaveSummaries([]);
+      loadUnlocks();
+      expect(hasUnlock("LEVEL_GLACIER")).toBe(true);
+    } finally {
+      setSaveSummaries(summaries);
+      setUnlocks(false);
+    }
   });
 
   it("offers the Island to a fresh character after it has been unlocked", () => {

@@ -75,7 +75,7 @@ test("Island town cutouts show interiors and their actual interaction legends un
   await page.goto("/game-design/world/island.html");
   await expect(
     page.getByLabel(
-      "Island schematic: ocean and glacier; jungle with the start, Earth Town and Ilex; central mountains and Oak; desert with Fire Haven and the Nomad",
+      "Island schematic: ocean and glacier with the portal; jungle with the start, Earth Town and Ilex; central mountains and Oak; desert with Fire Haven and the Nomad",
       {
         exact: true,
       }

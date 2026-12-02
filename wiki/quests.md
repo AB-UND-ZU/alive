@@ -50,7 +50,8 @@ Use the [[item:hammer wood]] to place a boat Plot in shallow water. Repair it wi
 | --- | --- | --- |
 | [[unit:waterChief]] | Deliver the Fire Chief’s [[item:letter]] | [[item:5 xp]] and a map, torch or boots |
 | [[unit:waterChief]] | Recover three [[item:book]] from gold chests in bandit camps | [[item:10 xp]], a diamond and an axe, shovel or hook |
-| [[unit:waterChief]] | Bring 10 wood, 10 iron, 20 of the requested food, 20 of the requested iron potion and 30 sand or gravel | [[item:10 xp]], a diamond and one shield, spell or skill from the Earth Chief’s selection |
+| [[unit:waterChief]] | Bring 10 wood, 10 iron, 20 of the requested food, 20 of the requested iron potion and 30 sand or gravel | [[item:key diamond]] for the [Glacier portal](glacier.md), [[item:10 xp]], a diamond and one shield, spell or skill |
+| [[unit:waterChief]] | Find the Glacier portal and face [[unit:giantBoss]]. The fight currently ends after the towers. | |
 | [[unit:waterTrader]] | Finish the bench plot in the Trader’s igloo | [[item:3 xp]], a diamond and access to the shop |
 | [[unit:waterDruid]] | Build a kettle inside the Druid’s igloo | [[item:3 xp]] and a diamond |
 | [[unit:waterSmith]] | Build an anvil inside the Smith’s igloo | [[item:3 xp]] and a diamond |

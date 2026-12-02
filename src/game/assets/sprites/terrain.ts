@@ -62,7 +62,7 @@ export const wall: Sprite = {
 export const granite: Sprite = {
   id: "granite",
   name: "wall_granite",
-  layers: [{ char: "█", color: colors.white }],
+  layers: wall.layers,
 };
 
 export const ironMine: Sprite = {

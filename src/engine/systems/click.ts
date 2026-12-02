@@ -13,6 +13,8 @@ import {
   orientationPoints,
 } from "../components/orientable";
 import { isControllable } from "./freeze";
+import { getLimbs, getRoot } from "./damage";
+import { STRUCTURABLE } from "../components/structurable";
 import { COVERABLE } from "../components/coverable";
 import { BUMPABLE } from "../components/bumpable";
 import { CLICKABLE } from "../components/clickable";
@@ -58,10 +60,10 @@ export const clickEntity = (
   target: TypedEntity,
   orientation: Orientation
 ) => {
-  if (entity[ORIENTABLE]) {
+  if (entity[ORIENTABLE] && !getRoot(world, entity)[STRUCTURABLE]?.rigid) {
     entity[ORIENTABLE].facing = orientation;
   }
-  bumpEntity(world, entity, orientation);
+  if (entity[BUMPABLE]) bumpEntity(world, entity, orientation);
   requireComponent(target, CLICKABLE).clicked = true;
   rerenderEntity(world, entity);
 };
@@ -105,19 +107,15 @@ export default function setupClick(world: World) {
       if (!targetOrientation) continue;
 
       const delta = orientationPoints[targetOrientation];
-      const targetPosition = add(entity[POSITION], delta);
-      const targetEntity = getClickable(world, targetPosition);
+      const limbs = entity[STRUCTURABLE]?.rigid ? getLimbs(world, entity) : [entity];
+      for (const limb of limbs) {
+        const targetPosition = add(requireComponent(limb, POSITION), delta);
+        const target = getClickable(world, targetPosition);
+        if (!target || (requireComponent(target, CLICKABLE).player && !entity[PLAYER])) continue;
 
-      if (
-        !targetEntity ||
-        requireComponent(targetEntity, CLICKABLE).clicked ||
-        (requireComponent(targetEntity, CLICKABLE).player && !hasComponent(entity, PLAYER))
-      )
-        continue;
-
-      clickEntity(world, entity, targetEntity, targetOrientation);
-
-      entity[MOVABLE].lastInteraction = entityReference;
+        clickEntity(world, limb, target, targetOrientation);
+        entity[MOVABLE].lastInteraction = entityReference;
+      }
     }
   };
 

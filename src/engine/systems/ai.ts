@@ -3,6 +3,7 @@ import {
   resolveSprite,
   spriteRef,
 } from "../../game/assets/spriteIds";
+import { updateGiantTower } from "./giantTowers";
 import { spawnerPulse } from "../../game/assets/sprites";
 import { bumpEntity, syncMovementSpring } from "../motion";
 import { Position, POSITION } from "../components/position";
@@ -85,7 +86,7 @@ import {
   warnOn,
   wormSide,
 } from "../../game/assets/sprites";
-import { colors } from "../../game/assets/colors";
+import { colors, goldGolemColors } from "../../game/assets/colors";
 import { INVENTORY } from "../components/inventory";
 import { FOG } from "../components/fog";
 import { LEVEL } from "../components/level";
@@ -120,7 +121,7 @@ import {
   getIdentifiersAndComponents,
   setIdentifier,
 } from "../utils";
-import { SPRITE } from "../components/sprite";
+import { Sprite, SPRITE } from "../components/sprite";
 import { IDENTIFIABLE } from "../components/identifiable";
 import { createCell, populateInventory, populateItems } from "../../bindings/creation";
 import addAttackable, { ATTACKABLE } from "../components/attackable";
@@ -139,7 +140,7 @@ import { PLAYER } from "../components/player";
 import { decayHoming, shootHoming } from "./homing";
 import { EQUIPPABLE } from "../components/equippable";
 import { SHOOTABLE } from "../components/shootable";
-import { createSequence, getSequence } from "./sequence";
+import { createSequence, drawArtilleryTrail, getSequence } from "./sequence";
 import {
   BranchSequence,
   LimbSequence,
@@ -177,14 +178,13 @@ import {
   createShout,
   createText,
   rage2,
+  recolorSprite,
   createDialog,
 } from "../../game/assets/ui";
 import { chickenFeed, consumeChickenFeed, getLootable, getStackable } from "./collect";
 import { getFarmable, getHarvestable, getRefillElement, harvestResource } from "./harvest";
 import { wormRadius, wormSize } from "../../game/levels/island/areas";
-import { PARTICLE } from "../components/particle";
 import { REFERENCE } from "../components/reference";
-import { particleHeight } from "../../renderers/interface/segments";
 import { BURNABLE } from "../components/burnable";
 import { getBurning } from "./burn";
 import { getAbilityStats } from "../../game/balancing/abilities";
@@ -193,6 +193,8 @@ import { FARMABLE } from "../components/farmable";
 import { CONDITIONABLE } from "../components/conditionable";
 
 import { TAMEABLE } from "../components/tameable";
+import { updateGiant } from "./giantBoss";
+import { updateEvilPet } from "./evilPet";
 import { updatePet } from "./petAI";
 
 function gateVisitor(
@@ -268,7 +270,7 @@ function playRage(world: World, entity: TypedEntity<"POSITION">, charged = false
   });
 }
 
-const chickenEmote = (bird: TypedEntity, memory: Pattern["memory"], until: number, sprite: typeof heart) => {
+export const chickenEmote = (bird: TypedEntity, memory: Pattern["memory"], until: number, sprite: typeof heart) => {
   memory.noise = until;
   const tooltip = requireComponent(bird, TOOLTIP);
   tooltip.idle = sprite;
@@ -276,6 +278,24 @@ const chickenEmote = (bird: TypedEntity, memory: Pattern["memory"], until: numbe
   tooltip.override = "idle";
   tooltip.changed = true;
 };
+
+export function growChicken(world: World, bird: TypedEntity<"INVENTORY" | "POSITION">) {
+  const type = bird[SPRITE]?.id === chickFemale.id ? "hen" : "rooster";
+  requireComponent(bird, NPC).type = type;
+  const adult = unitDefinitions[type];
+  bird[SPRITE] = spriteRef(adult.sprite);
+  Object.assign(requireComponent(bird, STATS), adult.stats, { maxHp: adult.stats.hp });
+  requireComponent(bird, ATTACKABLE).scratchColor = adult.scratch;
+  populateInventory(world, bird, getStackable(world, bird, rawDrumstick)
+    ? [rawDrumstick] : [rawDrumstick, rawDrumstick]);
+  rerenderEntity(world, bird);
+}
+
+export function layEgg(world: World, hen: TypedEntity<"INVENTORY" | "POSITION">) {
+  const [egg] = populateItems(world, hen, [henEgg], false);
+  const [nest] = dropEntity(world, { [INVENTORY]: { items: [world.getEntityId(egg)] } }, hen[POSITION], false);
+  return { egg, nest };
+}
 
 function regenerate(world: World, entity: TypedEntity<"STATS">, memory: { heal?: number }, generation: number) {
   const stats = entity[STATS];
@@ -348,6 +368,14 @@ export default function setupAi(world: World) {
           const pet = world.assertComponents(entity, [TAMEABLE, STATS, TOOLTIP, INVENTORY]);
           if (wildPet) regenerate(world, pet, pattern.memory, generation);
           if (updatePet(world, pet, pattern.memory, generation)) continue;
+          break;
+        } else if (pattern.name === "evil_pet") {
+          updateEvilPet(world, world.assertComponents(entity, [
+            STATS, TOOLTIP, INVENTORY, BELONGABLE,
+          ]), pattern.memory);
+          break;
+        } else if (pattern.name === "giant_boss") {
+          updateGiant(world, entity, pattern.memory);
           break;
         } else if (pattern.name === "defend") {
           const hp = entity[STATS]!.hp;
@@ -632,7 +660,7 @@ export default function setupAi(world: World) {
             continue;
           }
 
-          if (entity[CLICKABLE]?.clicked) {
+          if (pattern.memory.awake || entity[CLICKABLE]?.clicked) {
             entity[BELONGABLE].faction = "wild";
             entity[SPRITE] = spriteRef(
               customSprite({ ...resolveSprite(entity[SPRITE]), name: "" })
@@ -908,14 +936,7 @@ export default function setupAi(world: World) {
               if (generation < memory.growAt) continue;
               delete memory.growAt;
               if (!consumeChickenFeed(world, entity)) continue;
-              bird.type = entity[SPRITE]?.id === chickFemale.id ? "hen" : "rooster";
-              const adult = unitDefinitions[bird.type];
-              entity[SPRITE] = spriteRef(adult.sprite);
-              Object.assign(stats, adult.stats, { maxHp: adult.stats.hp });
-              requireComponent(entity, ATTACKABLE).scratchColor = adult.scratch;
-              populateInventory(world, carrier, getStackable(world, carrier, rawDrumstick)
-                ? [rawDrumstick] : [rawDrumstick, rawDrumstick]);
-              rerenderEntity(world, entity);
+              growChicken(world, carrier);
             }
           } else if (bird.type === "rooster") {
             const origin: Position = memory.pursuitOrigin ?? entity[POSITION];
@@ -994,8 +1015,7 @@ export default function setupAi(world: World) {
                   bumpEntity(world, mate, invertOrientation(facing), generation);
                   consumeChickenFeed(world, entity);
                   const hen = bird.type === "hen" ? carrier : world.assertComponents(mate, [INVENTORY, POSITION]);
-                  const [egg] = populateItems(world, hen, [henEgg], false);
-                  dropEntity(world, { [INVENTORY]: { items: [world.getEntityId(egg)] } }, hen[POSITION], false);
+                  layEgg(world, hen);
                   for (const state of [memory, partner]) {
                     delete state.courtUntil;
                     delete state.mate;
@@ -1343,7 +1363,7 @@ export default function setupAi(world: World) {
             0.69
           );
 
-          if (distance > 7) break;
+          if (distance > (pattern.memory.range ?? 7)) break;
 
           const halfStep = pattern.name === "chase_slow";
           const attackingOrientations = relativeOrientations(
@@ -1629,7 +1649,9 @@ export default function setupAi(world: World) {
             }
 
             movements = repositionOrientations;
-          } else if ((wand || pattern.name === "bandit_rogue") && heroEntity) {
+          } else if (
+            heroEntity && (wand || pattern.name === "bandit_rogue" || blockDistance <= pattern.memory.range)
+          ) {
             movements = relativeOrientations(
               world,
               entity[POSITION],
@@ -2221,7 +2243,7 @@ export default function setupAi(world: World) {
             size,
             0.69
           );
-          if (distance > 5) break;
+          if (distance > (pattern.memory.range ?? 5)) break;
 
           const generation = (pattern.memory.generation || 0) + 1;
           pattern.memory.generation = generation;
@@ -2329,6 +2351,11 @@ export default function setupAi(world: World) {
             if (pursuingHero) break;
             patterns.splice(patterns.indexOf(pattern), 1);
             continue;
+          }
+
+          if (memory.halfStep) {
+            memory.stepped = !memory.stepped;
+            if (!memory.stepped) break;
           }
 
           // recalculate path if route changed or path obstructed
@@ -2514,8 +2541,10 @@ export default function setupAi(world: World) {
               (mob) => mob[IDENTIFIABLE].name === `${pattern.memory.name}:mob`
             );
 
+          const nextSpawn: string | number | undefined = pattern.memory.types[0];
           if (
             spawnedEntities.length > 0 &&
+            typeof nextSpawn !== "number" &&
             pattern.memory.countdown === undefined
           )
             break;
@@ -2524,8 +2553,6 @@ export default function setupAi(world: World) {
             pattern.memory.countdown === undefined
               ? undefined
               : pattern.memory.countdown - generation;
-
-          let nextSpawn = pattern.memory.types[0];
 
           if (countdown === undefined) {
             // remove spawner
@@ -2547,14 +2574,20 @@ export default function setupAi(world: World) {
             pattern.memory.types.shift();
             pattern.memory.countdown = undefined;
 
-            if (nextSpawn) {
+            if (typeof nextSpawn === "number") {
+              const mob = world.getEntityByIdAndComponents(nextSpawn, [BEHAVIOUR]);
+              const dormant = mob?.BEHAVIOUR.patterns.find(p => p.name === "passive" || p.name === "golem");
+              if (dormant) dormant.memory.awake = true;
+            } else if (nextSpawn) {
               const mobEntity = createCell(
                 world,
                 entity[POSITION],
                 nextSpawn,
                 "fog"
               ).cell;
-              setIdentifier(world, mobEntity, `${pattern.memory.name}:mob`);
+              const wave = `${pattern.memory.name}:mob`;
+              if (mobEntity[IDENTIFIABLE]) mobEntity[IDENTIFIABLE].name = wave;
+              else setIdentifier(world, mobEntity, wave);
               registerEntity(world, mobEntity);
             }
           }
@@ -3858,6 +3891,9 @@ export default function setupAi(world: World) {
             patterns.splice(patterns.indexOf(pattern), 1);
           }
           break;
+        } else if (pattern.name === "giant_tower") {
+          updateGiantTower(world, entity, pattern, generation);
+          break;
         } else if (pattern.name === "oak_tower") {
           if (pattern.memory.phase === 10) {
             // show rage before shooting discs
@@ -3994,6 +4030,11 @@ export default function setupAi(world: World) {
           if (!entity[ORIENTABLE] || !entity[STATS] || !entity[BELONGABLE])
             break;
 
+          const golden = entity[NPC]?.type === "goldGolem";
+          const material = golden ? "diamond" : "gold";
+          const stone = (sprite: Sprite) => golden
+            ? recolorSprite(sprite, goldGolemColors) : sprite;
+
           if (pattern.memory.phase === undefined) {
             // set initial phase
             patterns.splice(patterns.indexOf(pattern), 1, {
@@ -4043,7 +4084,7 @@ export default function setupAi(world: World) {
           }
 
           if (pattern.memory.phase === 0) {
-            if (entity[STATS].hp === entity[STATS].maxHp) {
+            if (!pattern.memory.awake && entity[STATS].hp === entity[STATS].maxHp) {
               if (entity[BELONGABLE].faction !== "unit") {
                 limbs.forEach((limb) => {
                   requireComponent(limb, BELONGABLE).faction = "unit";
@@ -4060,7 +4101,7 @@ export default function setupAi(world: World) {
             });
             break;
           } else if (pattern.memory.phase === 1) {
-            entity[SPRITE] = spriteRef(customSprite({ ...golem, name: "" }));
+            entity[SPRITE] = spriteRef(stone(customSprite({ ...golem, name: "" })));
             rerenderEntity(world, entity);
 
             patterns.splice(patterns.indexOf(pattern), 1, {
@@ -4074,7 +4115,7 @@ export default function setupAi(world: World) {
               if (limb === entity) return;
 
               moveEntity(world, limb, entity[POSITION]);
-              limb[SPRITE] = spriteRef(rock1);
+              limb[SPRITE] = spriteRef(stone(rock1));
               rerenderEntity(world, limb);
             });
             entity[STATS].offsetY = 0;
@@ -4126,7 +4167,7 @@ export default function setupAi(world: World) {
                 add(entity[POSITION], orientationPoints[orientation])
               );
 
-              limb[SPRITE] = spriteRef(golemBody);
+              limb[SPRITE] = spriteRef(stone(golemBody));
               rerenderEntity(world, limb);
             });
             entity[STATS].offsetY = 1;
@@ -4160,7 +4201,7 @@ export default function setupAi(world: World) {
                 add(entity[POSITION], orientationPoints[orientation])
               );
 
-              limb[SPRITE] = spriteRef(golemArm);
+              limb[SPRITE] = spriteRef(stone(golemArm));
               rerenderEntity(world, limb);
             });
 
@@ -4302,7 +4343,7 @@ export default function setupAi(world: World) {
 
             if (preferStrike && !preferStomp) {
               // prepare for strike
-              closestArm[SPRITE] = spriteRef(golemFist);
+              closestArm[SPRITE] = spriteRef(stone(golemFist));
               rerenderEntity(world, closestArm);
               patterns.splice(patterns.indexOf(pattern), 1, {
                 name: "golem",
@@ -4401,7 +4442,7 @@ export default function setupAi(world: World) {
                 bound: false,
                 amount: 1,
                 spell: "wave",
-                material: "gold",
+                material,
               },
             });
             patterns.splice(
@@ -4542,14 +4583,14 @@ export default function setupAi(world: World) {
                 [RENDERABLE]: { generation: 0 },
                 [SEQUENCABLE]: { states: {} },
                 [SHOOTABLE]: { shots: 0 },
-                [SPRITE]:
+                [SPRITE]: stone(
                   relativeOrientations(
                     world,
                     entity[POSITION],
                     activeArm[POSITION]
                   )[0] === "right"
                     ? golemShoulderRight
-                    : golemShoulderLeft,
+                    : golemShoulderLeft),
               });
             }
 
@@ -4660,7 +4701,7 @@ export default function setupAi(world: World) {
                 [RENDERABLE]: { generation: 0 },
                 [SEQUENCABLE]: { states: {} },
                 [SHOOTABLE]: { shots: 0 },
-                [SPRITE]: golemLimb,
+                [SPRITE]: stone(golemLimb),
               });
             }
           } else if (pattern.memory.phase === 34) {
@@ -4730,7 +4771,7 @@ export default function setupAi(world: World) {
                 entity[POSITION],
                 pattern.memory.origin
               )[0];
-              fistEntity[SPRITE] = spriteRef(golemArm);
+              fistEntity[SPRITE] = spriteRef(stone(golemArm));
               moveEntity(world, fistEntity, copy(pattern.memory.origin));
               rerenderEntity(world, fistEntity);
             }
@@ -4804,7 +4845,7 @@ export default function setupAi(world: World) {
                 bound: false,
                 amount: 1,
                 spell: "bolt",
-                material: "gold",
+                material,
               },
             });
             patterns.splice(patterns.indexOf(pattern), 1, {
@@ -4819,7 +4860,7 @@ export default function setupAi(world: World) {
                 bound: false,
                 amount: 1,
                 spell: "bolt",
-                material: "gold",
+                material,
               },
             });
             entity[ORIENTABLE].facing = undefined;
@@ -5924,31 +5965,7 @@ export default function setupAi(world: World) {
               const position = cycle === 3 ? entity[POSITION] : memory.target;
               const offsetX = signedDistance(center.x, position.x, size);
               const offsetY = signedDistance(center.y, position.y, size);
-              for (let line = 0; line < 3; line += 1) {
-                const shot = entities.createFibre(world, {
-                  [ORIENTABLE]: { facing: line === 1 ? "up" : undefined },
-                  [PARTICLE]: {
-                    offsetX,
-                    offsetY: offsetY - (cycle === 3 ? 9 : 0) - line,
-                    offsetZ: particleHeight,
-                    animatedOrigin: {
-                      x: offsetX,
-                      y: offsetY - (cycle === 3 ? 0 : 9) - line,
-                    },
-                    duration:
-                      world.metadata.gameEntity[REFERENCE].tick *
-                      (cycle === 3 ? 1 : 2),
-                  },
-                  [RENDERABLE]: { generation: 1 },
-                  [SPRITE]: customSprite({
-                    name: "",
-                    layers: [{ char: "│", color: colors.red }],
-                    facing: { up: [{ char: "║", color: colors.red }] },
-                  }),
-                });
-                roomSequence.particles[`artillery${line}`] =
-                  world.getEntityId(shot);
-              }
+              drawArtilleryTrail(world, roomSequence.particles, { x: offsetX, y: offsetY }, cycle === 3);
               rerenderEntity(world, room!);
             }
             if (cycle === 6) {

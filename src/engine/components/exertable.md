@@ -7,6 +7,7 @@ Links a cell effect to the cast that produced it.
 | Field      | Meaning                                           |
 | ---------- | ------------------------------------------------- |
 | `castable` | Entity ID of the cast that owns this effect cell. |
+| `revealOnHit` | Resting sprite to reveal on the first hit. |
 <!-- source-types -->
 
 ## Exertable
@@ -14,5 +15,6 @@ Links a cell effect to the cast that produced it.
 ```ts src/engine/components/exertable.ts
 export type Exertable = {
   castable: number;
+  revealOnHit?: SpriteRef;
 };
 ```

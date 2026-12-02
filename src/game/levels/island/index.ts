@@ -43,7 +43,6 @@ import {
   orientationPoints,
 } from "../../../engine/components/orientable";
 import {
-  giantSize,
   ilexArea,
   nomadArea,
   nomadSize,
@@ -53,6 +52,7 @@ import {
   wormArea,
   wormRadius,
   wormSize,
+  treeChance,
 } from "./areas";
 import {
   add,
@@ -118,6 +118,7 @@ import {
   setIdentifier,
 } from "../../../engine/utils";
 import { placeHelpSign } from "./helpSign";
+import { glacierPortalRadius, glacierPortalRatio, placeGlacierPortal } from "./giant";
 import { createIglooClearing, generateIglooVillage, iglooRadius } from "./igloos";
 import { islandNpcDistribution } from "./units";
 import { snowFill } from "../../../engine/systems/freeze";
@@ -220,7 +221,6 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
   const sandDepth = 0;
   const havenDepth = 3;
   const airDepth = 6;
-  const treeChance = 0.04;
   const rottenChance = 0.035;
   const stoneChance = 0.055;
   const oreChance = 0.1;
@@ -903,13 +903,8 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
             objects.push(generateNpcKey(distribution));
           else if (cell === "sand" && spawn > 97.65) objects.push("tumbleweed");
         } else if (biome === "glacier" && cell === "air") {
-          // don't place anything in igloo town and in glacier center
-          const outsideClearing =
-            flattened > 0.95 &&
-            (Math.abs(signedDistance(glacierCenter.x, x, size)) >
-              (giantSize.x - 1) / 2 ||
-              Math.abs(signedDistance(glacierCenter.y, y, size)) >
-                (giantSize.y - 1) / 2);
+          const outsideClearing = flattened > 0.95 &&
+            getDistance(glacierCenter, { x, y }, size, glacierPortalRatio) > glacierPortalRadius + 2;
 
           // opposite ends of the terrain noise leave open ground between trees and walls
           const rock =
@@ -2390,6 +2385,8 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
       }
 
       if (camps.length < 3) throw new Error("Too few bandit camps for the Water Chief");
+
+      placeGlacierPortal(world);
 
       // set snow for glacier
       const glacierStorm = entities.createAnchor(world, {

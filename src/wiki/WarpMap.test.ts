@@ -1,7 +1,6 @@
 import { portalMap } from "./WarpMap";
 import { getWarpMap, warpBlink } from "../game/assets/warp";
 import { levelConfig } from "../game/levels";
-import { LevelName } from "../engine/components/level";
 import { frameWidth } from "../game/assets/utils";
 import { colors } from "../game/assets/colors";
 
@@ -49,7 +48,9 @@ describe("portal world map", () => {
     const map = getWarpMap(world, portal);
     expect(map.lockedLevel).toBe(false);
     expect(map.level).toBe(levelConfig.LEVEL_ISLAND);
-    expect(levelConfig.LEVEL_ISLAND.warps).toEqual([] as LevelName[]);
+    expect(levelConfig.LEVEL_ISLAND.warps).toContain("LEVEL_GLACIER");
+    const glacier = portalMap("LEVEL_TUTORIAL", "LEVEL_GLACIER");
+    expect(getWarpMap(glacier.world, glacier.portal).lockedLevel).toBe(false);
   });
 });
 
@@ -60,6 +61,7 @@ test("the complete map shows every native level frame at once", () => {
     ["LEVEL_MENU", colors.lime],
     ["LEVEL_TUTORIAL", colors.lime],
     ["LEVEL_ISLAND", colors.lime],
+    ["LEVEL_GLACIER", colors.lime],
   ] as const) {
     expect(
       rows[levelConfig[key].mapOffsetY].some(

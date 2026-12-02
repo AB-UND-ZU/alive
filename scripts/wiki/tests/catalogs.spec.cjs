@@ -179,7 +179,7 @@ test("catalogs show native adds, complete accessory upgrades and multi-cell plan
   const portraitColumns = await golem
     .locator("[data-unit]")
     .evaluateAll((nodes) => nodes.map((node) => node.dataset.unit));
-  expect(portraitColumns).toEqual(["golem", "golemLimb"]);
+  expect(portraitColumns).toEqual(["golem", "goldGolem", "golemLimb"]);
   await expect(
     page.locator(
       '.CatalogOverview a[href$="#oakhedge1"], .CatalogOverview a[href$="#oakhedge2"]'

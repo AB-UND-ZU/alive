@@ -1,10 +1,10 @@
 const { test, expect } = require("./fixtures.cjs");
 for (const [route, count] of [
-  ["intro/play", 10],
+  ["intro/play", 11],
   ["game-design/world/menu", 1],
   ["game-design/world/dungeon", 2],
   ["game-design/world/island", 7],
-  ["game-design/characters/bosses", 5],
+  ["game-design/characters/bosses", 6],
 ]) {
   test(`${route} uses the shared scenario load table with native hero supplies`, async ({
     page,

@@ -54,6 +54,8 @@ export const brightColors: Record<string, string> = {
   [silver]: white,
   [grey]: silver,
 };
+export const goldGolemColors = { [grey]: yellow, [silver]: yellow, [yellow]: aqua, [olive]: teal };
+
 export const darkColors = Object.fromEntries(
   Object.entries(brightColors).map(([input, output]) => [output, input])
 );

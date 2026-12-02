@@ -40,7 +40,7 @@ export const itemCategory = (item: Partial<Item>) =>
     : "resources";
 export const isWikiUnit = (key: string) => key !== "chestBoss";
 export const unitCategory = (key: string, unit: UnitDefinition) =>
-  key === "fireNomad"
+  ["fireNomad", "evilPet", "evilRooster"].includes(key)
     ? "bosses"
     : ["rose", "violet", "clover"].includes(key)
     ? "enemies"
@@ -90,9 +90,11 @@ export const unitPage = (key: string, unit: UnitDefinition) =>
     : unitCategory(key, unit);
 
 export const getWikiUnitName = (key: UnitKey, full = false) =>
-  key === "tumbleweed"
+  key === "evilRooster"
+    ? "Enraged Rooster"
+    : key === "tumbleweed"
     ? "Tumbleweed"
-    : full ||
+    : full || key === "evilPet" ||
       unitDefinitions[key].patternNames.includes("bandit_camp") ||
       unitPage(key, unitDefinitions[key]) === "npcs"
     ? key === "tutorialBoss"
@@ -115,7 +117,7 @@ export const displayName = (key: string) =>
 
 export const previewItem = (item: Partial<Item>) => ({
   ...item,
-  ...(!item.material &&
+  ...(!item.material && !item.element &&
   (item.weapon ||
     item.offhand ||
     item.spell ||
@@ -460,7 +462,7 @@ export const itemOverviewGroup = (key: string) =>
       )?.title;
 export const unitOverviewGroup = (key: UnitKey) => {
   const unit = unitDefinitions[key];
-  return ["ilexTulip", "oakLily", "oakTower"].includes(key)
+  return ["ilexTulip", "oakLily", "oakTower", "giantTower"].includes(key)
     ? "Adds"
     : ["rose", "violet", "clover"].includes(key)
     ? "Plants"

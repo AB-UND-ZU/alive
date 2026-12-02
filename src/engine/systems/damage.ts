@@ -95,6 +95,7 @@ import { getTempo, isPassable, isWalkable } from "./movement";
 import { hasWater } from "./immersion";
 import { BUMPABLE } from "../components/bumpable";
 import { EXERTABLE } from "../components/exertable";
+import { getClickable, clickEntity } from "./click";
 import { getSpikable, stingEntity } from "./spike";
 import { getBlockable } from "./action";
 import { entities } from "..";
@@ -716,12 +717,18 @@ export const knockEntity = (
     let target = copy(position);
     let slide = amount;
     let sting;
+    let clicked;
 
     while (slide > 0) {
       const newTarget = combine(size, target, delta);
       const spikable = getSpikable(world, newTarget);
       if (spikable) {
         sting = spikable;
+        break;
+      }
+      const clickable = getClickable(world, newTarget);
+      if (clickable && (!clickable.CLICKABLE!.player || entity[PLAYER])) {
+        clicked = clickable;
         break;
       }
       // Worm attacks can push across the lake, but still stop at obstacles.
@@ -736,15 +743,17 @@ export const knockEntity = (
       target = newTarget;
     }
 
-    // move or bump of not moved
+    // Move as far as the knock allows.
     if (slide < amount) {
       if (!entity[MOVABLE] && !entity[BUMPABLE] && entity[LOOTABLE]?.disposable)
         world.addComponentToEntity(entity, BUMPABLE, { generation: 0 });
       moveEntity(world, entity, target);
       rerenderEntity(world, entity);
-    } else if (entity[BUMPABLE]) {
+    } else if (entity[BUMPABLE] && !clicked) {
       bumpEntity(world, entity, orientation);
     }
+
+    if (clicked) clickEntity(world, entity, clicked, orientation);
 
     // knock into spikes but prevent tornadoes killing all mobs in desert
     if (

@@ -391,6 +391,7 @@ for (const name of Object.keys(unitDefinitions).filter(isWikiUnit)) {
   decorations[display] = decoration;
   decorations[display + "s"] = decoration;
 }
+decorations["evil chickens"] = { ...decorations.evilrooster, name: "Evil Chickens" };
 const nativeUnitNames = new Map<string, UnitKey[]>();
 for (const key of Object.keys(unitDefinitions).filter(
   isWikiUnit
@@ -741,10 +742,11 @@ function Inline({
             <ItemView
               key={i}
               amount={counted}
+              details={name === "key" && !!material}
               item={previewItem({
                 ...item,
                 ...(amount !== undefined ? { amount } : {}),
-                ...(material ? { material: material as Item["material"] } : {}),
+                ...(material ? { material: material === "default" ? undefined : material as Item["material"] } : {}),
                 ...(effect
                   ? item.consume === "potion"
                     ? { stat: effect as Item["stat"] }

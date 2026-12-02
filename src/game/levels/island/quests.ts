@@ -5,10 +5,18 @@ import type { Deal } from "../../../engine/components/popup";
 import { createPopup } from "../../../engine/systems/popup";
 import { colors } from "../../assets/colors";
 import { spirit } from "../../assets/templates/items";
-import { campfire, fire } from "../../assets/sprites";
+import { campfire, fire, iglooRoofLeftUp, iglooRoofUp, iglooRoofUpRight, iglooWall, portal, portalVortex } from "../../assets/sprites";
 import { workstationSprites } from "../../balancing/building";
+import { centerLayer } from "../../assets/pixels";
+import { frameClosed } from "../../assets/templates/units";
 import { createText, mergeSprites } from "../../assets/ui";
-import { createUnitName, npcSequence } from "../../assets/utils";
+import {
+  createItemName,
+  createUnitName,
+  frameWidth,
+  getItemSprite,
+  npcSequence,
+} from "../../assets/utils";
 
 export const waterWelcomeLine = () => [
   ...createText("Welcome to "),
@@ -39,6 +47,63 @@ export const questRewards = (
     });
   return deals;
 };
+
+export function startGiantQuest(world: World, chief: TypedEntity) {
+  const wall = iglooWall;
+  createPopup(world, chief, {
+    tabs: ["quest"],
+    targets: [{ unit: "giantBoss", amount: 1 }],
+    focuses: [{ identifier: "glacier_port", highlight: "quest" }],
+    lines: [
+      [
+        createText("Now it is time to"),
+        [
+          ...createText("face the "),
+          ...createUnitName("giantBoss"),
+          ...createText("."),
+        ],
+        [],
+        createText("Be prepared, for"),
+        createText("this will be a"),
+        createText("long journey."),
+        [],
+        [
+          ...createText("Bring "),
+          getItemSprite({ consume: "potion", material: "iron", stat: "hp" }),
+          getItemSprite({ consume: "potion", material: "iron", stat: "mp" }),
+          ...createText("Potions", colors.grey),
+        ],
+        createText("and forge your"),
+        [
+          ...createText("diamond", colors.aqua),
+          ...createText(" "),
+          ...createItemName({ weapon: "sword", material: "diamond" }),
+          ...createText("."),
+        ],
+        [],
+        createText("Then find the"),
+        createText("igloo with the"),
+        [
+          mergeSprites(portalVortex, portal),
+          ...createText("Portal", colors.grey),
+          ...createText("."),
+        ],
+        [],
+        ...centerLayer(
+          [
+            [iglooRoofLeftUp, iglooRoofUp, wall, iglooRoofUp, iglooRoofUpRight],
+            [wall, wall, wall, wall, wall],
+            [wall, frameClosed.diamond.default, wall, wall, wall],
+          ],
+          frameWidth - 2
+        ),
+        [],
+        createText("You have all our"),
+        createText("blessings."),
+      ],
+    ],
+  });
+}
 
 export const waterWorkshops = {
   waterTrader: { cell: "bench", component: "CRAFTABLE" },

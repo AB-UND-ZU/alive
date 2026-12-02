@@ -65,6 +65,17 @@ test("Worm Boss preset equips the hero beside the bait and starts the encounter"
   );
 }, 120000);
 
+test("the Giant preset starts inside the arena", () => {
+  const world = createPresetWorld("giant");
+  const hero = assertHero(world);
+  const gate = getIdentifierAndComponents(world, "giant_entry", ["POSITION", "LOCKABLE"])!;
+  expect(world.metadata.gameEntity.LEVEL.name).toBe("LEVEL_GLACIER");
+  expect(getDistance(hero.POSITION!, gate.POSITION, world.metadata.gameEntity.LEVEL.size, 1)).toBe(1);
+  expect(carried(world)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ weapon: "sword", material: "gold" }),
+  ]));
+}, 120000);
+
 const carried = (world: ReturnType<typeof createPresetWorld>) => {
   const hero = assertHero(world);
   return world
