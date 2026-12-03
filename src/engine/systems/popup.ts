@@ -2,7 +2,6 @@ import { spriteRef } from "../../game/assets/spriteIds";
 import { withSoundSource, soundSource } from "../../game/sound/events";
 import { serverUrl } from "../network/url";
 import { SEQUENCABLE } from "../components/sequencable";
-import { SPRITE } from "../components/sprite";
 import { BREWABLE } from "../components/brewable";
 import { WARPABLE } from "../components/warpable";
 import { isTestMode } from "../mode";
@@ -74,7 +73,6 @@ import {
   getPlayerFocus,
 } from "../utils";
 import { FOCUSABLE } from "../components/focusable";
-import { TRACKABLE } from "../components/trackable";
 import { checkUnlocks, hasUnlock, loadUnlocks } from "../../game/unlocks";
 import { displayedClasses, hairColors } from "../../game/assets/pixels";
 import { credits } from "../../game/assets/credits";
@@ -224,13 +222,13 @@ export const clearChat = (world: World, popupEntity: TypedEntity<"POPUP">) => {
   setVerticalIndex(world, popupEntity, 0);
 };
 
-export const isChatInput = (world: World, popup: Entity) =>
+export const isChatInput = (world: World, popup: TypedEntity<"POPUP">) =>
   getTab(world, popup) === "chat" ||
   (getTab(world, popup) === "server" &&
     !world.metadata.network &&
     !!popup[POPUP].server?.adding);
 
-export const hasPopupBackButton = (world: World, popup: Entity) => {
+export const hasPopupBackButton = (world: World, popup: TypedEntity<"POPUP">) => {
   const naming = getPopupPlayer(world, popup, [PLAYER])?.[PLAYER].naming;
   if (
     (getTab(world, popup) === "server" && isChatInput(world, popup)) ||
@@ -262,7 +260,7 @@ export const typeChat = (
     world.metadata.warpPlayer &&
     keyIndex !== undefined &&
     getTabSelections(world, popup).length >=
-      (heroEntity[PLAYER].naming ? 16 : 128)
+      (heroEntity[PLAYER]?.naming ? 16 : 128)
   )
     return;
 
@@ -283,7 +281,7 @@ export const typeChat = (
       ...indices.slice(
         0,
         world.metadata.warpPlayer
-          ? (heroEntity[PLAYER].naming ? 16 : 128) -
+          ? (heroEntity[PLAYER]?.naming ? 16 : 128) -
               getTabSelections(world, popup).length
           : undefined
       )
@@ -777,7 +775,7 @@ export const popupTitles = {
   load: "SAVES",
 };
 
-export const getPopupAction = (world: World, entity: Entity) =>
+export const getPopupAction = (world: World, entity: TypedEntity) =>
   getDiscoveryTab(world, entity) === "server" &&
   (world.metadata.network || world.metadata.warpPlayer)
     ? "INFO"
@@ -785,7 +783,7 @@ export const getPopupAction = (world: World, entity: Entity) =>
 
 export const getPopupTitle = (
   world: World,
-  entity: Entity,
+  entity: TypedEntity<"POPUP">,
   tab = getTab(world, entity)
 ) => {
   if (tab === "server")
@@ -958,7 +956,7 @@ const sharedPopupFields = [
   "tabs",
 ] as const;
 
-const bindPopupView = (world: World, view: Entity, source: Entity) => {
+const bindPopupView = (view: TypedEntity<"POPUP">, source: TypedEntity<"POPUP">) => {
   const original = source[POPUP];
   for (const key of sharedPopupFields)
     Object.defineProperty(view[POPUP], key, {
@@ -972,14 +970,14 @@ const bindPopupView = (world: World, view: Entity, source: Entity) => {
   view[POPUP].sourceRevision = original.revision;
 };
 
-const getPopupView = (world: World, player: Entity, source: Entity) => {
+const getPopupView = (world: World, player: TypedEntity, source: TypedEntity<"POPUP">) => {
   const owner = world.getEntityId(player),
     sourceId = world.getEntityId(source);
   const viewers = (source[POPUP].viewers ||= {});
   let view = world.getEntityByIdAndComponents(viewers[owner], [POPUP]);
   if (!view) {
     view = entities.createViewpoint(world, {
-      POSITION: { ...source[POSITION] },
+      POSITION: { ...requireComponent(source, POSITION) },
       RENDERABLE: { generation: 0 },
       VIEWABLE: { active: false, priority: 90, owner },
     }) as TypedEntity<"POPUP">;
@@ -1007,13 +1005,13 @@ const getPopupView = (world: World, player: Entity, source: Entity) => {
     registerEntity(world, view);
     viewers[owner] = world.getEntityId(view);
   }
-  bindPopupView(world, view, source);
+  bindPopupView(view, source);
   return view;
 };
 
 export const openPopup = (
   world: World,
-  heroEntity: TypedEntity<"MOVABLE">,
+  heroEntity: TypedEntity,
   target: TypedEntity,
   instant = false
 ): false | undefined => {
@@ -1070,8 +1068,9 @@ export const openPopup = (
   rerenderEntity(world, heroEntity);
 
   // reset pending movements
-  heroEntity[MOVABLE].orientations = [];
-  heroEntity[MOVABLE].pendingOrientation = undefined;
+  const movement = requireComponent(heroEntity, MOVABLE);
+  movement.orientations = [];
+  movement.pendingOrientation = undefined;
   resetConditionables(world, heroEntity);
 
   if (popupEntity[TOOLTIP]) {
@@ -1447,13 +1446,14 @@ export const updatePopupSelection = (
 };
 
 export default function setupPopup(world: World) {
-  const generations = new WeakMap<Entity, number>();
+  const generations = new WeakMap<TypedEntity, number>();
   const updatePlayer = (
     heroEntity: TypedEntity<
       | "ACTIONABLE"
       | "EQUIPPABLE"
       | "MOVABLE"
       | "PLAYER"
+      | "POSITION"
       | "RENDERABLE"
       | "INVENTORY"
       | "TOOLTIP"
@@ -2311,7 +2311,7 @@ export default function setupPopup(world: World) {
       (source[POPUP].viewers ||= {})[view[POPUP].owner!] =
         world.getEntityId(view);
       if (source[POPUP].revision !== view[POPUP].sourceRevision) {
-        bindPopupView(world, view, source);
+        bindPopupView(view, source);
         view[POPUP].horizontalIndex = 0;
         view[POPUP].verticalIndezes = source[POPUP].tabs.map(() => 0);
         view[POPUP].selections = source[POPUP].tabs.map(() => []);
@@ -2328,6 +2328,7 @@ export default function setupPopup(world: World) {
       EQUIPPABLE,
       MOVABLE,
       PLAYER,
+      POSITION,
       RENDERABLE,
       INVENTORY,
       TOOLTIP,

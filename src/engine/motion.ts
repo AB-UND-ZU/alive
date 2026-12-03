@@ -25,7 +25,7 @@ export type Motion = {
 
 const motions = new WeakMap<TypedEntity, Motion>();
 const predictedPositions = new WeakMap<TypedEntity, Position>();
-export const getRenderedPosition = (entity: TypedEntity) =>
+export const getRenderedPosition = (entity: TypedEntity<"POSITION">) =>
   predictedPositions.get(entity) || entity[POSITION];
 export const setPredictedPosition = (entity: TypedEntity, position?: Position) => {
   if (position) predictedPositions.set(entity, position);

@@ -25,13 +25,15 @@ export const loadUnlocks = () => {
   } catch {}
 };
 
-export function hasUnlock(key: ClassKey | LevelName): boolean;
-export function hasUnlock(key: ClassKey | LevelName, player?: TypedEntity): boolean;
 export function hasUnlock(key: ClassKey | LevelName, player?: TypedEntity) {
   const account = player?.[PLAYER];
-  return key === "rogue" || (account?.accountId
-    ? ([...(account.unlockedClasses ?? []), ...(account.unlockedLevels ?? [])] as (ClassKey | LevelName)[]).includes(key)
-    : unlocked.has(key));
+  if (key === "rogue") return true;
+  if (!account?.accountId) return unlocked.has(key);
+  return (
+    account.unlockedClasses?.some((name) => name === key) ||
+    account.unlockedLevels?.some((name) => name === key) ||
+    false
+  );
 }
 
 export const persistUnlock = (key: Unlock) => {

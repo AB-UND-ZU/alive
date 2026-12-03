@@ -141,9 +141,9 @@ it("selects the dialog owner for shared scripts and otherwise follows the neares
   expect(getScriptPlayer(world, sign, [STATS])).toBe(second);
   world.addComponentToEntity(sign, "SEQUENCABLE", { states: {} });
   world.addComponentToEntity(sign, "RENDERABLE", { generation: 0 });
-  createPopup(world, sign, { tabs: ["info"] });
-  sign.POPUP!.active = true;
-  sign.POPUP!.owner = world.getEntityId(first);
+  const popup = createPopup(world, sign, { tabs: ["info"] });
+  popup.POPUP.active = true;
+  popup.POPUP.owner = world.getEntityId(first);
   expect(getScriptPlayer(world, sign, [STATS])).toBe(first);
   first[PLAYER].connected = false;
   expect(getScriptPlayer(world, sign, [STATS])).toBe(second);

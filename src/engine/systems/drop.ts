@@ -1,3 +1,5 @@
+import { getScriptPlayer } from "../players";
+import { PLAYER } from "../components/player";
 import { recordDefeat } from "./cooperation";
 import { RENDERABLE } from "../components/renderable";
 import { World } from "../ecs";
@@ -593,7 +595,10 @@ export default function setupDrop(world: World) {
           petKnockout(world, entity);
           continue;
         }
-        if (heroEntity && entity[NPC] && getRoot(world, entity) === entity) rewardPetKill(world, heroEntity, entity);
+        if (entity[NPC] && getRoot(world, entity) === entity) {
+          const hero = getScriptPlayer(world, entity, [PLAYER]);
+          if (hero) rewardPetKill(world, hero, entity);
+        }
         if (entity[TAMEABLE] && entity[INVENTORY]) {
           populateInventory(world, world.assertComponents(entity, [INVENTORY, POSITION]), [
             { stackable: "resource", material: "wood", element: "air", amount: 1 },
@@ -638,7 +643,10 @@ export default function setupDrop(world: World) {
             if (add[NPC].type === "ilexTulip") disposeEntity(world, add);
           }
         }
-        if (heroEntity && entity[NPC] && rootEntity === entity) rewardPetKill(world, heroEntity, entity);
+        if (entity[NPC] && rootEntity === entity) {
+          const hero = getScriptPlayer(world, entity, [PLAYER]);
+          if (hero) rewardPetKill(world, hero, entity);
+        }
         play(world, entity, "die", {
           variant: entity[NPC] ? 1 : 2,
           intensity: entity[STATS]?.maxHp,

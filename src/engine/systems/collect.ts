@@ -526,7 +526,7 @@ export const addToInventory = (
 
 export const grantInventoryItem = (
   world: World,
-  player: Entity,
+  player: TypedEntity,
   item: Omit<Item, "carrier" | "bound">
 ) => {
   const data = {
@@ -549,7 +549,7 @@ export const grantInventoryItem = (
       })
     : entities.createItem(world, data);
   addToInventory(world, player, created, item.amount);
-  if (!player[INVENTORY].items.includes(world.getEntityId(created)))
+  if (!requireComponent(player, INVENTORY).items.includes(world.getEntityId(created)))
     disposeEntity(world, created);
   rerenderEntity(world, player);
 };

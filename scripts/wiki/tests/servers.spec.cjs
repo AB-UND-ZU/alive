@@ -1,3 +1,4 @@
+const { resolveSprite } = require("../../../src/game/assets/spriteIds");
 const { test, expect } = require("./fixtures.cjs");
 const { mkdtemp, rm, realpath } = require("node:fs/promises");
 const os = require("node:os");
@@ -69,6 +70,7 @@ test("Multiplayer connects two independently playable clients and preserves thei
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("websocket", (socket) => {
+    if (new URL(socket.url()).port !== String(server.address.port)) return;
     const connection = { states: 0 };
     connections.push(connection);
     socket.on("framereceived", ({ payload }) => {
@@ -419,7 +421,7 @@ test("the native menu portal erases credentials and leaves its old character on 
     .poll(() => page.evaluate(() => typeof window.aliveChat))
     .toBe("function");
   await page.locator("#resume").click();
-  await page.evaluate(() => window.aliveChat("/tp 7,20"));
+  await page.evaluate(() => window.aliveChat("/tp 7,26"));
   await expect.poll(async () => (await read(page))?.target).toBe("server_portal");
   await page.locator("body").press("Enter");
   await expect(page.locator("#keyboard")).toHaveCount(0);
@@ -450,7 +452,7 @@ test("the native menu portal erases credentials and leaves its old character on 
   const portal = world
     .getEntities(["IDENTIFIABLE", "POPUP"])
     .find((entity) => entity.IDENTIFIABLE.name === "server_portal");
-  engine.moveEntity(world, hero, { x: 7, y: 20 });
+  engine.moveEntity(world, hero, { x: portal.POSITION.x - 1, y: portal.POSITION.y });
   await expect
     .poll(() => hero.ACTIONABLE.popup)
     .toBe(world.getEntityId(portal));
@@ -480,7 +482,9 @@ test("the native menu portal erases credentials and leaves its old character on 
     const popup = world.getEntityById(hero.PLAYER.popup);
     const particles = popup?.SEQUENCABLE.states.popup?.particles;
     return Array.from("Connected", (_, i) =>
-      world.getEntityById(particles?.[`popup-content-0-${i}`])?.SPRITE.layers.at(-1)?.char
+      resolveSprite(
+        world.getEntityById(particles?.[`popup-content-0-${i}`])?.SPRITE
+      )?.layers.at(-1)?.char
     ).join("");
   }).toBe("Connected");
   await page.screenshot({ path: testInfo.outputPath("native-connected.png") });
@@ -490,7 +494,7 @@ test("the native menu portal erases credentials and leaves its old character on 
   await expect
     .poll(() => page.evaluate(() => typeof window.aliveChat))
     .toBe("function");
-  await page.evaluate(() => window.aliveChat("/tp 7,20"));
+  await page.evaluate(() => window.aliveChat("/tp 7,26"));
   await expect.poll(async () => (await read(page))?.target).toBe("server_portal");
   await page.locator("body").press("Enter");
   await expect(page.locator("#keyboard")).toHaveCount(0);

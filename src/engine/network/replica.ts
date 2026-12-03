@@ -126,6 +126,7 @@ export const createReplica = () => {
     }
     restoreSnapshot(
       frame.snapshot,
+      undefined,
       world,
       frame.removed,
       frame.removedComponents

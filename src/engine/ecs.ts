@@ -41,7 +41,7 @@ export default function createWorld() {
   const world = ECS.createWorld() as unknown as PatchedWorld;
 
   let presentationId = -1;
-  const createEntity = () => {
+  const createEntity = (): TypedEntity => {
     if (!world.ecs?.metadata.presentation) return ECS.createEntity(world);
     const ids = world as unknown as { nextId: number };
     const nextId = ids.nextId;

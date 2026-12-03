@@ -1,5 +1,4 @@
 import { createHero } from "../../engine/systems/fate";
-import { registerEntity } from "../../engine/systems/map";
 import { advance } from "../../testing/harness";
 import { World } from "../../engine";
 import { createCell } from "../../bindings/creation";

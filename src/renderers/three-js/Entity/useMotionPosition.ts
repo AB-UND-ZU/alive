@@ -34,10 +34,11 @@ export const useMotionPosition = (
       nextY = -entityParticle.offsetY;
     } else if (entity[POSITION]) {
       const size = ecs.metadata.gameEntity[LEVEL].size;
+      const position = getRenderedPosition(ecs.assertComponents(entity, [POSITION]));
       nextX +=
-        signedDistance(x / aspectRatio, getRenderedPosition(entity).x, size) *
+        signedDistance(x / aspectRatio, position.x, size) *
         aspectRatio;
-      nextY -= signedDistance(-y, getRenderedPosition(entity).y, size);
+      nextY -= signedDistance(-y, position.y, size);
     }
 
     if (motion) {

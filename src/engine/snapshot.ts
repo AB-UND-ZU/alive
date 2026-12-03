@@ -67,11 +67,7 @@ export const createSnapshot = (
   network = false,
   selected?: Set<number>
 ): WorldSnapshot => {
-  const ecs = world.metadata.ecs as unknown as {
-    nextId: number;
-    entities: Record<string, unknown>[];
-    deferredRemovals: { entities: Set<unknown> };
-  };
+  const ecs = world.metadata.ecs;
   const copies = new Map<unknown, unknown>();
   const replace = (value: object) => {
     const entityId = ecs.entityIds.get(value);
@@ -183,10 +179,10 @@ export const createSnapshot = (
 /** Create a world with identical entities and IDs, but without systems. */
 export const restoreSnapshot = (
   snapshot: WorldSnapshot,
+  readValue?: (value: object) => unknown,
   world = createWorld(),
   removed?: number[],
-  removedComponents: [number, string[]][] = [],
-  readValue?: (value: object) => unknown
+  removedComponents: [number, string[]][] = []
 ) => {
   const records = new Map(snapshot.entities);
   const current = (world.metadata.ecs as unknown as { entities: TypedEntity[] })

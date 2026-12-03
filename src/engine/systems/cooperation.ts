@@ -1,4 +1,5 @@
 import { World } from "../ecs";
+import { checkUnlocks } from "../../game/unlocks";
 import { Entity } from "ecs";
 import { LEVEL } from "../components/level";
 import { PLAYER } from "../components/player";
@@ -55,6 +56,9 @@ export const recordDefeat = (world: World, unit: UnitKey) => {
     player[PLAYER].defeatedUnits[unit] =
       (player[PLAYER].defeatedUnits[unit] || 0) + 1;
     player[PLAYER].kills += 1;
+    if (world.metadata.warpPlayer &&
+        (unit === "tutorialBoss" || unit === "chestBoss" || unit === "fireNomad"))
+      checkUnlocks(world, undefined, player);
     rerenderEntity(world, player);
   }
 };

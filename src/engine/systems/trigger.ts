@@ -250,10 +250,11 @@ export const initiateWarp = (world: World, portal: TypedEntity, entity: TypedEnt
   const pickedClass = getPickedClass(warp, entity);
   const classUpdated = pickedClass !== undefined;
   const styleUpdated = styleIndex !== -1;
-  const selectedClass = pickedClass ?? entity[SPAWNABLE].classKey;
+  const spawn = requireComponent(entity, SPAWNABLE);
+  const selectedClass = pickedClass ?? spawn.classKey;
   const selectedStyle = styleUpdated
     ? hairColors[warp[POPUP].selections[styleIndex][0] ?? 0].color
-    : entity[SPAWNABLE].hairColor;
+    : spawn.hairColor;
 
   if (world.metadata.warpPlayer) {
     world.metadata.warpPlayer(
@@ -310,7 +311,12 @@ export const unlockDoor = (world: World, entity: TypedEntity<"POSITION">, lockab
 export const openDoor = (world: World, entity: TypedEntity) => {
   const lock = requireComponent(entity, LOCKABLE);
   lock.locked = false;
-  if (entity[IDENTIFIABLE]?.name === "glacier_port") checkUnlocks(world);
+  if (entity[IDENTIFIABLE]?.name === "glacier_port") {
+    if (world.metadata.warpPlayer) {
+      for (const player of world.getEntities([PLAYER]))
+        checkUnlocks(world, undefined, player);
+    } else checkUnlocks(world);
+  }
   entity[SPRITE] = spriteRef(lock.sprite || none);
   if (lock.type === "gate" && entity.SHADOWABLE) entity.SHADOWABLE = groundShadow;
 

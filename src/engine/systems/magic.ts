@@ -423,7 +423,7 @@ export default function setupMagic(world: World) {
   let referenceGenerations = -1;
   // continue from restored entities, so loading a saved game doesn't replay
   // received stats or damage over time
-  const receivedStats = new WeakMap<Entity, Player["receivedStats"]>();
+  const receivedStats = new WeakMap<TypedEntity, Player["receivedStats"]>();
   for (const player of world.getEntities([PLAYER]))
     receivedStats.set(player, { ...player[PLAYER].receivedStats });
   const entityDots: Record<number, number> = {};

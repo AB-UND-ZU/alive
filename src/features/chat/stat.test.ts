@@ -192,13 +192,13 @@ describe("mod command", () => {
 
     say(world, "/mod unlock");
     loadUnlocks();
-    expect(displayedClasses.filter(hasUnlock)).toEqual(displayedClasses);
+    expect(displayedClasses.filter((key) => hasUnlock(key))).toEqual(displayedClasses);
     expect(hasUnlock("LEVEL_ISLAND")).toBe(true);
     expect(hasUnlock("LEVEL_GLACIER")).toBe(true);
 
     say(world, "/mod lock");
     loadUnlocks();
-    expect(displayedClasses.filter(hasUnlock)).toEqual(["rogue"]);
+    expect(displayedClasses.filter((key) => hasUnlock(key))).toEqual(["rogue"]);
     expect(hasUnlock("LEVEL_ISLAND")).toBe(false);
     expect(hasUnlock("LEVEL_GLACIER")).toBe(false);
   });

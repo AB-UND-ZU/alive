@@ -62,7 +62,10 @@ it("creates a Servers portal in the normal shared menu", () => {
     .getEntities(["IDENTIFIABLE", "POPUP"])
     .find((entity) => entity.IDENTIFIABLE.name === "server_portal");
   expect(portal?.POPUP.tabs).toEqual(["server"]);
-  expect(portal?.POSITION).toEqual({ x: 8, y: 20 });
+  expect(portal?.POSITION).toEqual({ x: 8, y: 26 });
+  expect(host.world.getEntities(["IDENTIFIABLE", "POPUP"]).find(
+    (entity) => entity.IDENTIFIABLE.name === "updates_sign"
+  )?.POPUP.tabs).toEqual(["dialog"]);
 });
 
 it("uses short discovery words and the chat-style URL, NAME and INFO titles", () => {

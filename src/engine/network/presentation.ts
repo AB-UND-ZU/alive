@@ -19,6 +19,8 @@ import { LIQUID } from "../components/liquid";
 import { BURNABLE } from "../components/burnable";
 import { AFFECTABLE } from "../components/affectable";
 import { entities } from "..";
+import { spriteRef } from "../../game/assets/spriteIds";
+import type { Sequence } from "../components/sequencable";
 import { fire } from "../../game/assets/sprites";
 import { particleHeight } from "../../components/Entity/utils";
 import * as sequences from "../../game/assets/sequences";
@@ -115,7 +117,7 @@ export const renderPresentations = (world: World) => {
                     amount: 1,
                   },
                   RENDERABLE: { generation: 0 },
-                  SPRITE: fire,
+                  SPRITE: spriteRef(fire),
                 })
               );
             }
@@ -167,7 +169,7 @@ export const renderPresentations = (world: World) => {
           if (render)
             changed = captureSounds(
               () => {},
-              () => render(world, entity, state as never)
+              () => render(world, world.assertComponents(entity, ["POPUP"]), state as never)
             ).updated;
           for (const id of Object.values(state.particles)) {
             const particle = world.getEntityByIdAndComponents(id, [PARTICLE]);
@@ -176,7 +178,7 @@ export const renderPresentations = (world: World) => {
         } else {
           const result = captureSounds(
             () => {},
-            () => sequences[state.name](world, entity, state as never)
+            () => (sequences[state.name] as Sequence<unknown>)(world, entity, state)
           );
           if (state.name === "popupInteract")
             for (const id of Object.values(state.particles)) {

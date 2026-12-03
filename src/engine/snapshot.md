@@ -24,7 +24,7 @@ The result must be stored with structured cloning, as IndexedDB does, to keep sh
 
 Saved games pass through [save upgrades](../game/saves/index.md) before restoration. Generated worlds already use the current snapshot format.
 
-Passing an existing world as the second argument applies a snapshot in place. Existing entity objects retain their identity, missing components and entities are removed immediately, and shared component references are reconstructed. This is used by read-only network replicas, which have no gameplay systems installed. View-local metadata and listeners remain attached to that world.
+Passing an existing world as the third argument applies a snapshot in place. Existing entity objects retain their identity, missing components and entities are removed immediately, and shared component references are reconstructed. This is used by read-only network replicas, which have no gameplay systems installed. View-local metadata and listeners remain attached to that world.
 
 Network snapshots omit derived spatial grids and cosmetic particles. The replica rebuilds grids from confirmed entities and keeps its particles in a negative ID range. Component patches apply explicit entity and component removals. Save snapshots contain the complete world.
 <!-- source-types -->

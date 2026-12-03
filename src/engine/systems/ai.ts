@@ -206,7 +206,9 @@ function gateVisitor(
   radius: number,
   inside: (pos: Position) => boolean
 ) {
-  const hero = getClosestPlayer(world, entrance[POSITION], [POSITION]);
+  const hero = world.metadata.warpPlayer
+    ? getClosestPlayer(world, entrance[POSITION], [POSITION])
+    : getIdentifierAndComponents(world, "hero", [POSITION]);
   if (!hero) return;
   const size = world.metadata.gameEntity[LEVEL].size;
   const owner = world.getEntityId(hero);

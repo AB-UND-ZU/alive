@@ -57,6 +57,8 @@ export function* generateMenu(world: World) {
 
   // create menu layout and insert player
   insertArea(world, centerArea, 0, 0);
+  const servers = { x: 8, y: 26 };
+  setMatrix(worldMatrix, servers.x, servers.y, "portal");
   setMatrix(worldMatrix, menuSpawn.x, menuSpawn.y, "player");
   initializeCell(world, menuSpawn.x, menuSpawn.y);
 
@@ -692,9 +694,7 @@ export function* generateMenu(world: World) {
     menuCorner,
     add(menuCorner, { x: menuWidth, y: menuHeight })
   );
-  setMatrix(worldMatrix, 8, 20, "portal");
-  initializeCell(world, 8, 20);
-  const serverPortal = getCellEntities(world, { x: 8, y: 20 }).find(
+  const serverPortal = getCellEntities(world, servers).find(
     (entity) => entity[POPUP]
   )!;
   createPopup(world, serverPortal, { tabs: ["server"], server: {} });

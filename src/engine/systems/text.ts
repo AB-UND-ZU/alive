@@ -42,16 +42,6 @@ export default function setupText(world: World) {
     const size = world.metadata.gameEntity[LEVEL].size;
     const worldGeneration = world.metadata.gameEntity[RENDERABLE].generation;
 
-    if (!world.metadata.gameEntity[LEVEL].initialized) return;
-
-    const generation = world
-      .getEntities([RENDERABLE, REFERENCE])
-      .reduce((total, entity) => entity[RENDERABLE].generation + total, 0);
-
-    if (referencesGeneration === generation) return;
-
-    referencesGeneration = generation;
-
     let pendingTooltip: TypedEntity | undefined = undefined;
     let activeTooltips: TypedEntity<
       "TOOLTIP" | "POSITION" | "SPRITE" | "SEQUENCABLE"

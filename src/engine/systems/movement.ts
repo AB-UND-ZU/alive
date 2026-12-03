@@ -171,7 +171,7 @@ export const isPassable = (
   return (
     (!collidable ||
       collidable === exclude ||
-      ((world.metadata.warpPlayer || world.metadata.network) &&
+      !!((world.metadata.warpPlayer || world.metadata.network) &&
         exclude?.[PLAYER] &&
         collidable[PLAYER])) &&
     (!attackable ||

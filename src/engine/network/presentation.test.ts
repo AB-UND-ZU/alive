@@ -1,3 +1,4 @@
+import { resolveSprite } from "../../game/assets/spriteIds";
 import { createSequence } from "../systems/sequence";
 import { createText } from "../../game/assets/ui";
 import {
@@ -156,9 +157,9 @@ it("reveals complete dialog content without invalidating its own authoritative i
   const text = Array.from(
     { length: 15 },
     (_, column) =>
-      replica.world
+      resolveSprite(replica.world
         .assertById(state.particles[`popup-content-0-${column}`])
-        .SPRITE!.layers.slice(-1)[0].char
+        .SPRITE!).layers.slice(-1)[0].char
   ).join("");
   expect(text.trim()).toBe("VISIBLE CONTENT");
   const generation = popup.RENDERABLE.generation;
@@ -216,7 +217,7 @@ it("types and expires player chat locally without changing confirmed tooltip dat
     ).filter(
       ([name, id]) =>
         name.startsWith("char-") &&
-        replica.world.getEntityById(id)?.SPRITE !== none
+        replica.world.getEntityById(id)?.SPRITE?.id !== none.id
     ).length;
   replica.render(100);
   const first = visible();
@@ -244,8 +245,9 @@ it("hides discovery only for the player seeing that entity's interaction prompt"
   const source = host.world
     .getEntities(["IDENTIFIABLE", "POPUP"])
     .find((e) => e.IDENTIFIABLE.name === "server_portal")!;
-  moveEntity(host.world, host.world.getEntityById(first)!, { x: 7, y: 20 });
-  moveEntity(host.world, host.world.getEntityById(second)!, { x: 8, y: 23 });
+  const { x, y } = source.POSITION!;
+  moveEntity(host.world, host.world.getEntityById(first)!, { x: x - 1, y });
+  moveEntity(host.world, host.world.getEntityById(second)!, { x, y: y + 2 });
   for (let i = 0; i < 60; i++) host.step();
   const make = (account: string, id: number) => {
     const replica = createReplica();
@@ -260,12 +262,12 @@ it("hides discovery only for the player seeing that entity's interaction prompt"
     b = make("second", second);
   const sprite = (view: typeof a) =>
     view.replica.world.getEntityById(view.discovery.particles.discovery)!
-      .SPRITE;
-  expect(sprite(a)).toBe(none);
-  expect(sprite(b)).not.toBe(none);
+      .SPRITE?.id;
+  expect(sprite(a)).toBe(none.id);
+  expect(sprite(b)).not.toBe(none.id);
   openPopup(host.world, host.world.getEntityById(first)!, source);
   host.step();
   b.replica.receive(host.frame("second"));
   b.replica.render(100);
-  expect(sprite(b)).not.toBe(none);
+  expect(sprite(b)).not.toBe(none.id);
 });
