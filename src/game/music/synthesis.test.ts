@@ -109,11 +109,20 @@ it("lets ice answer each water phrase an octave above its final note", () => {
   );
 });
 
-it("keeps sparse snare ghosts and gives the villagers a repeated answer", () => {
-  const ghosts = score.snare[0].notes.filter(([, , velocity]) => velocity < 0.2);
-  expect(ghosts.map(([row]) => row)).toEqual(
-    Array.from({ length: 8 }, (_, i) => i * 32 + 24)
-  );
+it("places snare hits and the rest on the eighth-note grid", () => {
+  for (const { notes } of score.snare) {
+    const ghosts = notes.filter(([, , velocity]) => velocity < 0.2);
+    const accents = notes.filter(([, , velocity]) => velocity >= 0.2);
+    expect(ghosts.map(([row]) => row)).toEqual(
+      Array.from({ length: 8 }, (_, i) => [i * 32 + 22, i * 32 + 26]).flat()
+    );
+    expect(accents.map(([row]) => row)).toEqual(
+      Array.from({ length: 32 }, (_, i) => i * 8 + 4)
+    );
+  }
+});
+
+it("gives the villagers a repeated answer and chests alternating notes", () => {
   expect(score.villagers[0].notes.map(([row]) => row)).toEqual(
     Array.from({ length: 8 }, (_, i) => [6, 8, 10].map((row) => i * 32 + row)).flat()
   );
