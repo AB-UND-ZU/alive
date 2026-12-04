@@ -1,4 +1,5 @@
 import { assignBuilding } from "../../bindings/creation";
+import { createViewpoint } from "../../engine/entities";
 import {
   advanceUntil,
   assertHero,
@@ -9,6 +10,7 @@ import {
 } from "../../testing/harness";
 import { defaultLight } from "../../engine/systems/consume";
 import { moveEntity } from "../../engine/systems/map";
+import { createGameClock } from "../music/clock";
 import { musicLayerCount } from "../music/player";
 import * as synthesis from "./synthesis";
 import { ensureAudio, getMusicOutput } from "./resumable";
@@ -289,6 +291,47 @@ describe("sound", () => {
     expect(volume).toHaveBeenCalledTimes(3);
     expect(starts).toHaveLength(2);
     expect(synthesized).toHaveBeenCalledTimes(1);
+  });
+
+  it("pans hero footsteps and hits from the active viewpoint without delaying them", () => {
+    const world = createAreaWorld("|♀ |", { size: 64 });
+    const hero = assertHero(world);
+    const view = createViewpoint(world, {
+      POSITION: { x: 5, y: 0 },
+      RENDERABLE: { generation: 0 },
+      VIEWABLE: { active: false, priority: 90 },
+    });
+    const clock = createGameClock(world);
+    const panners = jest.spyOn(AudioContext.prototype, "createStereoPanner");
+    const pan = (index: number) => panners.mock.results[index].value.pan.value;
+    const options = { seed: 0, delay: 100 } as const;
+    jest.spyOn(Math, "random").mockReturnValue(0.9);
+
+    play(world, hero, "move", options);
+    expect(pan(0)).toBe(0);
+    const centered = gains[0].gain.value;
+    view.VIEWABLE.active = true;
+    clock.advance(35);
+    expect(pan(0)).toBeLessThan(0);
+    expect(gains[0].gain.value).toBeLessThan(centered);
+
+    const target = { POSITION: { x: 1, y: 0 } };
+    play(world, hero, "move", options);
+    play(world, target, "hit", { ...options, actor: hero });
+    expect(pan(1)).toBe(pan(0));
+    expect(pan(2)).toBeGreaterThan(pan(1));
+    expect(pan(2)).toBeLessThan(0);
+    expect(starts).toEqual([0.1, 0.1, 0.1]);
+
+    moveEntity(world, hero, { x: 6, y: 0 });
+    expect(pan(1)).toBeGreaterThan(0);
+    expect(pan(2)).toBeLessThan(0);
+    moveEntity(world, view, { x: 63, y: 0 }, false);
+    expect(pan(2)).toBeGreaterThan(0);
+    view.VIEWABLE.active = false;
+    clock.advance(35);
+    expect(pan(1)).toBe(0);
+    expect(pan(2)).toBeLessThan(0);
   });
 
   it("starts the level-up phrase on D and uses the D Hijaz scale", () => {

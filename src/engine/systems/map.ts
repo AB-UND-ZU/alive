@@ -1,4 +1,4 @@
-import { moveSound } from "../../game/sound/spatial";
+import { updateSoundPositions } from "../../game/sound/spatial";
 import { moveMotion } from "../motion";
 import { hasComponent, TypedEntity } from "../entities";
 import { World } from "../ecs";
@@ -241,7 +241,7 @@ export const moveEntity = (
   entity[POSITION].x = normalize(position.x, size);
   entity[POSITION].y = normalize(position.y, size);
   registerEntity(world, entity);
-  moveSound(world, entity, animate);
+  updateSoundPositions(world, entity, animate);
 };
 
 // Object.values() of each cell is cached until the cell changes. A changed

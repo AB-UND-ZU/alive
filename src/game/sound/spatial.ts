@@ -6,7 +6,9 @@ import { LIGHT } from "../../engine/components/light";
 import { Position, POSITION } from "../../engine/components/position";
 import { PLAYER } from "../../engine/components/player";
 import { SOUL } from "../../engine/components/soul";
+import { VIEWABLE } from "../../engine/components/viewable";
 import { aspectRatio } from "../../renderers/interface/dimensions";
+import { getActiveViewable } from "../../renderers/interface/hooks";
 import { normalize, signedDistance } from "../math/std";
 
 const hearingRange = 10;
@@ -19,14 +21,32 @@ const nearDistances: Partial<Record<SoundPreset, number>> = {
   slide: 1,
 };
 
-function mixAt(source: Position, listener: TypedEntity<"POSITION">, size: number, near: number) {
-  const x = signedDistance(listener[POSITION].x, source.x, size) * aspectRatio;
-  const y = signedDistance(listener[POSITION].y, source.y, size);
+type Listener = Position & { visibility: number };
+
+const getPlayer = (world: World) =>
+  world.getEntity([PLAYER, SOUL, POSITION]) ??
+  world.getEntity([PLAYER, POSITION]);
+
+function getListener(
+  world: World,
+  player: ReturnType<typeof getPlayer>
+): Listener | undefined {
+  const view =
+    getActiveViewable(world.getEntities([VIEWABLE, POSITION])) ?? player;
+  if (!view) return;
+  const fraction = view[VIEWABLE]?.fraction;
+  return {
+    x: view[POSITION].x + (fraction?.x ?? 0),
+    y: view[POSITION].y + (fraction?.y ?? 0),
+    visibility: player?.[LIGHT]?.visibility ?? 0,
+  };
+}
+
+function mixAt(source: Position, listener: Listener, size: number, near: number) {
+  const x = signedDistance(listener.x, source.x, size) * aspectRatio;
+  const y = signedDistance(listener.y, source.y, size);
   const distance = Math.hypot(x, y);
-  const beyondSight = Math.max(
-    0,
-    distance - (listener[LIGHT]?.visibility ?? 0)
-  );
+  const beyondSight = Math.max(0, distance - listener.visibility);
   const effectiveDistance = (2 * distance) / 3 + beyondSight;
   const edge = Math.max(0, Math.min(1, (hearingRange - distance) / 2));
   return {
@@ -40,10 +60,10 @@ export function getSoundSource(
   origin: TypedEntity,
   preset: SoundPreset
 ) {
-  const listener =
-    world.getEntity([PLAYER, SOUL, POSITION]) ||
-    world.getEntity([PLAYER, POSITION]);
-  if (!listener || !origin[POSITION]) return;
+  if (!origin[POSITION]) return;
+  const player = getPlayer(world);
+  const listener = getListener(world, player);
+  if (!listener) return;
   const near = nearDistances[preset] ?? 1.5;
   const mix = mixAt(
     origin[POSITION],
@@ -57,6 +77,7 @@ export function getSoundSource(
       origin,
       position: origin[POSITION],
       listener,
+      player,
       near,
       ...mix,
       weather: preset === "rain",
@@ -72,7 +93,11 @@ type Voice = {
   output: BiquadFilterNode;
   volume: number;
 };
-const voices = new Map<TypedEntity, Set<Voice>>();
+type WorldSounds = {
+  listener: Listener;
+  voices: Map<TypedEntity, Set<Voice>>;
+};
+let playingWorlds = new WeakMap<World, WorldSounds>();
 let outputs = new WeakMap<World, Map<number | undefined, BiquadFilterNode>>();
 
 const roomFade = 0.28;
@@ -121,11 +146,11 @@ export function setMusicRoom(indoors: boolean, when?: number) {
   room.indoors = indoors;
 }
 
-const isMuffled = (listener: TypedEntity, layer: number | undefined) =>
-  !!listener[LAYER]?.structure && listener[LAYER].structure !== layer;
+const isMuffled = (player: TypedEntity | undefined, layer: number | undefined) =>
+  !!player?.[LAYER]?.structure && player[LAYER].structure !== layer;
 
 function outputFor(source: SoundSource, master: GainNode) {
-  const { world, origin, listener } = source;
+  const { world, origin, player } = source;
   const { x, y } = source.position;
   const { map, size } = world.metadata.gameEntity.LEVEL;
   const layer =
@@ -140,7 +165,7 @@ function outputFor(source: SoundSource, master: GainNode) {
   if (!layers) outputs.set(world, (layers = new Map()));
   let filter = layers.get(layer);
   if (!filter) {
-    filter = createRoomFilter(master, isMuffled(listener, layer));
+    filter = createRoomFilter(master, isMuffled(player, layer));
     layers.set(layer, filter);
   }
   return filter;
@@ -158,7 +183,7 @@ export function changeSoundLayer(world: World, mover: TypedEntity) {
       )
     );
   }
-  voices.get(mover)?.forEach((voice) => {
+  playingWorlds.get(world)?.voices.get(mover)?.forEach((voice) => {
     const output = outputFor(voice.source, voice.master);
     if (output === voice.output) return;
     voice.panner.disconnect(voice.output);
@@ -180,6 +205,13 @@ export function trackSound(
   panner.pan.value = source.pan;
   const output = outputFor(source, master);
   panner.connect(output);
+  let sound = playingWorlds.get(source.world);
+  if (!sound) {
+    sound = { listener: source.listener, voices: new Map() };
+    playingWorlds.set(source.world, sound);
+  }
+  const { voices } = sound;
+  if (!voices.size) sound.listener = source.listener;
   const playing = voices.get(source.origin) ?? new Set<Voice>();
   voices.set(source.origin, playing);
   const voice = { source, gain, panner, master, output, volume: stereoVolume };
@@ -197,34 +229,52 @@ function fade(param: AudioParam, target: number, now: number, end: number) {
   param.linearRampToValueAtTime(target, end);
 }
 
-export function moveSound(world: World, mover: TypedEntity, animate: boolean) {
-  const moving = voices.get(mover);
-  if (!voices.size || (!moving && !mover[PLAYER])) return;
-  const tick = animate
+export function updateSoundPositions(
+  world: World,
+  mover?: TypedEntity,
+  animate = false
+) {
+  const sound = playingWorlds.get(world);
+  if (!sound?.voices.size) return;
+  const moving = mover && sound.voices.get(mover);
+  if (mover && !moving && !mover[VIEWABLE]?.active && !mover[PLAYER]) return;
+
+  const listener = getListener(world, getPlayer(world));
+  if (!listener) return;
+  const previous = sound.listener;
+  const changed =
+    listener.x !== previous.x ||
+    listener.y !== previous.y ||
+    listener.visibility !== previous.visibility;
+  if (moving && mover && !hasComponent(mover, LAYER))
+    changeSoundLayer(world, mover);
+  if (!changed && !moving) return;
+  sound.listener = listener;
+
+  // Ease camera switches across one frame when there is no movement event.
+  const duration = animate && mover
     ? mover.MOVABLE?.spring?.duration ??
       world.getEntityByIdAndComponents(mover.MOVABLE?.reference, ["REFERENCE"])
         ?.REFERENCE.tick ??
       0
-    : 0;
-  if (moving && !hasComponent(mover, LAYER)) changeSoundLayer(world, mover);
-  const groups = mover[PLAYER] ? voices.values() : [moving!];
+    : mover ? 0 : 30;
+  const groups = changed ? sound.voices.values() : moving ? [moving] : [];
   for (const group of groups)
     for (const { source, gain, panner, volume } of group) {
-      if (source.world !== world) continue;
       const mix = mixAt(
         source.position,
-        source.listener,
+        listener,
         world.metadata.gameEntity.LEVEL.size,
         source.near
       );
       const now = gain.context.currentTime;
-      fade(gain.gain, mix.volume * volume, now, now + tick / 1000);
-      fade(panner.pan, mix.pan, now, now + tick / 1000);
+      fade(gain.gain, mix.volume * volume, now, now + duration / 1000);
+      fade(panner.pan, mix.pan, now, now + duration / 1000);
     }
 }
 
 export function clearSoundSources() {
-  voices.clear();
+  playingWorlds = new WeakMap();
   outputs = new WeakMap();
   musicRoom = undefined;
 }

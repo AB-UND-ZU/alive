@@ -1,5 +1,6 @@
 import type { World } from "../../engine";
 import { createFrameClock } from "../../renderers/interface/clock";
+import { updateSoundPositions } from "../sound/spatial";
 import { applyMusicMix, musicTime } from "./player";
 import { sceneMusic } from "./mix";
 import { beatMs } from "./synthesis";
@@ -16,7 +17,9 @@ export function createGameClock(world: World) {
     align = true;
   }
   function advance(delta: number, paused = false) {
+    const elapsed = world.metadata.elapsed;
     const time = clock.advance(delta, paused);
+    if (world.metadata.elapsed !== elapsed) updateSoundPositions(world);
     const audio = paused ? undefined : musicTime();
     if (audio === undefined) {
       align = true;

@@ -11,13 +11,17 @@ import {
 import { isLootable } from "../../engine/systems/collect";
 import { isOutside } from "../../engine/systems/enter";
 import { getCellEntities } from "../../engine/systems/map";
+import {
+  maxWorldRows,
+  minWorldColumns,
+} from "../../renderers/interface/dimensions";
 import { getActiveViewable } from "../../renderers/interface/hooks";
 import {
   objectHeight,
   terrainHeight,
   wallHeight,
 } from "../../renderers/interface/segments";
-import { getDistance, normalize } from "../math/std";
+import { getDistance, normalize, within } from "../math/std";
 import { colors } from "../assets/colors";
 import { resolveSprite } from "../assets/spriteIds";
 import { lastTitleBlock } from "../levels/menu/title";
@@ -162,7 +166,6 @@ export function sceneMusic(world: World): MusicMix {
   if (structure) mix.indoors = true;
   const view = getActiveViewable(world.getEntities(["VIEWABLE", "POSITION"]));
   if (!hero || !view) return mix;
-  const { renderedColumns, renderedRows } = world.metadata.dimensions;
   const cells = {
     water: 0,
     ice: 0,
@@ -182,8 +185,8 @@ export function sceneMusic(world: World): MusicMix {
   let weightedWalls = 0;
   const buildingCounts = { houses: 0, buildings: 0, igloos: 0 };
   const seenBuildings = new Set<number>();
-  const columns = Math.min(renderedColumns, level.size);
-  const rows = Math.min(renderedRows, level.size);
+  const columns = Math.min(minWorldColumns, level.size);
+  const rows = Math.min(maxWorldRows, level.size);
   const left = Math.ceil(
     view.POSITION.x + (view.VIEWABLE.fraction?.x ?? 0) - columns / 2
   );
@@ -345,7 +348,9 @@ export function sceneMusic(world: World): MusicMix {
     const urgency = health <= 0.1 ? 2 : health <= 0.2 ? 1 : 0;
     mix[heartbeatLayers[urgency]] = 1 - 1.5 * health;
   }
-  // Encounter heads can be just beyond the visible rows, or underground during a phase.
+  // A boss can still be active underground during a phase.
+  const topLeft = { x: left, y: top };
+  const bottomRight = { x: left + columns - 1, y: top + rows - 1 };
   let nearestBoss: (typeof bossLayers)[number] | undefined;
   let nearestDistance = Infinity;
   for (const entity of world.getEntities(["NPC", "POSITION", "STATS"])) {
@@ -359,6 +364,7 @@ export function sceneMusic(world: World): MusicMix {
       )
     )
       continue;
+    if (!within(topLeft, bottomRight, entity.POSITION, level.size)) continue;
     if (isDead(world, entity)) continue;
     if (
       type !== "ilexElite" &&

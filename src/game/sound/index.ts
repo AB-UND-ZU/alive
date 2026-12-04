@@ -1581,7 +1581,7 @@ export const play = <P extends SoundPreset>(
     return true;
   }
 
-  if (source && actor !== source.listener) delay += 50 * Math.random() ** 2;
+  if (source && actor !== source.player) delay += 50 * Math.random() ** 2;
   const cents = preset === "level" || preset === "fountain" || preset === "totem"
     ? 0 : random(-3, 3) * 5;
   const playbackRate = 2 ** (cents / 1200);

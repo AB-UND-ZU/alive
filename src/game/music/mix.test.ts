@@ -86,29 +86,74 @@ it("builds the mix from visible cells, loose items and living units", () => {
   expect(sceneMusic(world).fruit).toBeUndefined();
 });
 
-it("counts explored terrain at the wrapped viewport edge and skips hidden and offscreen cells", () => {
+it("counts explored terrain through the walls of a wrapped 21 by 13 footprint", () => {
   const { world, level } = arena();
   const place = (
     x: number,
+    y: number,
     terrain: "water_deep" | "mountain",
     fog: "fog" | "hidden"
   ) => {
-    level.cells[x][0] = terrain;
-    const { cell } = createCell(world, { x, y: 0 }, terrain, fog, false);
+    level.cells[x][y] = terrain;
+    const { cell } = createCell(world, { x, y }, terrain, fog, false);
     const tile = world.assertComponents(cell, ["FOG", "POSITION"]);
     registerEntity(world, tile);
     return tile;
   };
 
-  place(63, "water_deep", "fog");
-  place(5, "mountain", "fog");
-  const hidden = place(2, "mountain", "hidden");
+  place(54, 0, "water_deep", "fog");
+  place(10, 0, "water_deep", "fog");
+  place(0, 58, "water_deep", "fog");
+  place(0, 6, "water_deep", "fog");
+  place(53, 0, "mountain", "fog");
+  place(11, 0, "mountain", "fog");
+  place(0, 57, "mountain", "fog");
+  place(0, 7, "mountain", "fog");
+  const hidden = place(2, 0, "mountain", "hidden");
   expect(world.metadata.visibleCells.size).toBe(0);
-  expect(sceneMusic(world)).toMatchObject({ water: 1 / 25 });
-  expect(sceneMusic(world).stone).toBeUndefined();
-  expect(sceneMusic(world).snare).toBeUndefined();
+  const mix = sceneMusic(world);
+  expect(mix).toMatchObject({ water: 4 / 28 });
+  expect(mix.stone).toBeUndefined();
+  expect(mix.snare).toBeUndefined();
+
+  world.metadata.dimensions.renderedColumns = 33;
+  world.metadata.dimensions.renderedRows = 15;
+  expect(sceneMusic(world)).toEqual(mix);
   hidden.FOG.visibility = "fog";
-  expect(sceneMusic(world)).toMatchObject({ water: 1 / 25, snare: 1 / 7 });
+  expect(sceneMusic(world)).toMatchObject({ water: 4 / 28, snare: 1 / 7 });
+});
+
+it("keeps creatures, items and boss cues within the active viewpoint's footprint", () => {
+  const { world } = arena();
+  world.metadata.dimensions.renderedColumns = 33;
+  world.metadata.dimensions.renderedRows = 15;
+  const position = { x: 11, y: 7 };
+  const boss = createNpc(world, "tutorialBoss", position);
+  boss.FOG!.visibility = "visible";
+  registerEntity(world, boss);
+  const apple = { stackable: "apple", amount: 1 } as const;
+  const item = createItemAsDrop(world, position, entities.createItem, {
+    ITEM: apple,
+    SPRITE: getItemSprite(apple),
+  });
+  const drop = world.assertByIdAndComponents(item.ITEM.carrier, [
+    "FOG",
+    "POSITION",
+  ]);
+  drop.FOG.visibility = "visible";
+  registerEntity(world, drop);
+
+  const outside = sceneMusic(world);
+  expect(outside.hats).toBeUndefined();
+  expect(outside.fruit).toBeUndefined();
+  expect(outside.bossD3).toBeUndefined();
+
+  entities.createViewpoint(world, {
+    POSITION: { x: 2, y: 1 },
+    RENDERABLE: { generation: 0 },
+    VIEWABLE: { active: true, priority: 90 },
+  });
+  expect(sceneMusic(world)).toMatchObject({ hats: 1, fruit: 1, bossD3: 1 });
 });
 
 it("counts ore still drawn in explored fog while it is within light range", () => {
