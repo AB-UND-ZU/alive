@@ -1,0 +1,5 @@
+# Music mixer
+
+The [Music page](../../wiki/music.md) auditions Alive’s soundtrack. Each FLAC is rendered from the [game score](../game/music/player.md) and contains one layer with its associated overtones and stereo echoes. Labels describe the in-game triggers, including the three building piano cues. Drums are grouped with terrain or mobs. Boss health and the hero's heartbeat have separate frames.
+
+All loops last 22.4 seconds. Layers join at the current audio clock modulo that duration. The page loads only enabled layers after Play and releases the playback context on Stop, hidden tabs and navigation.
