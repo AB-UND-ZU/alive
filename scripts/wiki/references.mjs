@@ -6,7 +6,11 @@ const pages = JSON.parse(await readFile("src/wiki/pages.json", "utf8"));
 if (pages.length) {
   const sources = new Map();
   for (const page of pages) {
-    if (!page.source.startsWith("src/")) continue;
+    if (
+      !page.source.startsWith("src/") ||
+      page.source.startsWith("src/wiki/content/")
+    )
+      continue;
     for (const extension of [".ts", ".tsx"]) {
       const file = page.source.replace(/\.md$/, extension);
       try {

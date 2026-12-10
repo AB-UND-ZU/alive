@@ -2,7 +2,7 @@
 
 `getPresetLoadout` supplies each scenario table and the world factory with the same level, equipment and carried items. Playable presets use the level worker to generate their Dungeon or Island. After the snapshot is restored, `preparePreset` equips the hero and moves it near the selected location. Static references and tests use the same generator and preparation through `createPresetWorld`. Island settlements use their existing identifiers; bosses use the generated level's cell types. The Bandit preset starts inside the tutorial boss room so its normal encounter sequence runs.
 
-Dungeon starts empty-handed at level 1. The other playable scenarios use the [built-in kits](../../wiki/kits.md). Earth Town uses Island Spawn, and Fire Haven uses Fire Nomad. The scenario table and game preview use the same seeded choices, level and quantities. Starting health and mana come from native class leveling.
+Dungeon starts empty-handed at level 1. The other playable scenarios use the [built-in kits](content/kits.md). Earth Town uses Island Spawn, and Fire Haven uses Fire Nomad. The scenario table and game preview use the same seeded choices, level and quantities. Starting health and mana come from native class leveling.
 
 Giant starts at level 7 inside the Giant’s room with a gold sword and shield, an iron Fire Wave and Slash.
 

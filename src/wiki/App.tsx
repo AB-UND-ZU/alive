@@ -51,7 +51,7 @@ import {
   useState,
 } from "react";
 import { createRoot } from "react-dom/client";
-import { WikiManifest, WikiToken, WikiPage } from "./types";
+import { WikiManifest, WikiToken, WikiPage, wikiContentDir } from "./types";
 import {
   Heading,
   LinkStyleContext,
@@ -122,6 +122,12 @@ const manifest: WikiManifest = {
   })),
 };
 const sourceFiles = require.context("..", true, /\.md$/);
+const wikiImages = require.context("./content", true, /\.png$/);
+const wikiImageKeys = new Set(wikiImages.keys());
+const resolveWikiImage = (file: string) => {
+  const key = "./" + file;
+  return wikiImageKeys.has(key) ? (wikiImages(key) as string) : undefined;
+};
 const rootUrl = new URL(
   `${process.env.PUBLIC_URL || ""}/`,
   window.location.origin
@@ -143,7 +149,8 @@ const currentRoute = () => {
     : route;
 };
 const featureRoute = (name: string) =>
-  manifest.pages.find((page) => page.source === `wiki/${name}.md`)?.route ||
+  manifest.pages.find((page) => page.source === `${wikiContentDir}${name}.md`)
+    ?.route ||
   `${name}.html`;
 const decode = (s: string) =>
   s
@@ -314,7 +321,9 @@ const featureAliases: Record<string, string> = {
 };
 for (const [name, target] of Object.entries(featureAliases)) {
   const [file, anchor] = target.split("#");
-  const page = manifest.pages.find((page) => page.source === `wiki/${file}.md`);
+  const page = manifest.pages.find(
+    (page) => page.source === `${wikiContentDir}${file}.md`
+  );
   if (page)
     features[name] = {
       href: page.route + (anchor ? `#${anchor}` : ""),
@@ -591,9 +600,9 @@ function Link({
       : undefined;
   const feature =
     decoration?.sprite ||
-    ((!automatic || text) && destination?.source.startsWith("wiki/")
+    ((!automatic || text) && destination?.source.startsWith(wikiContentDir)
       ? featureSprites[text?.toLowerCase() || ""] ||
-        featureSprites[destination.source.slice(5, -3)]
+        featureSprites[destination.source.slice(wikiContentDir.length, -3)]
       : undefined);
   if (policy && !navigation && !/^(https?:|mailto:)/.test(href)) {
     const [route, anchor] = href.split("#");
@@ -871,7 +880,7 @@ function Markdown({
   }, [tokens, pageRoute, parentPolicy]);
   const content = tokens.map((token, index) => {
     if (
-      source === "wiki/play.md" &&
+      source === wikiContentDir + "play.md" &&
       token.type === "heading" &&
       token.depth === 1
     )
@@ -884,7 +893,7 @@ function Markdown({
           level={token.depth}
           id={token.anchor || slug(token.text!)}
           color={
-            source === "wiki/index.md" && token.depth === 1
+            source === wikiContentDir + "index.md" && token.depth === 1
               ? colors.maroon
               : undefined
           }
@@ -1140,7 +1149,7 @@ function Navigation({
   const node = (entry: WikiPage) => {
     const selected = entry.route === page.route;
     const title =
-      entry.source === "wiki/index.md"
+      entry.source === wikiContentDir + "index.md"
         ? "Welcome"
         : entry.title
             .replace("Calculator", "Calc")
@@ -1334,11 +1343,7 @@ function App() {
   useEffect(() => {
     const controller = new AbortController();
     setError("");
-    const url = sourceFiles(
-      page.source.startsWith("wiki/")
-        ? "./wiki/pages/" + page.source.slice(5)
-        : "./" + page.source.slice(4)
-    ) as string;
+    const url = sourceFiles("./" + page.source.slice(4)) as string;
     void fetch(url, { signal: controller.signal })
       .then(async (response) => {
         if (
@@ -1358,7 +1363,8 @@ function App() {
               text,
               page,
               manifest.pages,
-              manifest.references
+              manifest.references,
+              resolveWikiImage
             ),
           });
         }

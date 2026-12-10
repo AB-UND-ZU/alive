@@ -1,4 +1,4 @@
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { readFile, writeFile, mkdir, cp } from "node:fs/promises";
 import path from "node:path";
 
 const output = process.env.BUILD_PATH || ".wiki-build";
@@ -14,3 +14,8 @@ for (const route of [
   await mkdir(path.dirname(path.join(output, route)), { recursive: true });
   await writeFile(path.join(output, route), html);
 }
+
+await cp("src/wiki/content/media", path.join(output, "media"), {
+  recursive: true,
+  dereference: true,
+});

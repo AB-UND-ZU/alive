@@ -5,7 +5,7 @@ import "prismjs/components/prism-jsx";
 import "prismjs/components/prism-tsx";
 import "prismjs/components/prism-json";
 import scenes from "./scenes.json";
-import { WikiManifest, WikiPage, WikiToken } from "./types";
+import { WikiManifest, WikiPage, WikiToken, wikiContentDir } from "./types";
 
 const parser = new Marked({
   extensions: [
@@ -105,7 +105,8 @@ export function parseMarkdown(
   text: string,
   page: WikiPage,
   pages: WikiPage[],
-  references: WikiManifest["references"]
+  references: WikiManifest["references"],
+  resolveImage?: (file: string) => string | undefined
 ): WikiToken[] {
   const tokens = parser.lexer(text.replace(/^# .+$/m, "# " + page.title));
   const source = new URL(page.source, "https://wiki.invalid/");
@@ -120,9 +121,9 @@ export function parseMarkdown(
       const name =
         (
           {
-            "wiki/shops.md": "wiki/trading.md",
-            "wiki/levels.md": "wiki/portals.md",
-            "wiki/tips.md": "wiki/dialogs.md",
+            [wikiContentDir + "shops.md"]: wikiContentDir + "trading.md",
+            [wikiContentDir + "levels.md"]: wikiContentDir + "portals.md",
+            [wikiContentDir + "tips.md"]: wikiContentDir + "dialogs.md",
           } as Record<string, string>
         )[target.pathname.slice(1)] || target.pathname.slice(1);
       const destination = pages.find((candidate) => candidate.source === name);
@@ -133,10 +134,12 @@ export function parseMarkdown(
     if (
       token.type === "image" &&
       !/^(?:[a-z][\w+.-]*:|\/\/)/i.test(token.href!)
-    )
-      token.href = new URL(token.href!, source).pathname
-        .slice(1)
-        .replace(/^wiki\//, "");
+    ) {
+      const file = new URL(token.href!, source).pathname.slice(1);
+      token.href = file.startsWith(wikiContentDir)
+        ? resolveImage?.(file.slice(wikiContentDir.length)) ?? file
+        : file;
+    }
     if (token.type === "heading" && token.depth! > 1) {
       const reference = page.references?.[token.text!];
       if (reference?.href.startsWith(page.route + "#"))

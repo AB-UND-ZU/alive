@@ -1,7 +1,7 @@
 import { parseMarkdown } from "./markdown";
 import { WikiPage, WikiToken } from "./types";
 const page: WikiPage = {
-  source: "wiki/interface.md",
+  source: "src/wiki/content/interface.md",
   title: "Interface",
   route: "game-design/controls/interface.html",
   chapter: "Gameplay",
@@ -21,7 +21,7 @@ function collect(tokens: WikiToken[]): WikiToken[] {
 test("Markdown keeps relative source links, native references and isolated game scenes", () => {
   const tokens = collect(
     parseMarkdown(
-      "# Old heading\n\n[Item](../src/engine/components/item.md#type-item) and [[key:Enter]].\n\n```scene\nmovement\n```",
+      "# Old heading\n\n[Item](../../engine/components/item.md#type-item) and [[key:Enter]].\n\n```scene\nmovement\n```",
       page,
       [page, target],
       {}
@@ -66,6 +66,24 @@ test("code snippets preserve their source and only link resolved identifier uses
   ).toEqual(["Item"]);
   expect(lines.flat().some((part) => part.kind === "string")).toBe(true);
   expect(lines.flat().some((part) => part.kind === "comment")).toBe(true);
+});
+
+test("player image references resolve from the real content directory", () => {
+  const tokens = collect(
+    parseMarkdown(
+      "![Shop](media/shop-example.png) and ![Remote](https://example.com/image.png)",
+      { ...page, source: "src/wiki/content/trading.md" },
+      [],
+      {},
+      (file: string) => `/wiki/static/${file}`
+    )
+  );
+  expect(
+    tokens.filter((token) => token.type === "image").map(({ href }) => href)
+  ).toEqual([
+    "/wiki/static/media/shop-example.png",
+    "https://example.com/image.png",
+  ]);
 });
 
 test("source headings preserve type anchors", () => {
