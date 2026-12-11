@@ -398,6 +398,7 @@ export default function setupHoming(world: World) {
         continue;
       }
 
+      if (entity[HOMING].target === undefined) entity[ORIENTABLE].facing = orientation;
       entity[MOVABLE].orientations = [orientation];
     }
 
