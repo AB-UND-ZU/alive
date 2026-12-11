@@ -24,6 +24,8 @@ Production assets use `/alive/wiki/`. `scripts/wiki/routes.mjs` copies CRA's gen
 
 For prose or link edits, open the affected page with `npm run wiki:dev`, read it and follow its links. Check changed metadata against its source. For merge checks, follow `AGENTS.md`. Playwright serves the prebuilt `build/` by default. Set `PLAYWRIGHT_SITE_DIR` to use another build, or `PLAYWRIGHT_BASE_URL` to leave serving to an existing preview. The release gate builds once before running browser checks; `wiki:test:reload` uses a separate development server. Set `WIKI_PORT` to choose the first of two consecutive local ports.
 
+For local browser tests, put `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/absolute/path/to/chromium-or-wrapper` in the worktree’s ignored `.env.local` (Node 24). Both Playwright and `sh scripts/install-browser.sh` use it; the installer verifies that browser without downloading another. An environment override takes precedence. CI ignores `.env.local` for browser selection and uses Playwright’s pinned browser unless explicitly overridden.
+
 Browser tests use the shared fixtures in `scripts/wiki/tests/fixtures.cjs`. For standalone feature scenes, call `playPreview(page)` after navigation to wait for the scene's ready message. For timed input, request `freezeGameClock`, call `const clock = await freezeGameClock()` when the scene is ready, then use `await clock.runFor(milliseconds)` between press, observation and release. This drives the real renderer's animation frames and timers. For asynchronous loading or single actions, wait for the resulting UI state. Lint rejects fixed wall-clock sleeps in browser tests.
 
 | Markdown                   | Result                                  |

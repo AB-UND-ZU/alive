@@ -1,4 +1,5 @@
 const { defineConfig } = require("@playwright/test");
+const chromiumExecutable = require("./scripts/playwright-browser.cjs");
 const development = process.env.WIKI_TEST_DEV === "true";
 const port = Number(process.env.WIKI_PORT || 4173) + (development ? 1 : 0);
 const prefix = development
@@ -8,6 +9,7 @@ const external = process.env.PLAYWRIGHT_BASE_URL;
 const site = new URL(external || `http://127.0.0.1:${port}/${prefix}`);
 site.pathname = site.pathname.replace(/\/*$/, "/");
 const baseURL = site.href;
+const executablePath = chromiumExecutable();
 module.exports = defineConfig({
   testDir: "./scripts/wiki/tests",
   testMatch: development ? "**/reload.spec.cjs" : "**/*.spec.cjs",
@@ -20,9 +22,7 @@ module.exports = defineConfig({
     viewport: { width: 1440, height: 1000 },
     launchOptions: {
       args: ["--disable-gpu"],
-      ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
-        ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
-        : {}),
+      ...(executablePath ? { executablePath } : {}),
     },
   },
   ...(external

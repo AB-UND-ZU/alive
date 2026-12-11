@@ -1,16 +1,20 @@
 #!/bin/sh
 set -eu
 
-# GitHub's Ubuntu image already provides browser libraries. Container images
-# can pass --with-deps or supply a browser and its libraries up front.
-if [ -z "${PLAYWRIGHT_CHROMIUM_EXECUTABLE:-}" ]; then
-  npx --no-install playwright install chromium "$@"
-fi
-
-node <<'JS'
+node - "$@" <<'JS'
+const { spawnSync } = require("node:child_process");
 const { readFileSync } = require("node:fs");
 const { createServer } = require("node:http");
 const { chromium } = require("@playwright/test");
+const executablePath = require("./scripts/playwright-browser.cjs")();
+
+// Container images can pass --with-deps or supply a browser and its libraries.
+if (!executablePath) {
+  const install = spawnSync("npx", ["--no-install", "playwright", "install", "chromium", ...process.argv.slice(2)], { stdio: "inherit" });
+  if (install.error) throw install.error;
+  if (install.status !== 0) process.exit(install.status ?? 1);
+}
+
 const font = readFileSync("public/fonts/MostPerfectDOSVGA.woff2");
 const server = createServer((request, response) => {
   if (request.url === "/font.woff2") {
@@ -30,7 +34,7 @@ async function check() {
   let browser;
   try {
     browser = await chromium.launch({
-      executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
+      executablePath,
       args: ["--disable-gpu"],
     });
     const page = await browser.newPage();
