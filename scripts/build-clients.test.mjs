@@ -3,7 +3,82 @@ import assert from "node:assert/strict";
 import { lstat, mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { clientBuilds, verifyClientBundle } from "./build-clients.mjs";
+import { createRequire } from "node:module";
+import { spawnSync } from "node:child_process";
+import { clientBuilds } from "./build-clients.mjs";
+
+const require = createRequire(import.meta.url);
+
+test("only the CI config limits webpack and minifier parallelism and disables its cache", () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      "-e",
+      `
+    const assert = require('node:assert/strict');
+    const { configureClientWebpack } = require('./scripts/build-client.cjs');
+    const configFactory = require('react-scripts/config/webpack.config');
+    for (const lowMemory of [false, true]) {
+      const config = configFactory('production');
+      const { parallelism, cache, devtool } = config;
+      const minimizers = config.optimization.minimizer;
+      assert.ok(config.plugins.some(plugin => /^ForkTsChecker/.test(plugin.constructor.name)));
+      configureClientWebpack(config, { renderer: 'html', lowMemory });
+      assert.equal(config.parallelism, lowMemory ? 1 : parallelism);
+      assert.equal(config.devtool, lowMemory ? false : devtool);
+      assert.equal(config.cache, lowMemory ? false : cache);
+      assert.equal(config.optimization.minimize, true);
+      assert.equal(config.optimization.minimizer, minimizers);
+      assert.deepEqual(minimizers.map(plugin => plugin.options.parallel), [!lowMemory, !lowMemory]);
+      assert.ok(config.plugins.every(plugin => !/^ForkTsChecker/.test(plugin.constructor.name)));
+    }
+  `,
+    ],
+    {
+      env: { ...process.env, NODE_ENV: "production", GENERATE_SOURCEMAP: "true" },
+      encoding: "utf8",
+    }
+  );
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test("both entries reject an unknown renderer before starting a type check", () => {
+  const scripts = require("../package.json").scripts;
+  assert.doesNotMatch(scripts["build:ci"], /(?:^|\s)--ci(?:\s|$)/);
+  for (const entry of ["build", "build:ci"]) {
+    const result = spawnSync(scripts[entry] + " --renderer unknown", {
+      shell: true,
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /Unknown renderer: unknown/);
+    assert.doesNotMatch(result.stdout, /Type-checking/);
+  }
+});
+
+test("normal and CI builds stop before webpack when TypeScript reports an error", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "alive-client-type-error-"));
+  const script = path.resolve("scripts/build-clients.mjs");
+  try {
+    await writeFile(path.join(root, "package.json"), '{"homepage":"https://example.test/"}');
+    await writeFile(path.join(root, "tsconfig.json"), '{"compilerOptions":{"types":[]}}');
+    await writeFile(path.join(root, "broken.ts"), 'export const value: number = "wrong";');
+    for (const flags of [[], ["--low-memory"]]) {
+      const result = spawnSync(process.execPath, [script, ...flags, "--renderer", "html"], {
+        cwd: root,
+        encoding: "utf8",
+        env: { ...process.env, BUILD_PATH: path.join(root, "build") },
+      });
+      assert.equal(result.status, 1, result.stderr);
+      assert.equal((result.stdout.match(/Type-checking before client builds/g) || []).length, 1);
+      assert.match(result.stdout, /error TS2322/);
+      assert.doesNotMatch(result.stdout, /Creating an optimized production build/);
+      await assert.rejects(() => lstat(path.join(root, "build")), { code: "ENOENT" });
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 test("the wiki's obsolete source symlinks do not enter a source bundle", async () => {
   for (const name of ["public/media", "src/wiki/pages"])
@@ -26,39 +101,29 @@ test("each client keeps its own Pages URL and asset output", () => {
   assert.throws(() => clientBuilds("build", "/alive", "unknown"));
 });
 
-test("emitted client bundles reject other renderers and ThreeJS runtime dependencies", async () => {
-  const directory = await mkdtemp(path.join(tmpdir(), "alive-client-bundle-"));
-  const assets = path.join(directory, "static/js");
-  await mkdir(assets, { recursive: true });
-  const sources = ["engine/ecs.ts", "renderers/html/index.tsx"];
-  const write = () =>
-    writeFile(path.join(assets, "main.js.map"), JSON.stringify({ sources }));
-  try {
-    await write();
-    await verifyClientBundle(directory, "html");
-    sources.push("renderers/three-js/index.tsx");
-    await write();
-    await assert.rejects(
-      verifyClientBundle(directory, "html"),
-      /includes three-js/
-    );
-    sources.pop();
-    sources.push("../node_modules/three/build/three.module.js");
-    await write();
-    await assert.rejects(
-      verifyClientBundle(directory, "html"),
-      /ThreeJS dependencies/
-    );
-    sources.pop();
-    sources.pop();
-    await write();
-    await assert.rejects(
-      verifyClientBundle(directory, "html"),
-      /does not contain its renderer/
-    );
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
+test("renderer isolation is checked from emitted chunks without source maps", () => {
+  const { verifyRenderer } = require("./build-client.cjs");
+  const emitted = [{ modules: [{ resource: "/app/src/renderers/html/index.tsx" }] }];
+  const compilation = {
+    chunks: ["main"],
+    chunkGraph: { getChunkModulesIterable: () => emitted },
+    children: [],
+  };
+  verifyRenderer(compilation, "html");
+  emitted[0].modules.push({ resource: "/app/src/renderers/three-js/index.tsx" });
+  assert.throws(() => verifyRenderer(compilation, "html"), /includes three-js/);
+  emitted[0].modules.pop();
+  compilation.children.push({
+    chunks: ["worker"],
+    chunkGraph: {
+      getChunkModulesIterable: () => [{ resource: "/app/node_modules/three/build/three.module.js" }],
+    },
+    children: [],
+  });
+  assert.throws(() => verifyRenderer(compilation, "html"), /ThreeJS dependencies/);
+  compilation.children.pop();
+  emitted[0].modules.pop();
+  assert.throws(() => verifyRenderer(compilation, "html"), /does not contain its renderer/);
 });
 
 test("local directory entries serve clients without hiding missing script files", async () => {
