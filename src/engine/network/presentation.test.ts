@@ -1,4 +1,5 @@
-import { resolveSprite } from "../../game/assets/spriteIds";
+import { entities } from "..";
+import { resolveSprite, spriteRef } from "../../game/assets/spriteIds";
 import { createSequence } from "../systems/sequence";
 import { createText } from "../../game/assets/ui";
 import {
@@ -10,7 +11,7 @@ import {
 import { createHost } from "./host";
 import { createReplica } from "./replica";
 import { presentationNames, presentations } from "../presentation";
-import { moveEntity } from "../systems/map";
+import { moveEntity, registerEntity } from "../systems/map";
 import { none } from "../../game/assets/sprites";
 import { getParticles, getSequence } from "../systems/sequence";
 import { getEntityGeneration } from "../systems/renderer";
@@ -56,6 +57,46 @@ it("runs decorative particles locally without advancing authoritative systems or
     host.frame("a").snapshot.entities.map(([entityId]) => entityId)
   );
   expect([...packetIds].every((entityId) => entityId > 0)).toBe(true);
+});
+
+it("shares targeted storm particles without running their gameplay on replicas", () => {
+  const host = createHost();
+  const first = host.join("storm"),
+    second = host.join("observer");
+  const world = host.world;
+  const position = { x: 3, y: 1 };
+  const anchor = entities.createAnchor(world, {
+    POSITION: position,
+    RENDERABLE: { generation: 0 },
+    SEQUENCABLE: { states: {} },
+    SPRITE: spriteRef(none),
+  });
+  registerEntity(world, anchor);
+  createSequence(world, anchor, "weather", "weatherStorm", {
+    local: { targets: [position], perTick: 1 },
+    position,
+    generation: -1,
+    intensity: 1,
+    drops: [],
+    type: "rain",
+    start: 0,
+    end: Infinity,
+  });
+  for (let tick = 0; tick < 12; tick++) host.step();
+  const anchorId = world.getEntityId(anchor);
+  const drops = getSequence(world, anchor, "weather")!.particles;
+  expect(Object.values(drops)).toHaveLength(1);
+
+  for (const [account, id] of [["storm", first], ["observer", second]] as const) {
+    const replica = createReplica();
+    replica.world.metadata.localPlayerId = id;
+    replica.receive(host.frame(account));
+    replica.render(100);
+    const replicaAnchor = replica.world.assertById(anchorId);
+    expect(replicaAnchor.POSITION).toEqual({ x: 3, y: 1 });
+    expect(getSequence(replica.world, replicaAnchor, "weather")!.particles).toEqual(drops);
+    expect(presentations.get(replica.world)?.has(anchorId)).toBe(false);
+  }
 });
 
 it("removes local dialog particles and invalidates the rendered entity when its owner closes it", () => {

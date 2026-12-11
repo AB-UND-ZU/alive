@@ -3502,7 +3502,10 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
   let updated = false;
 
   const size = world.metadata.gameEntity[LEVEL].size;
-  const viewables = world.metadata.presentation
+  const local = state.args.local;
+  const viewables = local && world.metadata.warpPlayer
+    ? [entity]
+    : world.metadata.presentation
     ? [getLocalPlayer(world, [POSITION])]
     : world.metadata.warpPlayer
     ? world
@@ -3518,8 +3521,7 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
   // create drops
   if (generation !== state.args.generation && generation < state.args.end) {
     const { sprite } = weatherConfigs[state.args.type];
-    const local = state.args.local;
-    for (const center of local ? [viewable] : viewables) {
+    for (const center of viewables) {
       if (!center) continue;
       const owner = !local && world.metadata.warpPlayer
         ? world.getEntityId(center)
