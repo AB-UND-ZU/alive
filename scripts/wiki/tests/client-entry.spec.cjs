@@ -1,5 +1,6 @@
 const { test, expect } = require("@playwright/test");
 const { useFastAudio } = require("../fast-audio.cjs");
+const { test: previewTest, playPreview } = require("./fixtures.cjs");
 
 const session = (page) =>
   page.evaluate(() => {
@@ -47,7 +48,7 @@ for (const width of [390, 980]) {
 }
 
 for (const renderer of ["three-js", "html", "terminal"]) {
-  test(`${renderer} standalone entry plays the menu with only its own assets`, async ({
+  test(`${renderer} standalone entry ignores ?test and uses only its own assets`, async ({
     page,
     baseURL,
   }) => {
@@ -82,31 +83,10 @@ for (const renderer of ["three-js", "html", "terminal"]) {
       .poll(async () => (await session(page)).position)
       .not.toEqual(before);
     await page.keyboard.up("ArrowDown");
+    expect(await page.evaluate(() => typeof window.aliveChat)).toBe("undefined");
     await page.keyboard.press("c");
-    await expect.poll(async () => (await session(page)).dialog).toBe("chat");
-    await page.keyboard.type("draft");
-    await expect.poll(async () => (await session(page)).promptLength).toBe(5);
-    if (renderer !== "terminal") {
-      const keys = await page.locator("#keyboard").boundingBox();
-      const lastRow = { x: keys.x + keys.width / 2, y: keys.y + keys.height * 5 / 6 };
-      await page.locator("#menu").click();
-      await expect(page.locator("#pause-resume")).toBeVisible();
-      const lastKey = page.locator(".KeyboardOverlay > .Row .Cell").last();
-      await expect(lastKey).toHaveAttribute("data-glyph", "▓");
-      expect(await page.evaluate(
-        ({ x, y }) => document.elementFromPoint(x, y)?.id,
-        lastRow
-      )).toBe("resume");
-      await page.mouse.click(lastRow.x, lastRow.y);
-      await expect.poll(async () => (await session(page)).paused).toBe(false);
-      await expect(lastKey).not.toHaveAttribute("data-glyph", "▓");
-      expect((await session(page)).promptLength).toBe(5);
-    }
-    await page.keyboard.press("Escape");
-    await expect.poll(async () => (await session(page)).promptLength).toBe(0);
-    expect((await session(page)).dialog).toBe("chat");
-    await page.keyboard.press("Escape");
-    await expect.poll(async () => (await session(page)).dialog).toBeNull();
+    await page.keyboard.press("/");
+    expect((await session(page)).dialog).toBeNull();
     await page.keyboard.press("Escape");
     await expect.poll(async () => (await session(page)).paused).toBe(true);
     if (renderer === "terminal") {
@@ -130,6 +110,37 @@ for (const renderer of ["three-js", "html", "terminal"]) {
     expect(errors).toEqual([]);
   });
 }
+
+previewTest("the wiki preview enables Test Mode and preserves chat while paused", async ({ page }) => {
+  await page.goto("/preview.html?test#game/dungeon");
+  await expect.poll(async () => (await session(page))?.level).toBe("LEVEL_TUTORIAL");
+  await expect.poll(() => page.evaluate(() => typeof window.aliveChat)).toBe("function");
+  await playPreview(page);
+  await expect.poll(async () => (await session(page))?.paused).toBe(false);
+  await page.keyboard.press("c");
+  await expect.poll(async () => (await session(page)).dialog).toBe("chat");
+  await page.keyboard.type("draft");
+  await expect.poll(async () => (await session(page)).promptLength).toBe(5);
+  const keys = await page.locator("#keyboard").boundingBox();
+  const lastRow = { x: keys.x + keys.width / 2, y: keys.y + keys.height * 5 / 6 };
+  await page.locator("#menu").click();
+  await expect(page.locator("#pause-resume")).toBeVisible();
+  const lastKey = page.locator(".KeyboardOverlay > .Row .Cell").last();
+  await expect(lastKey).toHaveAttribute("data-glyph", "▓");
+  expect(await page.evaluate(
+    ({ x, y }) => document.elementFromPoint(x, y)?.id,
+    lastRow
+  )).toBe("resume");
+  await page.mouse.click(lastRow.x, lastRow.y);
+  await expect.poll(async () => (await session(page)).paused).toBe(false);
+  await expect(lastKey).not.toHaveAttribute("data-glyph", "▓");
+  expect((await session(page)).promptLength).toBe(5);
+  await page.keyboard.press("Escape");
+  await expect.poll(async () => (await session(page)).promptLength).toBe(0);
+  expect((await session(page)).dialog).toBe("chat");
+  await page.keyboard.press("Escape");
+  await expect.poll(async () => (await session(page)).dialog).toBeNull();
+});
 
 test.describe("touch controls", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
@@ -167,8 +178,8 @@ test.describe("touch controls", () => {
       window.addEventListener("touchstart", event => window.gameTouches.push(event.defaultPrevented));
       window.addEventListener("click", event => window.gameClicks.push(event.target));
     });
-    await page.goto("./?test");
-    await page.locator("#resume").tap();
+    await page.goto("preview.html?test#game/dungeon");
+    await page.locator("#resume").tap({ position: { x: 2, y: 2 } });
     await expect(page.locator(".Paused")).toHaveCount(0);
     for (const selector of ["canvas", "#skill", "#spell", "#menu", "#pause-resume"]) {
       const control = page.locator(selector);

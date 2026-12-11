@@ -348,7 +348,10 @@ export default function World({
   );
 
   useEffect(() => {
-    if (!TEST_MODE) return;
+    if (
+      (process.env.REACT_APP_ALIVE_CHEATS !== "true" && process.env.NODE_ENV !== "test") ||
+      !TEST_MODE
+    ) return;
     const aliveChat = (line = "") => {
       const hero = ecs.getEntities([PLAYER, POSITION])[0];
       if (hero && !isDead(ecs, hero)) return submitChat(ecs, hero, line);

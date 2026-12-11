@@ -96,8 +96,10 @@ export function* generateMenu(world: World) {
     }
   );
 
-  // temporary test mode
-  if (TEST_MODE) {
+  if (
+    (process.env.REACT_APP_ALIVE_CHEATS === "true" || process.env.NODE_ENV === "test") &&
+    TEST_MODE
+  ) {
     // clear title
     const titleWidth = 17;
     const titleHeight = 3;

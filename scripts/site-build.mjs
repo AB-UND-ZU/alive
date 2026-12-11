@@ -106,6 +106,8 @@ export function siteBuildEnvironment(mode, inherited) {
     GENERATE_SOURCEMAP: "false",
     REACT_APP_PREVIEW: mode === "preview" ? "true" : "false",
     REACT_APP_STUB_SOUND: "false",
+    ALIVE_CHEATS: String(mode === "preview"),
+    REACT_APP_ALIVE_CHEATS: String(mode === "preview"),
   };
 }
 
@@ -136,10 +138,12 @@ async function compileSite(mode, target, plan) {
     run([...flags, "scripts/build-client.cjs", "--low-memory"], {
       ...env,
       REACT_APP_WIKI: "true",
+      ALIVE_CHEATS: "true",
+      REACT_APP_ALIVE_CHEATS: "true",
       BUILD_PATH: wiki.output,
       PUBLIC_URL: wiki.url,
     });
-    await emitWikiRoutes(wiki.output);
+    await emitWikiRoutes(wiki.output, plan.output);
   }
   for (const bundle of plan.targets) {
     if (!(await readFile(path.join(bundle.output, "index.html"))).length)

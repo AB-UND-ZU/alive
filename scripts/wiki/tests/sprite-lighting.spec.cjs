@@ -54,6 +54,7 @@ test("lit sprite colors survive stacking, distance and overlapping lights, and s
     define: {
       "process.env.NODE_ENV": '"production"',
       "process.env.PUBLIC_URL": '""',
+      "process.env.REACT_APP_ALIVE_CHEATS": '"false"',
       "process.env.REACT_APP_STUB_SOUND": '"true"',
     },
   });

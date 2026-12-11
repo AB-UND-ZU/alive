@@ -12,7 +12,7 @@ Escape or Space resumes; Ctrl-S saves. Ctrl-C saves and exits.
 Terminal protocols do not report an isolated Shift press, so Ctrl-S takes
 its place. Directional input releases after 100 ms without another key event.
 
-`npm run terminal -- --test` enables chat commands and command completion.
+`ALIVE_CHEATS=true npm run terminal -- --test` enables chat commands and command completion.
 `--level tutorial` starts in the dungeon; `--level island` starts on an island.
 `--frames 240` advances the engine and prints a frame without opening an
 interactive session. It uses colors on a TTY; add `--color` for redirected

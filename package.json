@@ -33,7 +33,7 @@
     "web-vitals": "^2.1.4"
   },
   "scripts": {
-    "start": "FAST_REFRESH=false react-scripts start",
+    "start": "ALIVE_CHEATS=true FAST_REFRESH=false react-scripts start",
     "build": "node scripts/build-clients.mjs",
     "build:ci": "node --max-old-space-size=704 scripts/build-clients.mjs --low-memory",
     "build:site:ci": "node scripts/site-build.mjs release",
@@ -60,9 +60,9 @@
     "prepare": "git config core.hooksPath .githooks || true",
     "media:titles": "node scripts/regenerate-titles.cjs",
     "wiki:types": "node scripts/wiki/types.mjs",
-    "wiki:build": "npm run wiki:references && REACT_APP_WIKI=true PUBLIC_URL=${PUBLIC_URL:-/alive/wiki} BUILD_PATH=${BUILD_PATH:-.wiki-build} node scripts/build-client.cjs --raw && node scripts/wiki/routes.mjs",
+    "wiki:build": "npm run wiki:references && ALIVE_CHEATS=true REACT_APP_WIKI=true PUBLIC_URL=${PUBLIC_URL:-/alive/wiki} BUILD_PATH=${BUILD_PATH:-.wiki-build} node scripts/build-client.cjs --raw && node scripts/wiki/routes.mjs",
     "wiki:minimap": "node scripts/wiki/minimap-snapshot.mjs",
-    "wiki:dev": "npm run wiki:references && echo \"Wiki: http://127.0.0.1:${PORT:-4173}\" && REACT_APP_WIKI=true PUBLIC_URL=/ PORT=${PORT:-4173} BROWSER=none react-scripts start",
+    "wiki:dev": "npm run wiki:references && echo \"Wiki: http://127.0.0.1:${PORT:-4173}\" && ALIVE_CHEATS=true REACT_APP_WIKI=true PUBLIC_URL=/ PORT=${PORT:-4173} BROWSER=none react-scripts start",
     "wiki:test": "npm run wiki:test:tools && npm run wiki:test:browser && npm run wiki:test:reload",
     "wiki:test:tools": "node --test scripts/wiki/*.test.mjs scripts/wiki/tests/*.test.cjs",
     "wiki:test:browser": "env -u NO_COLOR playwright test",

@@ -14,6 +14,6 @@ Pausing a playable world and returning to the menu save to [local storage](../..
 
 Wiki presets and feature previews use read-only saves. Before generating the main menu, World loads the summaries for Continue. Restoring a save installs a playable copy with the same storage permissions.
 
-With `?test`, `window.aliveChat("hello")` submits a line for the current hero. Slash commands such as `window.aliveChat("/stat hp 12")` use the same submission function as chat and wiki command previews. The binding follows level changes and is removed when the world unmounts; it is absent in normal play.
+On a dev server or preview built with `ALIVE_CHEATS=true`, adding `?test` enables `window.aliveChat("hello")`, which submits a line for the current hero. Slash commands such as `window.aliveChat("/stat hp 12")` use the same submission function as chat and wiki command previews. The binding follows level changes and is removed when the world unmounts; it is absent in normal play.
 
 Call `window.aliveChat()` or `window.aliveChat("")` to clear the speech bubble without adding a history entry.

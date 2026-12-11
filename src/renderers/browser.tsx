@@ -4,7 +4,10 @@ import type { RendererProps } from "./interface/types";
 export type BrowserRendererName = "three-js" | "html";
 
 export const browserRenderer = (): BrowserRendererName => {
-  if (process.env.NODE_ENV === "development") {
+  if (
+    process.env.NODE_ENV === "development" ||
+    process.env.REACT_APP_WIKI === "true"
+  ) {
     if (
       window.location.pathname.split("/").includes("html") ||
       new URLSearchParams(window.location.search).get("renderer") === "html"
@@ -15,7 +18,10 @@ export const browserRenderer = (): BrowserRendererName => {
 };
 
 let Renderer: LazyExoticComponent<ComponentType<RendererProps>>;
-if (process.env.NODE_ENV === "development") {
+if (
+  process.env.NODE_ENV === "development" ||
+  process.env.REACT_APP_WIKI === "true"
+) {
   Renderer =
     browserRenderer() === "html"
       ? lazy(() => import("./html"))

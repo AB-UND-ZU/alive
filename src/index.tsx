@@ -42,7 +42,11 @@ if (
       </React.StrictMode>
     );
   };
-  if (featurePreview) {
+  if (
+    process.env.REACT_APP_WIKI === "true" &&
+    process.env.NODE_ENV === "development" &&
+    featurePreview
+  ) {
     void import("./wiki/preview");
   } else if (process.env.REACT_APP_RENDERER === "terminal") {
     void import("./renderers/terminal/App").then(mount);
@@ -52,7 +56,11 @@ if (
       query.get("renderer") === "terminal")
   ) {
     void import("./renderers/terminal/App").then(mount);
-  } else if (interfacePreview) {
+  } else if (
+    process.env.REACT_APP_WIKI === "true" &&
+    process.env.NODE_ENV === "development" &&
+    interfacePreview
+  ) {
     void import("./wiki/interface");
   } else {
     void import("./components/App").then(mount);

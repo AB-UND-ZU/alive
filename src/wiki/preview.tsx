@@ -33,8 +33,10 @@ let PreviewClient: React.LazyExoticComponent<
 if (process.env.REACT_APP_RENDERER === "terminal") {
   PreviewClient = lazy(() => import("../renderers/terminal/FeaturePreview"));
 } else if (
-  process.env.NODE_ENV === "development" &&
-  window.location.pathname.split("/").includes("terminal")
+  (process.env.NODE_ENV === "development" ||
+    process.env.REACT_APP_WIKI === "true") &&
+  (window.location.pathname.split("/").includes("terminal") ||
+    new URLSearchParams(window.location.search).get("renderer") === "terminal")
 ) {
   PreviewClient = lazy(() => import("../renderers/terminal/FeaturePreview"));
 } else {

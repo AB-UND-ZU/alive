@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { copyFile, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
@@ -70,11 +70,6 @@ export const buildClients = async () => {
     if (result.error) throw result.error;
     if (result.status !== 0)
       throw new Error(`${build.renderer} build failed (${result.signal || result.status})`);
-    for (const entry of ["preview.html", "interface-preview.html"])
-      await copyFile(
-        path.join(build.output, "index.html"),
-        path.join(build.output, entry)
-      );
     process.stdout.write(`Verified isolated ${build.renderer} bundle\n`);
   }
 };

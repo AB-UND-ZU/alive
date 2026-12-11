@@ -119,6 +119,7 @@ test("adjacent layered cells leave no seams across rows or columns at fractional
     define: {
       "process.env.NODE_ENV": '"production"',
       "process.env.PUBLIC_URL": '""',
+      "process.env.REACT_APP_ALIVE_CHEATS": '"false"',
       "process.env.REACT_APP_STUB_SOUND": '"true"',
     },
     logLevel: "silent",

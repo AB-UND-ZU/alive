@@ -13,7 +13,7 @@ import { bumpEntity } from "../../engine/motion";
 import { warnOn, warnOff } from "./sprites/particles";
 import { setParticleMotion } from "../../engine/motion";
 import { displaySpriteBuilder } from "./spriteBuilder";
-import { completeCommand } from "./commands";
+import { getCheatCommands } from "./cheatCommands";
 import { NPC } from "../../engine/components/npc";
 import { getWarpMap, warpBlink } from "./warp";
 import {
@@ -7482,7 +7482,7 @@ export const displayChat = displayPopupView((world, entity, state) => {
   const input = selections.map(getKeyFromIndex).join("");
   const suggestion = TEST_MODE
     ? createText(
-        completeCommand(world, input, requireComponent(entity, POPUP).chatSuggestion),
+        getCheatCommands()?.completeCommand(world, input, requireComponent(entity, POPUP).chatSuggestion) ?? "",
         colors.grey
       )
     : [];

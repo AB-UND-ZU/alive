@@ -93,11 +93,7 @@ import {
   keyboardColumns,
   keyboardSize,
 } from "../../game/assets/keyboard";
-import {
-  completeCommand,
-  executeCommand,
-  parseCommand,
-} from "../../game/assets/commands";
+import { getCheatCommands } from "../../game/assets/cheatCommands";
 import {
   addBackground,
   brew,
@@ -258,7 +254,7 @@ export const navigateChat = (
   const input = getTabSelections(world, popup).map(getKeyFromIndex).join("");
   const historyIndex = getVerticalIndex(world, popup);
   if (input.trim() && historyIndex === 0) {
-    if (TEST_MODE && completeCommand(world, input)) {
+    if (TEST_MODE && getCheatCommands()?.completeCommand(world, input)) {
       popup[POPUP].chatSuggestion =
         (popup[POPUP].chatSuggestion || 0) + direction;
       rerenderEntity(world, popup);
@@ -285,7 +281,7 @@ export const completeChat = (world: World, heroEntity: TypedEntity) => {
   ]);
   if (!popup || getTab(world, popup) !== "chat") return;
   const input = getTabSelections(world, popup).map(getKeyFromIndex).join("");
-  const completion = completeCommand(world, input, popup[POPUP].chatSuggestion);
+  const completion = getCheatCommands()?.completeCommand(world, input, popup[POPUP].chatSuggestion);
   if (!completion) return;
   const indices = [...completion].flatMap((key) => {
     const index = getIndexFromKey(key);
@@ -342,9 +338,10 @@ export const submitChat = (
   saveChatHistory(heroEntity[PLAYER].chatHistory);
   play(world, undefined, "confirm");
 
-  const command = parseCommand(keys.join(""));
+  const cheats = getCheatCommands();
+  const command = cheats?.parseCommand(keys.join(""));
   const error = command
-    ? executeCommand(world, heroEntity, command)
+    ? cheats?.executeCommand(world, heroEntity, command)
     : undefined;
   const dialog = command
     ? error

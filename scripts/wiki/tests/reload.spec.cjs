@@ -72,3 +72,13 @@ test("wiki development previews open each client's standard menu", async ({
     ).toBeVisible();
   }
 });
+
+test("the development game allows ?test and starts normally without it", async ({
+  page,
+}) => {
+  await page.goto("/html/?preview");
+  await expect(page.locator(".HtmlRenderer")).toBeVisible();
+  expect(await page.evaluate(() => typeof window.aliveChat)).toBe("undefined");
+  await page.goto("/html/?preview&test");
+  await expect.poll(() => page.evaluate(() => typeof window.aliveChat)).toBe("function");
+});

@@ -22,7 +22,12 @@ try {
     format: "cjs",
     loader: { ".css": "empty", ".woff": "empty", ".woff2": "empty" },
     external: ["jsfxr", "node-web-audio-api"],
-    define: { "process.env.NODE_ENV": '"production"' },
+    define: {
+      "process.env.NODE_ENV": '"production"',
+      "process.env.REACT_APP_ALIVE_CHEATS": JSON.stringify(
+        process.env.ALIVE_CHEATS === "true" ? "true" : "false"
+      ),
+    },
     logLevel: "error",
   });
   const dataDirectory = join(

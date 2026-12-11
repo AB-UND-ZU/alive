@@ -56,6 +56,14 @@ test("direct wiki, preview and media URLs work under a hosting subdirectory", as
         "https://example.com/alive/wiki/static/js/main.js"
       );
     }
+    for (const route of [
+      "preview.html",
+      "html/preview.html",
+      "terminal/preview.html",
+      "interface-preview.html",
+    ]) {
+      assert.equal(await readFile(path.join(root, "build", route), "utf8"), html);
+    }
   } finally {
     await rm(root, { recursive: true, force: true });
   }

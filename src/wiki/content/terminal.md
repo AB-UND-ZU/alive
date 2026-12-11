@@ -10,7 +10,7 @@ clients/terminal
 npm run terminal
 ```
 
-Use `npm run terminal -- --test` to enable [chat commands](chat.md). Sounds play on the host machine through native Web Audio. The native client requires Node.js 24 or newer. Native terminal saves are separate; browser clients share [savegames](savegames.md).
+Use `ALIVE_CHEATS=true npm run terminal -- --test` to enable [chat commands](chat.md). Sounds play on the host machine through native Web Audio. The native client requires Node.js 24 or newer. Native terminal saves are separate; browser clients share [savegames](savegames.md).
 
 | Input | Action |
 | --- | --- |

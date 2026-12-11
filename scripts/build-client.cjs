@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 
-const verifyRenderer = (compilation, renderer) => {
+const verifyRenderer = (compilation, renderer, cheats = false) => {
   const sources = new Set();
   const visited = new Set();
   const visitModule = (module) => {
@@ -18,6 +18,13 @@ const verifyRenderer = (compilation, renderer) => {
   visitCompilation(compilation);
 
   const paths = [...sources];
+  if (
+    !cheats &&
+    paths.some((file) =>
+      /\/game\/assets\/(commands|commandItems|kitCommand|kitItems)\.tsx?$/.test(file)
+    )
+  )
+    throw new Error(`${renderer} build includes cheat commands`);
   const includes = (name) => paths.some((file) => file.includes(`/src/renderers/${name}/`));
   if (!includes(renderer))
     throw new Error(`${renderer} build does not contain its renderer`);
@@ -33,7 +40,7 @@ const verifyRenderer = (compilation, renderer) => {
     throw new Error(`${renderer} build includes ThreeJS dependencies`);
 };
 
-const configureClientWebpack = (config, { renderer, lowMemory, preview }) => {
+const configureClientWebpack = (config, { renderer, lowMemory, preview, cheats }) => {
   config.plugins = config.plugins.filter(
     (plugin) => !/^ForkTsChecker/.test(plugin.constructor.name)
   );
@@ -44,7 +51,7 @@ const configureClientWebpack = (config, { renderer, lowMemory, preview }) => {
         if (compilation.compiler !== compiler || compilation.errors.length)
           return;
         try {
-          verifyRenderer(compilation, renderer);
+          verifyRenderer(compilation, renderer, cheats);
         } catch (error) {
           compilation.errors.push(error);
         }
@@ -88,6 +95,7 @@ if (require.main === module && process.argv.includes("--raw")) {
       renderer: process.env.REACT_APP_WIKI === "true" ? undefined : process.env.REACT_APP_RENDERER,
       lowMemory: process.argv.includes("--low-memory"),
       preview: process.env.REACT_APP_PREVIEW === "true",
+      cheats: process.env.REACT_APP_ALIVE_CHEATS === "true",
     });
   require("react-scripts/scripts/build");
 }

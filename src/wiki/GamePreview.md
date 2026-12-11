@@ -18,6 +18,6 @@ Visible autoplay is silent. A pointer, touch or keyboard interaction enables the
 
 The Light scene exposes a Shadows lever. It updates native lighting in the existing frame without resetting exploration or changing fog of war.
 
-Client scenes pass an explicit renderer type and load its deployed entry point with `?preview`, starting at the standard menu. The parent still controls visibility, focus and reset through messages. The terminal menu uses its own frame and chrome. Other feature scenes load `preview.html` from the selected client directory, so no renderer implementation is loaded by the parent wiki page. Client changes clear readiness before loading the next bundle.
+Client scenes pass an explicit renderer type and load its deployed entry point with `?preview`, starting at the standard menu. The parent still controls visibility, focus and reset through messages. The terminal menu uses its own frame and chrome. Other feature scenes use a renderer-specific `preview.html` URL served by the wiki build. The frame loads the renderer on demand. Client changes clear readiness before loading the next bundle.
 
 Renderer menu previews use normal game mode without test commands. Compact comparison frames show 11-by7 cells at the same 18-by32 pixel size as wiki text, without HUD or instruction text. They use the same visibility lifecycle as other previews. Terminal menu previews keep 32px text and scroll rather than shrinking it to fit.

@@ -12,7 +12,7 @@ are shared with the renderer so camera framing and terminal bounds agree.
 `emitTerminalKeys` uses a 50 ms Escape decoder timeout: a bare Escape closes promptly while split arrow-key sequences are still recognized.
 
 `--frames` emits ANSI on a TTY and plain text when redirected. `--color` and
-`--plain` override that choice. `--test` enables the engine's test commands.
+`--plain` override that choice. `--test` enables the engine's test commands when `ALIVE_CHEATS=true`.
 
 Interactive audio uses native Web Audio, playing the normal game sounds on the host machine. Pause mutes the shared gain; quitting releases the audio device.
 

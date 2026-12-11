@@ -1,30 +1,35 @@
+import o9n from "o9n";
+
 const wikiBase = new URL(
   (process.env.PUBLIC_URL || "").replace(/\/$/, "") + "/",
   window.location.origin
 );
-if (window.location.pathname === new URL("preview.html", wikiBase).pathname) {
-  const [scene, variant] = window.location.hash.slice(1).split("/");
-  const query = new URLSearchParams(window.location.search);
-  const renderer = scene === "clients" ? variant : query.get("renderer");
-  const suffix =
-    renderer === "html" || renderer === "terminal" ? renderer + "/" : "";
+const pathname = window.location.pathname;
+const route = (relative: string) => new URL(relative, wikiBase).pathname;
+const ownPreview = pathname === route("preview.html");
+const [scene, variant] = window.location.hash.slice(1).split("/");
+
+if (ownPreview && scene === "clients") {
+  const suffix = variant === "html" || variant === "terminal" ? variant + "/" : "";
   const target = new URL("../" + suffix, wikiBase);
-  query.delete("renderer");
-  if (scene === "clients") query.set("preview", "");
-  else target.pathname += "preview.html";
-  target.search = query.toString();
-  target.hash = scene === "clients" ? "" : window.location.hash;
+  target.search = window.location.search;
+  target.searchParams.delete("renderer");
+  target.searchParams.set("preview", "");
   window.location.replace(target.href);
 } else if (
-  window.location.pathname ===
-  new URL("interface-preview.html", wikiBase).pathname
+  ownPreview ||
+  ["../preview.html", "../html/preview.html", "../terminal/preview.html"].some(
+    (relative) => route(relative) === pathname
+  )
 ) {
-  const target = new URL("../interface-preview.html", wikiBase);
-  target.hash = window.location.hash;
-  window.location.replace(target.href);
+  o9n.install();
+  void import("./preview");
+} else if (
+  pathname === route("interface-preview.html") ||
+  pathname === route("../interface-preview.html")
+) {
+  void import("./interface");
 } else {
   document.body.className = "App Wiki";
   void import("./App");
 }
-
-export {};

@@ -131,6 +131,21 @@ test("renderer isolation is checked from emitted chunks without source maps", ()
   assert.throws(() => verifyRenderer(compilation, "html"), /does not contain its renderer/);
 });
 
+test("release builds reject the command registry while preview builds allow it", () => {
+  const { verifyRenderer } = require("./build-client.cjs");
+  const modules = [
+    { resource: "/app/src/renderers/html/index.tsx" },
+    { resource: "/app/src/game/assets/commands.ts" },
+  ];
+  const compilation = {
+    chunks: ["main"],
+    chunkGraph: { getChunkModulesIterable: () => modules },
+    children: [],
+  };
+  assert.throws(() => verifyRenderer(compilation, "html"), /includes cheat commands/);
+  verifyRenderer(compilation, "html", true);
+});
+
 test("local directory entries serve clients without hiding missing script files", async () => {
   const { createServer } = await import("node:http");
   const { createRequire } = await import("node:module");
