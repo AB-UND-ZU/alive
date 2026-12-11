@@ -56,12 +56,12 @@ const visibleGrid = (
     cells.map((entry) => `${entry.x - center.x},${entry.y - center.y}`)
   );
   expect(offsets.has("0,0")).toBe(true);
-  for (const entry of cells) {
-    const x = entry.x - center.x,
-      y = entry.y - center.y;
-    expect(offsets.has(`${-x},${y}`)).toBe(true);
-    expect(offsets.has(`${x},${-y}`)).toBe(true);
-  }
+  const asymmetric = cells.filter(({ x, y }) => {
+    const dx = x - center.x,
+      dy = y - center.y;
+    return !offsets.has(`${-dx},${dy}`) || !offsets.has(`${dx},${-dy}`);
+  });
+  expect(asymmetric.map(({ x, y }) => ({ x, y }))).toEqual([]);
   return cells;
 };
 

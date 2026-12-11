@@ -18,12 +18,17 @@ test("only the CI config limits webpack and minifier parallelism and disables it
     const assert = require('node:assert/strict');
     const { configureClientWebpack } = require('./scripts/build-client.cjs');
     const configFactory = require('react-scripts/config/webpack.config');
-    for (const lowMemory of [false, true]) {
+    for (const [lowMemory, preview] of [[false, false], [true, false], [true, true]]) {
       const config = configFactory('production');
       const { parallelism, cache, devtool } = config;
       const minimizers = config.optimization.minimizer;
       assert.ok(config.plugins.some(plugin => /^ForkTsChecker/.test(plugin.constructor.name)));
-      configureClientWebpack(config, { renderer: 'html', lowMemory });
+      const js = minimizers[0].options.minimizer;
+      const implementation = js.implementation;
+      const releaseCompress = js.options.compress;
+      configureClientWebpack(config, { renderer: 'html', lowMemory, preview });
+      assert.equal(js.implementation, implementation);
+      assert.equal(js.options.compress, preview ? false : releaseCompress);
       assert.equal(config.parallelism, lowMemory ? 1 : parallelism);
       assert.equal(config.devtool, lowMemory ? false : devtool);
       assert.equal(config.cache, lowMemory ? false : cache);

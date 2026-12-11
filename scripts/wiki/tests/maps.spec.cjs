@@ -1,4 +1,5 @@
-const { test, expect } = require("./fixtures.cjs");
+const { test, nativeSoundTest, expect } = require("./fixtures.cjs");
+const { observeAudio, startedSoundSignatures } = require("../observe-audio.cjs");
 
 test("Portals composes native green frames with sizes and onward connections", async ({
   page,
@@ -81,9 +82,10 @@ test("legacy Map links open Minimap with four native static zooms", async ({
   expect(errors).toEqual([]);
 });
 
-test("Sounds lists native effects and starts playback from a play button", async ({
+nativeSoundTest("Sounds lists native effects and plays the move cue", async ({
   page,
 }) => {
+  await observeAudio(page, { captureSamples: true });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/game-design/world/sounds.html");
@@ -91,11 +93,38 @@ test("Sounds lists native effects and starts playback from a play button", async
   expect(
     await sounds.getByRole("button", { name: "Play", exact: true }).count()
   ).toBeGreaterThan(40);
-  await sounds
-    .getByRole("button", { name: "Play", exact: true })
-    .first()
-    .click();
+  const move = sounds.getByRole("button", { name: "Play", exact: true }).first();
+  await move.evaluate((button) => {
+    button.addEventListener(
+      "click",
+      () => {
+        // The move preset and jsfxr's noise both depend on random draws.
+        let state = 0;
+        const random = Math.random;
+        Math.random = () => {
+          state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+          return state / 2 ** 32;
+        };
+        new MutationObserver((_, observer) => {
+          Math.random = random;
+          observer.disconnect();
+        }).observe(button.closest('[data-widget="sounds"]'), {
+          attributeFilter: ["data-last-sound"],
+        });
+      },
+      { capture: true, once: true }
+    );
+  });
+  await move.click();
   await expect(sounds).toHaveAttribute("data-last-sound", "move");
-  expect(await page.evaluate(() => window.soundStub.played)).toContain("move");
+  // Default move, seed 1 (the second draw above), with jsfxr's seeded noise and trimmed tail.
+  expect(await startedSoundSignatures(page)).toEqual([
+    {
+      sampleRate: 44100,
+      channels: 1,
+      digest: "60e725d34baca998909cd65e2c85fe1db94444b7c4c101c082fb481650ae97ce",
+    },
+  ]);
+  expect(await page.evaluate(() => typeof window.soundStub)).toBe("undefined");
   expect(errors).toEqual([]);
 });

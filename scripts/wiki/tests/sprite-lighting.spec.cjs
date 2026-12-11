@@ -63,7 +63,7 @@ test("lit sprite colors survive stacking, distance and overlapping lights, and s
       body: '<div id="root" style="width:288px;height:128px"></div>',
     })
   );
-  await page.goto("/palette.html");
+  await page.goto("palette.html");
   await page.addScriptTag({
     content: bundle.outputFiles.find((file) => file.path.endsWith(".js")).text,
   });

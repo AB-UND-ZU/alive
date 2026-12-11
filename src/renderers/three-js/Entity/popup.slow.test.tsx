@@ -17,6 +17,11 @@ jest.mock("@react-three/drei/core/useFont", () => {
   return { useFont: () => font };
 });
 
+// Keep the full viewport and put the sign in a scene with no terrain sprites.
+const signArea = Array.from({ length: 48 }, (_, row) =>
+  row === 1 ? `| ♀${" ".repeat(46)}|` : `|${" ".repeat(48)}|`
+).join("\n");
+
 it.each([
   { instant: false, elapsed: 1000 },
   { instant: false, elapsed: 3000 },
@@ -24,9 +29,7 @@ it.each([
 ])(
   "erases the final columns and blank rows when scrolling a sign (%j)",
   async ({ instant, elapsed }) => {
-    const world = createAreaWorld("|       |\n| ♀     |\n|       |", {
-      size: 48,
-    });
+    const world = createAreaWorld(signArea, { legend: { " ": "" } });
     const hero = assertHero(world);
     const width = frameWidth - 2;
     const popup = createSign(world, { x: 3, y: 1 }, [

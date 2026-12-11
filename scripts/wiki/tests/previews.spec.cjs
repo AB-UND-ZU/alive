@@ -1,4 +1,5 @@
 const { test, expect, readyFrame } = require("./fixtures.cjs");
+const { useFastAudio } = require("../fast-audio.cjs");
 
 test("feature previews align 23 by 15 cells with the game camera and show an instruction", async ({
   page,
@@ -200,8 +201,9 @@ test("native touch devices use the game handlers without a desktop cursor", asyn
     viewport: { width: 414, height: 576 },
   });
   try {
+    await useFastAudio(context);
     const page = await context.newPage();
-    await page.goto("/preview.html?test#touch");
+    await page.goto("preview.html?test#touch");
     await page.evaluate(() =>
       window.postMessage({ type: "view" }, location.origin)
     );

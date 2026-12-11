@@ -13,7 +13,7 @@ test("the wiki dev server rebuilds and reloads a Markdown edit", async ({
     await expect(page.locator('script[src*="bundle.js"]')).toHaveCount(1);
     await expect(page.locator("main h1")).toHaveAccessibleName("Touch");
     fs.writeFileSync(file, original + "\n" + marker + "\n");
-    expect((await page.request.get("/game-design/controls/touch.html")).ok()).toBe(true);
+    expect((await page.request.get("game-design/controls/touch.html")).ok()).toBe(true);
 
     await expect
       .poll(

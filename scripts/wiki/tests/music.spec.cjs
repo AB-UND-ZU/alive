@@ -1,4 +1,4 @@
-const { test, expect } = require("./fixtures.cjs");
+const { nativeSoundTest: test, expect } = require("./fixtures.cjs");
 
 test("Music layers join the same beat and stop when leaving the mixer", async ({
   page,

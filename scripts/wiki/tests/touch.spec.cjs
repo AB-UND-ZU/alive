@@ -2,13 +2,14 @@ const { test, expect, readyFrame } = require("./fixtures.cjs");
 
 test("Interface loads native controls after navigation from Welcome", async ({
   page,
+  baseURL,
 }) => {
   await page.goto("/index.html");
   await page.locator('nav a[href$="controls/interface.html"]').click();
   const iframe = page.locator(".InterfaceDiagram");
   await expect(iframe).toHaveAttribute(
     "src",
-    new URL("/interface-preview.html", page.url()).href
+    new URL("interface-preview.html", baseURL).href
   );
   const frame = await (await iframe.elementHandle()).contentFrame();
   await expect(frame.locator("canvas")).toBeVisible();
@@ -88,9 +89,7 @@ test("desktop joystick reference points toward the cursor", async ({
 });
 
 async function touchScene(page) {
-  await page.goto(
-    `${process.env.WIKI_TEST_DEV === "true" ? "" : "/wiki"}/game-design/controls/touch.html`
-  );
+  await page.goto("/game-design/controls/touch.html");
   const preview = page.locator('[data-scene="touch"]');
   const iframe = await readyFrame(preview);
   const frame = await (await iframe.elementHandle()).contentFrame();

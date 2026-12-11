@@ -1,15 +1,22 @@
 const { defineConfig } = require("@playwright/test");
 const development = process.env.WIKI_TEST_DEV === "true";
 const port = Number(process.env.WIKI_PORT || 4173) + (development ? 1 : 0);
+const prefix = development
+  ? ""
+  : (process.env.PLAYWRIGHT_SITE_PREFIX || "").replace(/^\/+|\/+$/g, "");
+const external = process.env.PLAYWRIGHT_BASE_URL;
+const site = new URL(external || `http://127.0.0.1:${port}/${prefix}`);
+site.pathname = site.pathname.replace(/\/*$/, "/");
+const baseURL = site.href;
 module.exports = defineConfig({
   testDir: "./scripts/wiki/tests",
   testMatch: development ? "**/reload.spec.cjs" : "**/*.spec.cjs",
   testIgnore: development ? [] : ["**/reload.spec.cjs"],
   fullyParallel: false,
-  workers: 1,
+  workers: development ? 1 : Number(process.env.ALIVE_CI_WORKERS || 1),
   timeout: 60000,
   use: {
-    baseURL: `http://127.0.0.1:${port}`,
+    baseURL,
     viewport: { width: 1440, height: 1000 },
     launchOptions: {
       args: ["--disable-gpu"],
@@ -18,13 +25,26 @@ module.exports = defineConfig({
         : {}),
     },
   },
-  webServer: {
-    command: development
-      ? "npm run wiki:dev"
-      : `PUBLIC_URL=/ npm run build && PUBLIC_URL=/wiki BUILD_PATH=build/wiki npm run wiki:build && npx --no-install serve build --config ../scripts/wiki/serve.json --no-clipboard --no-port-switching --listen tcp://127.0.0.1:${port}`,
-    env: { PORT: String(port), REACT_APP_STUB_SOUND: "true" },
-    timeout: 600000,
-    url: `http://127.0.0.1:${port}/${development ? "" : "wiki/"}`,
-    reuseExistingServer: false,
-  },
+  ...(external
+    ? {}
+    : {
+        webServer: {
+          command: development
+            ? "npm run wiki:dev"
+            : "node scripts/wiki/serve-artifact.cjs",
+          env: {
+            PORT: String(port),
+            ...(development
+              ? {}
+              : {
+                  PLAYWRIGHT_SITE_DIR:
+                    process.env.PLAYWRIGHT_SITE_DIR || "build",
+                  PLAYWRIGHT_SITE_PREFIX: prefix,
+                }),
+          },
+          timeout: development ? 600000 : 10000,
+          url: baseURL,
+          reuseExistingServer: false,
+        },
+      }),
 });

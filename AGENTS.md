@@ -17,7 +17,11 @@ Alive is a browser adventure game built with TypeScript, React, Three.js and an 
 
 ## Verification
 
-**During development**, each agent works independently in its own worktree. Before committing, run only the checks for the affected behavior. Reserve broad suites for integration. The pre-commit hook runs lint only.
+**During development**, each agent works independently in its own worktree. Before committing, run only the checks for the affected behavior. Reserve broad suites for integration. The pre-commit hook lints staged source files only.
+
+- Run a single Jest file with `npm test -- --watchAll=false --runInBand --runTestsByPath <file>` or lint a file with `npx --no-install eslint <file> --max-warnings=0`. Run `npm run typecheck` separately when types or module boundaries change.
+- Run a focused Playwright spec with `PLAYWRIGHT_BASE_URL=http://127.0.0.1:4173 npm run wiki:test:browser -- <spec>`. Use a preview that serves the routes that spec needs. The browser runner never builds a site; omit `PLAYWRIGHT_BASE_URL` to serve prebuilt files instead. Use `npm run wiki:test:reload` only for development reload behavior.
+- Build just the affected preview with `npm run build:preview:<target>` (`three-js`, `html`, `terminal` or `wiki`). Use `npm run build:preview` when you need all entries and cross-links. These commands do not run the test suites.
 
 - Test observable features and relevant failure cases. Update existing tests when behavior changes. A manual check can cover a small behavior adjustment. Record the steps and result.
 - The user runs persistent game and wiki servers in their own worktree terminal. Reuse a running preview for that worktree when available. If a check needs a temporary server, stop it and its child processes as soon as the check ends, including after failure or interruption. Only leave a server running when the user explicitly asks. Leave servers started by others alone.
@@ -27,11 +31,11 @@ Alive is a browser adventure game built with TypeScript, React, Three.js and an 
 **When merging to local `main`**, rebase onto the current `main`, resolve conflicts, then run the applicable checks once on the rebased tree, in order:
 
 1. For game code or game tests, run `npm run check:fast`, then `npm run test:slow`.
-2. If level generation or its fixtures changed, also run `npm run test:generation`.
-3. For wiki rendering, routing, previews or build tooling, run `npm run wiki:test`. It builds the game clients and wiki. For production game changes outside that check, run `npm run build`.
+2. If level generation or its fixtures changed, manually run `npm run test:generation`. It is never part of automatic CI.
+3. If the change affects the published site, build and test the affected entries. Use `npm run ci:release` for the whole release gate, not separate checks plus a second site build.
 4. Integrate with `git merge --ff-only`. If `main` advances, rebase again and recheck what the new base affects.
 
-Prose-only merges use the text and link checks above. CI runs the full game, generation and wiki suites on `main`. Report the checks run and any limits.
+Prose-only merges use the text and link checks above. Main CI runs all non-generation game tests with coverage, tool checks and wiki browser checks before publishing. Report the checks run and any limits.
 
 ## Find the right place
 

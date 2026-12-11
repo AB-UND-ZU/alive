@@ -1,0 +1,35 @@
+name: Release check (no deployment)
+on:
+  push:
+    branches:
+      - 'ci/release/**'
+permissions:
+  contents: read
+concurrency:
+  group: release-check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Install browser
+        run: sh scripts/install-browser.sh
+      - name: Run release checks and build the site
+        run: npm run ci:release
+        timeout-minutes: 29
+        env:
+          PUBLIC_URL: /alive
+          ALIVE_CI_WORKERS: 2
+      - name: Report coverage
+        if: ${{ !cancelled() && hashFiles('coverage/coverage-summary.json') != '' }}
+        run: node scripts/coverage-summary.mjs >> "$GITHUB_STEP_SUMMARY"

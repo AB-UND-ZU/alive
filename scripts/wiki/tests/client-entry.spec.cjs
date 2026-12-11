@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { useFastAudio } = require("../fast-audio.cjs");
 
 const session = (page) =>
   page.evaluate(() => {
@@ -24,9 +25,10 @@ const session = (page) =>
 
 for (const width of [390, 980]) {
   test(`loading and playing use the same frame at ${width}px`, async ({ page }) => {
+    await useFastAudio(page.context());
     await page.setViewportSize({ width, height: 844 });
     await page.route("**/*.js", (route) => route.abort());
-    await page.goto("/html/");
+    await page.goto("html/");
     const left = await page.locator("#files > img:nth-child(4)").boundingBox();
     const right = await page.locator("#files > img:nth-child(6)").boundingBox();
     if (width === 390) {
@@ -47,6 +49,7 @@ for (const width of [390, 980]) {
 for (const renderer of ["three-js", "html", "terminal"]) {
   test(`${renderer} standalone entry plays the menu with only its own assets`, async ({
     page,
+    baseURL,
   }) => {
     const errors = [];
     const scripts = [];
@@ -54,8 +57,9 @@ for (const renderer of ["three-js", "html", "terminal"]) {
     page.on("request", (request) => {
       if (request.resourceType() === "script") scripts.push(request.url());
     });
-    const base = renderer === "three-js" ? "/" : `/${renderer}/`;
-    await page.goto(base + "?test");
+    const base = new URL(renderer === "three-js" ? "./" : `${renderer}/`, baseURL);
+    const entry = await page.goto(`${base.href}?test`);
+    expect(entry.status()).toBe(200);
     await expect(
       page.locator(
         renderer === "three-js"
@@ -64,9 +68,12 @@ for (const renderer of ["three-js", "html", "terminal"]) {
           ? ".HtmlRenderer"
           : ".TerminalBrowserPreview"
       )
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 30000 });
     if (renderer !== "terminal") await page.locator("#resume").click();
-    await expect.poll(async () => (await session(page))?.paused).toBe(false);
+    // The terminal displays its loading frame while native audio starts.
+    await expect
+      .poll(async () => (await session(page))?.paused, { timeout: 30000 })
+      .toBe(false);
     await expect.poll(async () => (await session(page))?.position).toBeTruthy();
     expect((await session(page)).level).toBe("LEVEL_MENU");
     const before = (await session(page)).position;
@@ -116,18 +123,22 @@ for (const renderer of ["three-js", "html", "terminal"]) {
     expect(scripts.length).toBeGreaterThan(0);
     expect(
       scripts.every((url) =>
-        new URL(url).pathname.startsWith(base + "static/js/")
+        url.startsWith(new URL("static/js/", base).href)
       )
     ).toBe(true);
+    expect(await page.evaluate(() => typeof window.soundStub)).toBe("undefined");
     expect(errors).toEqual([]);
   });
 }
 
 test.describe("touch controls", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test.beforeEach(async ({ context }) => {
+    await useFastAudio(context);
+  });
 
   test("wiki dungeon keeps Save disabled and lets touch players resume or return to menu", async ({ page }) => {
-    await page.goto("/preview.html?test#game/dungeon");
+    await page.goto("preview.html?test#game/dungeon");
     await expect.poll(async () => (await session(page))?.level).toBe("LEVEL_TUTORIAL");
     await page.locator("#resume").tap({ position: { x: 2, y: 2 } });
     await expect(page.locator(".Paused")).toHaveCount(0);
@@ -156,7 +167,7 @@ test.describe("touch controls", () => {
       window.addEventListener("touchstart", event => window.gameTouches.push(event.defaultPrevented));
       window.addEventListener("click", event => window.gameClicks.push(event.target));
     });
-    await page.goto("/?test");
+    await page.goto("./?test");
     await page.locator("#resume").tap();
     await expect(page.locator(".Paused")).toHaveCount(0);
     for (const selector of ["canvas", "#skill", "#spell", "#menu", "#pause-resume"]) {

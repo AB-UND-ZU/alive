@@ -61,6 +61,7 @@ for (const width of [1440, 390]) {
   for (const client of ["three-js", "html", "terminal"]) {
     test(`${client} runs a real client preview at ${width}px`, async ({
       page,
+      baseURL,
     }) => {
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
@@ -74,10 +75,10 @@ for (const width of [1440, 390]) {
       const iframe = await readyFrame(preview);
       await expect(iframe).toBeVisible();
       await expect(preview).toHaveAttribute("data-renderer", client);
-      const clientPath = client === "three-js" ? "/" : `/${client}/`;
+      const clientURL = new URL(client === "three-js" ? "./" : `${client}/`, baseURL);
       await expect(iframe).toHaveAttribute(
         "src",
-        new URL(`${clientPath}?preview`, page.url()).href
+        `${clientURL.href}?preview`
       );
       await expect(
         page.getByRole("link", {
@@ -91,7 +92,7 @@ for (const width of [1440, 390]) {
             }\\.?$`
           ),
         })
-      ).toHaveAttribute("href", new URL(clientPath, page.url()).href);
+      ).toHaveAttribute("href", clientURL.href);
       const frame = page.frameLocator('iframe[title="Renderer"]');
       if (client === "terminal") {
         await expect(frame.locator(".TerminalBrowserPreview")).toBeVisible();
@@ -155,7 +156,7 @@ for (const width of [1440, 390]) {
         );
       expect(scripts.length).toBeGreaterThan(0);
       expect(
-        scripts.every((path) => path.startsWith(`${clientPath}static/js/`))
+        scripts.every((path) => path.startsWith(`${clientURL.pathname}static/js/`))
       ).toBe(true);
       if (client === "terminal")
         await expect(frame.locator(".TerminalBrowserPreview svg")).toHaveCount(

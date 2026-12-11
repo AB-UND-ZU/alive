@@ -135,7 +135,21 @@ const setup = () => {
 };
 const startFight = () => {
   const setupWorld = setup();
-  const { world, bait } = setupWorld;
+  const { world, bait, room } = setupWorld;
+  // Keep the arena terrain and transitions; discard background fog and sand.
+  const center = room[POSITION];
+  const { size } = world.metadata.gameEntity[LEVEL];
+  for (const entity of world.getEntities([FOG, POSITION])) {
+    const { x, y } = entity[POSITION];
+    if (
+      entity[FOG].type === "air" ||
+      (entity[HARVESTABLE]?.resource === "sand" &&
+        (Math.abs(signedDistance(center.x, x, size)) > wormSize.x ||
+          Math.abs(signedDistance(center.y, y, size)) > wormSize.y))
+    ) {
+      disposeEntity(world, entity);
+    }
+  }
   bait[STATS].hp = 0;
   advanceUntil(world, () => !!getIdentifier(world, "worm_boss"));
   const boss = world.assertComponents(getIdentifier(world, "worm_boss")!, [

@@ -69,6 +69,26 @@ const addStorm = (world: World, type: Weather, end = Infinity) => {
   return storm;
 };
 
+// Surface rules depend on what the drops hit, not the storm's random spread.
+const landWeather = (world: World, type: Weather, targets: Position[]) => {
+  let nextTarget = 0;
+  while (nextTarget < targets.length) {
+    const storm = addStorm(world, type);
+    const weather = storm[SEQUENCABLE].states.weather!;
+    const generation = getGeneration(world);
+    weather.args.start = generation - 200;
+    weather.args.generation = generation - 1;
+    world.update(0);
+    expect(weather.args.drops.length).toBeGreaterThan(0);
+    for (const drop of weather.args.drops) {
+      drop.position = targets[Math.min(nextTarget++, targets.length - 1)];
+    }
+    weather.args.end = 0;
+    world.update(7200);
+    expect(weather.args.drops).toHaveLength(0);
+  }
+};
+
 /** Positions of every occurrence of `char` within an area. */
 const findAllInArea = (area: string, char: string) =>
   parseArea(area).flatMap((row, y) =>
@@ -199,13 +219,10 @@ describe("weather", () => {
 
   it("rain waters dry soil", () => {
     const world = createAreaWorld(meadow, { size: 16, legend: { S: "soil" } });
-    const soil = findEntityAt(world, findInArea(meadow, "S"), [
-      FARMABLE,
-      SPRITE,
-    ])!;
-    addStorm(world, "rain");
-
-    advance(world, 60000);
+    const position = findInArea(meadow, "S");
+    const soil = findEntityAt(world, position, [FARMABLE, SPRITE])!;
+    expect(soil[FARMABLE].watered).toBe(false);
+    landWeather(world, "rain", [position]);
 
     expect(soil[FARMABLE].watered).toBe(true);
     expect(soil[SPRITE].id).toBe(soilWet.id);
@@ -213,11 +230,10 @@ describe("weather", () => {
 
   it("rain puts out a campfire", () => {
     const world = createAreaWorld(meadow, { size: 16 });
-    const fire = findEntityAt(world, findInArea(meadow, "*"), [BURNABLE])!;
+    const position = findInArea(meadow, "*");
+    const fire = findEntityAt(world, position, [BURNABLE])!;
     expect(fire[BURNABLE].burning).toBe(true);
-    addStorm(world, "rain");
-
-    advance(world, 60000);
+    landWeather(world, "rain", [position]);
 
     expect(fire[BURNABLE].burning).toBe(false);
   });
@@ -232,6 +248,12 @@ describe("weather", () => {
       world
         .getEntities([LIQUID])
         .forEach((entity) => types.add(entity[LIQUID].type));
+      if (
+        types.has("drop") &&
+        types.has("splash") &&
+        playedSounds.includes("rain")
+      )
+        break;
     }
 
     expect([...types].sort()).toEqual(["drop", "splash"]);
@@ -345,17 +367,13 @@ describe("weather", () => {
       size: 16,
       legend: { D: "iron_door" },
     });
-    addStorm(world, "snow");
-
-    advance(world, 60000);
-
     const clear: Position[] = ["▒", "░", "█", "D"].flatMap((char) =>
       findAllInArea(valley, char)
     );
+    const ground = findInArea(valley, " ");
+    landWeather(world, "snow", [...clear, ground]);
     clear.forEach((position) => expect(isSnowy(world, position)).toBe(false));
-    expect(
-      findAllInArea(valley, " ").some((position) => isSnowy(world, position))
-    ).toBe(true);
+    expect(isSnowy(world, ground)).toBe(true);
   });
 
   it("builds up, holds and fades out the intensity of a passing storm", () => {

@@ -4,14 +4,21 @@ on:
     branches:
       - main
   workflow_dispatch:
+permissions:
+  contents: read
 concurrency:
   group: pages
   cancel-in-progress: false
 jobs:
   deploy:
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
+      - name: Require the exact production ref
+        run: test "$GITHUB_REF" = refs/heads/main
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -20,30 +27,22 @@ jobs:
         run: npm ci
       - name: Install browser
         run: sh scripts/install-browser.sh
-      - name: Lint
-        run: npm run lint
-      - name: Run game and generation tests with coverage
-        run: npm run test:ci
+      - name: Run release checks and build the site
+        run: npm run ci:release
+        timeout-minutes: 29
+        env:
+          PUBLIC_URL: /alive
+          ALIVE_CI_WORKERS: 2
       - name: Report coverage
         if: ${{ !cancelled() && hashFiles('coverage/coverage-summary.json') != '' }}
         run: node scripts/coverage-summary.mjs >> "$GITHUB_STEP_SUMMARY"
       - name: Upload coverage report
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && hashFiles('coverage/coverage-summary.json') != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: coverage
           path: coverage/lcov-report
-      - name: Verify wiki
-        run: npm run wiki:test
-      # build type checks, but skips its own lint
-      - name: Verify client build tooling
-        run: npm run build:test
-      - name: Build ThreeJS, HTML and Terminal clients
-        run: npm run build
-        env:
-          DISABLE_ESLINT_PLUGIN: true
-      - name: Build wiki under /wiki
-        run: BUILD_PATH=build/wiki npm run wiki:build
+
       - name: Deploy to gh-pages
         uses: peaceiris/actions-gh-pages@v4
         with:

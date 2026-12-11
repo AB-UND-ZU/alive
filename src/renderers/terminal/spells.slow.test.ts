@@ -18,6 +18,8 @@ import {
   frameToText,
 } from "./frame";
 
+const beamArea = createArea(64, 64, { "♀": { x: 7, y: 7 } });
+
 it("shows beam bolts moving through terminal cells before reaching their endpoint", () => {
   const { world } = createSpellWorld(
     createArea(15, 9, { "♀": { x: 3, y: 4 } }),
@@ -143,10 +145,11 @@ it.each(orientations)(
     let overlaps = 0;
     for (const material of materials)
       for (const element of elements) {
+        // Empty cells need no terrain or fog sprites in this spell-only frame.
         const { world } = createSpellWorld(
-          createArea(15, 15, { "♀": { x: 7, y: 7 } }),
+          beamArea,
           { spell: "beam", material, element },
-          { size: 64, mp: 99 }
+          { legend: { " ": "" }, mp: 99 }
         );
         cast(world, direction);
         let capFrames = 0;
@@ -178,7 +181,12 @@ it.each(orientations)(
               )
             )
               overlaps++;
-            const capOnly = createTerminalFrame([cap], 33, 21)[cap.y][cap.x];
+            // Only the cap's composited cell is needed for the reference.
+            const [[capOnly]] = createTerminalFrame(
+              [{ ...cap, x: 0, y: 0 }],
+              1,
+              1
+            );
             expect(frame[cap.y][cap.x]).toEqual(capOnly);
             expect(capOnly.char).not.toBe(":");
           }

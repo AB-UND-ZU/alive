@@ -1,14 +1,5 @@
-const { test, expect, readyFrame } = require("./fixtures.cjs");
-
-async function observeOutputGain(page) {
-  await page.addInitScript(() => {
-    const connect = GainNode.prototype.connect;
-    GainNode.prototype.connect = function (target, ...args) {
-      if (target === this.context.destination) window.__audioOutput = this;
-      return connect.call(this, target, ...args);
-    };
-  });
-}
+const { test, nativeSoundTest, expect, readyFrame } = require("./fixtures.cjs");
+const { observeAudio, startedSounds, outputGain } = require("../observe-audio.cjs");
 
 test("desktop navigation stays sticky while the document and chapter tree scroll", async ({
   page,
@@ -138,7 +129,7 @@ test("old level and level-section links open Portals or the dedicated level", as
 test("sound samples cannot enable audio in static wiki pages", async ({
   page,
 }) => {
-  await observeOutputGain(page);
+  await observeAudio(page);
   await page.goto("/game-design/world/sounds.html");
   await page.evaluate(() => (window.navigationMarker = 42));
   await page
@@ -146,50 +137,47 @@ test("sound samples cannot enable audio in static wiki pages", async ({
     .getByRole("button", { name: "Play", exact: true })
     .first()
     .click();
-  await expect
-    .poll(() => page.evaluate(() => window.soundStub.played.length))
-    .toBeGreaterThan(0);
-  const played = await page.evaluate(() => window.soundStub.played.length);
+  await expect.poll(() => startedSounds(page)).toBeGreaterThan(0);
+  const played = await startedSounds(page);
   for (const title of ["Portals", "Savegames"]) {
     await page.locator(`nav a[aria-label="${title}"]`).click();
     await expect(page.locator("h1")).toHaveAccessibleName(title);
-    expect(await page.evaluate(() => window.__audioOutput.gain.value)).toBe(0);
-    expect(await page.evaluate(() => window.soundStub.played.length)).toBe(played);
+    expect(await outputGain(page)).toBe(0);
+    expect(await startedSounds(page)).toBe(played);
     expect(await page.evaluate(() => window.navigationMarker)).toBe(42);
   }
 });
 
-test("game-frame sound is silent for autoplay, audible during interaction and silent after blur", async ({
+nativeSoundTest("game-frame sound is silent for autoplay, audible during interaction and silent after blur", async ({
   page,
   freezeGameClock,
 }) => {
-  await observeOutputGain(page);
+  await observeAudio(page);
   await page.goto("/game-design/controls/keyboard-mouse.html");
   const preview = page.locator('[data-scene="movement"]');
   const iframe = await readyFrame(preview);
   const frame = await (await iframe.elementHandle()).contentFrame();
-  expect(await frame.evaluate(() => window.__audioOutput.gain.value)).toBe(0);
-  expect(await frame.evaluate(() => window.soundStub.played.length)).toBe(0);
+  expect(await outputGain(frame)).toBe(0);
+  expect(await startedSounds(frame)).toBe(0);
   await iframe.click();
   const clock = await freezeGameClock();
   for (const key of ["ArrowRight", "ArrowUp", "ArrowLeft", "ArrowDown"]) {
     await page.keyboard.down(key);
     await clock.runFor(350);
     await page.keyboard.up(key);
-    if (await frame.evaluate(() => window.soundStub.played.length > 0)) break;
+    if (await startedSounds(frame)) break;
   }
-  expect(await frame.evaluate(() => window.soundStub.played.length)).toBeGreaterThan(0);
+  expect(await startedSounds(frame)).toBeGreaterThan(0);
+  expect(await outputGain(frame)).toBeGreaterThan(0);
   await clock.resume();
   await page.locator("main h1").click();
-  await expect
-    .poll(() => frame.evaluate(() => window.__audioOutput.gain.value))
-    .toBe(0);
+  await expect.poll(() => outputGain(frame)).toBe(0);
 });
 
 test("leaving Sounds immediately removes playback controls and mutes audio while the next page loads", async ({
   page,
 }) => {
-  await observeOutputGain(page);
+  await observeAudio(page);
   await page.goto("/game-design/world/sounds.html");
   let release;
   const response = new Promise((resolve) => {
@@ -207,18 +195,16 @@ test("leaving Sounds immediately removes playback controls and mutes audio while
       .getByRole("button", { name: "Play", exact: true })
       .first()
       .click();
-    await expect
-      .poll(() => page.evaluate(() => window.soundStub.played.length))
-      .toBeGreaterThan(0);
-    const samples = await page.evaluate(() => window.soundStub.played.length);
+    await expect.poll(() => startedSounds(page)).toBeGreaterThan(0);
+    const samples = await startedSounds(page);
     await page.locator('nav a[aria-label="Savegames"]').click();
     await expect.poll(() => requested).toBe(true);
     await expect(page.locator('[data-widget="sounds"]')).toHaveCount(0);
-    expect(await page.evaluate(() => window.__audioOutput.gain.value)).toBe(0);
+    expect(await outputGain(page)).toBe(0);
     release();
     await expect(page.locator("h1")).toHaveAccessibleName("Savegames");
-    expect(await page.evaluate(() => window.__audioOutput.gain.value)).toBe(0);
-    expect(await page.evaluate(() => window.soundStub.played.length)).toBe(samples);
+    expect(await outputGain(page)).toBe(0);
+    expect(await startedSounds(page)).toBe(samples);
   } finally {
     release();
   }

@@ -5,7 +5,9 @@
 | `npm run wiki:dev`                         | Stock CRA development server at `http://127.0.0.1:4173`                               |
 | `npm run wiki:build`                       | Stock CRA production build in `.wiki-build/`, followed by HTML copies for direct URLs |
 | `BUILD_PATH=build/wiki npm run wiki:build` | Build the deployment subtree                                                          |
-| `npm run wiki:test`                        | Build clients and wiki, run browser checks and verify live Markdown reload               |
+| `npm run wiki:test`                        | Check wiki tooling, test a prebuilt site and verify live Markdown reload              |
+| `npm run wiki:test:browser -- <spec>`      | Run a focused browser spec against a prebuilt site or existing preview                 |
+| `npm run build:preview:wiki`               | Build only the wiki into `.preview-build/wiki`                                         |
 | `npm run wiki:types`                       | Refresh adjacent type documentation                                                   |
 | `npm run wiki:references`                  | Refresh generated source links during a running preview                               |
 | `npm run wiki:sources`                     | Explicitly refresh item acquisition metadata                                          |
@@ -20,7 +22,7 @@ Markdown is fetched and parsed in the browser when its page opens. Player docume
 
 Production assets use `/alive/wiki/`. `scripts/wiki/routes.mjs` copies CRA's generated HTML unchanged to each registered URL, including preview frames and aliases. Direct links return HTML and load the shared bundle; internal links use browser history. This is client rendering, with no prerendering. `PUBLIC_URL=/ npm run wiki:build` builds for local root hosting; `BUILD_PATH` selects `.wiki-build` or `build/wiki`.
 
-For prose or link edits, open the affected page with `npm run wiki:dev`, read it and follow its links. Check changed metadata against its source. For merge checks, follow `AGENTS.md`. The full `wiki:test` command builds all three clients and the wiki, serves the production build, then checks Markdown reload on the development server. Set `WIKI_PORT` to choose the first of two consecutive ports.
+For prose or link edits, open the affected page with `npm run wiki:dev`, read it and follow its links. Check changed metadata against its source. For merge checks, follow `AGENTS.md`. Playwright serves the prebuilt `build/` by default. Set `PLAYWRIGHT_SITE_DIR` to use another build, or `PLAYWRIGHT_BASE_URL` to leave serving to an existing preview. The release gate builds once before running browser checks; `wiki:test:reload` uses a separate development server. Set `WIKI_PORT` to choose the first of two consecutive local ports.
 
 Browser tests use the shared fixtures in `scripts/wiki/tests/fixtures.cjs`. For standalone feature scenes, call `playPreview(page)` after navigation to wait for the scene's ready message. For timed input, request `freezeGameClock`, call `const clock = await freezeGameClock()` when the scene is ready, then use `await clock.runFor(milliseconds)` between press, observation and release. This drives the real renderer's animation frames and timers. For asynchronous loading or single actions, wait for the resulting UI state. Lint rejects fixed wall-clock sleeps in browser tests.
 

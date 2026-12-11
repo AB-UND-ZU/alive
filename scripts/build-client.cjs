@@ -33,11 +33,11 @@ const verifyRenderer = (compilation, renderer) => {
     throw new Error(`${renderer} build includes ThreeJS dependencies`);
 };
 
-const configureClientWebpack = (config, { renderer, lowMemory }) => {
+const configureClientWebpack = (config, { renderer, lowMemory, preview }) => {
   config.plugins = config.plugins.filter(
     (plugin) => !/^ForkTsChecker/.test(plugin.constructor.name)
   );
-  config.plugins.push({
+  if (renderer) config.plugins.push({
     apply(compiler) {
       compiler.hooks.afterCompile.tap("AliveRendererIsolation", (compilation) => {
         // Child compilers inherit this tap; validate them with the root graph.
@@ -61,22 +61,33 @@ const configureClientWebpack = (config, { renderer, lowMemory }) => {
     );
     assert.ok(plugin?.options && "parallel" in plugin.options, name);
     plugin.options.parallel = false;
+    // Keep Terser's parser, mangling and formatting, but skip the expensive
+    // compression pass for previews. Release output keeps CRA's defaults.
+    if (preview && name === "TerserPlugin")
+      plugin.options.minimizer.options.compress = false;
   }
   return config;
 };
 
 module.exports = { configureClientWebpack, verifyRenderer };
 
-if (require.main === module) {
+if (require.main === module && process.argv.includes("--raw")) {
+  process.env.BABEL_ENV = process.env.NODE_ENV = "production";
+  require("react-scripts/config/env");
+  require("./build-output.cjs").assertBuildOutput(process.env.BUILD_PATH);
+  require("react-scripts/scripts/build");
+} else if (require.main === module) {
   // Adapt CRA's config in this child only; keep CRA's build and output logic.
   process.env.BABEL_ENV = process.env.NODE_ENV = "production";
   require("react-scripts/config/env");
+  require("./build-output.cjs").assertBuildOutput(process.env.BUILD_PATH);
   const configPath = require.resolve("react-scripts/config/webpack.config");
   const createConfig = require(configPath);
   require.cache[configPath].exports = (mode) =>
     configureClientWebpack(createConfig(mode), {
-      renderer: process.env.REACT_APP_RENDERER,
+      renderer: process.env.REACT_APP_WIKI === "true" ? undefined : process.env.REACT_APP_RENDERER,
       lowMemory: process.argv.includes("--low-memory"),
+      preview: process.env.REACT_APP_PREVIEW === "true",
     });
   require("react-scripts/scripts/build");
 }

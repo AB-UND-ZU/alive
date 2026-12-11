@@ -3,12 +3,14 @@ import { act, fireEvent, render } from "@testing-library/react";
 import { useEffect } from "react";
 import World from ".";
 import { World as WorldType } from "../../engine";
+import { createSnapshot } from "../../engine/snapshot";
 import { useWorld, WorldContext } from "../../renderers/interface/hooks";
 import { LEVEL } from "../../engine/components/level";
 import { MOVABLE } from "../../engine/components/movable";
 import { POSITION } from "../../engine/components/position";
 import { TypedEntity } from "../../engine/entities";
 import { getSaveSummaries, SaveGame, setSaveSummaries } from "../../game/saves";
+import * as generation from "../../game/levels/generation";
 import { hasUnlock, setUnlocks } from "../../game/unlocks";
 import { storeGame } from "../../game/saves/storage";
 import { installFakeIndexedDB } from "../../game/saves/testing";
@@ -22,7 +24,7 @@ import Controls from "../Controls";
 import Paused from "../Paused";
 import { readRows } from "../Controls/testing";
 
-// every test generates the main menu, which takes a few seconds under load
+// The menu and level-transition integration tests run real generation.
 jest.setTimeout(30000);
 
 // ♀ hero
@@ -64,14 +66,28 @@ const generateMenu = () =>
     jest.runOnlyPendingTimers();
   });
 
+// Storage tests keep the menu's worker, loading, and install flow without
+// generating the full map. Each request gets a fresh menu snapshot.
+const stubMenuGeneration = () => {
+  const { runGeneration } = generation;
+  jest.spyOn(generation, "runGeneration").mockImplementation((request, send) => {
+    if (request.level !== "LEVEL_MENU") return runGeneration(request, send);
+    send({
+      snapshot: createSnapshot(createAreaWorld(area, { level: "LEVEL_MENU" })),
+    });
+  });
+};
+
+type TestView = { controls?: boolean; pauseScreen?: boolean };
+
 const renderWorld = (
   props: React.ComponentProps<typeof World> = {},
-  controls = false
+  { controls, pauseScreen }: TestView = {}
 ) => {
   const view = render(
     <World {...props}>
       <Probe />
-      <Paused />
+      {pauseScreen && <Paused />}
       {controls && <Controls />}
     </World>
   );
@@ -83,10 +99,15 @@ const renderWorld = (
   return { ...view, saveText };
 };
 
-const renderGame = (controls = false) =>
+const renderTinyMenu = (props?: React.ComponentProps<typeof World>) => {
+  stubMenuGeneration();
+  return renderWorld(props);
+};
+
+const renderGame = (view?: TestView) =>
   renderWorld(
     { createInitialWorld: () => createAreaWorld(area), persistent: true },
-    controls
+    view
   );
 
 const pause = () => {
@@ -118,7 +139,7 @@ describe("World", () => {
     const save = await storeGame(createAreaWorld(area));
     setSaveSummaries([]);
 
-    renderWorld();
+    renderTinyMenu();
     await generateMenu();
     await flush();
 
@@ -131,7 +152,7 @@ describe("World", () => {
     setSaveSummaries([]);
     fake.abortNext(new Error("UnknownError"));
 
-    renderWorld();
+    renderTinyMenu();
     await flush();
     await generateMenu();
 
@@ -145,7 +166,7 @@ describe("World", () => {
   });
 
   it("saves when pausing and shows progress, then the save name", async () => {
-    const { saveText } = renderGame();
+    const { saveText } = renderGame({ pauseScreen: true });
 
     pause();
 
@@ -162,7 +183,7 @@ describe("World", () => {
   });
 
   it("flushes a pending pause save when the page hides before its next paint", async () => {
-    renderGame(true);
+    renderGame({ controls: true });
     pause();
     fireEvent(window, new Event("pagehide"));
     expect(ecs().metadata.saveId).toBeDefined();
@@ -197,7 +218,7 @@ describe("World", () => {
   });
 
   it("pauses and saves with Escape, and resumes with Escape", async () => {
-    renderGame(true);
+    renderGame({ controls: true });
     act(() => context.setPaused(false));
 
     fireEvent.keyDown(window, { key: "Escape" });
@@ -216,7 +237,7 @@ describe("World", () => {
   it.each(["visibilitychange", "blur", "pagehide"])(
     "%s pauses and saves without resuming on focus",
     async (type) => {
-      renderGame(true);
+      renderGame({ controls: true });
       act(() => context.setPaused(false));
       const hidden = jest
         .spyOn(document, "hidden", "get")
@@ -237,7 +258,7 @@ describe("World", () => {
   );
 
   it("saves with the SAVE button of the pause screen", async () => {
-    const { container, saveText } = renderGame();
+    const { container, saveText } = renderGame({ pauseScreen: true });
 
     fireEvent.click(container.querySelector("#pause-save")!);
     await flush();
@@ -247,7 +268,7 @@ describe("World", () => {
   });
 
   it("saves successfully after Safari closes a background tab's database connection", async () => {
-    const { saveText } = renderGame();
+    const { saveText } = renderGame({ pauseScreen: true });
     pause();
     await flush();
     const [first] = readSaves();
@@ -266,7 +287,7 @@ describe("World", () => {
 
   it("shows when saving failed", async () => {
     const error = jest.spyOn(console, "error").mockImplementation(() => {});
-    const { saveText } = renderGame();
+    const { saveText } = renderGame({ pauseScreen: true });
     await flush();
     fake.abortNext(new Error("QuotaExceededError"));
 
@@ -291,7 +312,7 @@ describe("World", () => {
   });
 
   it("doesn't save in the main menu", async () => {
-    renderWorld();
+    renderTinyMenu();
     await generateMenu();
 
     pause();
@@ -341,7 +362,7 @@ describe("World", () => {
   it("loads a save from a preview menu without writing to its slot", async () => {
     const original = await storeGame(createAreaWorld(area));
     setSaveSummaries([]);
-    renderWorld({ persistent: false });
+    renderTinyMenu({ persistent: false });
     await generateMenu();
     await flush();
     expect(getSaveSummaries().map(save => save.id)).toEqual([original.id]);
@@ -365,6 +386,7 @@ describe("World", () => {
   });
 
   it("saves before returning to the main menu", async () => {
+    stubMenuGeneration();
     renderGame();
     const game = ecs();
 
@@ -403,7 +425,7 @@ describe("World", () => {
     const saved = createAreaWorld(area);
     const save = await storeGame(saved);
     const { x, y } = assertHero(saved)[POSITION];
-    renderWorld();
+    renderWorld({}, { pauseScreen: true });
     await generateMenu();
     const menu = ecs();
     const menuMounts = mounts;
@@ -431,7 +453,7 @@ describe("World", () => {
 
   it("replaces the loaded save when saving again", async () => {
     const save = await storeGame(createAreaWorld(area));
-    renderWorld();
+    renderTinyMenu();
     await generateMenu();
     act(() => {
       ecs().metadata.loadGame(save.id);
@@ -446,7 +468,7 @@ describe("World", () => {
 
   it("starts the menu after a loaded game without its save", async () => {
     const save = await storeGame(createAreaWorld(area));
-    renderWorld();
+    renderTinyMenu();
     await generateMenu();
     act(() => {
       ecs().metadata.loadGame(save.id);
@@ -463,7 +485,7 @@ describe("World", () => {
 
   it("returns to the main menu when loading fails", async () => {
     const error = jest.spyOn(console, "error").mockImplementation(() => {});
-    renderWorld();
+    renderTinyMenu();
     await generateMenu();
     const menu = ecs();
 
@@ -484,7 +506,7 @@ describe("World", () => {
 
   it("erases saves from the menu", async () => {
     const save = await storeGame(createAreaWorld(area));
-    renderWorld();
+    renderTinyMenu();
     await generateMenu();
 
     act(() => {
@@ -497,7 +519,7 @@ describe("World", () => {
 
   it("reports failures when erasing", async () => {
     const error = jest.spyOn(console, "error").mockImplementation(() => {});
-    renderWorld();
+    renderTinyMenu();
     await generateMenu();
     await flush();
     fake.abortNext(new Error("UnknownError"));

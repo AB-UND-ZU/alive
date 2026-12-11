@@ -1,13 +1,10 @@
 const { test: base, expect } = require("@playwright/test");
-const pages = require("../../../src/wiki/pages.json");
-const routes = new Set([
-  "/",
-  ...pages.flatMap((page) =>
-    [page.route, ...(page.aliases || [])].map((route) => "/" + route)
-  ),
-]);
+const { browserTarget, isWikiPage } = require("../browser-paths.cjs");
+const { useFastAudio } = require("../fast-audio.cjs");
+const development = process.env.WIKI_TEST_DEV === "true";
 
 const test = base.extend({
+  nativeSound: [false, { option: true }],
   freezeGameClock: async ({ page }, use) => {
     await page.clock.install();
     await use(async () => {
@@ -19,7 +16,8 @@ const test = base.extend({
       return page.clock;
     });
   },
-  page: async ({ page, baseURL }, use) => {
+  page: async ({ page, context, baseURL, nativeSound }, use) => {
+    if (!nativeSound) await useFastAudio(context);
     await page.addInitScript(() => {
       if (window !== window.top || !location.pathname.endsWith("/preview.html"))
         return;
@@ -38,25 +36,13 @@ const test = base.extend({
       });
     });
     const goto = page.goto.bind(page);
-    page.goto = async (...args) => {
-      const target = new URL(args[0], baseURL);
-      if (
-        process.env.WIKI_TEST_DEV !== "true" &&
-        target.origin === new URL(baseURL).origin &&
-        routes.has(target.pathname)
-      ) {
-        target.pathname = "/wiki" + target.pathname;
-        args[0] = target.href;
-      }
-      const response = await goto(args[0], {
+    page.goto = async (path, options) => {
+      const target = browserTarget(baseURL, path, development);
+      const response = await goto(target.href, {
         waitUntil: "domcontentloaded",
-        ...args[1],
+        ...options,
       });
-      const pathname = new URL(page.url()).pathname.replace(
-        /^\/wiki(?=\/)/,
-        ""
-      );
-      if (routes.has(pathname))
+      if (isWikiPage(baseURL, page.url(), development))
         await expect(page.locator("main")).toHaveAttribute(
           "aria-busy",
           "false",
@@ -83,4 +69,5 @@ async function readyFrame(preview) {
   return frame;
 }
 
-module.exports = { test, expect, playPreview, readyFrame };
+const nativeSoundTest = test.extend({ nativeSound: true });
+module.exports = { test, nativeSoundTest, expect, playPreview, readyFrame };
