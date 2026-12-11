@@ -33,7 +33,7 @@ const verifyRenderer = (compilation, renderer) => {
     throw new Error(`${renderer} build includes ThreeJS dependencies`);
 };
 
-const configureClientWebpack = (config, { renderer, lowMemory }) => {
+const configureClientWebpack = (config, { renderer, lowMemory, preview }) => {
   config.plugins = config.plugins.filter(
     (plugin) => !/^ForkTsChecker/.test(plugin.constructor.name)
   );
@@ -61,6 +61,10 @@ const configureClientWebpack = (config, { renderer, lowMemory }) => {
     );
     assert.ok(plugin?.options && "parallel" in plugin.options, name);
     plugin.options.parallel = false;
+    // Keep Terser's parser, mangling and formatting, but skip the expensive
+    // compression pass for previews. Release output keeps CRA's defaults.
+    if (preview && name === "TerserPlugin")
+      plugin.options.minimizer.options.compress = false;
   }
   return config;
 };
@@ -83,6 +87,7 @@ if (require.main === module && process.argv.includes("--raw")) {
     configureClientWebpack(createConfig(mode), {
       renderer: process.env.REACT_APP_WIKI === "true" ? undefined : process.env.REACT_APP_RENDERER,
       lowMemory: process.argv.includes("--low-memory"),
+      preview: process.env.REACT_APP_PREVIEW === "true",
     });
   require("react-scripts/scripts/build");
 }
