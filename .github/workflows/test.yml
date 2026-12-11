@@ -4,6 +4,7 @@ on:
   push:
     branches-ignore:
       - main
+      - 'preview/**'
 jobs:
   test:
     runs-on: ubuntu-24.04
@@ -22,7 +23,7 @@ jobs:
         run: npm run typecheck
       - name: Lint
         run: npm run lint
-      - name: Run game and generation tests with coverage
+      - name: Run non-generation game tests with coverage
         run: npm run test:ci
       - name: Report coverage
         if: ${{ !cancelled() && hashFiles('coverage/coverage-summary.json') != '' }}

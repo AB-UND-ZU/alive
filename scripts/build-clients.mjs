@@ -35,17 +35,20 @@ export const buildClients = async () => {
     process.env.PUBLIC_URL || new URL(homepage).pathname,
     selected
   );
+  for (const { output } of builds) require("./build-output.cjs").assertBuildOutput(output);
   const lowMemory = args.includes("--low-memory");
   const nodeFlags = lowMemory ? process.execArgv : [];
-  process.stdout.write("Type-checking before client builds\n");
-  const types = spawnSync(
-    process.execPath,
-    [...nodeFlags, require.resolve("typescript/bin/tsc"), "--noEmit"],
-    { stdio: "inherit" }
-  );
-  if (types.error) throw types.error;
-  if (types.status !== 0)
-    throw new Error(`Type check failed (${types.signal || types.status})`);
+  if (!args.includes("--skip-typecheck")) {
+    process.stdout.write("Type-checking before client builds\n");
+    const types = spawnSync(
+      process.execPath,
+      [...nodeFlags, require.resolve("typescript/bin/tsc"), "--noEmit"],
+      { stdio: "inherit" }
+    );
+    if (types.error) throw types.error;
+    if (types.status !== 0)
+      throw new Error(`Type check failed (${types.signal || types.status})`);
+  }
 
   const buildScript = require.resolve("./build-client.cjs");
   for (const build of builds) {
