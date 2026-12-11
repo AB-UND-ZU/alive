@@ -136,18 +136,31 @@ function upgradeTraps(save: SaveGame): SaveGame {
   return changed ? { ...save, snapshot: { ...save.snapshot, entities } } : save;
 }
 
+function upgradeBless(world: World) {
+  let changed = false;
+  for (const player of world.getEntities(["PLAYER", "STATS"])) {
+    if (player.STATS.bless !== undefined) continue;
+    player.STATS.bless = 0;
+    const amulet = world.getEntityById(player.EQUIPPABLE?.amulet)?.ITEM;
+    if (amulet?.material && amulet.element === "air") player.STATS.maxHp += 2;
+    changed = true;
+  }
+  return changed;
+}
+
 export default function upgrade(save: SaveGame): SaveGame {
   save = upgradeTraps(save);
   if (!save.snapshot.entities.some(([, components]) =>
     (components.IDENTIFIABLE as { name: string } | undefined)?.name === "giantBoss" ||
     (components.SPAWNABLE as LegacySpawn | undefined)?.compassId !== undefined ||
-    components.SOUL
+    components.SOUL || components.PLAYER
   )) return save;
 
   const world = restoreSnapshot(save.snapshot);
   const revival = upgradeRevival(world);
   const giant = upgradeUnstartedGiant(world);
-  return revival || giant
+  const bless = upgradeBless(world);
+  return revival || giant || bless
     ? { ...save, snapshot: createSnapshot(world) }
     : save;
 }

@@ -50,6 +50,7 @@ export const classDefinitions: Record<ClassKey, ClassDefinition> = {
       level: 1,
 
       power: 0,
+      bless: 0,
       wisdom: 0,
       armor: 0,
       resist: 0,
@@ -80,6 +81,7 @@ export const classDefinitions: Record<ClassKey, ClassDefinition> = {
       level: 1,
 
       power: 1,
+      bless: 0,
       wisdom: 0,
       armor: 0,
       resist: 0,
@@ -107,6 +109,7 @@ export const classDefinitions: Record<ClassKey, ClassDefinition> = {
       level: 1,
 
       power: 0,
+      bless: 0,
       wisdom: 0,
       armor: 1,
       resist: 1,
@@ -134,6 +137,7 @@ export const classDefinitions: Record<ClassKey, ClassDefinition> = {
       level: 1,
 
       power: 0,
+      bless: 0,
       wisdom: 1,
       armor: 0,
       resist: 0,
@@ -163,6 +167,7 @@ export const classDefinitions: Record<ClassKey, ClassDefinition> = {
       level: 1,
 
       power: 0,
+      bless: 0,
       wisdom: 0,
       armor: 0,
       resist: 0,

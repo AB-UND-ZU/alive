@@ -101,17 +101,19 @@ export const getLevelStats = (classKey: ClassKey, level: number) => {
 export const getChangedClassStats = (
   current: Stats,
   from: ClassKey,
-  to: ClassKey
+  to: ClassKey,
+  gear: Pick<Stats, "maxHp" | "maxMp"> = { maxHp: 0, maxMp: 0 }
 ): Stats => {
   const level = Math.max(1, current.level);
   const previous = getLevelStats(from, level);
   const next = getLevelStats(to, level);
   for (const stat of attributes) {
-    const bonus = current[stat] - previous[stat];
-    next[stat] = clamp(next[stat] + bonus, 0, MAX_STAT_VALUE);
+    const bonus = (current[stat] ?? 0) - previous[stat];
+    const equipped = stat === "maxHp" || stat === "maxMp" ? gear[stat] : 0;
+    next[stat] = clamp(next[stat] + bonus - equipped, 0, MAX_STAT_VALUE) + equipped;
   }
-  next.maxHp = clamp(next.maxHp, 1, next.maxHpCap);
-  next.maxMp = Math.min(next.maxMp, next.maxMpCap);
+  next.maxHp = clamp(next.maxHp, 1, next.maxHpCap + gear.maxHp);
+  next.maxMp = Math.min(next.maxMp, next.maxMpCap + gear.maxMp);
   return {
     ...current,
     ...next,

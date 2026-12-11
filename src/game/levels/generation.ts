@@ -1,3 +1,4 @@
+import { getEntityEquipmentStats } from "../../engine/systems/damage";
 import { spriteRef } from "../assets/spriteIds";
 import { createRng } from "../math/rng";
 import createWorld, { createLevel, World } from "../../engine/ecs";
@@ -264,7 +265,7 @@ function* generateArrival(
 
   if (classKey) {
     entity[STATS] = TEST_MODE
-      ? getChangedClassStats(entity[STATS], entity[SPAWNABLE].classKey, classKey)
+      ? getChangedClassStats(entity[STATS], entity[SPAWNABLE].classKey, classKey, getEntityEquipmentStats(world, entity))
       : { ...stats, hp: stats.maxHp, mp: 0, xp: 0 };
     entity[SPAWNABLE].classKey = classKey;
     refreshOwnedPetStats(world, entity);

@@ -321,6 +321,7 @@ import { TEMPO } from "../../engine/components/tempo";
 import { EXERTABLE } from "../../engine/components/exertable";
 import {
   consumptionConfigs,
+  getEffectiveStatLimit,
   getItemConsumption,
 } from "../../engine/systems/consume";
 import {
@@ -3888,7 +3889,7 @@ export const levelUp: Sequence<ProgressSequence, "STATS"> = (world, entity, stat
       entity[STATS].maxXp = state.args.maxXp;
     } else if (stat === "maxHp") {
       entity[STATS].maxHp = Math.min(
-        entity[STATS].maxHpCap,
+        getEffectiveStatLimit(entity, "maxHp"),
         entity[STATS].maxHp + state.args.maxHp
       );
       entity[STATS].hp = Math.min(
@@ -3898,7 +3899,7 @@ export const levelUp: Sequence<ProgressSequence, "STATS"> = (world, entity, stat
       entity[PLAYER].receivedStats.maxHp += state.args.maxHp;
     } else {
       entity[STATS].maxMp = Math.min(
-        entity[STATS].maxMpCap,
+        getEffectiveStatLimit(entity, "maxMp"),
         entity[STATS].maxMp + state.args.maxMp
       );
       entity[STATS].mp = Math.min(
@@ -7531,6 +7532,39 @@ export const displayChat = displayPopupView((world, entity, state) => {
       └─┘   ╚┐ ┌╝
              └─┘    */
 
+export const castFireBurst: Sequence<SpellSequence, "POSITION"> = (world, entity, state) => {
+  if (state.elapsed >= state.args.duration) {
+    for (const area of state.args.areas) {
+      const cell = world.getEntityById(area);
+      if (cell) disposeEntity(world, cell);
+    }
+    return { finished: true, updated: true };
+  }
+  if (state.args.progress) return { finished: false, updated: false };
+
+  const caster = world.getEntityId(entity);
+  const size = world.metadata.gameEntity[LEVEL].size;
+  for (let x = -state.args.range; x <= state.args.range; x++) {
+    for (let y = -state.args.range; y <= state.args.range; y++) {
+      const area = entities.createAoe(world, {
+        EXERTABLE: { castable: caster },
+        POSITION: combine(size, entity[POSITION], { x, y }),
+      });
+      registerEntity(world, area);
+      state.args.areas.push(world.getEntityId(area));
+
+      const particle = entities.createParticle(world, {
+        PARTICLE: { offsetX: x, offsetY: y, offsetZ: particleHeight, amount: 3 },
+        RENDERABLE: { generation: 1 },
+        SPRITE: fire,
+      });
+      state.particles[`${x},${y}`] = world.getEntityId(particle);
+    }
+  }
+  state.args.progress = 1;
+  return { finished: false, updated: true };
+};
+
 const waveDissolve = 1;
 
 export const castWave1: Sequence<SpellSequence, "CASTABLE" | "POSITION"> = (world, entity, state) => {
@@ -8024,7 +8058,8 @@ export const fireBurn: Sequence<BurnSequence, "AFFECTABLE" | "BURNABLE" | "POSIT
           (castable) =>
             castable &&
             castable !== world.getEntityById(state.args.castable) &&
-            castable[CASTABLE].burn > 0
+            castable[CASTABLE].burn > 0 &&
+            world.getEntityById(castable[CASTABLE].caster)?.[BURNABLE]?.eternal
         )[0];
       const castableId = castableEntity && world.getEntityId(castableEntity);
 

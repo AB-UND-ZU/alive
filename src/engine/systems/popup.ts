@@ -488,6 +488,8 @@ export const matchesItem = (
 ) =>
   first.material === second.material &&
   first.element === second.element &&
+  first.element2 === second.element2 &&
+  first.element3 === second.element3 &&
   first.consume === second.consume &&
   first.stackable === second.stackable &&
   first.stat === second.stat &&
@@ -654,6 +656,7 @@ export const visibleStats: (keyof UnitStats)[] = [
   "armor",
   "wisdom",
   "resist",
+  "bless",
   "vision",
   "haste",
   "damp",

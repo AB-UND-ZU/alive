@@ -150,23 +150,22 @@ describe("equipment descriptions", () => {
       { weapon: "sword", material: "iron", element, amount: 1 },
     ]);
 
-    expect(details).toContain("sword with a");
-    expect(details).toContain("Spirit");
+    expect(details).toMatch(/A .Spirit sword\./);
     expect(details).toMatch(/4.Melee/);
     expect(details).toMatch(effect);
   });
 
   it.each([
-    [{ weapon: "spear" }, "A", /3.Burn/],
-    [{ weapon: "wand" }, "A", /0.Burn/],
-    [{ offhand: "shield" }, "A", /2.Damp/],
+    [{ weapon: "spear" }, "Spirit spear.", /3.Burn/],
+    [{ weapon: "wand" }, "Spirit wand.", /1.True/],
+    [{ offhand: "shield" }, "Spirit shield.", /2.Damp/],
     [{ spell: "wave" }, "A wave of magic.", /2.Burn/],
     [{ spell: "beam" }, "A beam of bolts.", /2.Burn/],
     [{ spell: "trap" }, "Triggers effects.", /2.Burn/],
     [{ spell: "dash" }, "Pierce forward.", /2.Burn/],
-    [{ accessory: "ring" }, "A crude ring with a", /1.Power/],
-    [{ accessory: "amulet" }, "Sturdy amulet with a", /1.Damp/],
-  ] as const)("shows the fire spirit effect of %o", (item, text, effect) => {
+    [{ accessory: "ring" }, "Spirit ring.", /1.Power/],
+    [{ accessory: "amulet" }, "Spirit amulet.", /1.Armor/],
+  ] as const)("describes %o forged with a Fire Spirit", (item, text, effect) => {
     const details = inspect("equip", [
       { ...item, material: "iron", element: "fire", amount: 1 },
     ]);

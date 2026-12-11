@@ -4,11 +4,13 @@ import {
   Item,
   ItemStats,
   Material,
+  materials,
   Spell,
   Skill,
 } from "../../engine/components/item";
 import { NpcType } from "../../engine/components/npc";
 
+import { addItemStats, elementalWeaponStats } from "./itemStats";
 import { giantSize } from "../levels/glacier/rooms";
 
 const bossDashDuration = 21;
@@ -36,346 +38,6 @@ export const abilityStats: Partial<
     >
   >
 > = {
-  default: {
-    wave: {
-      // set default spell attributes
-      default: {
-        default: {
-          range: 7,
-          duration: 7,
-        },
-      },
-
-      wood: {
-        default: { magic: 3 },
-        air: { wisdom: 1 },
-        fire: { burn: 2 },
-        water: { freeze: 5 },
-        earth: {
-          magic: 2,
-          drain: 1,
-        },
-      },
-      iron: {
-        default: { magic: 6 },
-        air: { wisdom: 1 },
-        fire: { burn: 2 },
-        water: { freeze: 5 },
-        earth: {
-          magic: 4,
-          drain: 1,
-        },
-      },
-      gold: {
-        default: { magic: 9 },
-        air: { wisdom: 1 },
-        fire: { burn: 2 },
-        water: { freeze: 5 },
-        earth: {
-          magic: 6,
-          drain: 1,
-        },
-      },
-      diamond: {
-        default: { magic: 12 },
-        air: { wisdom: 1 },
-        fire: { burn: 2 },
-        water: { freeze: 5 },
-        earth: {
-          magic: 8,
-          drain: 1,
-        },
-      },
-      ruby: {
-        default: { magic: 15 },
-        air: { wisdom: 1 },
-        fire: { burn: 2 },
-        water: { freeze: 5 },
-        earth: {
-          magic: 10,
-          drain: 1,
-        },
-      },
-    },
-    beam: {
-      // set default spell attributes
-      default: {
-        default: {
-          duration: 31,
-          range: 12,
-          retrigger: 2,
-        },
-      },
-
-      wood: {
-        default: { magic: 2 },
-        air: { wisdom: 1 },
-        fire: { burn: 2 },
-        water: { freeze: 3 },
-        earth: {
-          magic: 1,
-          heal: 1,
-        },
-      },
-      iron: {
-        default: { magic: 4 },
-        air: { wisdom: 1 },
-        fire: { burn: 2 },
-        water: { freeze: 3 },
-        earth: {
-          magic: 2,
-          heal: 1,
-        },
-      },
-      gold: {
-        default: { magic: 6 },
-        air: { wisdom: 1 },
-        fire: { burn: 2 },
-        water: { freeze: 3 },
-        earth: {
-          magic: 3,
-          heal: 1,
-        },
-      },
-      diamond: {
-        default: { magic: 8 },
-        air: { wisdom: 1 },
-        fire: { burn: 2 },
-        water: { freeze: 3 },
-        earth: {
-          magic: 4,
-          heal: 1,
-        },
-      },
-      ruby: {
-        default: { magic: 10 },
-        air: { wisdom: 1 },
-        fire: { burn: 2 },
-        water: { freeze: 3 },
-        earth: {
-          magic: 5,
-          heal: 1,
-        },
-      },
-    },
-    trap: {
-      // set default spell attributes
-      default: {
-        default: {
-          range: 1,
-          delay: 5,
-          duration: 100,
-        },
-      },
-
-      wood: {
-        default: { magic: 4 },
-        air: { wisdom: 1 },
-        fire: { burn: 2 },
-        water: { freeze: 5 },
-        earth: { magic: 3, heal: 3 },
-      },
-      iron: {
-        default: { magic: 8 },
-        air: { wisdom: 1 },
-        fire: { burn: 2 },
-        water: { freeze: 5 },
-        earth: { magic: 7, heal: 3 },
-      },
-      gold: {
-        default: { magic: 12 },
-        air: { wisdom: 1 },
-        fire: { burn: 2 },
-        water: { freeze: 5 },
-        earth: { magic: 11, heal: 3 },
-      },
-      diamond: {
-        default: { magic: 16 },
-        air: { wisdom: 1 },
-        fire: { burn: 2 },
-        water: { freeze: 5 },
-        earth: { magic: 15, heal: 3 },
-      },
-      ruby: {
-        default: { magic: 20 },
-        air: { wisdom: 1 },
-        fire: { burn: 2 },
-        water: { freeze: 5 },
-        earth: { magic: 19, heal: 3 },
-      },
-    },
-    dash: {
-      // set default spell attributes
-      default: {
-        default: {
-          range: 6,
-          duration: 10,
-        },
-      },
-
-      wood: {
-        default: { magic: 3 },
-        air: { wisdom: 1 },
-        fire: { burn: 2 },
-        water: { freeze: 5 },
-        earth: {
-          magic: 3,
-          drain: 2,
-        },
-      },
-      iron: {
-        default: { magic: 6 },
-        air: { wisdom: 1 },
-        fire: { burn: 2 },
-        water: { freeze: 5 },
-        earth: { magic: 6, drain: 2 },
-      },
-      gold: {
-        default: { magic: 9 },
-        air: { wisdom: 1 },
-        fire: { burn: 2 },
-        water: { freeze: 5 },
-        earth: {
-          magic: 9,
-          drain: 2,
-        },
-      },
-      diamond: {
-        default: { magic: 12 },
-        air: { wisdom: 1 },
-        fire: { burn: 2 },
-        water: { freeze: 5 },
-        earth: {
-          magic: 12,
-          drain: 2,
-        },
-      },
-      ruby: {
-        default: { magic: 15 },
-        air: { wisdom: 1 },
-        fire: { burn: 2 },
-        water: { freeze: 5 },
-        earth: {
-          magic: 15,
-          drain: 2,
-        },
-      },
-    },
-    bolt: {
-      // set default spell attributes
-      default: {
-        default: {
-          duration: 6,
-          range: 6,
-        },
-      },
-    },
-    wand: {
-      // set default spell attributes
-      default: {
-        default: {
-          duration: 6,
-          range: 6,
-        },
-      },
-
-      wood: {
-        default: { magic: 1 },
-        air: { wisdom: 1 },
-        fire: { burn: 3 },
-        water: { freeze: 3 },
-        earth: { drain: 2 },
-      },
-      iron: {
-        default: { magic: 2 },
-        air: { wisdom: 1 },
-        fire: { burn: 3 },
-        water: { freeze: 3 },
-        earth: { drain: 2 },
-      },
-      gold: {
-        default: { magic: 3 },
-        air: { wisdom: 1 },
-        fire: { burn: 3 },
-        water: { freeze: 3 },
-        earth: { drain: 2 },
-      },
-      diamond: {
-        default: { magic: 4 },
-        air: { wisdom: 1 },
-        fire: { burn: 3 },
-        water: { freeze: 3 },
-        earth: { drain: 2 },
-      },
-      ruby: {
-        default: { magic: 5 },
-        air: { wisdom: 1 },
-        fire: { burn: 3 },
-        water: { freeze: 3 },
-        earth: { drain: 2 },
-      },
-    },
-    blast: {
-      // set default spell attributes
-      default: {
-        default: {
-          duration: 10,
-          range: 10,
-          retrigger: 2,
-        },
-      },
-    },
-    totem: {
-      // set default spell attributes
-      default: {
-        default: {
-          range: 3,
-          addPower: 1,
-          addWisdom: 1,
-          addArmor: 1,
-          addResist: 1,
-        },
-      },
-
-      wood: { default: { duration: 10 } },
-      iron: { default: { duration: 15 } },
-      gold: { default: { duration: 20 } },
-      diamond: { default: { duration: 25 } },
-      ruby: { default: { duration: 30 } },
-    },
-    bow: {
-      wood: { default: { melee: 3 } },
-      iron: { default: { melee: 6 } },
-      gold: { default: { melee: 9 } },
-      diamond: { default: { melee: 12 } },
-      ruby: { default: { melee: 15 } },
-    },
-    slash: {
-      default: { default: { knock: 2 } },
-      wood: { default: { melee: 1 } },
-      iron: { default: { melee: 2 } },
-      gold: { default: { melee: 3 } },
-      diamond: { default: { melee: 4 } },
-      ruby: { default: { melee: 5 } },
-    },
-    zap: {
-      default: { default: { magic: 3, duration: 50 } },
-      wood: { default: { range: 1 } },
-      iron: { default: { range: 2 } },
-      gold: { default: { range: 3 } },
-      diamond: { default: { range: 4 } },
-      ruby: { default: { range: 5 } },
-    },
-    block: {
-      default: { default: { duration: 10 } },
-      wood: { default: { absorb: 1 } },
-      iron: { default: { absorb: 2 } },
-      gold: { default: { absorb: 3 } },
-      diamond: { default: { absorb: 4 } },
-      ruby: { default: { absorb: 5 } },
-    },
-  },
-
   orb: {
     beam: {
       iron: { default: { magic: 1 } },
@@ -578,48 +240,69 @@ export const abilityStats: Partial<
   },
 };
 
-export const lookupAbilityStats = (
-  lookup: (
-    casterStats: (typeof abilityStats)[NpcType]
-  ) => Partial<ItemStats> | undefined,
-  caster: NpcType | "default"
-) => lookup(abilityStats[caster]) || lookup(abilityStats.default) || {};
+type AbilityKey = Spell | Skill;
 
-const getDirectAbilityStats = (
-  item: Omit<Item, "carrier" | "bound" | "amount">,
-  caster: NpcType | "default" = "default"
-): Partial<ItemStats> => {
-  const { spell, skill, material, element } = item;
-  const key = spell || skill;
-  const itemStats = lookupAbilityStats(
-    (stats) =>
-      stats?.[key || "default"]?.[material || "default"]?.[
-        element || "default"
-      ],
-    caster
-  );
+const baseAbilities: Partial<Record<AbilityKey, Partial<ItemStats>>> = {
+  wave: { range: 7, duration: 7 },
+  beam: { duration: 31, range: 12, retrigger: 2 },
+  trap: { range: 1, delay: 5, duration: 100 },
+  dash: { range: 6, duration: 10 },
+  bolt: { range: 6, duration: 6 },
+  wand: { range: 6, duration: 6 },
+  blast: { range: 10, duration: 10, retrigger: 2 },
+  totem: { range: 3, addPower: 1, addWisdom: 1, addArmor: 1, addResist: 1 },
+  slash: { knock: 2 },
+  zap: { magic: 3, duration: 50 },
+  block: { duration: 10 },
+};
+const materialAbilities: Partial<Record<AbilityKey, (rank: number) => Partial<ItemStats>>> = {
+  wave: rank => ({ magic: 3 * rank }),
+  beam: rank => ({ magic: 2 * rank }),
+  trap: rank => ({ magic: 4 * rank }),
+  dash: rank => ({ magic: 3 * rank }),
+  wand: rank => ({ magic: rank }),
+  totem: rank => ({ duration: 5 * (rank + 1) }),
+  bow: rank => ({ melee: 3 * rank }),
+  slash: rank => ({ melee: rank }),
+  zap: rank => ({ range: rank }),
+  block: rank => ({ absorb: rank }),
+};
 
-  return itemStats;
+const spellElements = (burn: number, freeze: number, earth: (rank: number) => Partial<ItemStats>) => ({
+  air: () => ({ wisdom: 1 }),
+  fire: () => ({ burn }),
+  water: () => ({ freeze }),
+  earth,
+});
+
+export const abilityElements: Partial<
+  Record<AbilityKey, Record<Element, (rank: number) => Partial<ItemStats>>>
+> = {
+  wave: spellElements(2, 5, rank => ({ magic: -rank, drain: 1 })),
+  beam: spellElements(2, 3, rank => ({ magic: -rank, heal: 1 })),
+  trap: spellElements(2, 5, () => ({ magic: -1, heal: 3 })),
+  dash: spellElements(2, 5, () => ({ drain: 2 })),
+  wand: spellElements(3, 3, () => ({ drain: 2 })),
 };
 
 export const getAbilityStats = (
   item: Omit<Item, "carrier" | "bound" | "amount">,
   caster: NpcType | "default" = "default"
 ): ItemStats => {
-  const defaultStats = getDirectAbilityStats(
-    { ...item, material: undefined, element: undefined },
-    "default"
-  );
-  const materialStats = getDirectAbilityStats(
-    { ...item, element: undefined },
-    "default"
-  );
-  const abilityStats = getDirectAbilityStats(item, caster);
-
-  return {
+  const { spell, skill, material, element, element2, element3 } = item;
+  const kind = spell || skill;
+  const rank = material ? materials.indexOf(material) + 1 : 0;
+  const stats: ItemStats = {
     ...emptyItemStats,
-    ...defaultStats,
-    ...materialStats,
-    ...abilityStats,
+    ...(kind && baseAbilities[kind]),
+    ...(kind && rank && materialAbilities[kind]?.(rank)),
   };
+  const override = abilityStats[caster]?.[kind || "default"]?.[material || "default"]?.[element || "default"];
+  if (override) return { ...stats, ...override };
+  if (!kind || !rank) return stats;
+  if (element3 && skill === "wand")
+    return { ...elementalWeaponStats(stats, element3, rank), range: stats.range };
+  for (const enchantment of [element, element2])
+    if (enchantment) addItemStats(stats, abilityElements[kind]?.[enchantment](rank));
+  return stats;
 };

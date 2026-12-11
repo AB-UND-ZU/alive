@@ -4,7 +4,7 @@ import {
   Material,
   materials,
 } from "../../../engine/components/item";
-import { Sprite, SpriteArtwork } from "../../../engine/components/sprite";
+import { Layer, Sprite, SpriteArtwork } from "../../../engine/components/sprite";
 import { colors } from "../colors";
 import { missing } from "../sprites";
 import { recolorSprite } from "../ui";
@@ -45,6 +45,25 @@ export type SpriteTemplate = Record<
 export type PartialSpriteTemplate = Partial<
   Record<Material | "default", Partial<Record<Element | "default", Sprite>>>
 >;
+
+const infusedVariants = new WeakMap<
+  PartialSpriteTemplate,
+  (material: Material, element: Element, element2: Element, element3?: Element) => Sprite
+>();
+
+export function getElementalVariant(
+  template: PartialSpriteTemplate,
+  material: Material | undefined,
+  element: Element,
+  element2?: Element,
+  element3?: Element
+) {
+  if (material && element2) {
+    const variant = infusedVariants.get(template);
+    if (variant) return variant(material, element, element2, element3);
+  }
+  return template[material ?? "default"]?.[element];
+}
 
 export const createTemplate = (
   id: string,
@@ -114,36 +133,66 @@ export const createTemplate = (
     );
   });
 
-  // material and element sprites
-  materials.forEach((material) => {
-    const materialPalette = colorPalettes[material];
-    elements.forEach((element) => {
-      const elementPalette = colorPalettes[element];
+  const artwork = materialElementSprite || sprite;
+  const infuse = (
+    material: Material,
+    element: Element,
+    second?: Element,
+    third?: Element
+  ) => {
+    const palette = colorPalettes[third ?? material];
+    const elementPalette = colorPalettes[element];
+    const shouldInvert = invertWoodIron && !third && ["wood", "iron"].includes(material);
+    const firstColor = third ? colorPalettes[material].primary : getElementColor(element, material);
+    let design = artwork;
+    if (second) {
+      const secondColor = third ? firstColor : getElementColor(second, material);
+      const addMark = (layers: Layer[]) => {
+        if (!layers.some(({ color }) => color === TEMPLATE_COLORS.elementPrimary))
+          return layers;
+        return [
+          ...layers.filter(
+            ({ char, color }) => char !== "·" || color !== TEMPLATE_COLORS.elementPrimary
+          ),
+          { char: "∙", color: secondColor },
+          { char: "·", color: TEMPLATE_COLORS.elementPrimary },
+        ];
+      };
+      design = {
+        ...artwork,
+        layers: addMark(artwork.layers),
+        ...(artwork.facing && {
+          facing: Object.fromEntries(Object.entries(artwork.facing)
+            .map(([side, layers]) => [side, addMark(layers)])),
+        }),
+      };
+    }
 
-      const elementPrimary = getElementColor(element, material);
+    return recolorSprite(
+      design,
+      {
+        [TEMPLATE_COLORS.transparent]: colors.black,
+        [TEMPLATE_COLORS.materialPrimary]: shouldInvert ? palette.secondary : palette.primary,
+        [TEMPLATE_COLORS.materialSecondary]: shouldInvert ? palette.primary : palette.secondary,
+        [TEMPLATE_COLORS.elementPrimary]: firstColor,
+        [TEMPLATE_COLORS.elementSecondary]: elementPalette.secondary,
+      },
+      second ? undefined : `${id}_${material}_${element}`
+    );
+  };
 
-      // invert wood and iron for contrast with player
-      const shouldInvert =
-        invertWoodIron && ["wood", "iron"].includes(material);
-      const materialPrimary = shouldInvert
-        ? materialPalette.secondary
-        : materialPalette.primary;
-      const materialSecondary = shouldInvert
-        ? materialPalette.primary
-        : materialPalette.secondary;
+  for (const material of materials)
+    for (const element of elements)
+      sprites[material][element] = infuse(material, element);
 
-      sprites[material][element] = recolorSprite(
-        materialElementSprite || sprite,
-        {
-          [TEMPLATE_COLORS.transparent]: colors.black,
-          [TEMPLATE_COLORS.materialPrimary]: materialPrimary,
-          [TEMPLATE_COLORS.materialSecondary]: materialSecondary,
-          [TEMPLATE_COLORS.elementPrimary]: elementPrimary,
-          [TEMPLATE_COLORS.elementSecondary]: elementPalette.secondary,
-        },
-        `${id}_${material}_${element}`
-      );
-    });
+  const variants = new Map<string, Sprite>();
+  infusedVariants.set(sprites, (material, element, second, third) => {
+    const key = [material, element, second, third].join("/");
+    const existing = variants.get(key);
+    if (existing) return existing;
+    const result = infuse(material, element, second, third);
+    variants.set(key, result);
+    return result;
   });
 
   return sprites;

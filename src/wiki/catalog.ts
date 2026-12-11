@@ -191,6 +191,8 @@ const identityKeys = [
   "stat",
   "material",
   "element",
+  "element2",
+  "element3",
 ] as const;
 const itemIdentity = (item: Partial<Item>) =>
   Object.fromEntries(
@@ -240,9 +242,9 @@ export const itemVariants = (definition: Partial<Item>): Partial<Item>[] => {
     )
       variants.push(item);
     queue.push(
-      ...getForgeOptions({ ...item, amount: 1, carrier: 0, bound: false }).map(
-        (option) => itemIdentity(option.result)
-      )
+      ...getForgeOptions({ ...item, amount: 1, carrier: 0, bound: false })
+        .filter(({ result }) => !result.element2)
+        .map(({ result }) => itemIdentity(result))
     );
   }
   return variants.length

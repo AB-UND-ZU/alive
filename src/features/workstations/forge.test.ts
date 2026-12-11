@@ -8,6 +8,7 @@ import { getItemSprite } from "../../game/assets/utils";
 import { projectSprite } from "../../renderers/terminal/sprites";
 import { getMotion, sampleMotion } from "../../engine/motion";
 import { getSequence } from "../../engine/systems/sequence";
+import { saveAndLoad } from "../../testing/saves";
 import {
   act,
   advanceUntil,
@@ -508,6 +509,70 @@ describe("forging at an anvil", () => {
         element: "fire",
       }),
     ]);
+  });
+
+  it.each([
+    [{ element: "earth" }, "element2"],
+    [{ element: "earth", element2: "earth" }, "element3"],
+  ] as const)("sets %s when forging with another Earth Spirit", (infusion, newSlot) => {
+    const base = { ...ironSword, ...infusion };
+    const recipe = getOption(base, (add) => add.element === "earth");
+    const { world, hero, anvil } = setup([base, recipe.add]);
+    openStation(world);
+    selectItems(world, anvil, [0, 1]);
+    act(world, "right");
+    hitAllSteps(world, anvil);
+    act(world, "right");
+
+    expect(getItems(world, hero)).toEqual([
+      expect.objectContaining({ material: "iron", ...infusion, [newSlot]: "earth" }),
+    ]);
+  });
+
+  it("upgrades the material of an elemental sword and preserves its sprite on load", () => {
+    const base = { ...ironSword, element: "earth", element2: "earth", element3: "earth" } as const;
+    const recipe = getOption(base, (add) => !add.element);
+    const { world, hero, anvil } = setup([base, recipe.add]);
+    openStation(world);
+    selectItems(world, anvil, [0, 1]);
+    act(world, "right");
+    hitAllSteps(world, anvil);
+    act(world, "right");
+
+    const result = { ...base, material: "gold" } as const;
+    expect(getItems(world, hero)).toEqual([expect.objectContaining(result)]);
+    const restored = saveAndLoad(world);
+    const wearer = restored.assertComponents(getShopper(restored), [EQUIPPABLE]);
+    const sword = restored.assertByIdAndComponents(wearer[EQUIPPABLE].weapon, [ITEM, SPRITE]);
+    expect(sword[ITEM]).toMatchObject(result);
+    expect(resolveSprite(sword[SPRITE])).toEqual(getItemSprite(result));
+  });
+
+  it.each([
+    { weapon: "sword" }, { spell: "wave" },
+  ] as const)("keeps mutually exclusive elements off %p", kind => {
+    for (const [first, blocked] of [["fire", "water"], ["water", "fire"]] as const) {
+      const base = { ...kind, material: "iron", element: first, amount: 1 } as const;
+      const options = getForgeOptions(base);
+      expect(options.map(({ add }) => add.element)).not.toContain(blocked);
+      expect(options.map(({ add }) => add.element)).toContain(first);
+    }
+  });
+
+  it("distinguishes order and only completes a single-element weapon", () => {
+    const air = { ...ironSword, element: "air" } as const;
+    const water = { ...ironSword, element: "water" } as const;
+    const airWater = getOption(air, add => add.element === "water").result;
+    const waterAir = getOption(water, add => add.element === "air").result;
+    expect(airWater).toMatchObject({ element: "air", element2: "water" });
+    expect(waterAir).toMatchObject({ element: "water", element2: "air" });
+    expect(getForgeOptions(airWater).map(({ add }) => add.element)).toEqual([undefined]);
+    expect(getForgeOptions({ spell: "wave", material: "iron", amount: 1, element: "air", element2: "air" })
+      .map(({ add }) => add.element)).toEqual([undefined]);
+    const pixels = (item: GivenItem) => composeCharacterPixels(getItemSprite(item).layers);
+    expect(pixels(airWater)).toContain(colors.blue);
+    expect(pixels(waterAir)).toContain(colors.white);
+    expect(pixels(airWater)).not.toEqual(pixels(waterAir));
   });
 
   it("closes the completed forging on back", () => {

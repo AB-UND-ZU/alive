@@ -230,6 +230,11 @@ export function rememberEquipmentLimits(entity: TypedEntity, { maxHp, maxMp }: E
   appliedEquipmentLimits.set(entity, { maxHp, maxMp });
 }
 
+export function getEffectiveStatLimit(entity: TypedEntity<"STATS">, stat: "maxHp" | "maxMp") {
+  return entity[STATS][stat === "maxHp" ? "maxHpCap" : "maxMpCap"] +
+    (appliedEquipmentLimits.get(entity)?.[stat] ?? 0);
+}
+
 export default function setupConsume(world: World) {
   let worldGeneration = -1;
   let worldName = world.metadata.gameEntity[LEVEL]?.name || "";
@@ -377,7 +382,7 @@ export default function setupConsume(world: World) {
         entity[STATS].maxHp = clamp(
           entity[STATS].maxHp + hpDelta,
           1,
-          entity[STATS].maxHpCap
+          entity[STATS].maxHpCap + maxHp
         );
         entity[STATS].hp = clamp(entity[STATS].hp, 0, entity[STATS].maxHp);
         rerenderEntity(world, entity);
@@ -388,7 +393,7 @@ export default function setupConsume(world: World) {
         entity[STATS].maxMp = clamp(
           entity[STATS].maxMp + mpDelta,
           0,
-          entity[STATS].maxMpCap
+          entity[STATS].maxMpCap + maxMp
         );
         entity[STATS].mp = clamp(entity[STATS].mp, 0, entity[STATS].maxMp);
         rerenderEntity(world, entity);

@@ -1,4 +1,5 @@
 import { hasTrap } from "../../engine/systems/magic";
+import { getEntityEquipmentStats } from "../../engine/systems/damage";
 import { commandItems, parseGiveItem } from "./commandItems";
 import { executeKit, completeKit, kitUsage } from "./kitCommand";
 import { spriteRef } from "./spriteIds";
@@ -199,7 +200,7 @@ const executeStat = (
       if (!next) return `No class "${input}"!`;
       if (next === appearance.classKey) return;
       entity[STATS] = getChangedClassStats(
-        requireComponent(entity, STATS), appearance.classKey, next
+        requireComponent(entity, STATS), appearance.classKey, next, getEntityEquipmentStats(world, entity)
       );
       appearance.classKey = next;
       refreshOwnedPetStats(world, world.assertComponents(entity, [SPAWNABLE]));

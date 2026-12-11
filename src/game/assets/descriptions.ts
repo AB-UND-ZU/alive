@@ -111,6 +111,7 @@ import {
   power,
   meleeHit,
   wisdom,
+  bless,
   magicHit,
   armor,
   resist,
@@ -972,11 +973,18 @@ export const entitySprites: Record<
       ],
     ],
   },
+  bless: {
+    sprite: bless,
+    getDescription: () => [
+      createText("Increases healing"),
+      createText("given and healing"),
+      createText("from Drain."),
+    ],
+  },
   wisdom: {
     sprite: wisdom,
     getDescription: () => [
-      createText("Extra healing"),
-      createText("or damage for own"),
+      createText("Extra damage for"),
       [
         minCountable(magicHit),
         ...createText("Magic", colors.fuchsia),
@@ -1770,6 +1778,59 @@ export const materialSprites: Partial<
   },
 };
 
+const infusedStats = [
+  "true", "melee", "magic", "burn", "freeze", "heal", "drain", "flux",
+  "range", "knock", "armor", "resist", "maxHp", "maxMp", "power", "wisdom",
+  "bless", "haste", "vision", "damp", "thaw", "spike",
+];
+
+function describeInfusion(
+  name: string,
+  stats: ItemStats,
+  item: Omit<Item, "carrier" | "bound" | "amount">,
+  spellDescription?: string
+) {
+  const essences = [item.element!, item.element2].filter((element): element is Element => !!element);
+  const title = spellDescription ? createText(spellDescription) : [
+    ...(essences.length === 1 || item.element3 ? createText("A ") : []),
+    ...(item.element3
+      ? [spirit.wood[item.element3], ...createText(
+        item.element3[0].toUpperCase() + item.element3.slice(1),
+        colorPalettes[item.element3].primary
+      )]
+      : [...essences.map(element => spirit.wood[element]),
+        ...createText(essences.length === 1 ? "Spirit" : "Spirits", colors.grey)]),
+    ...createText(` ${name}.`),
+  ];
+  const keys = infusedStats.filter((key): key is keyof ItemStats =>
+    !!stats[key as keyof ItemStats] &&
+    (key !== "range" || Boolean(item.spell || (item.weapon && item.element3 === "fire")))
+  );
+  const extras = item.spell
+    ? [createCountable({ mp: -1 }, "mp", "display")]
+    : item.weapon === "spear" || item.weapon === "wand"
+    ? [[...createText("-1", colors.silver), getBlockedSlot(skillSlot), ...createText("Slot", colors.silver)]]
+    : [];
+  const result: Sprite[][] = [title, []];
+  const append = (parts: Sprite[][]) => {
+    for (const part of parts) {
+      let line = result[result.length - 1];
+      if (line.length && line.length + part.length + 1 > frameWidth - 2) {
+        line = [];
+        result.push(line);
+      }
+      if (line.length) line.push(...createText(" "));
+      line.push(...part);
+    }
+    return result.length <= 3;
+  };
+  if (!append([...keys.map(stat => createCountable(stats, stat, "display")), ...extras])) {
+    result.splice(1, result.length - 1, []);
+    append([...keys.map(stat => createCountable(stats, stat, "text")), ...extras]);
+  }
+  return result;
+}
+
 export const elementSprites: Partial<
   Record<
     | "ring"
@@ -1787,351 +1848,43 @@ export const elementSprites: Partial<
   // gear
   sword: {
     sprite: sword,
-    getDescription: (stats, item) => [
-      [
-        ...createText("A "),
-        ...createItemName(
-          item.material === "wood"
-            ? { stackable: "stick" }
-            : { stackable: "resource", material: item.material }
-        ),
-        ...createText(" sword"),
-      ],
-      [
-        ...createText("with a "),
-        ...createItemName({
-          stackable: "resource",
-          material: "wood",
-          element: item.element,
-        }),
-        ...createText("."),
-      ],
-      stretch(
-        [
-          ...createText(stats.melee.toString(), colors.red),
-          minCountable(meleeHit),
-          ...createText("Melee", colors.red),
-        ],
-        createCountable(
-          stats,
-          (
-            {
-              air: "power",
-              fire: "burn",
-              water: "freeze",
-              earth: "drain",
-            } as const
-          )[item.element!],
-          "display"
-        ),
-        frameWidth - 2
-      ),
-    ],
+    getDescription: (stats, item) => describeInfusion("sword", stats, item),
   },
   spear: {
     sprite: spear,
-    getDescription: (stats, item) => [
-      [
-        ...createText("A "),
-        ...createItemName({
-          stackable: "resource",
-          material: "wood",
-          element: item.element,
-        }),
-        ...createText(" spear."),
-      ],
-      stretch(
-        [
-          ...createText(stats.melee.toString(), colors.red),
-          minCountable(meleeHit),
-          ...createText("Melee", colors.red),
-        ],
-        createCountable(
-          stats,
-          (
-            {
-              air: "power",
-              fire: "burn",
-              water: "freeze",
-              earth: "drain",
-            } as const
-          )[item.element!],
-          "display"
-        ),
-        frameWidth - 2
-      ),
-      [
-        ...createText("-1", colors.silver),
-        getBlockedSlot(skillSlot),
-        ...createText("Slot", colors.silver),
-      ],
-    ],
+    getDescription: (stats, item) => describeInfusion("spear", stats, item),
   },
   wand: {
     sprite: wand,
-    getDescription: (stats, item) => [
-      [
-        ...createText("A "),
-        ...createItemName({
-          stackable: "resource",
-          material: "wood",
-          element: item.element,
-        }),
-        ...createText(" wand."),
-      ],
-      stretch(
-        [
-          ...createText(stats.magic.toString(), colors.fuchsia),
-          minCountable(magicHit),
-          ...createText("Magic", colors.fuchsia),
-        ],
-        createCountable(
-          stats,
-          (
-            {
-              air: "wisdom",
-              fire: "burn",
-              water: "freeze",
-              earth: "drain",
-            } as const
-          )[item.element!],
-          "display"
-        ),
-        frameWidth - 2
-      ),
-      [
-        ...createText("-1", colors.silver),
-        getBlockedSlot(skillSlot),
-        ...createText("Slot", colors.silver),
-      ],
-    ],
+    getDescription: (stats, item) => describeInfusion("wand", stats, item),
   },
   shield: {
     sprite: shield,
-    getDescription: (stats, item) => [
-      [
-        ...createText("A "),
-        ...createItemName({
-          stackable: "resource",
-          material: "wood",
-          element: item.element,
-        }),
-        ...createText(" shield"),
-      ],
-      [
-        ...createText("made of "),
-        ...createItemName({ stackable: "resource", material: item.material }),
-        ...createText("."),
-      ],
-      stretch(
-        createCountable(stats, "armor", "display"),
-        createCountable(
-          stats,
-          (
-            {
-              air: "resist",
-              fire: "damp",
-              water: "thaw",
-              earth: "spike",
-            } as const
-          )[item.element!],
-          "display"
-        ),
-        frameWidth - 2
-      ),
-    ],
+    getDescription: (stats, item) => describeInfusion("shield", stats, item),
   },
   ring: {
     sprite: ring,
-    getDescription: (stats, item) => [
-      createText(
-        `A ${
-          {
-            wood: "fragile",
-            iron: "crude",
-            gold: "shiny",
-            diamond: "pure",
-            ruby: "mighty",
-          }[item.material!]
-        } ring`
-      ),
-      [
-        ...createText("with a "),
-        ...createItemName({
-          stackable: "resource",
-          material: "wood",
-          element: item.element,
-        }),
-        ...createText("."),
-      ],
-      stretch(
-        brightenSprites(createCountable(stats, "maxMp", "display")),
-        createCountable(
-          stats,
-          (
-            {
-              air: "haste",
-              fire: "power",
-              water: "wisdom",
-              earth: "spike",
-            } as const
-          )[item.element!],
-          "display"
-        ),
-        frameWidth - 2
-      ),
-    ],
+    getDescription: (stats, item) => describeInfusion("ring", stats, item),
   },
   amulet: {
     sprite: amulet,
-    getDescription: (stats, item) => [
-      createText(
-        `${
-          {
-            wood: "Delicate",
-            iron: "Sturdy",
-            gold: "Shiny",
-            diamond: "Radiant",
-            ruby: "Mighty",
-          }[item.material!]
-        } amulet`
-      ),
-      [
-        ...createText("with a "),
-        ...createItemName({
-          stackable: "resource",
-          material: "wood",
-          element: item.element,
-        }),
-        ...createText("."),
-      ],
-      stretch(
-        brightenSprites(createCountable(stats, "maxHp", "display")),
-        createCountable(
-          stats,
-          (
-            {
-              air: "armor",
-              fire: "damp",
-              water: "thaw",
-              earth: "resist",
-            } as const
-          )[item.element!],
-          "display"
-        ),
-        frameWidth - 2
-      ),
-    ],
+    getDescription: (stats, item) => describeInfusion("amulet", stats, item),
   },
-
-  // spells
   wave: {
     sprite: waveSpell,
-    getDescription: (stats, item) => [
-      createText("A wave of magic."),
-      stretch(
-        [
-          ...createText(stats.magic.toString(), colors.fuchsia),
-          minCountable(magicHit),
-          ...createText("Magic", colors.fuchsia),
-        ],
-        createCountable({ mp: -1 }, "mp", "display"),
-        frameWidth - 2
-      ),
-      createCountable(
-        stats,
-        (
-          {
-            air: "wisdom",
-            fire: "burn",
-            water: "freeze",
-            earth: "drain",
-          } as const
-        )[item.element!],
-        "display"
-      ),
-    ],
+    getDescription: (stats, item) => describeInfusion("wave", stats, item, "A wave of magic."),
   },
   beam: {
     sprite: beamSpell,
-    getDescription: (stats, item) => [
-      createText("A beam of bolts."),
-      stretch(
-        [
-          ...createText(stats.magic.toString(), colors.fuchsia),
-          minCountable(magicHit),
-          ...createText("Magic", colors.fuchsia),
-        ],
-        createCountable({ mp: -1 }, "mp", "display"),
-        frameWidth - 2
-      ),
-      createCountable(
-        stats,
-        (
-          {
-            air: "wisdom",
-            fire: "burn",
-            water: "freeze",
-            earth: "heal",
-          } as const
-        )[item.element!],
-        "display"
-      ),
-    ],
+    getDescription: (stats, item) => describeInfusion("beam", stats, item, "A beam of bolts."),
   },
   trap: {
     sprite: trapSpell,
-    getDescription: (stats, item) => [
-      createText("Triggers effects."),
-      stretch(
-        [
-          ...createText(stats.magic.toString(), colors.fuchsia),
-          minCountable(magicHit),
-          ...createText("Magic", colors.fuchsia),
-        ],
-        createCountable({ mp: -1 }, "mp", "display"),
-        frameWidth - 2
-      ),
-      createCountable(
-        stats,
-        (
-          {
-            air: "wisdom",
-            fire: "burn",
-            water: "freeze",
-            earth: "heal",
-          } as const
-        )[item.element!],
-        "display"
-      ),
-    ],
+    getDescription: (stats, item) => describeInfusion("trap", stats, item, "Triggers effects."),
   },
   dash: {
     sprite: dashSpell,
-    getDescription: (stats, item) => [
-      createText("Pierce forward."),
-      stretch(
-        [
-          ...createText(stats.magic.toString(), colors.fuchsia),
-          minCountable(magicHit),
-          ...createText("Magic", colors.fuchsia),
-        ],
-        createCountable({ mp: -1 }, "mp", "display"),
-        frameWidth - 2
-      ),
-      createCountable(
-        stats,
-        (
-          {
-            air: "wisdom",
-            fire: "burn",
-            water: "freeze",
-            earth: "drain",
-          } as const
-        )[item.element!],
-        "display"
-      ),
-    ],
+    getDescription: (stats, item) => describeInfusion("dash", stats, item, "Pierce forward."),
   },
 
   resource: {
@@ -2277,7 +2030,7 @@ export const getEntityDescription = (
 ) => {
   const material = item.material || "default";
   const element = item.element || "default";
-  const description = definition.descriptions?.[material]?.[element];
+  const description = !item.element2 && definition.descriptions?.[material]?.[element];
   if (description) return description;
 
   if (definition.getDescription) {
@@ -2307,7 +2060,7 @@ export const getEntityDescription = (
     descriptions[material] = materialDescriptions;
 
     const newDescription = definition.getDescription(itemStats, item);
-    materialDescriptions[element] = newDescription;
+    if (!item.element2) materialDescriptions[element] = newDescription;
     return newDescription;
   }
 

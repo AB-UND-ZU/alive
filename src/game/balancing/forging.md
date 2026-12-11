@@ -13,7 +13,6 @@ Defines supported material/element upgrades and their timed forging steps. The b
 | Data          | Meaning                                         |
 | ------------- | ----------------------------------------------- |
 | forgableSlots | Equipment slots supported by upgrade generation |
-| forgeStats    | Generated material/element upgrade options      |
 | forgeTicks    | Timing scale for forging steps                  |
 | hittingOffset | Offset of the hit indicator                     |
 | hittingWidth  | Full indicator width                            |

@@ -1,3 +1,4 @@
+import { getElementalVariant } from "./templates";
 import { customSprite, spriteRef } from "./spriteIds";
 import { getPopupInputs, getPopupView, PopupView } from "./popupView";
 import { getIdentifierAndComponents } from "../../engine/utils";
@@ -1293,12 +1294,14 @@ export const getItemConfig = (
 
     if (!definition) return;
 
-    const resource = definition.resource?.[material || "default"]?.[element];
-    const display = definition.display?.[material || "default"]?.[element];
+    const variant = (template: typeof definition.sprite) =>
+      getElementalVariant(template, material, element, item.element2, item.element3);
+    const resource = definition.resource && variant(definition.resource);
+    const display = definition.display && variant(definition.display);
 
     return {
       ...definition,
-      sprite: definition.sprite[material || "default"]?.[element] || missing,
+      sprite: variant(definition.sprite) || missing,
       resource,
       display,
     };

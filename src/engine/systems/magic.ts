@@ -26,6 +26,8 @@ import { AFFECTABLE, getEmptyAffectable } from "../components/affectable";
 import {
   knockEntity,
   applyProcs,
+  castFireBurst,
+  getEntityStats,
   calculateDamage,
   calculateHealing,
   createAmountMarker,
@@ -217,7 +219,7 @@ export const chargeSlash = (
 
   const slashStats = {
     ...abilityStats,
-    melee: abilityStats.melee + weaponStats.melee,
+    melee: abilityStats.melee + weaponStats.melee + (weaponEntity[ITEM].element3 === "air" ? weaponStats.true : 0),
     ...(sweep ? { melee: 5, knock: 4 } : {}),
   };
 
@@ -508,7 +510,7 @@ export default function setupMagic(world: World) {
       const waiting = burstTime !== undefined && burstTime < 0;
 
       const spear = castableEntity[SEQUENCABLE]?.states.slash?.name === "chargeSpear";
-      const targetEntities = castableEntity[CASTABLE].melee
+      const targetEntities = spear || castableEntity[CASTABLE].melee
         ? getAttackables(world, entity[POSITION], spear)
         : getAffectables(world, entity[POSITION]);
 
@@ -578,6 +580,8 @@ export default function setupMagic(world: World) {
           castableEntity[CASTABLE].freeze ||
           castableEntity[CASTABLE].knock ||
           castableEntity[CASTABLE].drain ||
+          castableEntity[CASTABLE].flux ||
+          castableEntity[CASTABLE].burstBurn ||
           casterEntity?.[CONDITIONABLE]?.zap;
         const fragmentEntity =
           (spear ? hit : castableEntity[CASTABLE].melee
@@ -597,7 +601,8 @@ export default function setupMagic(world: World) {
           if (castableEntity[CASTABLE].heal && targetEntity[STATS]) {
             const { healing, hp } = calculateHealing(
               targetEntity[STATS],
-              castableEntity[CASTABLE].heal
+              castableEntity[CASTABLE].heal,
+              casterEntity ? getEntityStats(world, casterEntity).bless : 0
             );
 
             // create hit marker
@@ -667,6 +672,8 @@ export default function setupMagic(world: World) {
                 Math.abs(signedDistance(from.y, to.y, level.size));
               castableEntity[CASTABLE].freeze = steps + 7;
             }
+            if (casterEntity && castableEntity[CASTABLE].burstBurn)
+              castFireBurst(world, casterEntity, entity[POSITION], castableEntity[CASTABLE].burstBurn!);
             // let cascades proc only once
             const cascadeEntity = world.getEntityById(
               castableEntity[CASTABLE].cascade

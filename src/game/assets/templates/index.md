@@ -13,6 +13,8 @@ Builds material and element variants from a sprite's placeholder colors. The out
 
 Gold/air variants use silver instead of gray so their air marking remains visible on olive shafts. The equipment portrait uses the same `getElementColor` rule as sprite templates. During a spear thrust, the held shaft stays plain and the first extended segment carries the element. The idle icon retains its element dot.
 
+A second spirit adds a middle dot behind the first spirit’s small center dot. A third matching spirit colors the body, and the dots take the material color. The resulting artwork has a stable custom sprite ID and is saved with its layers.
+
 Use [UI recoloring helpers](../ui.md) for a single sprite, and [item configuration](../utils.md) to choose a generated variant.
 <!-- source-types -->
 

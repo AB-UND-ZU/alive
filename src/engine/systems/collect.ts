@@ -1,3 +1,4 @@
+import { getEffectiveStatLimit } from "./consume";
 import { TAMEABLE } from "../components/tameable";
 import { bumpEntity } from "../motion";
 import { requireComponent, hasComponent, TypedEntity } from "../entities";
@@ -436,9 +437,11 @@ export const addToInventory = (
   } else if (targetStat && !targetMaterial && !entity[TAMEABLE]) {
     const maxStat = getMaxCounter(targetStat);
     const maximum =
-      maxStat !== targetStat && maxStat
-        ? requireComponent(entity, STATS)[maxStat]
-        : MAX_STAT_VALUE;
+      targetStat === "maxHp" || targetStat === "maxMp"
+        ? getEffectiveStatLimit(world.assertComponents(entity, [STATS]), targetStat)
+        : maxStat !== targetStat && maxStat
+          ? requireComponent(entity, STATS)[maxStat]
+          : MAX_STAT_VALUE;
     const stats = requireComponent(entity, STATS);
     const newAmount = stats[targetStat] + amount;
     const overflow = Math.max(newAmount, maximum) - maximum;

@@ -38,6 +38,7 @@ export type Countable = {
 export type Attributes = Pick<Countable, "maxHp" | "maxMp"> & {
   power: number;
   wisdom: number;
+  bless: number;
   armor: number;
   resist: number;
   haste: number;

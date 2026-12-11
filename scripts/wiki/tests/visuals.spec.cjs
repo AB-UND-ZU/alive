@@ -125,7 +125,7 @@ test("catalog comparisons show supported variants with their real stats", async 
     sword
       .locator("tr")
       .filter({ hasText: "Info" })
-      .locator(`[data-column="${earth}"] .Pixels[aria-label="Ruby"]`)
+      .locator(`[data-column="${earth}"] .Pixels[aria-label="Spirit"]`)
   ).toHaveCount(1);
   await expect(
     sword.locator("tr").filter({ hasText: "Sprite" }).locator(".LargePreview")

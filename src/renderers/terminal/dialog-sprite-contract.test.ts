@@ -6,7 +6,7 @@ import {
   giveItems,
   advance,
 } from "../../testing/harness";
-import { createPopup, openPopup } from "../../engine/systems/popup";
+import { createPopup, openPopup, visibleStats } from "../../engine/systems/popup";
 import { composeCharacterPixels } from "../../components/Row/characters";
 import { getTerminalFrame } from "./screen";
 import { createTerminalFrame } from "./frame";
@@ -245,7 +245,7 @@ it("keeps the Melee stat icon on black rather than an extra gray background", ()
     "POSITION",
   ]);
   createPopup(world, hero, { tabs: ["stats"] });
-  hero.POPUP!.verticalIndezes[0] = 12;
+  hero.POPUP!.verticalIndezes[0] = visibleStats.indexOf("spike") + 1;
   openPopup(world, hero, hero);
   advance(world, 2000);
   expect(getTerminalFrame(world, 80, 40).flat()).toContainEqual({

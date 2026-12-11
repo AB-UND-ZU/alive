@@ -17,17 +17,20 @@ import {
   absorb,
   delay,
   drain,
+  flux,
   fire,
   freeze,
   healHit,
   magicHit,
   meleeHit,
+  trueHit,
   range,
   time,
 } from "./sprites/particles";
 import { clamp, lerp, normalize, padCenter, repeat } from "../math/std";
 import {
   armor,
+  bless,
   build,
   damp,
   farming,
@@ -1150,6 +1153,7 @@ export const statConfig: Record<
     color: colors.fuchsia,
     sprite: wisdom,
   },
+  bless: { color: colors.silver, sprite: bless },
   addWisdom: {
     color: colors.purple,
     sprite: addWisdom,
@@ -1202,10 +1206,7 @@ export const statConfig: Record<
     color: colors.fuchsia,
     sprite: minCountable(magicHit),
   },
-  true: {
-    color: colors.fuchsia,
-    sprite: minCountable(magicHit),
-  },
+  true: { color: colors.white, sprite: minCountable(trueHit) },
   burn: {
     color: colors.yellow,
     sprite: maxCountable(fire),
@@ -1222,6 +1223,7 @@ export const statConfig: Record<
     color: colors.purple,
     sprite: drain,
   },
+  flux: { color: colors.teal, sprite: flux },
   absorb: {
     color: colors.olive,
     sprite: absorb,

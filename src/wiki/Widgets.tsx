@@ -86,8 +86,8 @@ import { stackableConsumptions } from "../engine/systems/consume";
 import { createWorld } from "../engine";
 import { unitStats, UnitStat } from "../engine/components/stats";
 import { Item, elements } from "../engine/components/item";
-import { gearStats } from "../game/balancing/equipment";
-import { abilityStats } from "../game/balancing/abilities";
+import { equipmentElements } from "../game/balancing/equipment";
+import { abilityElements } from "../game/balancing/abilities";
 import { slots, equipments } from "../engine/components/equippable";
 import { getItemSprite } from "../game/assets/utils";
 import { getItemDescription } from "../game/assets/descriptions";
@@ -125,14 +125,15 @@ const equipmentStatDescriptions: Record<
   true: "Damage that ignores Power, Wisdom, Armor and Resist.",
   burn: "Burn applied by a hit; Damp reduces its damage.",
   freeze: "Freeze applied by a hit; Thaw shortens its duration.",
-  heal: "Health restored to a friendly target, increased by Wisdom.",
-  drain: "Health restored to the attacker when the effect hits.",
+  heal: "Health restored to a friendly target, increased by Bless.",
+  drain: "Health restored to the attacker when the effect hits, increased by Bless.",
+  flux: "Mana restored to the attacker when the effect hits.",
   absorb: "Strength of the defensive block.",
   delay: "Time between contact and detonation, in tenths of a second.",
   duration: "Effect duration; each ability uses its own sequence timing.",
   range: "Reach or target count, depending on the spell, skill or tool.",
   retrigger: "Gap before the next activation or repeated hit.",
-  reproc: "Gap before the same drain or knock effect can apply again.",
+  reproc: "Gap before the same drain, flux or knock effect can apply again.",
   knock: "Knockback applied to the target.",
   addPower: "Temporary Power granted by an aura.",
   addWisdom: "Temporary Wisdom granted by an aura.",
@@ -611,7 +612,7 @@ export function Widget({ name }: { name: string }) {
           ...(["sword", "shield", "ring", "amulet"] as const).map((slot) => (
             <div className="CatalogLines">
               {Object.entries(
-                gearStats.default?.[slot]?.wood?.[element] || {}
+                equipmentElements[slot]?.[element] || {}
               ).map(([stat, value]) => (
                 <div key={stat}>
                   <StatLabel stat={stat as keyof DisplayStats} value={value} />
@@ -622,8 +623,8 @@ export function Widget({ name }: { name: string }) {
           <div className="CatalogLines">
             {Array.from(
               new Set(
-                Object.values(abilityStats.default || {}).flatMap((ability) =>
-                  Object.keys(ability?.wood?.[element] || {})
+                Object.values(abilityElements).flatMap((ability) =>
+                  Object.keys(ability[element](1))
                 )
               )
             )

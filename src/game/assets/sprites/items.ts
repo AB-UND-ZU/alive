@@ -7,6 +7,13 @@ export const heart: Sprite = {
   layers: [{ char: "\u0102", color: colors.red }],
 };
 
+export const bless: Sprite = {
+  id: "bless",
+  name: "Bless",
+  layers: [{ char: "\u0102", color: colors.white }, { char: "+", color: colors.grey }],
+  terminal: { layers: [{ char: "\u0102", color: colors.silver }] },
+};
+
 export const heartUp: Sprite = {
   id: "heart_up",
   name: "Max HP",

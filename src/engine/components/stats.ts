@@ -20,6 +20,7 @@ export type Countable = {
 export type Attributes = Pick<Countable, "maxHp" | "maxMp"> & {
   power: number;
   wisdom: number;
+  bless: number;
   armor: number;
   resist: number;
   haste: number;
@@ -44,6 +45,7 @@ export const emptyAttributes: Attributes = {
 
   power: 0,
   wisdom: 0,
+  bless: 0,
   armor: 0,
   resist: 0,
   haste: 0,

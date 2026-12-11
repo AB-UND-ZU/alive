@@ -39,6 +39,7 @@ import {
   MeleeSequence,
   SEQUENCABLE,
   SlashSequence,
+  SpellSequence,
 } from "../components/sequencable";
 import { BELONGABLE, neutrals, tribes } from "../components/belongable";
 import {
@@ -88,6 +89,7 @@ import {
   attemptBubbleAbsorb,
   getAffectables,
   getExertables,
+  showStatGain,
   isAffectable,
 } from "./magic";
 import { LEVEL } from "../components/level";
@@ -164,6 +166,7 @@ export const triggerSpear = (
     ...getEmptyCastable(world, entity),
     ...weaponStats,
     cascade: world.getEntityId(entity),
+    ...(weapon[ITEM].element3 === "fire" ? { burn: 0, burstBurn: weaponStats.burn } : {}),
   };
 
   const spellEntity = entities.createCascade(world, {
@@ -320,7 +323,7 @@ export const getEntityBaseStats = (
   entity: TypedEntity
 ): UnitStats => {
   const equipmentStats = getEntityEquipmentStats(world, entity);
-  const entityStats = { ...(entity[STATS] || emptyUnitStats) };
+  const entityStats = { ...emptyUnitStats, ...entity[STATS] };
   attributes.forEach((attribute) => {
     // Consume already applies equipment capacity to the stored HP/MP limits.
     if (!entity[PLAYER] || (attribute !== "maxHp" && attribute !== "maxMp"))
@@ -429,8 +432,8 @@ export const calculateDamage = (
   return { damage: visibleDamage, hp: newHp };
 };
 
-export const calculateHealing = (targetStats: UnitStats, amount: number) => {
-  const hp = Math.min(targetStats.maxHp, targetStats.hp + amount);
+export const calculateHealing = (targetStats: UnitStats, amount: number, bless = 0) => {
+  const hp = Math.min(targetStats.maxHp, targetStats.hp + amount + (amount > 0 ? bless : 0));
   const visibleHealing = Math.max(0, Math.ceil(hp - targetStats.hp));
   return { hp, healing: visibleHealing };
 };
@@ -611,6 +614,21 @@ export const applyEffects = (
   return hasAffected;
 };
 
+export function castFireBurst(world: World, attacker: TypedEntity, position: Position, burn: number) {
+  const spell = entities.createSpell(world, {
+    [BELONGABLE]: { faction: requireComponent(attacker, BELONGABLE).faction },
+    [CASTABLE]: { ...getEmptyCastable(world, attacker), burn, silent: true },
+    [ORIENTABLE]: {},
+    [POSITION]: copy(position),
+    [RENDERABLE]: { generation: 0 },
+    [SEQUENCABLE]: { states: {} },
+    [SPRITE]: none,
+  });
+  createSequence<"spell", SpellSequence>(world, spell, "spell", "castFireBurst", {
+    range: 1, duration: 250, progress: 0, areas: [],
+  });
+}
+
 const procDelay = 100;
 
 export const applyProcs = (
@@ -643,7 +661,7 @@ export const applyProcs = (
   }
 
   // skip if not ready to proc again
-  if (lastProc && lastProc + (itemStats.reproc || procDelay) > generation)
+  if (lastProc !== undefined && lastProc + (itemStats.reproc || procDelay) > generation)
     return hasAffected;
 
   // process burn and freeze
@@ -656,13 +674,26 @@ export const applyProcs = (
 
   // handle drain
   const drain = itemStats.drain;
-  if (attackerEntity && drain) {
-    const { healing, hp } = calculateHealing(requireComponent(attackerEntity, STATS), drain);
+  const attackerStats = attackerEntity?.[STATS];
+  if (attackerEntity && attackerStats && drain) {
+    const { healing, hp } = calculateHealing(attackerStats, drain, getEntityStats(world, attackerEntity).bless);
     if (healing > 0) {
-      requireComponent(attackerEntity, STATS).hp = hp;
+      attackerStats.hp = hp;
       hasAffected = true;
-      createAmountMarker(world, attackerEntity, drain, "up", "heal");
+      createAmountMarker(world, attackerEntity, healing, "up", "heal");
       play(world, attackerEntity, "pickup", { ...pickupOptions.hp });
+    }
+  }
+
+  if (attackerEntity && attackerStats && itemStats.flux) {
+    const mana = Math.min(attackerStats.maxMp, attackerStats.mp + itemStats.flux);
+    const restored = mana - attackerStats.mp;
+    if (restored > 0) {
+      attackerStats.mp = mana;
+      hasAffected = true;
+      showStatGain(world, attackerEntity, "mp", restored);
+      play(world, attackerEntity, "pickup", { ...pickupOptions.mp });
+      rerenderEntity(world, attackerEntity);
     }
   }
 
@@ -905,7 +936,7 @@ export default function setupDamage(world: World) {
         const friendly = isFriendlyFire(world, entity, targetEntity) &&
           !(entity[TAMEABLE] && targetEntity[NPC]?.type === "chick");
         const healing =
-          weaponStats.heal > 0 && (friendly || !weaponStats.melee);
+          weaponStats.heal > 0 && (friendly || !(weaponStats.melee || weaponStats.magic || weaponStats.true));
 
         if (healing !== friendly) continue;
 
@@ -946,7 +977,8 @@ export default function setupDamage(world: World) {
             const stats = requireComponent(targetEntity, STATS);
             const { healing, hp } = calculateHealing(
               stats,
-              weaponStats.heal + petTerrainBonus(world, entity)
+              weaponStats.heal + petTerrainBonus(world, entity),
+              getEntityStats(world, entity).bless
             );
             stats.hp = hp;
             if (entity[TAMEABLE]?.healingHits) entity[TAMEABLE].healingHits--;
@@ -975,11 +1007,14 @@ export default function setupDamage(world: World) {
               rerenderEntity(world, rootEntity);
             }
 
+            const fireBurst = weaponEntity[ITEM].element3 === "fire" && weaponStats.burn > 0;
+            if (fireBurst) castFireBurst(world, entity, targetPosition, weaponStats.burn);
+
             // trigger on hit effects
             applyProcs(
               world,
               entity,
-              weaponStats,
+              fireBurst ? { ...weaponStats, burn: 0 } : weaponStats,
               weaponId,
               rootEntity,
               fragmentEntity,

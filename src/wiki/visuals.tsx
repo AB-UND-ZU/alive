@@ -539,6 +539,8 @@ export function ItemView({
             ? item.material
             : undefined,
           item.element,
+          item.element2,
+          item.element3,
           item.consume === "potion" ? item.stat : undefined,
         ]
           .filter(

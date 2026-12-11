@@ -860,6 +860,8 @@ export const castSpell = (
     [CASTABLE]: {
       ...getEmptyCastable(world, castableEntity),
       ...spellStats,
+      ...(item[ITEM].element3 === "fire" && item[ITEM].weapon
+        ? { burn: 0, burstBurn: spellStats.burn } : {}),
       ...(silent ? { silent: true } : {}),
     },
     [ORIENTABLE]: { facing: targetOrientation },

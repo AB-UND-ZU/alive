@@ -4,7 +4,7 @@ import { World } from "../ecs";
 export type DamageType = "melee" | "magic" | "true";
 export type MarkerType = DamageType | "heal";
 export type EffectType = "burn" | "freeze" | "heal";
-export type ProcStats = { drain: number; knock: number };
+export type ProcStats = { drain: number; flux: number; knock: number };
 export type BuffStats = {
   addHaste: number;
   addPower: number;
@@ -20,7 +20,7 @@ export type AbilityStats = {
   reproc: number;
 };
 
-export const emptyProcStats = { drain: 0, knock: 0 };
+export const emptyProcStats = { drain: 0, flux: 0, knock: 0 };
 export const emptyBuffStats = {
   addHaste: 0,
   addPower: 0,
@@ -44,6 +44,7 @@ export type Castable = {
   BuffStats & {
     caster: number;
     cascade?: number;
+    burstBurn?: number;
     outwardKnock?: boolean;
     silent?: boolean;
     retrigger: number;

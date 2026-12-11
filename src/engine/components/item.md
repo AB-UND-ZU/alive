@@ -127,6 +127,8 @@ export type Item = {
   amount: number;
   material?: Material;
   element?: Element;
+  element2?: Element;
+  element3?: Element;
   accessory?: Accessory;
   weapon?: Weapon;
   offhand?: Offhand;

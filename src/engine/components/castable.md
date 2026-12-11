@@ -31,7 +31,7 @@ export type EffectType = "burn" | "freeze" | "heal";
 ## ProcStats
 
 ```ts src/engine/components/castable.ts
-export type ProcStats = { drain: number; knock: number };
+export type ProcStats = { drain: number; flux: number; knock: number };
 ```
 
 ## BuffStats
@@ -69,6 +69,7 @@ export type Castable = {
   BuffStats & {
     caster: number;
     cascade?: number;
+    burstBurn?: number;
     outwardKnock?: boolean;
     silent?: boolean;
     retrigger: number;

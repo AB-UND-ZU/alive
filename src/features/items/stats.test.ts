@@ -50,6 +50,24 @@ it("shows the same equipped health and mana limits in the HUD and stats dialog",
   expect(getEntityDisplayStats(world, hero)).toMatchObject({ maxHp: 12, maxMp: 6 });
 });
 
+it.each([
+  ["maxHp", "maxHpCap", "amulet", 10, 2],
+  ["maxMp", "maxMpCap", "ring", 5, 1],
+] as const)("keeps the equipped %s bonus above the base-stat cap", (stat, cap, accessory, base, bonus) => {
+  const { world, hero } = setup();
+  hero.STATS[cap] = base + 1;
+  giveItems(world, hero, [{ accessory, material: "wood", amount: 1 }]);
+  step(world, 30);
+  expect(hero.STATS[stat]).toBe(base + bonus);
+
+  placeDrop(world, ground, [{ stat, amount: 5 }]);
+  walk(world, "right");
+  finishCollecting(world, hero);
+
+  expect(hero.STATS[stat]).toBe(base + 1 + bonus);
+  expect(hero.STATS[cap]).toBe(base + 1);
+});
+
 describe("stat pickups", () => {
   it("restores health directly instead of adding an item", () => {
     const { world, hero } = setup();

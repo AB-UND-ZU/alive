@@ -291,6 +291,17 @@ export const drain: Sprite = {
   ],
 };
 
+export const flux: Sprite = {
+  id: "flux",
+  name: "Flux",
+  layers: [
+    { char: "\u0116", color: colors.teal },
+    { char: "\u0111", color: colors.black },
+    { char: "+", color: colors.teal },
+    { char: "÷", color: colors.aqua },
+  ],
+};
+
 export const bubble: Sprite = {
   id: "bubble",
   name: "water_bubble",

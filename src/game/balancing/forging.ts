@@ -1,6 +1,5 @@
 import { requireComponent, TypedEntity } from "../../engine/entities";
 import { World } from "../../engine";
-import { Accessory } from "../../engine/components/equippable";
 import { Inventory, INVENTORY } from "../../engine/components/inventory";
 import {
   Element,
@@ -9,11 +8,6 @@ import {
   Item,
   Material,
   materials,
-  Spell,
-  Skill,
-  Weapon,
-  Offhand,
-  Tool,
 } from "../../engine/components/item";
 import { matchesItem } from "../../engine/systems/popup";
 import { choice, normalize, random, repeat } from "../math/std";
@@ -184,88 +178,6 @@ export const forgableSlots = [
   "tool",
 ] as const;
 
-const calculateForgeStats = () => {
-  const forgeConfig: Partial<
-    Record<
-      Weapon | Offhand | Spell | Skill | Accessory | Tool,
-      Partial<
-        Record<
-          Material,
-          Partial<Record<Element | "default", Omit<ForgeOption, "base">[]>>
-        >
-      >
-    >
-  > = {};
-
-  forgableConfigs.forEach((config) => {
-    const lookupSlot = forgableSlots.find((slot) => config.item[slot]);
-    const lookup = lookupSlot && config.item[lookupSlot];
-
-    if (!lookup) return;
-
-    forgeConfig[lookup] = {};
-    const itemConfig = forgeConfig[lookup]!;
-
-    config.materials.forEach((material) => {
-      const nextMaterial = materials[materials.indexOf(material) + 1];
-      itemConfig[material] = {};
-      const materialConfig = itemConfig[material]!;
-
-      // set material upgrade path
-      materialConfig.default = [
-        {
-          add: {
-            stackable: "resource",
-            material: nextMaterial,
-            amount: config.materialCost,
-          },
-          result: {
-            ...config.item,
-            material: nextMaterial,
-          },
-        },
-      ];
-
-      config.elements.forEach((element) => {
-        // set elements upgrade path
-        materialConfig.default!.push({
-          add: {
-            stackable: "resource",
-            material: "wood",
-            element,
-            amount: 1,
-          },
-          result: {
-            ...config.item,
-            material,
-            element,
-          },
-        });
-
-        // set material update path with existing element
-        materialConfig[element] = [
-          {
-            add: {
-              stackable: "resource",
-              material: nextMaterial,
-              amount: config.materialCost,
-            },
-            result: {
-              ...config.item,
-              material: nextMaterial,
-              element,
-            },
-          },
-        ];
-      });
-    });
-  });
-
-  return forgeConfig;
-};
-
-export const forgeStats = calculateForgeStats();
-
 export type ForgeOption = {
   base: Omit<Item, "carrier" | "bound">;
   add: Omit<Item, "carrier" | "bound">;
@@ -276,20 +188,40 @@ export type ForgeOptionResult = Omit<ForgeOption, "result"> & {
 };
 
 export const getForgeOptions = (item: Item): ForgeOptionResult[] => {
-  const { weapon, offhand, spell, skill, accessory, material, tool, element } =
-    item;
+  const { weapon, spell, material, element, element2, element3 } = item;
+  const slot = forgableSlots.find((slot) => item[slot]);
+  const config = slot && forgableConfigs.find((config) => config.item[slot] === item[slot]);
+  if (!config || !material) return [];
 
-  const key = weapon || offhand || spell || skill || accessory || tool;
+  const base = { ...config.item, material, element, element2, element3, amount: 1 };
+  const options: ForgeOptionResult[] = [];
+  const nextMaterial = materials[materials.indexOf(material) + 1];
+  if (config.materials.includes(material) && nextMaterial)
+    options.push({
+      base: item,
+      add: { stackable: "resource", material: nextMaterial, amount: config.materialCost },
+      result: { ...base, material: nextMaterial },
+    });
 
-  if (!key || !material) return [];
+  if (element3 || (!config.materials.includes(material) && material !== "ruby"))
+    return options;
 
-  const options = forgeStats[key]?.[material]?.[element || "default"] || [];
-
-  return options.map((option) => ({
-    base: item,
-    add: option.add,
-    result: { ...option.result, amount: 1 },
-  }));
+  for (const essence of config.elements) {
+    if (
+      (weapon || spell) &&
+      ((element === "fire" && essence === "water") ||
+        (element === "water" && essence === "fire"))
+    ) continue;
+    if (element2 && (!weapon || element !== element2 || essence !== element))
+      continue;
+    const infusion = element2 ? "element3" : element ? "element2" : "element";
+    options.push({
+      base: item,
+      add: { stackable: "resource", material: "wood", element: essence, amount: 1 },
+      result: { ...base, [infusion]: essence },
+    });
+  }
+  return options;
 };
 
 export type ForgeStatus = {
