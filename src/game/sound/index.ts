@@ -86,6 +86,7 @@ type SoundOptions = {
 
 export type SfxOptions<P extends SoundPreset> = SoundOptions & {
   actor?: TypedEntity;
+  range?: number;
   offset?: number;
   volume?: number;
   variant?: SoundVariant<P>;
@@ -1563,6 +1564,7 @@ export const play = <P extends SoundPreset>(
   preset: P,
   {
     actor = origin,
+    range,
     offset = 0,
     volume = 1,
     delay = 0,
@@ -1574,7 +1576,7 @@ export const play = <P extends SoundPreset>(
 ) => {
   if (!isPlaying()) return false;
   const source =
-    world && origin && getSoundSource(world, origin, preset);
+    world && origin && getSoundSource(world, origin, preset, range);
   if (origin && !source) return false;
   if (soundStub) {
     soundStub.played.push(preset);

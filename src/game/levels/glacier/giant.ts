@@ -65,17 +65,19 @@ export function placeGiantSpawners(world: World, center: Point) {
   const place = (point: Point, name: string) => {
     const spawner = createCell(world, point, "spawner", "hidden", false).cell;
     setIdentifier(world, spawner, name);
-    registerEntity(world, world.assertComponents(spawner, ["POSITION"]));
+    const entity = world.assertComponents(spawner, ["POSITION", "IDENTIFIABLE"]);
+    registerEntity(world, entity);
+    return entity;
   };
-  giantRingRadii.forEach((radius, ring) => {
-    giantRingSites(center, radius).forEach((point, index) => {
+  const rings = giantRingRadii.flatMap((radius, ring) => {
+    return giantRingSites(center, radius).map((point, index) => {
       const outerTower = ring === giantRingRadii.length - 1 && index % 2 === 0;
-      place(point, outerTower
+      return place(point, outerTower
         ? `giant_spawner_${orientations[index / 2]}`
         : `giant_ring_${ring}_${index}`);
     });
   });
-  place(center, "giant_spawner_center");
+  return [...rings, place(center, "giant_spawner_center")];
 }
 
 export function placeGiantArena(

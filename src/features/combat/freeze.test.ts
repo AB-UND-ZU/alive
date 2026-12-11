@@ -1,5 +1,6 @@
 import {
   advanceUntil,
+  createAreaWorld,
   giveItems,
   holdMove,
   step,
@@ -9,7 +10,9 @@ import { STATS } from "../../engine/components/stats";
 import { AFFECTABLE } from "../../engine/components/affectable";
 import { POSITION } from "../../engine/components/position";
 import { applyEffects } from "../../engine/systems/damage";
-import { isControllable, isFrozen } from "../../engine/systems/freeze";
+import { isControllable, isFrozen, meltCell } from "../../engine/systems/freeze";
+import { getImmersible } from "../../engine/systems/immersion";
+import { waterDeep, waterShallow } from "../../game/assets/sprites";
 import { attackUntil, createCombatWorld, getUnit } from "./helpers";
 
 // ♀ hero, U target unit
@@ -92,4 +95,29 @@ describe("freezing", () => {
     expect(applyEffects(world, pot, 3, 3)).toBe(false);
     expect(isFrozen(world, pot)).toBeFalsy();
   });
+});
+
+it("keeps thawed interior lake cells deep while the surrounding ice melts", () => {
+  const world = createAreaWorld(`
+|♀     |
+| IIII |
+| IIII |
+| IIII |
+| IIII |
+|      |
+`, { legend: { I: "ice" } });
+  const center = { x: 2, y: 2 };
+  meltCell(world, center);
+  meltCell(world, { x: 3, y: 2 });
+  meltCell(world, { x: 2, y: 3 });
+  const thawed = getImmersible(world, center)!;
+  expect(thawed.IMMERSIBLE?.deep).toBe(true);
+  expect(thawed.SPRITE?.id).toBe(waterDeep.id);
+  expect(thawed.REFILLABLE?.element).toBe("water");
+  const shore = { x: 1, y: 1 };
+  meltCell(world, shore);
+  expect(getImmersible(world, shore)?.SPRITE?.id).toBe(waterShallow.id);
+  for (let x = 1; x <= 4; x++) for (let y = 1; y <= 4; y++) meltCell(world, { x, y });
+  expect(thawed.IMMERSIBLE?.deep).toBe(true);
+  expect(getImmersible(world, { x: 3, y: 3 })?.SPRITE?.id).toBe(waterDeep.id);
 });

@@ -6,4 +6,4 @@ The towers resist knockback and drop a wood health flask. They stay for the [Gia
 
 The towers wait for all three iron waves to finish before casting freezing waves during the maze. Each waits two, three or four normal wave cooldowns between casts and warns for the last three ticks.
 
-When the empty chest breaks and the igloo door locks, the remaining towers stop firing discs. They aim beams like orbs while staying in place.
+When the empty chest breaks and the igloo door locks, the remaining towers stop firing discs. They wait until the Large Giant appears, then send healing discs that restore 10 HP each.

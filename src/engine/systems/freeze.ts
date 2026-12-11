@@ -44,6 +44,7 @@ import { isMounting } from "./vessel";
 import { play } from "../../game/sound";
 import { DISPLACABLE } from "../components/displacable";
 import { createText } from "../../game/assets/ui";
+import { REFILLABLE } from "../components/refillable";
 import { NPC } from "../components/npc";
 import { BURNABLE } from "../components/burnable";
 import { aspectRatio } from "../../renderers/interface/dimensions";
@@ -149,6 +150,7 @@ export const thawTerrain = (world: World, entity: TypedEntity) => {
     entity[TEMPO].amount = -4;
 
     addImmersible(world, entity, { type: "water", deep: true });
+    if (!entity[REFILLABLE]) world.addComponentToEntity(entity, REFILLABLE, { element: "water" });
     const position = requireComponent(entity, POSITION);
     const { x, y } = position;
     world.metadata.gameEntity[LEVEL].cells[x][y] = "water_deep";

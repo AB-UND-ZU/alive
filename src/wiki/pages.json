@@ -123,6 +123,7 @@
   {"source": "src/engine/systems/giantBoss.md", "title": "Giant Boss", "route": "development/systems/giant-boss.html", "chapter": "Development", "group": "Systems", "navigation": true},
   {"source": "src/engine/systems/giantAscension.md", "title": "Giant Ascension", "route": "development/systems/giant-ascension.html", "chapter": "Development", "group": "Systems", "navigation": false},
   {"source": "src/engine/systems/giantCombat.md", "title": "Revived Giant Combat", "route": "development/systems/giant-combat.html", "chapter": "Development", "group": "Systems", "navigation": false},
+  {"source": "src/engine/systems/giantFinal.md", "title": "Large Giant Combat", "route": "development/systems/giant-final.html", "chapter": "Development", "group": "Systems", "navigation": false},
   {"source": "src/engine/systems/giantHazards.md", "title": "Giant Hazards", "route": "development/systems/giant-hazards.html", "chapter": "Development", "group": "Systems", "navigation": false},
   {"source": "src/engine/systems/giantMaze.md", "title": "Giant Maze", "route": "development/systems/giant-maze.html", "chapter": "Development", "group": "Systems", "navigation": false},
   {"source": "src/engine/systems/giantRevival.md", "title": "Giant Revival", "route": "development/systems/giant-revival.html", "chapter": "Development", "group": "Systems", "navigation": false},

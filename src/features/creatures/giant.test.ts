@@ -1,13 +1,17 @@
 import type { GiantAscensionSequence } from "../../engine/systems/giantAscension";
+import { LargeGiantFight, startLargeGiantFight } from "../../engine/systems/giantFinal";
+import { hasWater } from "../../engine/systems/immersion";
+import { applySnow, isSnowy } from "../../engine/systems/freeze";
+import { getBumpMotion, getMotion, sampleMotion } from "../../engine/motion";
 import { fireGiantMazeDiscs, giantMazePaths, startGiantMaze } from "../../engine/systems/giantMaze";
 import { decayHoming, isHomingActive, shootHoming } from "../../engine/systems/homing";
-import { enemySpawner, fountain, ghost as soul, granite, ice, none, warnOff, warnOn } from "../../game/assets/sprites";
+import { enemySpawner, fountain, ghost as soul, granite, heart, ice, none, warnOff, warnOn } from "../../game/assets/sprites";
 import { getEquipmentStats } from "../../game/balancing/equipment";
 import { getSegments } from "../../renderers/interface/segments";
 import { getSceneFrame } from "../../renderers/interface/frame";
 import { colors } from "../../game/assets/colors";
 import { resolveSprite } from "../../game/assets/spriteIds";
-import { createCell, populateItems } from "../../bindings/creation";
+import { createCell, createNpc, populateItems } from "../../bindings/creation";
 import { getCellEntities, moveEntity, registerEntity } from "../../engine/systems/map";
 import { openDoor } from "../../engine/systems/trigger";
 import { assertIdentifierAndComponents } from "../../engine/utils";
@@ -17,7 +21,7 @@ import { spawnGiantTowers } from "../../engine/systems/giantTowers";
 import { getSequence } from "../../engine/systems/sequence";
 import { getExertables, glacierWarningStep } from "../../engine/systems/magic";
 import { saveAndLoad } from "../../testing/saves";
-import { createShout, getFacingLayers, rage, rage2 } from "../../game/assets/ui";
+import { addBackground, createDialog, createShout, getFacingLayers, rage, rage2 } from "../../game/assets/ui";
 import { giantFountainSites, giantRingCells, giantRingSites, giantWallRockSites, placeGiantArena } from "../../game/levels/glacier/giant";
 import { glacierSize, giantRatio, giantRingRadii } from "../../game/levels/glacier/rooms";
 import { pixelCircle } from "../../game/math/tracing";
@@ -28,6 +32,8 @@ import { act, advance, advanceUntil, FRAME, giveItems, walk } from "../../testin
 import { advanceTicks, createCreatureWorld, getCreatures, getGeneration, getSpells, getTick } from "./helpers";
 
 const sound = jest.requireMock<typeof import("../../game/sound")>("../../game/sound");
+
+afterEach(() => jest.restoreAllMocks());
 
 const arena = () => {
   const { world, hero } = createCreatureWorld("|♀|", {}, { size: 110 });
@@ -304,6 +310,7 @@ it("fires from an adjacent stance or gives up aiming after ten ticks", () => {
 });
 
 it("blinks only the marked shots that track a unit and turns them on actual movement", () => {
+  const play = jest.spyOn(sound, "play");
   const { world, boss, hero } = arena();
   moveEntity(world, boss, { x: 48, y: 52 });
   moveEntity(world, hero, { x: 58, y: 56 });
@@ -313,13 +320,18 @@ it("blinks only the marked shots that track a unit and turns them on actual move
     shootHoming(world, boss, { type, positions: [{ x: 59, y: 57 }] }, boss.POSITION, false));
   const sprites = plain.map(shot => shot.SPRITE.id);
   const before = shots.map(shot => shot.SPRITE.id);
+  const blinkTones = () => play.mock.calls.filter(([originWorld, , preset]) =>
+    originWorld === world && preset === "bolt").map(([, origin]) => origin);
+  expect(blinkTones()).toEqual([]);
   advanceUntil(world, () => world.metadata.elapsed >= 200);
   expect(shots.every((shot, index) => shot.SPRITE.id !== before[index])).toBe(true);
+  expect(blinkTones()).toEqual(shots);
   expect(plain.map(shot => shot.SPRITE.id)).toEqual(sprites);
   expect(shots.every(shot => !getFacingLayers(resolveSprite(shot.SPRITE), "down")
     .some(layer => layer.char === "∙"))).toBe(true);
   advanceUntil(world, () => world.metadata.elapsed >= 400);
   expect(shots.map(shot => shot.SPRITE.id)).toEqual(before);
+  expect(blinkTones()).toEqual([...shots, ...shots]);
   expect(plain.map(shot => shot.SPRITE.id)).toEqual(sprites);
   const shot = shots[0];
   advanceUntil(world, () => !!shot.ORIENTABLE.facing);
@@ -678,7 +690,7 @@ it("waits for all three knock waves, warns for three ticks, and finishes a close
   advanceUntil(world, () => getSpells(world, tower).length > 0);
   expect(getGeneration(world)).toBe(firstWave);
   expect(tower.TOOLTIP?.idle).toBeUndefined();
-  expect(getSpells(world, tower)[0].CASTABLE).toMatchObject({ freeze: 5, knock: 0, magic: 0 });
+  expect(getSpells(world, tower)[0].CASTABLE).toMatchObject({ freeze: 5, knock: 0, magic: 2 });
 
   moveEntity(world, hero, { x: 52, y: 51 });
   advanceUntil(world, () => memory.beam?.slash === true);
@@ -708,7 +720,7 @@ it("can cast a freeze wave instead of a beam just outside slash range", () => {
   advanceUntil(world, () => getSpells(world, boss).length > 0);
   const [spell] = getSpells(world, boss);
   expect(getSequence(world, spell, "spell")?.name).toBe("castWave1");
-  expect(spell.CASTABLE).toMatchObject({ freeze: 5, magic: 0 });
+  expect(spell.CASTABLE).toMatchObject({ freeze: 5, magic: 2 });
 });
 
 it("retreats through the locked door and alternates shorter phases without healing", () => {
@@ -837,7 +849,7 @@ it("keeps the arena sealed, revives in view, and destroys the igloo with three d
   advanceUntil(world, () => door.LOCKABLE.locked);
   expect(ghost.TOOLTIP?.dialogs).toEqual([]);
   const towers = getCreatures(world, "giantTower");
-  expect(towers.every(tower => tower.BEHAVIOUR.patterns[0].name === "orb")).toBe(true);
+  expect(towers.every(tower => tower.BEHAVIOUR.patterns.length === 0)).toBe(true);
   for (const tower of towers) tower.STATS.hp = 0;
   advanceUntil(world, () => ritual().args.step === "taunt");
   expect(ghost.POSITION).toEqual({ x: 48, y: 52 });
@@ -1225,31 +1237,336 @@ it("keeps the arena sealed, revives in view, and destroys the igloo with three d
     expect(floor.BEHAVIOUR).toBeUndefined();
     expect(floor.MOVABLE).toBeUndefined();
   }
+  advanceUntil(world, () => stage().memory.pulse === -1);
+  expect(rings.every(ring => tile(ring.tiles[0]).SPRITE.id === none.id)).toBe(true);
   advanceUntil(world, () => stage().memory.pulse === 0);
-  expect(resolveSprite(tile(rings[0].tiles[0]).SPRITE).layers[0].color).toBe(colors.fuchsia);
+  expect(tile(rings[0].tiles[0]).SPRITE.id).toBe(enemySpawner.id);
   advanceUntil(world, () => stage().memory.pulse === 4);
   expect(pieces()).toHaveLength(0);
   const firstPulse = getSequence(world, ascension, "npc")!.elapsed;
+  const prism = createNpc(world, "diamondPrism", { x: 42, y: 48 }, "assembly_prism");
+  prism.BEHAVIOUR.patterns = [];
+  registerEntity(world, prism);
+  advanceUntil(world, () => prism.POSITION.x < 42);
+  expect(prism.POSITION.x).toBe(41);
   advanceUntil(world, () => pieces().length > 0);
   expect(pieces()).toHaveLength(3);
-  expect(getSequence(world, ascension, "npc")!.elapsed - firstPulse).toBeCloseTo(getTick(world), -2);
-  advanceUntil(world, () => stage().memory.pulse === 1 && stage().memory.overlap === 0);
-  expect(resolveSprite(tile(rings[0].tiles[0]).SPRITE).layers[0].color).toBe(colors.fuchsia);
+  expect(getSequence(world, ascension, "npc")!.elapsed - firstPulse).toBeCloseTo(2 * getTick(world), -2);
+  advanceUntil(world, () => stage().memory.pulse === 1);
+  expect(tile(rings[0].tiles[0]).SPRITE.id).toBe(none.id);
   advanceUntil(world, () => stage().memory.built.length > 0, 10000);
   const blueprint = world.assertByIdAndComponents(stage().memory.built[0], ["COLLIDABLE", "SPRITE"]);
   expect(blueprint.ATTACKABLE).toBeUndefined();
   expect(getIdentifier(world, "giant_large")).toBeUndefined();
   advanceUntil(world, () => !!getIdentifier(world, "giant_large"), 45000);
   const giant = assertIdentifierAndComponents(world, "giant_large", ["POSITION", "STATS", "BEHAVIOUR"]);
-  expect(giant.STATS).toMatchObject({ hp: 1000, maxHp: 1000, armor: 2, resist: -2, scale: 12 });
+  expect(giant.STATS).toMatchObject({ hp: 2000, maxHp: 2000, armor: 0, resist: -4, scale: 12 });
   expect(giant.BEHAVIOUR.patterns).toEqual([]);
+  expect(giant.POSITION).toEqual({ x: 47, y: 49 });
+  expect(getSequence(world, giant, "npc")?.name).toBe("largeGiantFight");
+  expect(giant.CASTABLE).toBeUndefined();
+  expect(getExertables(world, { x: 42, y: 48 })).toHaveLength(0);
   const limbs = getLimbs(world, giant).map(limb => world.assertComponents(limb, ["POSITION", "SPRITE"]));
   expect(Math.max(...limbs.map(limb => limb.POSITION.x)) - Math.min(...limbs.map(limb => limb.POSITION.x))).toBe(11);
   expect(Math.max(...limbs.map(limb => limb.POSITION.y)) - Math.min(...limbs.map(limb => limb.POSITION.y))).toBe(10);
   expect(limbs.every(limb => resolveSprite(limb.SPRITE).layers[0].char === "█")).toBe(true);
-  expect(limbs.some(limb => resolveSprite(limb.SPRITE).layers[0].color === colors.aqua)).toBe(true);
+  const hair = limbs.filter(limb => resolveSprite(limb.SPRITE).layers[0].color === colors.aqua)
+    .map(limb => limb.POSITION);
+  expect(hair).toHaveLength(16);
+  expect(hair).toContainEqual({ x: 46, y: 43 });
+  expect(hair).toContainEqual({ x: 49, y: 45 });
+  expect(hair).toContainEqual({ x: 44, y: 46 });
+  expect(hair).not.toContainEqual({ x: 48, y: 46 });
+  expect(rings.every(ring => ring.tiles.every(id => !world.getEntityById(id)))).toBe(true);
   expect(getCellEntities(world, grave.POSITION).includes(grave)).toBe(false);
   advanceTicks(world, 1);
   expect(pieces()).toHaveLength(0);
   expect(getCellEntities(world, { x: 48, y: 60 }).some(entity => entity.BLOCKABLE)).toBe(true);
+  giant.STATS.hp = 0;
+  advanceUntil(world, () => !!getSequence(world, giant, "vanish"));
+  expect(giant.VANISHABLE?.color).toBe(colors.fuchsia);
+  advanceUntil(world, () => !!getIdentifier(world, "giant:reward"), 20000);
+  const reward = assertIdentifierAndComponents(world, "giant:reward", ["POSITION", "INVENTORY"]);
+  expect(reward.POSITION).toEqual(roomCenter);
+  expect(reward.INVENTORY.items).toHaveLength(100);
+  const dialogs = ["You won!!!", "TY for playing", "Hope you like it", "Tell your friends", addBackground([heart])]
+    .map(line => createDialog(line));
+  expect(reward.TOOLTIP?.dialogs).toEqual(dialogs);
+  moveEntity(world, hero, { x: roomCenter.x, y: roomCenter.y + 1 });
+  for (const [index, line] of dialogs.entries()) {
+    advanceUntil(world, () => getSequence(world, reward, "dialog")?.args.text ===
+      reward.TOOLTIP?.dialogs[index], 10000);
+    expect(getSequence(world, reward, "dialog")?.args.text).toEqual(line);
+  }
+  const items = reward.INVENTORY.items.map(id => world.assertByIdAndComponents(id, ["ITEM"]).ITEM);
+  expect(items.filter(item => item.stat === "hp" && item.amount === 1)).toHaveLength(99);
+  expect(items.find(item => item.stackable === "ingot")).toMatchObject({ amount: 1 });
+  expect(getCellEntities(world, { x: 48, y: 60 }).some(entity => entity.BLOCKABLE)).toBe(false);
+});
+
+
+function finalArena() {
+  const { world, hero } = createCreatureWorld("|♀|", {}, { size: 110 });
+  const { LEVEL: level } = world.metadata.gameEntity;
+  level.initialized = createMatrix(level.size, level.size, true);
+  level.biomes = createMatrix(level.size, level.size, "glacier");
+  const center = { x: 48, y: 48 };
+  moveEntity(world, hero, { x: 40, y: 48 });
+  hero.STATS.hp = hero.STATS.maxHp = 1000;
+  const giant = createNpc(world, "giantBoss", { x: 47, y: 49 }, "giant_large");
+  giant.BEHAVIOUR.patterns = [];
+  registerEntity(world, giant);
+  startLargeGiantFight(world, giant, center);
+  const memory = getSequence(world, giant, "npc")!.args.memory as LargeGiantFight;
+  memory.nextHazard = Infinity;
+  memory.nextAttack = Infinity;
+  const start = (roll: number) => {
+    memory.nextAttack = getGeneration(world) + 1;
+    const choice = jest.spyOn(Math, "random").mockReturnValue(roll);
+    try {
+      advanceUntil(world, () => !!memory.tactic);
+    } finally {
+      choice.mockRestore();
+    }
+  };
+  const spell = (kind: string) => world.getEntities(["POSITION", "CASTABLE", "SEQUENCABLE"])
+    .find(cast => getSequence(world, cast, "spell")?.args.memory?.kind === kind);
+  return { world, hero, giant, memory, start, spell, center };
+}
+
+it("warns in one direction, holds the ruby bolt still briefly, and only hits the cells it draws", () => {
+  const play = jest.spyOn(sound, "play");
+  const { world, memory, start, spell } = finalArena();
+  start(0);
+  expect(memory.tactic).toMatchObject({ type: "bolt", facing: "up" });
+  advanceUntil(world, () => !!spell("warn"));
+  const warning = getSequence(world, spell("warn")!, "spell")!;
+  advanceUntil(world, () => Object.keys(warning.particles).length > 0);
+  expect(warning.args.areas).toHaveLength(0);
+  expect(Object.keys(warning.particles).length).toBeGreaterThan(10);
+  expect(Object.values(warning.particles).every(id =>
+    world.assertByIdAndComponents(id, ["PARTICLE"]).PARTICLE.offsetY <= -7)).toBe(true);
+  const frame = warning.args.progress;
+  advanceUntil(world, () => warning.args.progress !== frame);
+  expect(spell("bolt")).toBeUndefined();
+  advanceUntil(world, () => !!spell("bolt"));
+  const cast = spell("bolt")!;
+  expect(cast.CASTABLE).toMatchObject({ magic: 5, knock: 2, reproc: 1 });
+  expect(play.mock.calls).toContainEqual([world, cast, "blast", { range: 18, volume: 1.4 }]);
+  const bolt = getSequence(world, cast, "spell")!;
+  advanceUntil(world, () => bolt.args.progress === 0);
+  const position = (id: number) => world.assertByIdAndComponents(id, ["POSITION"]).POSITION;
+  const startAreas = bolt.args.areas.map(position);
+  expect(cast.POSITION).toEqual({ x: 48, y: 48 });
+  expect(startAreas).toContainEqual(cast.POSITION);
+  expect(startAreas).not.toContainEqual({ x: 45, y: 46 });
+  const particles = Object.values(bolt.particles);
+  const middle = world.assertById(bolt.particles["0,0"]);
+  advance(world, 40);
+  expect(sampleMotion(getMotion(middle)!, world.metadata.elapsed)).toMatchObject({ x: 0, y: 0 });
+  expect(bolt.args.progress).toBe(0);
+  expect(bolt.args.areas.map(position)).toEqual(startAreas);
+  advanceUntil(world, () => bolt.args.progress === 1);
+  expect(Object.values(bolt.particles)).toEqual(particles);
+  const motion = getMotion(middle)!;
+  expect(motion.config.duration! / bolt.args.range).toBeCloseTo(700 / 4.5);
+  expect(sampleMotion(motion, world.metadata.elapsed).y).toBeCloseTo(-0.5, 0);
+  expect(bolt.args.areas.map(position)).toEqual(startAreas.map(point => ({ x: point.x, y: point.y - 1 })));
+  expect(bolt.args.areas).toHaveLength(Object.keys(bolt.particles).length);
+  advanceUntil(world, () => !memory.tactic);
+  expect(bolt.args.progress).toBe(5);
+  expect(memory.nextAttack - getGeneration(world)).toBe(7);
+  memory.nextAttack = Infinity;
+  advanceUntil(world, () => bolt.args.progress === bolt.args.range);
+  expect(bolt.args.areas.every(id => position(id).y < 36)).toBe(true);
+});
+
+it("charges the ruby wave, reaches clear corners and leaves a shadow behind opaque granite", () => {
+  const play = jest.spyOn(sound, "play");
+  const { world, giant, memory, start, spell } = finalArena();
+  const granite = createCell(world, { x: 57, y: 53 }, "granite", "visible", false).cell;
+  registerEntity(world, granite);
+  start(0.55);
+  expect(memory.tactic?.type).toBe("wave");
+  expect(giant.TOOLTIP?.idle?.id).toBe(rage2.id);
+  advanceTicks(world, 14);
+  expect(spell("wave")).toBeUndefined();
+  advanceUntil(world, () => !!spell("wave"));
+  const wave = spell("wave")!;
+  expect(wave.CASTABLE).toMatchObject({ magic: 2, knock: 2, retrigger: 2 });
+  expect(play.mock.calls).toContainEqual([world, wave, "wave", { range: 18, intensity: 1.25, volume: 1.25 }]);
+  expect(giant.TOOLTIP?.idle).toBeUndefined();
+  const state = getSequence(world, wave, "spell")!;
+  advanceUntil(world, () => state.args.progress === 1);
+  const pixel = world.assertById(state.particles["1,0"]);
+  const waveMotion = getMotion(pixel)!;
+  expect(sampleMotion(waveMotion, waveMotion.startedAt + waveMotion.config.duration! / 2).x).toBeCloseTo(0.5);
+  advanceUntil(world, () => !memory.tactic);
+  expect(state.args.progress).toBe(Math.floor(state.args.range / 2));
+  memory.nextAttack = Infinity;
+  advanceUntil(world, () => state.args.progress === state.args.range);
+  const cells = state.args.areas.map(id => world.assertByIdAndComponents(id, ["POSITION"]).POSITION);
+  expect(cells).toContainEqual({ x: 29, y: 37 });
+  expect(cells).not.toContainEqual({ x: 67, y: 59 });
+  expect(cells).toContainEqual({ x: 48, y: 48 });
+  expect(state.args.areas.length).toBeGreaterThan(Object.keys(state.particles).length);
+  advanceUntil(world, () => !getSequence(world, wave, "spell"));
+  expect(state.args.areas).toEqual([]);
+});
+
+it("grows the fire tornado just inside the room, thaws snow, and lights only the middle ring", () => {
+  const play = jest.spyOn(sound, "play");
+  const { world, giant, memory, start, center } = finalArena();
+  const ringCell = giantRingCells(center, giantRingRadii[0])[0];
+  moveEntity(world, giant, ringCell);
+  const hp = giant.STATS.hp;
+  const snowy = { x: 60, y: 52 };
+  registerEntity(world, applySnow(world, snowy));
+  expect(isSnowy(world, snowy)).toBe(true);
+  start(0.7);
+  expect(memory.tactic?.type).toBe("tornado");
+  const tornado = world.assertByIdAndComponents(memory.tactic?.id, ["CASTABLE"]);
+  const state = getSequence(world, tornado, "tornado")!;
+  expect(state.args.element).toBe("fire");
+  expect(tornado.CASTABLE).toMatchObject({ burn: 1, retrigger: 2 });
+  const startTick = memory.tactic!.start;
+  advanceUntil(world, () => state.args.radius === 3);
+  expect(getGeneration(world) - startTick).toBe(5);
+  expect(play.mock.calls.some(([originWorld, origin, preset]) =>
+    originWorld === world && origin === tornado && preset === "tornado")).toBe(true);
+  advanceUntil(world, () => state.args.radius === 18, 15000);
+  expect(getGeneration(world) - startTick).toBe(35);
+  expect(getExertables(world, { x: 29, y: 37 })).toHaveLength(0);
+  expect(isSnowy(world, snowy)).toBe(false);
+  advanceUntil(world, () => getExertables(world, { x: 30, y: 38 }).some(area =>
+    area.EXERTABLE.castable === world.getEntityId(tornado)));
+  const corner = getExertables(world, { x: 30, y: 38 }).find(area =>
+    area.EXERTABLE.castable === world.getEntityId(tornado))!;
+  expect(corner.ORIENTABLE?.facing).toBe("right");
+  expect(tornado.CASTABLE.knock).toBe(1);
+  const fires = getIdentifiers(world, "giant:ringFire");
+  const middle = giantRingCells(center, giantRingRadii[1]);
+  expect(fires.length).toBeGreaterThan(50);
+  expect(fires.every(fire => middle.some(point => point.x === fire.POSITION?.x && point.y === fire.POSITION.y))).toBe(true);
+  expect(Object.values(state.particles).some(id =>
+    resolveSprite(world.assertByIdAndComponents(id, ["SPRITE"]).SPRITE).layers.some(layer => layer.color === colors.red)
+  )).toBe(true);
+  advanceTicks(world, 7);
+  expect(state.args.radius).toBe(18);
+  expect(giant.STATS.hp).toBe(hp);
+  advanceUntil(world, () => state.args.radius === 17, 4500);
+  expect(state.args.gusts.every(gust => gust.radius <= 17 ||
+    state.elapsed >= (gust.generation + (gust.radius * 2 + 1) ** 2 - 4 * 17 * 18) * 18)).toBe(true);
+  advanceUntil(world, () => !memory.tactic, 40000);
+  expect(world.getEntityById(world.getEntityId(tornado))).toBeUndefined();
+  expect(getExertables(world, { x: 29, y: 37 })).toHaveLength(0);
+});
+
+it("keeps the room phases independent while the Giant stomps three times", () => {
+  const { world, hero, giant, memory, start } = finalArena();
+  const clock = world.metadata.gameEntity;
+  memory.room = { type: "arrows", start: getGeneration(world), facing: "down", flight: 11, lanes: [-4, -3, -2, -1, 0, 1, 2] };
+  start(0.95);
+  expect(memory.tactic?.type).toBe("stomp");
+  const startPosition = { ...hero.POSITION };
+  const startTick = memory.tactic!.start;
+  const id = world.getEntityId(giant);
+  expect(world.getEntities(["PROJECTILE"]).some(arrow =>
+    getSequence(world, arrow, "arrow")?.args.caster === id &&
+    getSequence(world, arrow, "arrow")?.args.range === 22 && arrow.ORIENTABLE?.facing === "up" &&
+    arrow.PROJECTILE.material === "ruby" && arrow.PROJECTILE.damage === 2
+  )).toBe(true);
+  for (const time of [3, 9, 15]) {
+    advanceUntil(world, () => getGeneration(world) >= startTick + time);
+    advanceUntil(world, () => giant.BUMPABLE.generation === startTick + time);
+    expect(getBumpMotion(giant)).toBeDefined();
+    expect(world.getEntities(["VIEWABLE"]).some(view => view.VIEWABLE.quake === startTick + time + 1)).toBe(true);
+  }
+  expect(hero.POSITION).not.toEqual(startPosition);
+  advanceTicks(world, 1);
+  expect(memory.tactic).toBeUndefined();
+  expect(memory.nextAttack - clock.RENDERABLE.generation).toBe(7);
+  expect(memory.room?.type).toBe("arrows");
+  const showerStart = memory.room!.start;
+  advanceUntil(world, () => !memory.room);
+  expect(getGeneration(world) - showerStart).toBe(21);
+  expect(memory.nextHazard - getGeneration(world)).toBe(8);
+});
+
+it("uses native snowfall and grows connected water inwards from the room walls", () => {
+  const { world, memory, center } = finalArena();
+  const startRoom = (roll: number) => {
+    memory.nextHazard = getGeneration(world) + 1;
+    const choice = jest.spyOn(Math, "random").mockReturnValue(roll);
+    try {
+      advanceUntil(world, () => !!memory.room);
+    } finally {
+      choice.mockRestore();
+    }
+  };
+  startRoom(0.3);
+  expect(memory.room?.type).toBe("snow");
+  const snow = world.assertById(memory.room?.weather);
+  const snowfall = getSequence(world, snow, "weather")!;
+  expect(snowfall.args.local?.targets.length).toBe(Math.floor(39 * 23 / 4));
+  expect(snowfall.args.end - snowfall.args.start).toBe(24);
+  advanceUntil(world, () => !memory.room);
+  memory.nextHazard = Infinity;
+  advanceTicks(world, 24);
+  expect(world.getEntities(["FREEZABLE"]).some(tile => tile.FREEZABLE.frozen) ||
+    world.getEntities(["POSITION"]).some(tile => isSnowy(world, tile.POSITION))).toBe(true);
+  const rock = { x: center.x - 19, y: center.y - 11 };
+  registerEntity(world, createCell(world, rock, "rock", "visible", false).cell);
+  startRoom(0.6);
+  expect(memory.room?.type).toBe("rain");
+  advanceUntil(world, () => !memory.room);
+  const water = world.getEntities(["IMMERSIBLE", "POSITION"]).map(tile => tile.POSITION);
+  expect(water.length).toBeGreaterThan(9);
+  expect(water.length).toBeLessThanOrEqual(12);
+  expect(water).not.toContainEqual(rock);
+  expect(water.every(point => Math.abs(point.x - center.x) > 1 && Math.abs(point.y - center.y) > 1)).toBe(true);
+  const frontier = water.filter(point => Math.abs(point.x - center.x) === 19 || Math.abs(point.y - center.y) === 11);
+  const reached = new Set(frontier.map(point => `${point.x},${point.y}`));
+  for (const { x, y } of frontier) for (const point of [
+    { x: x + 1, y }, { x: x - 1, y }, { x, y: y + 1 }, { x, y: y - 1 },
+  ]) {
+    const key = `${point.x},${point.y}`;
+    if (!hasWater(world, point) || reached.has(key)) continue;
+    reached.add(key);
+    frontier.push(point);
+  }
+  expect(reached.size).toBe(water.length);
+  expect(world.metadata.gameEntity.LEVEL.cells.flat()).toContain("beach");
+});
+
+it("stops the Large Giant’s phases on death and restores rain terrain and spawners when the halo leaves", () => {
+  const { world, hero, giant, memory } = finalArena();
+  memory.nextHazard = getGeneration(world) + 1;
+  const choice = jest.spyOn(Math, "random").mockReturnValue(0.6);
+  try {
+    advanceUntil(world, () => memory.room?.type === "rain");
+  } finally {
+    choice.mockRestore();
+  }
+  const generation = memory.room!.start;
+  advanceUntil(world, () => world.getEntities(["IMMERSIBLE"]).length >= 3);
+  expect(getGeneration(world) - generation).toBeLessThan(24);
+  expect(world.metadata.gameEntity.LEVEL.cells.flat()).toContain("beach");
+  const weather = memory.room!.weather!;
+  hero.STATS.hp = 0;
+  advanceUntil(world, () => !memory.room);
+  expect(world.getEntityById(weather)).toBeUndefined();
+  expect(world.getEntities(["IMMERSIBLE"]).length).toBeGreaterThan(0);
+  advanceUntil(world, () => !!world.getEntity(["PLAYER"])?.PLAYER.ghost, 12000);
+  const halo = world.getEntity(["PLAYER", "POSITION"])!;
+  moveEntity(world, halo, { x: 48, y: 62 });
+  advanceUntil(world, () => memory.resetFlood === true);
+  expect(world.getEntities(["IMMERSIBLE"])).toHaveLength(0);
+  expect(world.metadata.gameEntity.LEVEL.cells.flat()).not.toContain("beach");
+  expect(getIdentifier(world, "giant_spawner_center")).toBeDefined();
+  for (const radius of giantRingRadii) {
+    const points = giantRingCells(memory.center, radius);
+    expect(points.some(point => getCellEntities(world, point).some(tile => tile.HARVESTABLE?.resource === "rubble"))).toBe(true);
+  }
+  expect(world.getEntityById(world.getEntityId(giant))).toBe(giant);
 });

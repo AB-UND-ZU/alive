@@ -1,8 +1,10 @@
 import { createCell, createNpc } from "../../bindings/creation";
+import { characterWidth, composeCharacterPixels } from "../../components/Row/characters";
+import { previewBounds } from "../../game/assets/halfBlocks";
+import { unitDefinitions } from "../../game/balancing/units";
 import { colors } from "../../game/assets/colors";
 import { customSprite, spriteRef } from "../../game/assets/spriteIds";
 import { enemySpawner, none, tombstone2 } from "../../game/assets/sprites";
-import { recolorSprite } from "../../game/assets/ui";
 import { giantFountainSites, giantRingCells, giantRingSites } from "../../game/levels/glacier/giant";
 import { giantRingRadii, giantSize } from "../../game/levels/glacier/rooms";
 import { relativeOrientations } from "../../game/math/path";
@@ -17,6 +19,7 @@ import { TypedEntity } from "../entities";
 import { getIdentifierAndComponents, setIdentifier } from "../utils";
 import { findNearbyDroppable } from "./drop";
 import { shootHoming } from "./homing";
+import { largeGiantHeight, largeGiantWidth, startLargeGiantFight } from "./giantFinal";
 import { disposeEntity, getCellEntities, moveEntity, registerEntity } from "./map";
 import { rerenderEntity } from "./renderer";
 import { createScratchParticle, createSequence, hitScratchDuration } from "./sequence";
@@ -24,26 +27,30 @@ import { removeFromInventory } from "./trigger";
 
 const at = (a: Position, b: Position) => a.x === b.x && a.y === b.y;
 const redSpawner = spriteRef(enemySpawner);
-const pulseSpawner = spriteRef(recolorSprite(enemySpawner, { [colors.red]: colors.fuchsia }));
+const pulseSpawner = spriteRef(none);
 const block = {
   body: spriteRef(customSprite({ layers: [{ char: "█", color: colors.silver }] })),
   hair: spriteRef(customSprite({ layers: [{ char: "█", color: colors.aqua }] })),
 };
-const silhouette = [
-  "    @@      ",
-  "  ##@@####  ",
-  "###@@   ####",
-  "##@@    ####",
-  "####    ####",
-  "####    ####",
-  "  ########  ",
-  "    ####    ",
-  "############",
-  "    ####    ",
-  "    ####    ",
-];
-
 type Block = { position: Position; kind: keyof typeof block };
+let outline: Block[] | undefined;
+function giantOutline() {
+  if (outline) return outline;
+  const sprite = unitDefinitions.giantBoss.sprite;
+  const { left, right, top, bottom } = previewBounds([sprite])!;
+  const pixels = composeCharacterPixels(sprite.layers);
+  outline = [];
+  for (const y of range(top, bottom)) for (const x of range(left, right)) {
+    const color = pixels[y * characterWidth + x];
+    if (color !== colors.aqua && color !== colors.silver) continue;
+    const kind = color === colors.aqua ? "hair" : "body";
+    const column = 2 * (x - left) - (right - left + 1);
+    const row = y - top - Math.floor((bottom - top) / 2);
+    outline.push({ position: { x: column, y: row }, kind },
+      { position: { x: column + 1, y: row }, kind });
+  }
+  return outline;
+}
 type Debris = { position: Position; kind: "igloo" | "stump" | "fountain" };
 type Ring = { steps: Position[][]; tiles: number[] };
 type Shot = { id: number; target: Block };
@@ -62,7 +69,6 @@ type AscensionMemory = {
   shots: Shot[];
   lastBeat?: number;
   pulse?: number;
-  overlap?: number;
   finishing?: number;
 };
 
@@ -71,12 +77,8 @@ export type GiantAscensionSequence = {
   memory: AscensionMemory;
 };
 
-const giantBody = (center: Position) => silhouette.flatMap((row, y) =>
-  [...row].flatMap((symbol, x): Block[] => symbol === " " ? [] : [{
-    position: add(center, { x: x - 6, y: y - 5 }),
-    kind: symbol === "@" ? "hair" : "body",
-  }])
-);
+const giantBody = (center: Position): Block[] =>
+  giantOutline().map(tile => ({ ...tile, position: add(center, tile.position) }));
 const iglooFloor = (center: Position) => range(-2, 2).flatMap(x =>
   range(-1, 1).map(y => add(center, { x, y }))
 );
@@ -218,13 +220,12 @@ function placeGiantBlock(world: World, tile: Block) {
 }
 
 function awakenLargeGiant(world: World, memory: AscensionMemory) {
-  const lastTile = giantBody(memory.center).find(tile => at(tile.position, memory.grave));
-  const root = createNpc(world, "giantBoss", lastTile?.position ?? add(memory.center, { x: 0, y: 2 }), "giant_large");
+  const root = createNpc(world, "giantBoss", add(memory.center, { x: -1, y: 1 }), "giant_large");
   root.BEHAVIOUR.patterns = [];
-  root.SPRITE = block[lastTile?.kind ?? "body"];
+  root.SPRITE = block.body;
   root.FOG = { type: "float", visibility: "visible", fixed: true };
   Object.assign(root.STATS, {
-    hp: 1000, maxHp: 1000, armor: 2, resist: -2, scale: 12,
+    hp: 2000, maxHp: 2000, armor: 0, resist: -4, scale: largeGiantWidth,
     offsetX: memory.center.x - 0.5 - root.POSITION.x, offsetY: memory.center.y + 6 - root.POSITION.y,
   });
   for (const id of [...root.INVENTORY.items]) {
@@ -233,29 +234,33 @@ function awakenLargeGiant(world: World, memory: AscensionMemory) {
     removeFromInventory(world, root, item);
     disposeEntity(world, item);
   }
+  world.removeComponentFromEntity(root, "DROPPABLE", false);
   world.removeComponentFromEntity(root, "REMAINABLE", false);
+  world.addComponentToEntity(root, "VANISHABLE", {
+    type: "plant", color: colors.fuchsia, decayed: false,
+    cells: [],
+  });
   const rootId = world.getEntityId(root);
   world.addComponentToEntity(root, "STRUCTURABLE", {});
   world.addComponentToEntity(root, "FRAGMENT", { structure: rootId });
-  for (const id of memory.built) {
+  const pieces = [...memory.built];
+  const last = giantBody(memory.center).find(tile => at(tile.position, memory.grave));
+  if (last && !at(root.POSITION, memory.grave)) pieces.push(placeGiantBlock(world, last));
+  for (const id of pieces) {
     const tile = world.assertByIdAndComponents(id, ["POSITION", "RENDERABLE"]);
     if (at(tile.POSITION, root.POSITION)) disposeEntity(world, tile);
     else {
       world.addComponentToEntity(tile, "FRAGMENT", { structure: rootId });
       world.addComponentToEntity(tile, "SEQUENCABLE", { states: {} });
       world.addComponentToEntity(tile, "SHOOTABLE", { shots: 0 });
+      world.addComponentToEntity(tile, "DROPPABLE", { decayed: false });
     }
   }
   const grave = getCellEntities(world, memory.grave).find(tile => tile.SPRITE?.id === tombstone2.id);
   if (grave) disposeEntity(world, grave);
   registerEntity(world, root);
   moveOffBlock(world, root.POSITION);
-  const hero = world.getEntity(["PLAYER", "POSITION"]);
-  if (hero && hero.POSITION.x >= memory.center.x - 2 && hero.POSITION.x <= memory.center.x + 1 &&
-      hero.POSITION.y >= memory.center.y - 3 && hero.POSITION.y <= memory.center.y) {
-    const exit = findNearbyDroppable(world, { x: hero.POSITION.x, y: memory.center.y - 6 });
-    moveEntity(world, hero, exit);
-  }
+  startLargeGiantFight(world, root, memory.center);
 }
 
 export const giantAscension: Sequence<GiantAscensionSequence, "POSITION" | "CASTABLE"> = (world, anchor, state) => {
@@ -308,36 +313,47 @@ export const giantAscension: Sequence<GiantAscensionSequence, "POSITION" | "CAST
     return advance("rings");
   }
   if (step === "rings") {
-    const elapsedStep = Math.floor(age / (tick / 5));
-    if (elapsedStep <= memory.ringStep) return idle;
+    if (age < tick / 5) return idle;
+    memory.since += tick / 5;
     const ring = memory.rings[memory.ring];
     ring.tiles.push(...ring.steps[memory.ringStep].map(point => laySpawner(world, point)));
     memory.ringStep += 1;
     if (memory.ringStep >= ring.steps.length) {
       memory.ring += 1;
       memory.ringStep = 0;
-      if (memory.ring >= memory.rings.length) return advance("build");
-      memory.since = state.elapsed;
+      if (memory.ring >= memory.rings.length) {
+        // Prisms share the quake's faction. Assembly pushes them out too.
+        anchor.BELONGABLE!.faction = "hostile";
+        const width = largeGiantWidth / 2;
+        const height = Math.floor(largeGiantHeight / 2);
+        for (const x of range(-width, width - 1)) for (const y of range(-height, height)) {
+          const vent = entities.createAoe(world, {
+            POSITION: add(memory.center, { x, y }), EXERTABLE: { castable: world.getEntityId(anchor) },
+          });
+          registerEntity(world, vent);
+          memory.vents.push(world.getEntityId(vent));
+        }
+        return advance("build");
+      }
     }
     return { finished: false, updated: true };
   }
 
-  const phase = age % tick / tick * memory.rings.length;
-  const pulse = Math.floor(phase);
-  const overlap = phase - pulse < 0.2 && (pulse > 0 || age >= tick)
-    ? (pulse + memory.rings.length - 1) % memory.rings.length : -1;
-  if (pulse !== memory.pulse || overlap !== memory.overlap) {
-    for (const index of new Set([memory.pulse ?? -1, memory.overlap ?? -1, pulse, overlap])) {
-      if (index < 0) continue;
-      const sprite = index === pulse || index === overlap ? pulseSpawner : redSpawner;
-      for (const id of memory.rings[index].tiles) {
-        const tile = world.assertByIdAndComponents(id, ["SPRITE", "RENDERABLE"]);
-        tile.SPRITE = sprite;
+  // Show one ring at a time, then let the whole arena go dark between pulses.
+  const pulseLength = tick * 2;
+  const frames = memory.rings.length + 1;
+  const pulse = Math.floor((age % pulseLength) / (pulseLength / frames)) - 1;
+  if (pulse !== memory.pulse) {
+    memory.rings.forEach((ring, index) => {
+      if (memory.pulse !== undefined && index !== memory.pulse && index !== pulse) return;
+      for (const id of ring.tiles) {
+        const tile = world.getEntityByIdAndComponents(id, ["SPRITE", "RENDERABLE"]);
+        if (!tile) continue;
+        tile.SPRITE = index === pulse ? redSpawner : pulseSpawner;
         rerenderEntity(world, tile);
       }
-    }
+    });
     memory.pulse = pulse;
-    memory.overlap = overlap;
   }
 
   memory.shots = memory.shots.filter(shot => {
@@ -353,21 +369,22 @@ export const giantAscension: Sequence<GiantAscensionSequence, "POSITION" | "CAST
   const finalShot = world.getEntityByIdAndComponents(memory.finishing, ["HOMING", "POSITION"]);
   if (memory.finishing !== undefined &&
       (!finalShot || (finalShot.HOMING.positions.length === 1 && at(finalShot.POSITION, memory.grave)))) {
+    for (const vent of memory.vents) disposeEntity(world, world.assertById(vent));
+    memory.vents = [];
     awakenLargeGiant(world, memory);
     const caster = world.getEntityId(anchor);
     for (const disc of world.getEntities(["HOMING", "CASTABLE"]))
       if (disc.HOMING.type === "giantBlock" && disc.CASTABLE.caster === caster) disposeEntity(world, disc);
     for (const ring of memory.rings) for (const id of ring.tiles) {
-      const tile = world.assertByIdAndComponents(id, ["SPRITE", "RENDERABLE"]);
-      tile.SPRITE = redSpawner;
-      rerenderEntity(world, tile);
+      const tile = world.getEntityById(id);
+      if (tile) disposeEntity(world, tile);
     }
     anchor.CASTABLE.caster = -1;
     return { finished: true, updated: true };
   }
-  // Start one full tick after the first pulse reaches the center.
-  const beat = Math.floor(age / tick + 1 / memory.rings.length);
-  if (beat < 2 || beat === memory.lastBeat || memory.finishing !== undefined) return idle;
+  const beat = Math.floor(age / pulseLength);
+  if (beat === 0 || pulse !== memory.rings.length - 1 ||
+      beat === memory.lastBeat || memory.finishing !== undefined) return idle;
   memory.lastBeat = beat;
   const body = giantBody(memory.center).filter(tile => !at(tile.position, memory.grave));
   const last = memory.queue.length === 0 && memory.shots.length === 0;

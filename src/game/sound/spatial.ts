@@ -42,34 +42,36 @@ function getListener(
   };
 }
 
-function mixAt(source: Position, listener: Listener, size: number, near: number) {
+function mixAt(source: Position, listener: Listener, size: number, near: number, range: number) {
   const x = signedDistance(listener.x, source.x, size) * aspectRatio;
   const y = signedDistance(listener.y, source.y, size);
   const distance = Math.hypot(x, y);
   const beyondSight = Math.max(0, distance - listener.visibility);
   const effectiveDistance = (2 * distance) / 3 + beyondSight;
-  const edge = Math.max(0, Math.min(1, (hearingRange - distance) / 2));
+  const edge = Math.max(0, Math.min(1, (range - distance) / 2));
   return {
     volume: edge * (near / Math.max(near, effectiveDistance)),
-    pan: Math.max(-1, Math.min(1, x / hearingRange)),
+    pan: Math.max(-1, Math.min(1, x / range)),
   };
 }
 
 export function getSoundSource(
   world: World,
   origin: TypedEntity,
-  preset: SoundPreset
+  preset: SoundPreset,
+  range = hearingRange
 ) {
   if (!origin[POSITION]) return;
   const player = getPlayer(world);
   const listener = getListener(world, player);
   if (!listener) return;
-  const near = nearDistances[preset] ?? 1.5;
+  const near = (nearDistances[preset] ?? 1.5) * range / hearingRange;
   const mix = mixAt(
     origin[POSITION],
     listener,
     world.metadata.gameEntity.LEVEL.size,
-    near
+    near,
+    range
   );
   if (mix.volume)
     return {
@@ -79,6 +81,7 @@ export function getSoundSource(
       listener,
       player,
       near,
+      range,
       ...mix,
       weather: preset === "rain",
     };
@@ -265,7 +268,8 @@ export function updateSoundPositions(
         source.position,
         listener,
         world.metadata.gameEntity.LEVEL.size,
-        source.near
+        source.near,
+        source.range
       );
       const now = gain.context.currentTime;
       fade(gain.gain, mix.volume * volume, now, now + duration / 1000);

@@ -3,13 +3,15 @@ import { copy } from "../../game/math/std";
 import { entities } from "..";
 import { getEmptyCastable } from "../components/castable";
 import { Position } from "../components/position";
-import { TornadoSequence } from "../components/sequencable";
+import { SequenceState, TornadoSequence } from "../components/sequencable";
 import { World } from "../ecs";
 import { TypedEntity } from "../entities";
 import { disposeEntity } from "./map";
 import { createSequence, getSequence } from "./sequence";
 
-export function createTornado(world: World, position: Position) {
+export function createTornado(
+  world: World, position: Position, inward?: TornadoSequence["inward"]
+) {
   const tornado = entities.createTornado(world, {
     BELONGABLE: { faction: "hostile" },
     CASTABLE: { ...getEmptyCastable(world, world.metadata.gameEntity), reproc: 3 },
@@ -28,8 +30,9 @@ export function createTornado(world: World, position: Position) {
     SPRITE: none,
   });
   tornado.CASTABLE.caster = world.getEntityId(tornado);
+  if (inward) Object.assign(tornado.CASTABLE, { burn: 1, reproc: 2, retrigger: 2 });
   createSequence<"tornado", TornadoSequence>(world, tornado, "tornado", "tornadoSpin", {
-    element: "air", position: copy(position), radius: 0, amount: 2,
+    element: inward ? "fire" : "air", inward, position: copy(position), radius: 0, amount: 2,
     exertables: [], gusts: [], generation: 0,
   });
   return tornado;
@@ -41,4 +44,14 @@ export function disposeTornado(world: World, tornado: TypedEntity) {
     if (area) disposeEntity(world, area, false);
   }
   disposeEntity(world, tornado, false);
+}
+
+export const tornadoSpeed = 25;
+
+export function gustShrinkTime(state: SequenceState<TornadoSequence>, target: number) {
+  const limit = 4 * target * (target + 1);
+  const gustStep = state.args.inward?.gustStep ?? tornadoSpeed;
+  return state.args.gusts.reduce((remaining, { radius, generation }) => radius <= target
+    ? remaining
+    : Math.max(remaining, (generation + (radius * 2 + 1) ** 2 - limit) * gustStep - state.elapsed), 0);
 }

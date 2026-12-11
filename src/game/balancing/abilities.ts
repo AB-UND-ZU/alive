@@ -14,6 +14,7 @@ import { giantSize } from "../levels/glacier/rooms";
 const bossDashDuration = 21;
 export const beamSpeed = 100;
 export const waveSpeed = 350;
+export const blastSpeed = 700;
 export const beamSpacing = 3;
 
 // A wave moves one cell per ring along the two axes.
@@ -444,7 +445,7 @@ export const abilityStats: Partial<
       default: { water: { freeze: 30, retrigger: 1, range: giantWaveRange, duration: giantWaveRange + 2 } },
       iron: {
         default: { magic: 1, knock: 1, retrigger: 1, reproc: 1, range: 18, duration: 18 },
-        water: { magic: 0, knock: 0, freeze: 5, range: 7, duration: 9 },
+        water: { magic: 2, knock: 0, freeze: 5, range: 7, duration: 9 },
       },
     },
   },

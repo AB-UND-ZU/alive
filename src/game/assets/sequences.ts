@@ -1,4 +1,5 @@
-import { beamSpeed, beamSpacing, waveSpeed } from "../balancing/abilities";
+import { tornadoSpeed } from "../../engine/systems/tornado";
+import { beamSpeed, beamSpacing, blastSpeed, waveSpeed } from "../balancing/abilities";
 import { petLevels } from "../balancing/pets";
 import { gainPetXp, petSkillSprite, setPetDialog } from "../../engine/systems/petCare";
 import { inPetAuraRange } from "../../engine/systems/petSkills";
@@ -1600,7 +1601,6 @@ export const arrowShot: Sequence<ArrowSequence, "MOVABLE" | "ORIENTABLE" | "POSI
 };
 
 const tornadoTicks = 21;
-const tornadoSpeed = 25;
 const gustLength = 11;
 
 export const tornadoSpin: Sequence<TornadoSequence, "CASTABLE" | "POSITION"> = (
@@ -1618,21 +1618,25 @@ export const tornadoSpin: Sequence<TornadoSequence, "CASTABLE" | "POSITION"> = (
   const windCornerSprite = (state.args.amount <= 1 ? windCorner : gustCorner)[
     material
   ][element];
-  const tornadoGeneration = Math.floor(state.elapsed / tornadoSpeed);
   const radius = state.args.radius;
-  const areaCount = radius > 0 ? (radius * 2 + 1) ** 2 - 4 : 0;
-  const targetKnock = Math.min(state.args.radius, 2);
+  const inward = state.args.inward;
+  const gustStep = inward?.gustStep ?? tornadoSpeed;
+  const tornadoGeneration = Math.floor(state.elapsed / gustStep);
+  const height = Math.round(radius * (inward?.ratio ?? 1));
+  const areaCount = radius > 0 ? (radius * 2 + 1) * (height * 2 + 1) - (inward ? 0 : 4) : 0;
+  const targetKnock = Math.min(radius, inward ? 1 : 2);
   const nextGeneration = Math.floor(tornadoGeneration / tornadoTicks);
 
   const finished = false;
   let updated = false;
 
   // create new gusts in random direction
-  if (state.args.last !== nextGeneration && radius > 0) {
+  if (state.args.last !== nextGeneration && radius > 0 && !inward?.fading) {
     const orientation = choice(...orientations);
-    if (nextGeneration % 2 === 0) {
+    if (nextGeneration % 2 === 0 || (inward && state.args.last === undefined)) {
       play(world, entity, "tornado", {
         variant: orientation === "up" || orientation === "right" ? 1 : 2,
+        range: inward?.soundRange,
         volume: Math.min(1, radius / 3),
       });
     }
@@ -1657,18 +1661,30 @@ export const tornadoSpin: Sequence<TornadoSequence, "CASTABLE" | "POSITION"> = (
   }
 
   if (state.args.exertables.length !== areaCount) {
-    // clear previous exertables first
-    for (const exertableId of state.args.exertables) {
-      const exertableEntity = world.assertById(exertableId);
-      disposeEntity(world, exertableEntity);
+    const previous = new Map<number, number>();
+    for (const id of state.args.exertables) {
+      const area = world.assertByIdAndComponents(id, [POSITION]);
+      if (inward) previous.set(area.POSITION.y * size + area.POSITION.x, id);
+      else disposeEntity(world, area);
     }
     state.args.exertables = [];
 
-    for (let x = -radius; x <= radius; x++) {
-      for (let y = -radius; y <= radius; y++) {
-        if (Math.abs(x) === radius && Math.abs(y) === radius) continue;
-        const facing =
-          x === -radius
+    for (let x = -radius; areaCount > 0 && x <= radius; x++) {
+      for (let y = -height; y <= height; y++) {
+        if (!inward && Math.abs(x) === radius && Math.abs(y) === height) continue;
+        const position = combine(size, state.args.position, { x, y });
+        const key = position.y * size + position.x;
+        const existing = previous.get(key);
+        if (existing) {
+          state.args.exertables.push(existing);
+          previous.delete(key);
+          continue;
+        }
+        const facing = inward
+          ? Math.abs(x) * inward.ratio >= Math.abs(y)
+            ? x < 0 ? "right" : "left"
+            : y < 0 ? "down" : "up"
+          : x === -radius
             ? "right"
             : x === radius
             ? "left"
@@ -1677,7 +1693,6 @@ export const tornadoSpin: Sequence<TornadoSequence, "CASTABLE" | "POSITION"> = (
             : y === radius
             ? "up"
             : undefined;
-        const position = combine(size, state.args.position, { x, y });
         const area = facing
           ? entities.createEffect(world, {
               [POSITION]: position,
@@ -1692,6 +1707,7 @@ export const tornadoSpin: Sequence<TornadoSequence, "CASTABLE" | "POSITION"> = (
         state.args.exertables.push(world.getEntityId(area));
       }
     }
+    for (const id of previous.values()) disposeEntity(world, world.assertById(id));
     updated = true;
   }
 
@@ -1753,7 +1769,7 @@ export const tornadoSpin: Sequence<TornadoSequence, "CASTABLE" | "POSITION"> = (
             offsetX: delta.x,
             offsetY: delta.y,
             offsetZ: particleHeight,
-            duration: tornadoSpeed,
+            duration: gustStep,
           },
           [RENDERABLE]: { generation: 1 },
           [SPRITE]: none,
@@ -1789,11 +1805,17 @@ export const tornadoSpin: Sequence<TornadoSequence, "CASTABLE" | "POSITION"> = (
           ? 0
           : iteration.direction.x * gustRing +
             iteration.normal.x * (gustRing - sideLength + sideIndex);
-      gustEntity[PARTICLE].offsetY =
+      gustEntity[PARTICLE].offsetY = Math.round((inward?.ratio ?? 1) * (
         gustRing === 0
           ? 0
           : iteration.direction.y * gustRing +
-            iteration.normal.y * (gustRing - sideLength + sideIndex);
+            iteration.normal.y * (gustRing - sideLength + sideIndex)
+      ));
+      if (inward && gustRing > radius) {
+        gustEntity[SPRITE] = spriteRef(none);
+        rerenderEntity(world, gustEntity);
+        return;
+      }
       gustEntity[ORIENTABLE].facing = rotateOrientation(
         gustOrientation,
         ringIndex === 0 && gustGeneration !== 0 ? 0 : 1
@@ -2738,8 +2760,6 @@ export const castBolt1: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POS
   return { finished, updated };
 };
 
-const blastSpeed = 700;
-
 export const castBlast: Sequence<SpellSequence, "ORIENTABLE" | "POSITION"> = (world, entity, state) => {
   const entityId = world.getEntityId(entity);
   const size = world.metadata.gameEntity[LEVEL].size;
@@ -3628,15 +3648,23 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
   // create drops
   if (generation !== state.args.generation && generation < state.args.end) {
     const { sprite } = weatherConfigs[state.args.type];
-    const precipitation = getPrecipitation(world, state.args, viewable[POSITION]);
+    const local = state.args.local;
+    const precipitation = local ? Math.min(local.perTick, local.targets.length) :
+      getPrecipitation(world, state.args, viewable[POSITION]);
 
     for (let index = 0; index < precipitation; index += 1) {
-      const offset = {
-        x: random(-weatherArea.x / 2, weatherArea.x / 2),
-        y: random(-weatherArea.y / 2, weatherArea.y / 2),
-      };
+      const localTarget = local?.targets.pop();
+      const offset = localTarget
+        ? {
+          x: signedDistance(viewable[POSITION].x, localTarget.x, size),
+          y: signedDistance(viewable[POSITION].y, localTarget.y, size),
+        }
+        : {
+          x: random(-weatherArea.x / 2, weatherArea.x / 2),
+          y: random(-weatherArea.y / 2, weatherArea.y / 2),
+        };
       const fast = offset.y > 0;
-      const target = combine(size, viewable[POSITION], offset);
+      const target = localTarget ?? combine(size, viewable[POSITION], offset);
       if (state.args.type === "snow" && isCampfireWarm(world, target)) continue;
       const dropName = `drop-${generation}-${index}`;
       state.args.drops.push({
@@ -3701,7 +3729,7 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
     remainingDrops.push(drop);
   }
   state.args.drops = remainingDrops;
-  return { finished, updated };
+  return { finished: finished || (!!state.args.local && generation >= state.args.end && !remainingDrops.length), updated };
 };
 
 export const bubbleSplash: Sequence<Record<string, never>, "LIQUID"> = (
@@ -7905,7 +7933,7 @@ export const fireBurn: Sequence<BurnSequence, "AFFECTABLE" | "BURNABLE" | "POSIT
     !state.args.exertable
   ) {
     const spellEntity = entities.createSpell(world, {
-      [BELONGABLE]: { faction: "nature" },
+      [BELONGABLE]: { faction: entity[BELONGABLE]?.faction ?? "nature" },
       [CASTABLE]: {
         ...getEmptyCastable(world, entity),
         true: 1,
@@ -10487,3 +10515,4 @@ export const unitLimbs: Sequence<LimbSequence, "ORIENTABLE" | "POSITION"> = (wor
 };
 
 export { giantRingSpikes } from "../../engine/systems/giantCombat";
+export { giantMegaSpell } from "../../engine/systems/giantFinal";

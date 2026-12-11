@@ -167,6 +167,17 @@ describe("sound", () => {
     expect(pans[2]).toBe(-pans[1]);
   });
 
+  it("plays a room-sized attack at the far corner while keeping normal audio distance", () => {
+    const world = createAreaWorld("|♀ |", { size: 64 });
+    const origin = { POSITION: { x: 19, y: 11 } };
+    expect(play(world, origin, "blast", { seed: 1 })).toBe(false);
+    expect(play(world, origin, "blast", { seed: 1, range: 18 })).toBe(true);
+    expect(starts).toHaveLength(1);
+    const distantGain = gains[0].gain.value;
+    moveEntity(world, assertHero(world), { x: 0, y: 1 });
+    expect(gains[0].gain.value).toBeGreaterThan(distantGain);
+  });
+
   it("keeps nearby interactions and orb warnings audible and fades faster beyond the hero's sight", () => {
     const world = createAreaWorld("|♀ |", { size: 64 });
     const level = (

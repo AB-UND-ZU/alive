@@ -104,14 +104,15 @@ export const shootArrow = (
   world: World,
   origin: TypedEntity,
   bow: TypedEntity,
-  overrides: TypedEntity = {}
+  overrides: TypedEntity = {},
+  { range = 9, spend = true, damage }: { range?: number; spend?: boolean; damage?: number } = {}
 ) => {
   const entity = { ...origin, ...overrides } as TypedEntity<
     "MOVABLE" | "EQUIPPABLE" | "BELONGABLE" | "ORIENTABLE" | "POSITION"
   >;
   const orientation = entity[ORIENTABLE].facing || "up";
 
-  spendItem(world, entity, { stackable: "arrow", amount: 1 });
+  if (spend) spendItem(world, entity, { stackable: "arrow", amount: 1 });
 
   const tick =
     world.assertByIdAndComponents(entity[MOVABLE].reference, [REFERENCE])[
@@ -134,7 +135,7 @@ export const shootArrow = (
   const material = item.material as Material;
   const sprite = (hasShadow ? shotShadow : shot)[material].default;
   const bowStats = getAbilityStats(item, entity[NPC]?.type);
-  const { damage } = calculateDamage(world, bowStats, entity, emptyUnitStats);
+  const impact = damage ?? calculateDamage(world, bowStats, entity, emptyUnitStats).damage;
   const shotEntity = entities.createShot(world, {
     [BELONGABLE]: { faction: entity[BELONGABLE].faction },
     [MOVABLE]: {
@@ -148,7 +149,7 @@ export const shootArrow = (
     [ORIENTABLE]: { facing: orientation },
     [POSITION]: copy(entity[POSITION]),
     [PROJECTILE]: {
-      damage,
+      damage: impact,
       moved: false,
       material,
       shadow: hasShadow,
@@ -167,7 +168,7 @@ export const shootArrow = (
     "arrow",
     "arrowShot",
     {
-      range: 9,
+      range,
       origin: copy(entity[POSITION]),
       caster: world.getEntityId(origin),
     }

@@ -20,7 +20,7 @@ import {
 import { add, combine, copy, getDistance, lerp, random, sigmoid } from "../../game/math/std";
 import { play } from "../../game/sound";
 import { LEVEL } from "../components/level";
-import { getImmersible, hasWater, isImmersible, isSubmerged } from "./immersion";
+import { getImmersible, hasWater, isImmersible } from "./immersion";
 import { getEnterable } from "./enter";
 import { rerenderEntity } from "./renderer";
 import { WeatherSequence, SEQUENCABLE } from "../components/sequencable";
@@ -172,7 +172,12 @@ export const applyWaterCell = (world: World, position: Position) => {
   if (!hasWater(world, position)) return false;
   const { x, y } = position;
   const cells = world.metadata.gameEntity[LEVEL].cells;
-  const deep = isSubmerged(world, position);
+  // Frozen water still belongs to the lake. Only swimming treats it as land.
+  const size = world.metadata.gameEntity[LEVEL].size;
+  const deep = [-1, 0, 1].every(dx => [-1, 0, 1].every(dy => {
+    const neighbor = combine(size, position, { x: dx, y: dy });
+    return cells[neighbor.x][neighbor.y] === "ice" || hasWater(world, neighbor);
+  }));
   if (["water", "water_shallow", "water_deep"].includes(cells[x][y])) {
     cells[x][y] = deep ? "water_deep" : "water_shallow";
   }

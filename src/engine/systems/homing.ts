@@ -80,7 +80,7 @@ const discConfig: Record<
   oakTower: { sprite: summon.iron.default, magic: 2, retrigger: 2 },
   oakHedge: { sprite: homing.default.earth, forceAffecting: true },
   giantBlock: { sprite: summon.iron.default },
-  giantFreeze: { sprite: homing.diamond.default, freeze: 1 },
+  giantFreeze: { sprite: homing.diamond.default, magic: 2, freeze: 1 },
   oakLily: { sprite: summon.default.earth, magic: 2, retrigger: 2 },
   ilexTulip: { sprite: summon.default.earth, magic: 1, retrigger: 2 },
   ironDisc: { sprite: disc.iron.default, magic: 1 },
@@ -171,6 +171,7 @@ export default function setupHoming(world: World) {
         if (!sprite || shot[SPRITE].id === sprite.id || !isHomingActive(world, shot)) continue;
         shot[SPRITE] = sprite;
         rerenderEntity(world, shot);
+        play(world, shot, "bolt", { volume: 0.25 });
       }
     }
 

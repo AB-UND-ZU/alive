@@ -138,8 +138,8 @@ const slashHalves = ["▀", "▄", "█"].map(char =>
 const warningBounds = previewBounds([warnOn, warnOff]);
 const scaledWarningOn = previewRows(warnOn, warningBounds, true);
 const scaledWarningOff = previewRows(warnOff, warningBounds, true);
-const warningWidth = scaledWarningOn[0].length;
-const warningHeight = scaledWarningOn.length;
+export const warningWidth = scaledWarningOn[0].length;
+export const warningHeight = scaledWarningOn.length;
 function giantSlashWarnings(origin: Position, limbs: TypedEntity[]): NonNullable<SlashSequence["warnings"]> {
   const left = Math.min(...limbs.map(part => part.POSITION!.x)) - origin.x;
   const right = Math.max(...limbs.map(part => part.POSITION!.x)) - origin.x;
@@ -151,14 +151,18 @@ function giantSlashWarnings(origin: Position, limbs: TypedEntity[]): NonNullable
     { x: left - warningWidth, y: middleY }, { x: middleX, y: top - warningHeight },
     { x: right + 1, y: middleY }, { x: middleX, y: bottom + 1 },
   ];
-  return anchors.flatMap(anchor => scaledWarningOn.flatMap((row, y) => row.flatMap((sprite, x) => {
+  return anchors.flatMap(giantWarningCells);
+}
+
+export function giantWarningCells(anchor: Position): NonNullable<SlashSequence["warnings"]> {
+  return scaledWarningOn.flatMap((row, y) => row.flatMap((sprite, x) => {
     const other = scaledWarningOff[y][x];
     if (!sprite.layers.length && !other.layers.length) return [];
     return [{
       offset: { x: anchor.x + x, y: anchor.y + y },
       sprites: [spriteRef(sprite), spriteRef(other)],
     }];
-  })));
+  }));
 }
 
 function giantSlashSweep(origin: Position, limbs: TypedEntity[]): SlashSweep[] {

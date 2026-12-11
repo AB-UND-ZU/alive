@@ -1,4 +1,4 @@
-import { createCell, populateInventory } from "../../bindings/creation";
+import { createCell } from "../../bindings/creation";
 import { disc } from "../../game/assets/templates/particles";
 import { rage, rage2 } from "../../game/assets/ui";
 import { play } from "../../game/sound";
@@ -12,7 +12,7 @@ import { World } from "../ecs";
 import { TypedEntity } from "../entities";
 import { getIdentifiersAndComponents, setIdentifier } from "../utils";
 import { isDead } from "./damage";
-import { shootHoming } from "./homing";
+import { decayHoming, isHomingActive, shootHoming } from "./homing";
 import { getCellEntities, registerEntity } from "./map";
 import { getAbilityStats, waveSpeed } from "../../game/balancing/abilities";
 import { rerenderEntity } from "./renderer";
@@ -58,13 +58,20 @@ export function spawnGiantTowers(world: World, center: Point, group: number, dir
   }
 }
 
-export function switchGiantTowersToBeams(world: World) {
-  const towers = getIdentifiersAndComponents(world, "giant:tower", ["POSITION", "INVENTORY", "BEHAVIOUR"]);
-  for (const tower of towers) {
+export function readyGiantTowers(world: World) {
+  for (const tower of getIdentifiersAndComponents(world, "giant:tower", ["BEHAVIOUR"])) {
+    setGiantCharge(world, tower, false);
+    tower.BEHAVIOUR.patterns = [];
+  }
+}
+
+export function switchGiantTowersToHealing(world: World, giant: TypedEntity) {
+  const id = world.getEntityId(giant);
+  for (const tower of getIdentifiersAndComponents(world, "giant:tower", ["BEHAVIOUR", "BELONGABLE"])) {
     if (isDead(world, tower)) continue;
     setGiantCharge(world, tower, false);
-    populateInventory(world, tower, [], [{ spell: "beam", material: "diamond", amount: 1, bound: true }]);
-    tower.BEHAVIOUR.patterns = [{ name: "orb", memory: { stationary: true } }];
+    tower.BELONGABLE.group = id;
+    tower.BEHAVIOUR.patterns = [{ name: "giant_tower", memory: {} }];
   }
 }
 
@@ -86,6 +93,25 @@ export function updateGiantTower(
     if (tower.TOOLTIP?.idle) setGiantCharge(world, tower, false);
     return;
   }
+  if (giant.IDENTIFIABLE?.name === "giant_large") {
+    const hero = world.getEntity(["PLAYER"]);
+    if (!hero || isDead(world, hero)) {
+      const shot = world.getEntityByIdAndComponents(memory.heal, ["HOMING", "CASTABLE"]);
+      if (shot && isHomingActive(world, shot)) {
+        shot.CASTABLE.heal = 0;
+        decayHoming(world, shot);
+      }
+      return;
+    }
+    if (!giant.STATS || !giant.POSITION || giant.STATS.hp >= giant.STATS.maxHp ||
+        world.getEntityById(memory.heal)) return;
+    const disc = shootHoming(world, tower, {
+      type: "healDisc", target: world.getEntityId(giant), positions: [giant.POSITION], ttl: 60,
+    });
+    disc.CASTABLE.heal = 10;
+    memory.heal = world.getEntityId(disc);
+    return;
+  }
   const phase = giant.BEHAVIOUR?.patterns.find(p => p.name === "giant_boss")?.memory.phase;
   if (phase === "maze") {
     const item = { spell: "wave", material: "iron", element: "water" } as const;
@@ -103,7 +129,7 @@ export function updateGiantTower(
     const wave = castSpell(world, tower, { ITEM: {
       ...item, carrier: world.getEntityId(tower), bound: true, amount: 1,
     } }, undefined, { volume: 0.65 });
-    Object.assign(wave.CASTABLE, { magic: 0, knock: 0, freeze: 5 });
+    Object.assign(wave.CASTABLE, { magic: 2, knock: 0, freeze: 5 });
     return;
   }
   if (memory.waveNext !== undefined) {

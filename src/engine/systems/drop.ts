@@ -89,6 +89,7 @@ import { REMAINABLE } from "../components/remainable";
 import { BEHAVIOUR } from "../components/behaviour";
 import { MOVABLE } from "../components/movable";
 import { startGiantAscension } from "./giantAscension";
+import { finishLargeGiant } from "./giantFinal";
 import { finishGiantFight } from "./giantBoss";
 import { startGiantRevival } from "./giantRevival";
 import { graveChest } from "../../game/assets/templates/units";
@@ -656,6 +657,7 @@ export default function setupDrop(world: World) {
       } else if (isDead(world, rootEntity) && isDecayed(world, entity)) {
         // dropping items is handled by vanish sequence
         if (entity[IDENTIFIABLE]?.name === "giant_revived") startGiantAscension(world, entity);
+        if (entity[IDENTIFIABLE]?.name === "giant_large") finishLargeGiant(world, entity);
         disposeEntity(world, entity, true, false);
 
         const unitKey = entity[NPC]?.type;

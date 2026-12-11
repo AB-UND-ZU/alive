@@ -1,13 +1,12 @@
 import { advanceUntil } from "../../testing/harness";
-import { moveEntity } from "../../engine/systems/map";
-import { isHomingActive } from "../../engine/systems/homing";
-import { getSequence } from "../../engine/systems/sequence";
+import { moveEntity, registerEntity } from "../../engine/systems/map";
+import { createNpc } from "../../bindings/creation";
 import { placeGiantSpawners } from "../../game/levels/glacier/giant";
 import { giantRingRadii } from "../../game/levels/glacier/rooms";
 import { unitDefinitions } from "../../game/balancing/units";
 import { resolveSprite } from "../../game/assets/spriteIds";
 import { disc } from "../../game/assets/templates/particles";
-import { giantRingPath, spawnGiantTowers, switchGiantTowersToBeams } from "../../engine/systems/giantTowers";
+import { giantRingPath, spawnGiantTowers, readyGiantTowers, switchGiantTowersToHealing } from "../../engine/systems/giantTowers";
 import { advanceTicks, createCreatureWorld, getCreatures, getSpells } from "./helpers";
 
 it.each([-1, 1])("fires in direction %i into the next living tower with every third shot freezing", direction => {
@@ -78,27 +77,30 @@ it("extends the next shot across a fallen tower and ends inside the next survivo
   expect(shots().at(-1)!.HOMING.positions).toEqual(route.slice(0, stop[1].index + 1));
 });
 
-it("aims beams like an orb after the ritual switches the tower and keeps its position", () => {
+it("idles after the ritual and heals the Large Giant without moving or casting beams", () => {
   const { world, hero } = createCreatureWorld("|♀|", {}, { size: 64 });
   const center = { x: 32, y: 32 };
   placeGiantSpawners(world, center);
   spawnGiantTowers(world, center, world.getEntityId(hero), 1);
   const tower = getCreatures(world, "giantTower").find(unit => unit.POSITION.x === center.x)!;
   const position = { ...tower.POSITION };
-  advanceUntil(world, () => world.getEntities(["HOMING", "CASTABLE"]).some(
-    disc => disc.CASTABLE.caster === world.getEntityId(tower)
-  ));
-  const inFlight = world.getEntities(["HOMING", "CASTABLE"]).find(disc =>
-    disc.CASTABLE.caster === world.getEntityId(tower))!;
-  switchGiantTowersToBeams(world);
-  expect(isHomingActive(world, inFlight)).toBe(true);
+  readyGiantTowers(world);
+  expect(tower.BEHAVIOUR.patterns).toEqual([]);
   moveEntity(world, hero, { x: position.x + 4, y: position.y });
-  advanceUntil(world, () => getSpells(world, tower).some(
-    cast => getSequence(world, cast, "spell")?.name === "castBeam1"
-  ));
-  expect(getSpells(world, tower).find(cast => getSequence(world, cast, "spell")?.name === "castBeam1")!.CASTABLE.magic).toBe(2);
+  advanceTicks(world, 4);
+  expect(getSpells(world, tower)).toHaveLength(0);
+
+  const giant = createNpc(world, "giantBoss", center, "giant_large");
+  giant.BEHAVIOUR.patterns = [];
+  giant.STATS.hp = giant.STATS.maxHp - 40;
+  registerEntity(world, giant);
+  switchGiantTowersToHealing(world, giant);
+  const heals = () => world.getEntities(["HOMING", "CASTABLE"]).find(shot =>
+    shot.CASTABLE.caster === world.getEntityId(tower) && shot.HOMING.type === "healDisc");
+  advanceUntil(world, () => !!heals());
+  expect(heals()!.CASTABLE.heal).toBe(10);
+  expect(heals()!.HOMING.target).toBe(world.getEntityId(giant));
+  advanceUntil(world, () => giant.STATS.hp === giant.STATS.maxHp);
   expect(tower.POSITION).toEqual(position);
-  expect(world.getEntities(["HOMING", "CASTABLE"]).every(
-    disc => disc.CASTABLE.caster !== world.getEntityId(tower) || disc === inFlight
-  )).toBe(true);
+  expect(getSpells(world, tower)).toHaveLength(0);
 });

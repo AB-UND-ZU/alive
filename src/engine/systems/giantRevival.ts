@@ -20,7 +20,7 @@ import { World } from "../ecs";
 import { hasComponent, TypedEntity } from "../entities";
 import { getIdentifierAndComponents, getIdentifiersAndComponents, setIdentifier } from "../utils";
 import { getLimbs, isDead } from "./damage";
-import { setGiantCharge, switchGiantTowersToBeams } from "./giantTowers";
+import { setGiantCharge, readyGiantTowers } from "./giantTowers";
 import { rerenderEntity } from "./renderer";
 import { disposeEntity, disposeParticles, disposeSequence, getCellEntities, invalidateOcclusion, moveEntity, registerEntity } from "./map";
 import { createScratchParticle, createSequence, getSequence, hitScratchDuration, replaceSequence } from "./sequence";
@@ -349,7 +349,7 @@ export const giantRevival: Sequence<Revival, "CASTABLE" | "POSITION" | "SPRITE">
     const chest = world.getEntityByIdAndComponents(memory.chest, ["STATS"]);
     if (!door.LOCKABLE.locked && (!chest || isDead(world, chest))) {
       lockDoor(world, door);
-      switchGiantTowersToBeams(world);
+      readyGiantTowers(world);
       return advance("summon");
     }
     const hero = world.getEntity(["PLAYER", "POSITION"]);

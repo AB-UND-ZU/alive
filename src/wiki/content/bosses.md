@@ -33,3 +33,5 @@ After the bandits fall, watch for the Giant’s homing ice shot, flashing artill
 The Giant casts three iron waves and sends gold discs spiraling outward. Outer towers then switch to freezing waves. Follow gaps in the discs, stop for the beams, and strike between slashes. If the Giant retreats, survive the next round for another chance to strike.
 
 The Giant drops an [[item:key default air]]. Open the igloo and break the diamond chest. After the ritual, stay clear of the blasts. Destroy the four frozen fountain centers to cut off the Giant’s healing. Step off flashing rings before the spikes rise, and back away when the Giant warns before its sweeping slash. When it falls, the arena shakes and the grave assembles a larger Giant.
+
+In the final fight, move out of the large warning glyph and use the granite for cover from the ruby wave. Destroy the remaining towers to stop their healing. The room also fills with arrows, snow, or rain. Defeat the Giant to open the arena and claim its [[unit:rubyChest]] with 99 hearts and an [[item:ingot]].

@@ -29,6 +29,7 @@ export type WeatherSequence = {
   end: number;
   intensity: number;
   ratio?: number;
+  local?: { targets: Position[]; perTick: number };
   generation: number;
   drops: {
     position: Position;
@@ -171,6 +172,7 @@ export type SlashSequence = {
   warnings?: { offset: Position; sprites: [SpriteRef, SpriteRef] }[];
 };
 export type TornadoSequence = {
+  inward?: { ratio: number; gustStep?: number; soundRange?: number; fading?: boolean };
   material?: Material;
   element?: Element;
   amount: number;

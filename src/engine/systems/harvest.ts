@@ -507,7 +507,10 @@ export const performTrench = (
   // remove sand
   disposeEntity(world, sandEntity);
 
-  // place water
+  placeTrenchWater(world, position);
+};
+
+export const placeTrenchWater = (world: World, position: Position) => {
   world.metadata.gameEntity[LEVEL].cells[position.x][position.y] =
     "water_shallow";
   const waterEntity = createCell(
