@@ -1,12 +1,20 @@
+import { createCell, populateInventory } from "../../../bindings/creation";
+import { orientations } from "../../../engine/components/orientable";
+import { Position } from "../../../engine/components/position";
 import type { World } from "../../../engine";
 import type { ReviveSequence } from "../../../engine/components/sequencable";
 import type { Spawnable } from "../../../engine/components/spawnable";
-import { disposeEntity, disposeSequence } from "../../../engine/systems/map";
+import { disposeEntity, disposeSequence, getCellEntities, registerEntity } from "../../../engine/systems/map";
 import { getSequence } from "../../../engine/systems/sequence";
 import { removeFromInventory } from "../../../engine/systems/trigger";
 import { createSnapshot, restoreSnapshot } from "../../../engine/snapshot";
-import { createDiscCast } from "../../levels/glacier/puzzles";
-import type { GlacierRoom } from "../../levels/glacier/rooms";
+import { getIdentifier, getIdentifierAndComponents, setIdentifier } from "../../../engine/utils";
+import { customSprite, spriteRef } from "../../assets/spriteIds";
+import { unitDefinitions } from "../../balancing/units";
+import { giantFountainSites, giantRingTerrain, placeGiantSpawners } from "../../levels/glacier/giant";
+import { giantRatio } from "../../levels/glacier/rooms";
+import { add } from "../../math/std";
+import { pixelCircle } from "../../math/tracing";
 import type { SaveGame } from "..";
 
 type LegacySpawn = Spawnable & { compassId?: number };
@@ -47,49 +55,77 @@ function upgradeRevival(world: World) {
   return changed;
 }
 
-function upgradeDiscRoom(world: World) {
-  const controller = [...world.metadata.ecs.entities].find(
-    entity => entity.LEVEL_GLACIER && entity.IDENTIFIABLE?.name === "glacier_rooms"
-  );
-  const rooms: GlacierRoom[] = controller?.SEQUENCABLE?.states.npc?.args.memory.rooms ?? [];
-  const room = rooms.find(room => room.discLanes);
-  const lanes = room?.discLanes;
-  if (!room || !lanes || lanes.castable !== undefined) return false;
+function upgradeUnstartedGiant(world: World) {
+  const previous = world.metadata.gameEntity;
+  const glacier = world.getEntity(["LEVEL", "REFERENCE", "RENDERABLE"], "LEVEL_GLACIER");
+  if (!glacier) return false;
 
-  lanes.castable = createDiscCast(world, room.center);
-  const cast = world.assertByIdAndComponents(lanes.castable, ["CASTABLE"]);
-  const currentLevel = world.metadata.gameEntity.LEVEL.name;
-  if (currentLevel !== "LEVEL_GLACIER") {
-    world.addComponentToEntity(cast, "LEVEL_GLACIER", {});
-    world.removeComponentFromEntity(world.assertComponents(cast, [currentLevel]), currentLevel, false);
-  }
+  world.metadata.gameEntity = glacier;
+  try {
+    const boss = getIdentifierAndComponents(world, "giantBoss", ["BEHAVIOUR", "INVENTORY", "POSITION", "REMAINABLE", "STATS"]);
+    const fight = boss?.BEHAVIOUR.patterns.find(({ name }) => name === "giant_boss");
+    const door = getIdentifierAndComponents(world, "giant_door", ["POSITION"]);
+    if (!boss || !fight || fight.memory.phase || !door || getIdentifier(world, "giant_spawner_center"))
+      return false;
 
-  const towers = new Set(lanes.towers.map(({ id }) => id));
-  for (const disc of world.metadata.ecs.entities) {
-    if (disc.HOMING?.type !== "ironDisc" || !disc.EXERTABLE ||
-        !disc.CASTABLE || !towers.has(disc.CASTABLE.caster)) continue;
-    disc.EXERTABLE.castable = lanes.castable;
-    for (const [target, impact] of Object.entries(disc.CASTABLE.affected)) {
-      const earlier = cast.CASTABLE.affected[target];
-      if (!earlier || impact.generation > earlier.generation ||
-          (impact.generation === earlier.generation && impact.delta > earlier.delta))
-        cast.CASTABLE.affected[target] = { generation: impact.generation, delta: impact.delta };
+    const center = add(door.POSITION, { x: 0, y: -1 });
+    const { cells, objects } = glacier.LEVEL;
+    const lay = (position: Position, cell: string) => {
+      const existing = getCellEntities(world, position);
+      const visibility = existing.find(entity => entity.FOG?.type === "air")?.FOG?.visibility ?? "hidden";
+      for (const entity of createCell(world, position, cell, visibility, false).all)
+        if (entity.POSITION) registerEntity(world, entity);
+    };
+    for (const radius of [3.5, 6, 8.5]) for (const position of pixelCircle(center, radius, giantRatio)) {
+      const { x, y } = position;
+      if (cells[x][y] !== "rubble") continue;
+      for (const rubble of getCellEntities(world, position))
+        if (rubble.HARVESTABLE?.resource === "rubble") disposeEntity(world, rubble, false);
+      cells[x][y] = "air";
     }
+    for (const { position, cell } of giantRingTerrain(center)) {
+      const { x, y } = position;
+      if (cell === "air" || cells[x][y] !== "air" ||
+          getCellEntities(world, position).some(entity => entity.FOG?.type !== "air")) continue;
+      cells[x][y] = cell;
+      lay(position, cell);
+    }
+    for (const direction of orientations) {
+      const spawner = getIdentifier(world, `giant_spawner_${direction}`);
+      if (spawner) disposeEntity(world, spawner, false);
+    }
+    placeGiantSpawners(world, center);
+    for (const position of giantFountainSites(center)) {
+      const { x, y } = position;
+      objects[x][y] = [...(objects[x][y] ?? []), "fountain"];
+      lay(position, "fountain");
+    }
+    const chest = getCellEntities(world, add(center, { x: -1, y: 0 }))
+      .find(entity => entity.SPRITE?.id === unitDefinitions.diamondChest.sprite.id);
+    if (chest) setIdentifier(world, chest, "giant_chest");
+
+    const { stats, sprite, remains, drops } = unitDefinitions.giantBoss;
+    Object.assign(boss.STATS, stats, { maxHp: stats.hp });
+    boss.REMAINABLE.cell = remains;
+    boss.SPRITE = spriteRef(customSprite({ ...sprite, name: "" }));
+    populateInventory(world, boss, drops[0].items);
+    return true;
+  } finally {
+    world.metadata.gameEntity = previous;
   }
-  return true;
 }
 
 export default function upgrade(save: SaveGame): SaveGame {
   if (!save.snapshot.entities.some(([, components]) =>
-    components.LEVEL_GLACIER ||
+    (components.IDENTIFIABLE as { name: string } | undefined)?.name === "giantBoss" ||
     (components.SPAWNABLE as LegacySpawn | undefined)?.compassId !== undefined ||
     components.SOUL
   )) return save;
 
   const world = restoreSnapshot(save.snapshot);
-  const revivalChanged = upgradeRevival(world);
-  const discsChanged = upgradeDiscRoom(world);
-  return revivalChanged || discsChanged
+  const revival = upgradeRevival(world);
+  const giant = upgradeUnstartedGiant(world);
+  return revival || giant
     ? { ...save, snapshot: createSnapshot(world) }
     : save;
 }

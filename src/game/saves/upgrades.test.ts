@@ -17,16 +17,16 @@ import {
   step,
   walk,
 } from "../../testing/harness";
-import { createSystems, preloadLevel } from "../../engine/ecs";
+import { createLevel, createSystems, preloadLevel } from "../../engine/ecs";
 import { createSnapshot, restoreSnapshot } from "../../engine/snapshot";
 import { POSITION } from "../../engine/components/position";
 import { SPRITE } from "../../engine/components/sprite";
 import { SEQUENCABLE } from "../../engine/components/sequencable";
 import { STATS } from "../../engine/components/stats";
 import { LEVEL } from "../../engine/components/level";
-import { disposeEntity, moveEntity, registerEntity } from "../../engine/systems/map";
+import { disposeEntity, getCellEntities, moveEntity, registerEntity } from "../../engine/systems/map";
 import { World } from "../../engine/ecs";
-import { getIdentifier, setIdentifier } from "../../engine/utils";
+import { assertIdentifierAndComponents, getIdentifier, setIdentifier } from "../../engine/utils";
 import { entities } from "../../engine";
 import {
   createItemAsDrop,
@@ -50,6 +50,8 @@ import {
   getUnit,
 } from "../../features/spells/helpers";
 import { none } from "../assets/sprites";
+import { giantFountainSites } from "../levels/glacier/giant";
+import { removeFromInventory } from "../../engine/systems/trigger";
 
 // IndexedDB stores values with the same structured clone algorithm
 const load = (world: World, snapshot = createSnapshot(world)) =>
@@ -485,4 +487,66 @@ describe("legacy save upgrades", () => {
       load(world, snapshot).assertByIdAndComponents(id, [SPRITE])[SPRITE]
     ).toEqual({ id: waveTower.iron.default.id });
   });
+});
+
+const createLegacyGiantSave = (state: "unstarted" | "stored" | "fighting") => {
+  const world = createAreaWorld("|♀|", { level: "LEVEL_GLACIER", size: 110 });
+  const glacier = world.metadata.gameEntity;
+  const center = { x: 48, y: 48 };
+  const boss = createNpc(world, "giantBoss", { x: 49, y: 48 });
+  registerEntity(world, boss);
+  const key = boss.INVENTORY.items
+    .map(id => world.assertByIdAndComponents(id, ["ITEM"]))
+    .find(item => item.ITEM.consume === "key")!;
+  removeFromInventory(world, boss, key);
+  disposeEntity(world, key, false);
+  Object.assign(boss.STATS, { hp: 500, maxHp: 500, armor: 0, resist: 0 });
+  boss.REMAINABLE.cell = undefined;
+  if (state === "fighting") boss.BEHAVIOUR.patterns[1].memory.phase = "towers";
+
+  const place = (position: { x: number; y: number }, cell: string, name?: string) => {
+    const entity = createCell(world, position, cell, "hidden", false).cell;
+    if (name) setIdentifier(world, entity, name);
+    registerEntity(world, entity);
+    return world.getEntityId(entity);
+  };
+  const door = place({ x: 48, y: 49 }, "air_frame", "giant_door");
+  const chest = place({ x: 47, y: 48 }, "diamondChest");
+  place({ x: 48, y: 42 }, "spawner", "giant_spawner_up");
+  place({ x: 48, y: 54 }, "spawner", "giant_spawner_down");
+  place({ x: 38, y: 48 }, "spawner", "giant_spawner_left");
+  place({ x: 58, y: 48 }, "spawner", "giant_spawner_right");
+  const save = { ...createSave(world), version: "0.11.0" };
+  if (state === "stored") {
+    createLevel(world, "LEVEL_ISLAND", 60);
+    save.snapshot = createSnapshot(world);
+  }
+
+  return { save, glacierId: world.getEntityId(glacier), center, chest, door };
+};
+
+const upgradeGiantSave = saveUpgrades.find(step => step.version === "0.12.0")!.upgrade;
+
+it.each(["unstarted", "stored"] as const)("upgrades a 0.11 Glacier arena when %s", (state) => {
+  const { save, glacierId, center, chest, door } = createLegacyGiantSave(state);
+  const upgraded = upgradeGiantSave(save, new Set());
+  expect(upgradeGiantSave(upgraded, new Set())).toBe(upgraded);
+  const reloaded = restoreSnapshot(deserialize(serialize(upgraded.snapshot)));
+  expect(reloaded.metadata.gameEntity.LEVEL.name).toBe(state === "stored" ? "LEVEL_ISLAND" : "LEVEL_GLACIER");
+  reloaded.metadata.gameEntity = reloaded.assertByIdAndComponents(glacierId, ["LEVEL", "REFERENCE", "RENDERABLE"]);
+  expect(reloaded.getEntityId(getIdentifier(reloaded, "giant_door")!)).toBe(door);
+  expect(reloaded.getEntityId(getIdentifier(reloaded, "giant_chest")!)).toBe(chest);
+  expect(getIdentifier(reloaded, "giant_spawner_center")?.POSITION).toEqual(center);
+  for (const position of giantFountainSites(center))
+    expect(getCellEntities(reloaded, position).filter(entity => entity.SPRITE?.id === "fountain")).toHaveLength(1);
+  const restored = assertIdentifierAndComponents(reloaded, "giantBoss", ["INVENTORY", "STATS", "REMAINABLE"]);
+  expect(restored.STATS).toMatchObject({ hp: 200, maxHp: 200, armor: 2, resist: -2 });
+  expect(restored.REMAINABLE.cell).toBe("tombstone2");
+  expect(restored.INVENTORY.items.map(id => reloaded.assertByIdAndComponents(id, ["ITEM"]).ITEM))
+    .toContainEqual(expect.objectContaining({ consume: "key", element: "air" }));
+});
+
+it("leaves a 0.11 Glacier arena with an in-progress fight untouched", () => {
+  const { save } = createLegacyGiantSave("fighting");
+  expect(upgradeGiantSave(save, new Set())).toBe(save);
 });
