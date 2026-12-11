@@ -35,6 +35,7 @@
   "scripts": {
     "start": "FAST_REFRESH=false react-scripts start",
     "build": "node scripts/build-clients.mjs",
+    "build:ci": "node --max-old-space-size=704 scripts/build-clients.mjs --low-memory",
     "test": "react-scripts test --testPathIgnorePatterns='\\.generation\\.test\\.'",
     "test:fast": "CI=true react-scripts test --watchAll=false --testPathIgnorePatterns='\\.(slow|generation)\\.test\\.'",
     "test:slow": "CI=true react-scripts test --watchAll=false --testPathPattern='\\.slow\\.test\\.'",

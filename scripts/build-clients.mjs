@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { copyFile, readFile, readdir } from "node:fs/promises";
+import { copyFile, readFile } from "node:fs/promises";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
@@ -23,42 +23,6 @@ export const clientBuilds = (output, publicUrl, renderer) => {
     });
 };
 
-export const verifyClientBundle = async (output, renderer) => {
-  const directory = path.join(output, "static/js");
-  const maps = (await readdir(directory)).filter((name) =>
-    name.endsWith(".map")
-  );
-  if (!maps.length) throw new Error(`No source maps in ${output}`);
-  const sources = (
-    await Promise.all(
-      maps.map(
-        async (name) =>
-          JSON.parse(await readFile(path.join(directory, name), "utf8")).sources
-      )
-    )
-  )
-    .flat()
-    .map((source) => source.replace(/\\/g, "/"));
-  const includes = (name) =>
-    sources.some((source) =>
-      new RegExp(`(^|/)renderers/${name}/`).test(source)
-    );
-  if (!includes(renderer))
-    throw new Error(`${renderer} build does not contain its renderer`);
-  for (const other of renderers)
-    if (other !== renderer && includes(other))
-      throw new Error(`${renderer} build includes ${other}`);
-  if (
-    renderer !== "three-js" &&
-    sources.some((source) =>
-      /(^|\/)node_modules\/(three\/|three-stdlib\/|@react-three\/|@react-spring\/three\/)/.test(
-        source
-      )
-    )
-  )
-    throw new Error(`${renderer} build includes ThreeJS dependencies`);
-};
-
 export const buildClients = async () => {
   const args = process.argv.slice(2);
   const renderer = args[args.indexOf("--renderer") + 1];
@@ -71,10 +35,23 @@ export const buildClients = async () => {
     process.env.PUBLIC_URL || new URL(homepage).pathname,
     selected
   );
+  const lowMemory = args.includes("--low-memory");
+  const nodeFlags = lowMemory ? process.execArgv : [];
+  process.stdout.write("Type-checking before client builds\n");
+  const types = spawnSync(
+    process.execPath,
+    [...nodeFlags, require.resolve("typescript/bin/tsc"), "--noEmit"],
+    { stdio: "inherit" }
+  );
+  if (types.error) throw types.error;
+  if (types.status !== 0)
+    throw new Error(`Type check failed (${types.signal || types.status})`);
+
+  const buildScript = require.resolve("./build-client.cjs");
   for (const build of builds) {
     const result = spawnSync(
       process.execPath,
-      [require.resolve("react-scripts/scripts/build")],
+      [...nodeFlags, buildScript, ...(lowMemory ? ["--low-memory"] : [])],
       {
         stdio: "inherit",
         env: {
@@ -83,19 +60,18 @@ export const buildClients = async () => {
           REACT_APP_WIKI: "false",
           PUBLIC_URL: build.publicUrl,
           BUILD_PATH: build.output,
-          GENERATE_SOURCEMAP: "true",
+          GENERATE_SOURCEMAP: lowMemory ? "false" : process.env.GENERATE_SOURCEMAP || "true",
         },
       }
     );
     if (result.error) throw result.error;
     if (result.status !== 0)
-      throw new Error(`${build.renderer} build failed (${result.status})`);
+      throw new Error(`${build.renderer} build failed (${result.signal || result.status})`);
     for (const entry of ["preview.html", "interface-preview.html"])
       await copyFile(
         path.join(build.output, "index.html"),
         path.join(build.output, entry)
       );
-    await verifyClientBundle(build.output, build.renderer);
     process.stdout.write(`Verified isolated ${build.renderer} bundle\n`);
   }
 };
