@@ -1,18 +1,52 @@
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { changedPreviewTargets, previewTargets } from "./preview-targets.mjs";
+import { fileURLToPath } from "node:url";
+import { previewTargets } from "./preview-targets.mjs";
 
-test("an unresolved preview base safely selects all entries but a bad head fails", () => {
-  assert.deepEqual(changedPreviewTargets("0".repeat(40)), [
-    "three-js",
-    "html",
-    "terminal",
-    "wiki",
-  ]);
-  assert.throws(
-    () => changedPreviewTargets("HEAD", "0".repeat(40)),
-    /Unknown preview head/
+test("an unresolved preview base safely selects all entries but a bad head fails", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "alive-preview-targets-"));
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  // Inherited Git overrides can make Git use the caller's repo instead of cwd.
+  const env = { ...process.env };
+  for (const key of Object.keys(env))
+    if (key.startsWith("GIT_")) delete env[key];
+  const git = (...args) =>
+    execFileSync("git", args, { cwd, env, stdio: "pipe" });
+  git("init", "--quiet", "--template=");
+  git(
+    "-c",
+    "user.name=Alive Test",
+    "-c",
+    "user.email=alive-test@example.invalid",
+    "-c",
+    "core.hooksPath=",
+    "commit",
+    "--allow-empty",
+    "--no-gpg-sign",
+    "--quiet",
+    "-m",
+    "Fixture"
   );
+
+  const script = fileURLToPath(new URL("./preview-targets.mjs", import.meta.url));
+  const run = (...args) =>
+    spawnSync(process.execPath, [script, ...args], {
+      cwd,
+      encoding: "utf8",
+      env,
+    });
+  const missing = "0".repeat(40);
+  const fallback = run(missing);
+  assert.equal(fallback.status, 0, fallback.stderr);
+  assert.deepEqual(JSON.parse(fallback.stdout), all);
+
+  const invalid = run("HEAD", missing);
+  assert.equal(invalid.status, 1, invalid.stderr);
+  assert.match(invalid.stderr, /Unknown preview head/);
 });
 
 test("wiki stylesheet affects only wiki, and browser runner changes build no preview", () => {
