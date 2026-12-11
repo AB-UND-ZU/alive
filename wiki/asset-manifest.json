@@ -1,10 +1,10 @@
 {
   "files": {
-    "main.js": "/alive/wiki/static/js/main.b0e027ee.js",
-    "static/js/669.d533e2f1.chunk.js": "/alive/wiki/static/js/669.d533e2f1.chunk.js",
-    "static/css/429.33751515.chunk.css": "/alive/wiki/static/css/429.33751515.chunk.css",
-    "static/js/429.6756a1dc.chunk.js": "/alive/wiki/static/js/429.6756a1dc.chunk.js",
-    "static/js/582.ecb27c7d.chunk.js": "/alive/wiki/static/js/582.ecb27c7d.chunk.js",
+    "main.js": "/alive/wiki/static/js/main.5767edb9.js",
+    "static/js/108.477dac84.chunk.js": "/alive/wiki/static/js/108.477dac84.chunk.js",
+    "static/css/45.1e089cda.chunk.css": "/alive/wiki/static/css/45.1e089cda.chunk.css",
+    "static/js/45.910ff6f2.chunk.js": "/alive/wiki/static/js/45.910ff6f2.chunk.js",
+    "static/js/194.966f301b.chunk.js": "/alive/wiki/static/js/194.966f301b.chunk.js",
     "static/media/bandits.flac": "/alive/wiki/static/media/bandits.d3acbfb1ad4c61267739.flac",
     "static/media/prisms.flac": "/alive/wiki/static/media/prisms.7c0e30b78885ec3b7456.flac",
     "static/media/water.flac": "/alive/wiki/static/media/water.f8e6ca6465e776ba7b98.flac",
@@ -84,6 +84,7 @@
     "static/media/matrix.md": "/alive/wiki/static/media/matrix.b21552e191e1ad7a4bc3.md",
     "static/media/std.md": "/alive/wiki/static/media/std.e756b8a21f5ea9a18b7a.md",
     "static/media/descriptions.md": "/alive/wiki/static/media/descriptions.8cd8b41bd8d276ac0ed2.md",
+    "static/media/loading.md": "/alive/wiki/static/media/loading.8a7351325223433fcae3.md",
     "static/media/catalog.md": "/alive/wiki/static/media/catalog.16f4bfd59e2c8ce55e6e.md",
     "static/media/spriteBuilder.md": "/alive/wiki/static/media/spriteBuilder.65a0ab49804ebce142a9.md",
     "static/media/screen.md": "/alive/wiki/static/media/screen.036f6ebeea4f03202f15.md",
@@ -93,7 +94,6 @@
     "static/media/forging.md": "/alive/wiki/static/media/forging.bb6384b40e5f2d71746d.md",
     "static/media/commands.md": "/alive/wiki/static/media/commands.994fd9a79b5e0ae30a85.md",
     "static/media/kits.md": "/alive/wiki/static/media/kits.c4e75853864a3b775e59.md",
-    "static/media/loading.md": "/alive/wiki/static/media/loading.d1444c7e98130f4c0591.md",
     "static/media/glacier.md": "/alive/wiki/static/media/glacier.2e167379a92f4aece1e1.md",
     "static/media/map.md": "/alive/wiki/static/media/map.91d67cad07f4f6afd63c.md",
     "static/media/CatalogEntry.md": "/alive/wiki/static/media/CatalogEntry.5ed892a0377006fcd2a5.md",
@@ -357,14 +357,9 @@
     "static/media/sounds.md": "/alive/wiki/static/media/sounds.39936b59cf7e8d282111.md",
     "static/media/resources.md": "/alive/wiki/static/media/resources.4d0ff883aecb25156f3e.md",
     "static/media/play.md": "/alive/wiki/static/media/play.fae3f004bd345841cfc5.md",
-    "static/media/slots.md": "/alive/wiki/static/media/slots.e1a5535eb873fbf594c1.md",
-    "main.b0e027ee.js.map": "/alive/wiki/static/js/main.b0e027ee.js.map",
-    "669.d533e2f1.chunk.js.map": "/alive/wiki/static/js/669.d533e2f1.chunk.js.map",
-    "429.33751515.chunk.css.map": "/alive/wiki/static/css/429.33751515.chunk.css.map",
-    "429.6756a1dc.chunk.js.map": "/alive/wiki/static/js/429.6756a1dc.chunk.js.map",
-    "582.ecb27c7d.chunk.js.map": "/alive/wiki/static/js/582.ecb27c7d.chunk.js.map"
+    "static/media/slots.md": "/alive/wiki/static/media/slots.e1a5535eb873fbf594c1.md"
   },
   "entrypoints": [
-    "static/js/main.b0e027ee.js"
+    "static/js/main.5767edb9.js"
   ]
 }
