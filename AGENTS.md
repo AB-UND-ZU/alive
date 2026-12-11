@@ -58,7 +58,7 @@ Prose-only merges use the text and link checks above. CI runs the full game, gen
 
 ## Keep wiki current
 
-- Put player-facing feature wiki in `wiki/` as Markdown.
+- Put player-facing feature wiki in `src/wiki/content/` as Markdown.
 - Put important implementation details beside the source file as `filename.md`, for example `src/engine/ecs.md` for `ecs.ts`.
 - Use separate player and development chapters in the wiki UI.
 - Check claims against current code and the game. Clearly identify unavailable or experimental features; do not present design plans as playable features.

@@ -8,7 +8,7 @@ test("unavailable Markdown reports an error while navigation remains usable", as
   );
   await page.goto("/game-design/controls/touch.html");
   await expect(page.getByRole("alert")).toContainText(
-    "Could not load wiki/touch.md"
+    "Could not load src/wiki/content/touch.md"
   );
   await page.locator('nav a[aria-label="Keyboard/Mouse"]').click();
   await expect(page.locator("h1")).toHaveAccessibleName("Keyboard/Mouse");
@@ -104,7 +104,7 @@ test("a failed navigation identifies the requested page and can recover", async 
   );
   await page.locator('nav a[aria-label="Touch"]').click();
   await expect(page.getByRole("alert")).toContainText(
-    "Could not load wiki/touch.md"
+    "Could not load src/wiki/content/touch.md"
   );
   await expect(page).toHaveTitle(/^Touch /);
   await expect(page.locator("main h1")).toHaveCount(0);

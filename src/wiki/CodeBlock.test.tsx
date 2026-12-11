@@ -83,7 +83,7 @@ test("a code dialog retains its usable width when a hidden observer reports zero
   try {
     render(
       <CodeBlock
-        source="wiki/example.md"
+        source="src/wiki/content/example.md"
         language="ts"
         text="const value = 1;"
       />

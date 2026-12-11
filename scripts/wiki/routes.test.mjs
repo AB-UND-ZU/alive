@@ -7,10 +7,13 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 
 const script = fileURLToPath(new URL("./routes.mjs", import.meta.url));
-test("direct wiki and preview URLs load the same bundle under a hosting subdirectory", async () => {
+test("direct wiki, preview and media URLs work under a hosting subdirectory", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "alive-wiki-routes-"));
   try {
-    await mkdir(path.join(root, "src/wiki"), { recursive: true });
+    const media = path.join(root, "src/wiki/content/media");
+    await mkdir(media, { recursive: true });
+    const image = Buffer.from([137, 80, 78, 71]);
+    await writeFile(path.join(media, "shop-example.png"), image);
     await mkdir(path.join(root, "build/wiki"), { recursive: true });
     await writeFile(
       path.join(root, "src/wiki/pages.json"),
@@ -30,6 +33,10 @@ test("direct wiki and preview URLs load the same bundle under a hosting subdirec
       encoding: "utf8",
     });
     assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(
+      await readFile(path.join(root, "build/wiki/media/shop-example.png")),
+      image
+    );
     for (const route of [
       "game-design/controls/interface.html",
       "interface.html",

@@ -7,7 +7,7 @@ import { createTab, getFacingLayers } from "../game/assets/ui";
 import { colors } from "../game/assets/colors";
 import { Button, Pixels, Text } from "./visuals";
 import { ReferenceContext } from "./references";
-import { WikiToken } from "./types";
+import { WikiToken, wikiContentDir } from "./types";
 import "./CodeBlock.css";
 const facing = (sprite: Sprite, orientation: Orientation): Sprite =>
   customSprite({
@@ -38,11 +38,11 @@ export function CodeBlock({
   const [lang, explicit] = language.split(/\s+/, 2);
   const filename =
     explicit?.replace(/^file=/, "") ||
-    (source.startsWith("src/")
-      ? source.replace(/\.md$/, "") +
-        (/^(tsx?|jsx?)$/.test(lang) ? `.${lang}` : ".ts")
-      : source.replace(/^wiki\//, "").replace(/\.md$/, "") +
-        `.${!lang || lang === "text" ? "txt" : lang}`);
+    (source.startsWith(wikiContentDir)
+      ? source.slice(wikiContentDir.length, -3) +
+        `.${!lang || lang === "text" ? "txt" : lang}`
+      : source.replace(/\.md$/, "") +
+        (/^(tsx?|jsx?)$/.test(lang) ? `.${lang}` : ".ts"));
   const basename = filename.split("/").pop() || filename;
   const lines = text.split("\n"),
     digits = String(lines.length).length;

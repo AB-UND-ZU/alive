@@ -53,7 +53,7 @@ export function SpriteCode({ sprite }: { sprite?: Sprite }) {
         .join("\n")}
       syntax={syntax}
       language="ts sprite.ts"
-      source="wiki/sprites.md"
+      source="src/wiki/content/sprites.md"
     />
   );
 }

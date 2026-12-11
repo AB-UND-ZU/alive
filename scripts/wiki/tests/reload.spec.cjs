@@ -5,7 +5,7 @@ const path = require("node:path");
 test("the wiki dev server rebuilds and reloads a Markdown edit", async ({
   page,
 }) => {
-  const file = path.resolve("wiki/touch.md"),
+  const file = path.resolve("src/wiki/content/touch.md"),
     original = fs.readFileSync(file, "utf8"),
     marker = "Live Reload Verification Marker";
   try {

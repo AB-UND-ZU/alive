@@ -1,9 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { lstat, mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { clientBuilds, verifyClientBundle } from "./build-clients.mjs";
+
+test("the wiki's obsolete source symlinks do not enter a source bundle", async () => {
+  for (const name of ["public/media", "src/wiki/pages"])
+    await assert.rejects(() => lstat(name), { code: "ENOENT" });
+});
 
 test("each client keeps its own Pages URL and asset output", () => {
   assert.deepEqual(clientBuilds("build", "/alive/"), [

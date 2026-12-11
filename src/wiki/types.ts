@@ -1,3 +1,5 @@
+export const wikiContentDir = "src/wiki/content/";
+
 export type WikiToken = {
   type: string;
   text?: string;

@@ -25,7 +25,7 @@ The terminal renderer also runs over SSH. Use UTF-8 and true color, with at leas
 
 ## Read and preview the wiki
 
-Player wiki lives in [wiki/](wiki/index.md). Technical notes live beside the source files they explain. Both appear as separate chapters in the generated site.
+Player wiki lives in [src/wiki/content/](src/wiki/content/index.md). Technical notes live beside the source files they explain. Both appear as separate chapters in the generated site.
 
 ```sh
 npm run wiki:dev
