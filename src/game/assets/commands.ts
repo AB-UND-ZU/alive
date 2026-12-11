@@ -1,3 +1,4 @@
+import { hasTrap } from "../../engine/systems/magic";
 import { commandItems, parseGiveItem } from "./commandItems";
 import { executeKit, completeKit, kitUsage } from "./kitCommand";
 import { spriteRef } from "./spriteIds";
@@ -294,7 +295,10 @@ const executeCast = (
     [ITEM]: { ...item, carrier: world.getEntityId(entity), bound: true },
   };
   if (item.spell) {
-    castSpell(world, world.assertComponents(entity, [POSITION]), itemEntity);
+    const caster = world.assertComponents(entity, [POSITION]);
+    if (item.spell === "trap" && hasTrap(world, caster[POSITION]))
+      return "Not ready!";
+    castSpell(world, caster, itemEntity);
   } else if (item.skill) {
     castSkill(world, entity, itemEntity);
   }

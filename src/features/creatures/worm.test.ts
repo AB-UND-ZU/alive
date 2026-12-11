@@ -2059,6 +2059,7 @@ describe("worm cave encounter", () => {
     const { world, boss, memory } = startFight();
     boss[STATS].hp = 187;
     advanceUntil(world, () => memory.rageStarted, 60000);
+    delete memory.previousRageAttack;
     for (const [value, attack] of [
       [0, "wave"],
       [0.4, "blasts"],

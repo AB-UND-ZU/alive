@@ -52,9 +52,8 @@ import { FRAGMENT } from "../components/fragment";
 import { BUMPABLE } from "../components/bumpable";
 import { MOUNTABLE } from "../components/mountable";
 import { isMounting, stopVessel } from "./vessel";
-import { getActiveSpell, getExertables } from "./magic";
-import { EXERTABLE } from "../components/exertable";
-import { CASTABLE } from "../components/castable";
+import { getActiveSpell } from "./magic";
+import { BURNABLE } from "../components/burnable";
 import { DISPLACABLE } from "../components/displacable";
 import { EQUIPPABLE } from "../components/equippable";
 import { ACTIONABLE } from "../components/actionable";
@@ -196,12 +195,10 @@ export const isRoamable = (
   entity: TypedEntity,
   position: Position
 ) => {
-  // avoid fires
-  const castableEntity = getExertables(world, position).map((exertable) =>
-    world.getEntityByIdAndComponents(exertable[EXERTABLE].castable, [CASTABLE])
-  )[0];
-  const isFire = castableEntity && castableEntity[CASTABLE].burn > 0;
-  if (isFire) return false;
+  const eternalFire = getCellEntities(world, position).some(
+    (target) => target[BURNABLE]?.eternal && target[BURNABLE].burning
+  );
+  if (eternalFire) return false;
 
   // don't walk through open locks
   const isLockable = getLockable(world, position);

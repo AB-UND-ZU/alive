@@ -940,6 +940,7 @@ export const castSpell = (
         element: item[ITEM].element,
       }
     );
+    registerEntity(world, spellEntity);
     play(world, entity, "trap", { notes: 8, spacing: 70 });
   } else if (item[ITEM].spell === "dash") {
     createSequence<"spell", SpellSequence>(

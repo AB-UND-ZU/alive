@@ -99,7 +99,7 @@ import {
   reversedIterations,
 } from "../../game/math/tracing";
 import { getProjectiles, shootArrow } from "./ballistics";
-import { canCast } from "./magic";
+import { canCast, hasTrap } from "./magic";
 import {
   disposeEntity,
   disposeSequence,
@@ -638,14 +638,7 @@ export default function setupAi(world: World) {
             nearby &&
             !entity[TOOLTIP]?.idle &&
             world.metadata.playtime >= (pattern.memory.ready || 0) &&
-            !(
-              mage &&
-              getCellEntities(world, entity[POSITION]).some(
-                (effect) =>
-                  effect[CASTABLE]?.caster === entityId &&
-                  getSequence(world, effect, "aura")?.name === "trapAura"
-              )
-            )
+            (!mage || !hasTrap(world, entity[POSITION]))
           ) {
             pattern.memory.ready =
               world.metadata.playtime + (mage ? 4000 : 3000);

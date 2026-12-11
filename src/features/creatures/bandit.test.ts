@@ -29,7 +29,7 @@ import {
 } from "../../testing/harness";
 import { isSnowy } from "../../engine/systems/freeze";
 import { moveEntity } from "../../engine/systems/map";
-import { castAs } from "../spells/helpers";
+import { cast, castAs, createSpellWorld } from "../spells/helpers";
 import {
   advanceTicks,
   createCreatureWorld,
@@ -517,6 +517,27 @@ it("regroups with surviving campmates if the campfire is gone", () => {
   );
   expect([whistle1.id, whistle2.id]).toContain(knight[TOOLTIP].idle?.id);
   expect(rogue[TOOLTIP].idle).toBeUndefined();
+});
+
+it("chases the hero through a Fire Trap", () => {
+  const { world, hero } = createSpellWorld(
+    "|     ♀   B  |",
+    { spell: "trap", material: "wood", element: "fire" },
+    { size: 32, legend: { B: "banditRogue" } }
+  );
+  const rogue = getCreature(world, "banditRogue");
+  const center = { ...hero[POSITION] };
+  cast(world, "right");
+  const trap = world.getEntities([CASTABLE, SEQUENCABLE]).find(
+    (effect) => effect[SEQUENCABLE].states.aura?.name === "trapAura"
+  )!;
+  moveEntity(world, hero, { x: center.x + 2, y: center.y });
+  advanceUntil(world, () => rogue[TOOLTIP].idle?.id === rage.id);
+  moveEntity(world, hero, { x: center.x - 3, y: center.y });
+
+  advanceUntil(world, () => !!trap[SEQUENCABLE].states.aura?.particles.warning);
+  expect(rogue[POSITION].y).toBe(center.y);
+  expect(rogue[POSITION].x).toBeLessThanOrEqual(center.x + 1);
 });
 
 it("chases around a burning campfire instead of crossing it", () => {

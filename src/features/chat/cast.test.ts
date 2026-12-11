@@ -7,6 +7,7 @@ import {
 } from "../../testing/harness";
 import { CASTABLE } from "../../engine/components/castable";
 import { NPC } from "../../engine/components/npc";
+import { SEQUENCABLE } from "../../engine/components/sequencable";
 import { STATS } from "../../engine/components/stats";
 import { getDialog, say, setupHero } from "./helpers";
 
@@ -43,6 +44,17 @@ describe("cast command", () => {
       advanceUntil(world, () => dummy[STATS].hp < hp, 3000);
     }
   );
+
+  it("refuses to place a second trap on the same cell", () => {
+    const { world, hero } = setup();
+    say(world, "/cast trap");
+    say(world, "/cast trap iron fire");
+
+    expect(getDialog(hero)).toEqual(["Not ready!"]);
+    expect(world.getEntities([CASTABLE, SEQUENCABLE]).filter(
+      (effect) => effect[SEQUENCABLE].states.aura?.name === "trapAura"
+    )).toHaveLength(1);
+  });
 
   it.each([
     ["/cast nothing", 'No item "nothing"!'],

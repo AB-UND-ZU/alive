@@ -161,8 +161,16 @@ export const getActiveSpell = (
   }
 };
 
+export const hasTrap = (world: World, position: Position) =>
+  getCellEntities(world, position).some(
+    (entity) => getSequence(world, entity, "aura")?.name === "trapAura"
+  );
+
 export const canCast = (world: World, entity: TypedEntity, item: TypedEntity) =>
-  !isInPopup(world, entity) && !getActiveSpell(world, entity);
+  !isInPopup(world, entity) &&
+  !getActiveSpell(world, entity) &&
+  (item[ITEM]?.spell !== "trap" ||
+    !hasTrap(world, requireComponent(entity, POSITION)));
 
 // normalize particle amounts to spell damage
 export const getParticleAmount = (world: World, amount: number) => {

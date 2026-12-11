@@ -6,6 +6,7 @@ import { CASTABLE } from "../../engine/components/castable";
 import { EXERTABLE } from "../../engine/components/exertable";
 import { FRAGMENT } from "../../engine/components/fragment";
 import { materials } from "../../engine/components/item";
+import { ORIENTABLE } from "../../engine/components/orientable";
 import { PARTICLE } from "../../engine/components/particle";
 import { Position, POSITION } from "../../engine/components/position";
 import { REFERENCE } from "../../engine/components/reference";
@@ -128,6 +129,53 @@ describe("trap spell", () => {
     expect(getTrapAreas(world, spell)).toHaveLength(9);
     advanceTriggerTo(world, spell, 1500);
     expect(getTrapAreas(world, spell)).toHaveLength(0);
+  });
+
+  it("rejects another trap on the same cell without spending mana", () => {
+    const { world, hero, spell, center, arm } = setup();
+    const traps = () =>
+      world.getEntities([CASTABLE, SEQUENCABLE]).filter(
+        (effect) => effect[SEQUENCABLE].states.aura?.name === "trapAura"
+      );
+    const mana = hero[STATS].mp;
+
+    cast(world, "down");
+    expect(traps()).toEqual([spell]);
+    expect(hero[STATS].mp).toBe(mana);
+
+    arm();
+    moveEntity(world, hero, center);
+    cast(world, "down");
+    expect(traps()).toEqual([spell]);
+    expect(hero[STATS].mp).toBe(mana);
+
+    moveEntity(world, hero, { x: center.x + 1, y: center.y });
+    cast(world, "down");
+    expect(traps()).toHaveLength(2);
+    expect(hero[STATS].mp).toBe(mana - 1);
+  });
+
+  it("lets a roaming prism walk into a Fire Trap and set it off", () => {
+    const area = createArea(12, 6, {
+      "♀": { x: 6, y: 2 },
+      P: { x: 1, y: 2 },
+    });
+    const { world, hero } = createSpellWorld(area, { ...trap, element: "fire" }, {
+      size: 32,
+      legend: { P: "prism" },
+    });
+    const prism = world.assertComponents(getUnit(world, area, "P"), [ORIENTABLE]);
+    prism[ORIENTABLE].facing = "right";
+    const center = { ...hero[POSITION] };
+    cast(world, "down");
+    const spell = world.getEntities([CASTABLE, SEQUENCABLE]).find(
+      (effect) => effect[SEQUENCABLE].states.aura?.name === "trapAura"
+    )!;
+    moveEntity(world, hero, { x: center.x, y: center.y + 3 });
+
+    advanceUntil(world, () => !!spell[SEQUENCABLE].states.aura?.particles.warning);
+    expect(prism[POSITION].y).toBe(center.y);
+    expect(prism[POSITION].x).toBeGreaterThanOrEqual(center.x - 1);
   });
 
   it("briefly shows a placement warning above the trap", () => {
