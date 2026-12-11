@@ -1,5 +1,6 @@
 import { resolveSprite } from "../../../game/assets/spriteIds";
 import Entity from ".";
+import Bar from "./Bar";
 import {
   advance,
   assertHero,
@@ -78,6 +79,21 @@ const area = `
 | ♀ |
 |   |
 `;
+
+it("left-aligns a twelve-cell bar when its fill is only one percent", async () => {
+  const world = createAreaWorld(area);
+  const hero = assertHero(world);
+  Object.assign(hero.STATS, { hp: 20, maxHp: 2000, scale: 12, offsetX: 0.5 });
+  const { renderer } = await renderScene(world, <Bar world={world} entity={hero} counter="hp" isVisible />);
+  const meshes = renderer.scene.findAll(node => node.instance instanceof THREE.Mesh);
+  expect(meshes).toHaveLength(2);
+  const [fill, background] = meshes.map(node => node.instance as THREE.Mesh<THREE.BoxGeometry>);
+  const left = (mesh: THREE.Mesh<THREE.BoxGeometry>) =>
+    mesh.position.x - mesh.geometry.parameters.width * mesh.scale.x / 2;
+  expect(fill.scale.x).toBeCloseTo(0.01);
+  expect(left(fill)).toBeCloseTo(left(background), 6);
+  await renderer.unmount();
+});
 
 describe("Entity", () => {
   it("renders the hero sprite as stacked glyphs", async () => {

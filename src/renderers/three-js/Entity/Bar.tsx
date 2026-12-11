@@ -48,13 +48,12 @@ export default function Bar({
     : 0;
   const offsetY = entity[STATS]?.offsetY ? -entity[STATS].offsetY : 0;
   const offsetZ = player ? 2 / stack : 0;
+  const width = (dimensions.aspectRatio - 1 / pixels) * scale;
+  const center = offsetX - (0.5 / pixels) * scale;
+  const ratio = max > 0 ? value / max : 0;
   const spring = useSpring({
-    scaleX: value / max,
-    translateX:
-      ((((value - max) / max) * (dimensions.aspectRatio - 1 / pixels)) / 2 -
-        0.5 / pixels) *
-        scale +
-      offsetX,
+    scaleX: ratio,
+    translateX: center - (1 - ratio) * width / 2,
     opacity: isVisible ? 1 : 0,
     config: { duration: 75 },
   });
@@ -69,13 +68,7 @@ export default function Bar({
         position-z={stackHeight * particleHeight + 1 / stack + offsetZ}
         scale-x={spring.scaleX}
       >
-        <boxGeometry
-          args={[
-            (dimensions.aspectRatio - 1 / pixels) * scale,
-            1 / pixels,
-            1 / stack,
-          ]}
-        />
+        <boxGeometry args={[width, 1 / pixels, 1 / stack]} />
         <animated.meshBasicMaterial
           color={neutral ? neutralColor : enemy ? enemyColor : playerColor}
           opacity={spring.opacity}
@@ -85,17 +78,11 @@ export default function Bar({
 
       {max !== value && (
         <mesh
-          position-x={-0.5 / pixels + offsetX}
+          position-x={center}
           position-y={-5.5 / pixels + offsetY}
           position-z={stackHeight * particleHeight + offsetZ}
         >
-          <boxGeometry
-            args={[
-              (dimensions.aspectRatio - 1 / pixels) * scale,
-              1 / pixels,
-              1 / stack,
-            ]}
-          />
+          <boxGeometry args={[width, 1 / pixels, 1 / stack]} />
           <animated.meshBasicMaterial
             color={neutral ? neutralBar : enemy ? enemyBar : playerBar}
             opacity={spring.opacity}
