@@ -1,6 +1,6 @@
 # Saved games
 
-`index.ts` creates and restores saved games and keeps a list of save summaries for the menu. `storage.ts` stores them in the browser's IndexedDB. Players find the controls in [Savegames](../../../wiki/savegames.md).
+`index.ts` creates and restores saved games and keeps a list of save summaries for the menu. `storage.ts` stores them in the browser's IndexedDB. Players find the controls in [Savegames](../../wiki/content/savegames.md).
 
 ## Saving
 

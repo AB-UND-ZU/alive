@@ -1,6 +1,6 @@
 # Tameable
 
-Stores the owner, favourite foods, feeding XP values, skills and personality of a [pet](../../../wiki/animals.md). The pet’s level and current XP are stored in [Stats](stats.md).
+Stores the owner, favourite foods, feeding XP values, skills and personality of a [pet](../../wiki/content/animals.md). The pet’s level and current XP are stored in [Stats](stats.md).
 A true attribute is a like, a false attribute is a dislike, and an absent attribute is neutral.
 <!-- source-types -->
 
