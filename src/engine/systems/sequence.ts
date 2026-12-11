@@ -18,11 +18,31 @@ import { lootHeight, particleHeight } from "../../renderers/interface/segments";
 import { SPRITE } from "../components/sprite";
 import { shotHit } from "../../game/assets/sprites";
 import { colors } from "../../game/assets/colors";
+import { createText } from "../../game/assets/ui";
+import { add, choice } from "../../game/math/std";
 import { Position } from "../components/position";
 import { SHOOTABLE } from "../components/shootable";
 
+export const hitScratchDuration = 150;
+const scratchChars = [..."',.`·∙"];
+
+export function createScratchParticle(
+  world: World, origin: Position, delta: Position, color: string, duration: number
+) {
+  const position = add(origin, delta);
+  return entities.createParticle(world, {
+    [PARTICLE]: {
+      offsetX: position.x, offsetY: position.y, offsetZ: particleHeight,
+      animatedOrigin: origin, duration,
+    },
+    [RENDERABLE]: { generation: 1 },
+    [SPRITE]: createText(choice(...scratchChars), color)[0],
+  });
+}
+
 export function drawArtilleryTrail(
-  world: World, particles: SequenceState<unknown>["particles"], offset: Position, rising: boolean
+  world: World, particles: SequenceState<unknown>["particles"], offset: Position, rising: boolean,
+  color = colors.red
 ) {
   for (let line = 0; line < 3; line++) {
     const shot = entities.createFibre(world, {
@@ -34,8 +54,8 @@ export function drawArtilleryTrail(
       },
       RENDERABLE: { generation: 1 },
       SPRITE: customSprite({
-        name: "", layers: [{ char: "│", color: colors.red }],
-        facing: { up: [{ char: "║", color: colors.red }] },
+        name: "", layers: [{ char: "│", color }],
+        facing: { up: [{ char: "║", color }] },
       }),
     });
     particles[`artillery${line}`] = world.getEntityId(shot);

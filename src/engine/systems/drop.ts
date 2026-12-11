@@ -88,6 +88,9 @@ import { iterateMatrixFromCenter } from "../../game/math/matrix";
 import { REMAINABLE } from "../components/remainable";
 import { BEHAVIOUR } from "../components/behaviour";
 import { MOVABLE } from "../components/movable";
+import { startGiantAscension } from "./giantAscension";
+import { finishGiantFight } from "./giantBoss";
+import { startGiantRevival } from "./giantRevival";
 import { graveChest } from "../../game/assets/templates/units";
 
 export const isDecayed = (world: World, entity: TypedEntity) =>
@@ -443,8 +446,9 @@ export const dropEntity = (
     requireComponent(entity, INVENTORY).items.push(world.getEntityId(stickEntity));
   }
 
-  const arrowHits = entity[SHOOTABLE]?.shots || 0;
-  const recharge = entity[RECHARGABLE]?.hit;
+  const recoverAmmo = entity[DROPPABLE]?.recoverAmmo !== false;
+  const arrowHits = recoverAmmo ? entity[SHOOTABLE]?.shots || 0 : 0;
+  const recharge = recoverAmmo && entity[RECHARGABLE]?.hit;
   const items = [
     ...(inventory.filter(
       (itemId: number) =>
@@ -651,6 +655,7 @@ export default function setupDrop(world: World) {
         );
       } else if (isDead(world, rootEntity) && isDecayed(world, entity)) {
         // dropping items is handled by vanish sequence
+        if (entity[IDENTIFIABLE]?.name === "giant_revived") startGiantAscension(world, entity);
         disposeEntity(world, entity, true, false);
 
         const unitKey = entity[NPC]?.type;
@@ -779,10 +784,15 @@ export default function setupDrop(world: World) {
       const rootEntity = getRoot(world, entity);
 
       if (isDead(world, entity) || isDead(world, rootEntity)) {
-        disposeEntity(world, entity, true, false);
-        animateEvaporate(world, entity);
-
         const unitKey = entity[NPC]?.type;
+        const giant = unitKey === "giantBoss" && entity[IDENTIFIABLE]?.name === "giantBoss" &&
+          world.getEntityId(entity) === world.getEntityId(rootEntity) &&
+          hasComponent(entity, BEHAVIOUR) && hasComponent(entity, MOVABLE);
+        if (giant) finishGiantFight(world, entity);
+        disposeEntity(world, entity, true, false);
+        if (giant) startGiantRevival(world, entity);
+        else animateEvaporate(world, entity);
+
         if (heroEntity && unitKey && entity === rootEntity) {
           heroEntity[PLAYER].defeatedUnits[unitKey] =
             (heroEntity[PLAYER].defeatedUnits[unitKey] || 0) + 1;

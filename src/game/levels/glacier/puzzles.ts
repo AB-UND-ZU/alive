@@ -352,9 +352,7 @@ export function updateGlacierPuzzle(world: World, room: GlacierRoom, elapsed: nu
       const disc = shootHoming(world, tower, { type: "ironDisc", positions: [target], ttl }, origin, audible);
       audible = false;
       disc.BELONGABLE.faction = tower.BELONGABLE!.faction;
-      const { castable } = room.discLanes;
-      if (castable === undefined) disc.CASTABLE.knock = 1;
-      else disc.EXERTABLE.castable = castable;
+      disc.EXERTABLE.castable = room.discLanes.castable;
       disc.ORIENTABLE.facing = facing;
     }
     return false;

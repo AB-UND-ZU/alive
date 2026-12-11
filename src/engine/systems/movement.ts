@@ -1,3 +1,4 @@
+import { HOMING } from "../components/homing";
 import { resolveSprite } from "../../game/assets/spriteIds";
 import { bumpEntity } from "../motion";
 import { Position, POSITION } from "../components/position";
@@ -461,7 +462,7 @@ export default function setupMovement(world: World) {
           }
 
           // set facing to actual movement
-          if (!rigid && part[ORIENTABLE] && !requireComponent(part, MOVABLE).flying) {
+          if (!rigid && part[ORIENTABLE] && (!requireComponent(part, MOVABLE).flying || part[HOMING])) {
             part[ORIENTABLE].facing = movedOrientation;
           }
 

@@ -11,7 +11,8 @@ import { doorDirection, GlacierRoom } from "./rooms";
 export function plantChickenYard(world: World, room: GlacierRoom) {
   const { cells, objects } = world.metadata.gameEntity.LEVEL;
   const sides = room.doors.map(door => doorDirection(room, door));
-  const [entrance, exit = { x: -entrance.x, y: -entrance.y }] = sides;
+  const [entrance] = sides;
+  const gates = sides.length > 1 ? sides : [...sides, { x: -entrance.x, y: -entrance.y }];
   const pasture = simplexNoiseMatrix(roomSize.x - 1, roomSize.y - 1, 1);
   const lawn: Point[] = [];
   iterateMatrix(pasture, (x, y, density) => {
@@ -27,7 +28,7 @@ export function plantChickenYard(world: World, room: GlacierRoom) {
     if (edge && (corner || density > 0.75)) cell = "hedge";
     if (path) cell = "path";
     if (fence) {
-      const gate = [entrance, exit].some(side => dx === side.x * 4 && dy === side.y * 2);
+      const gate = gates.some(side => dx === side.x * 4 && dy === side.y * 2);
       cell = gate ? "fence_door_path" : "fence";
     }
     if (!dx && !dy) cell = "air";

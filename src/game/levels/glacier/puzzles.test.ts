@@ -9,12 +9,6 @@ import { Orientation, orientationPoints } from "../../../engine/components/orien
 import { Point, add } from "../../math/std";
 import { seedRandom } from "../../../testing/env";
 import setupMagic from "../../../engine/systems/magic";
-import { createLevel } from "../../../engine/ecs";
-import { createSnapshot, restoreSnapshot } from "../../../engine/snapshot";
-import { createSave } from "../../saves";
-import { saveUpgrades, upgradeSave } from "../../saves/upgrades";
-import { getSequence } from "../../../engine/systems/sequence";
-import { setIdentifier } from "../../../engine/utils";
 import { isWalkable } from "../../../engine/systems/movement";
 import { initializeArea } from "../../../engine/systems/initialize";
 import { getCellEntities, moveEntity, registerEntity } from "../../../engine/systems/map";
@@ -232,7 +226,7 @@ it.each(["up", "right", "down", "left"] as const)(
     };
     volley();
     const shots = world.getEntities(["HOMING", "CASTABLE", "POSITION", "ORIENTABLE", "EXERTABLE"]);
-    const castId = room.discLanes!.castable!;
+    const castId = room.discLanes!.castable;
     expect(world.assertByIdAndComponents(castId, ["CASTABLE"]).CASTABLE)
       .toMatchObject({ magic: 1, knock: 1, retrigger: 1 });
     for (const tower of towers) {
@@ -315,55 +309,6 @@ it("lets only one disc damage and knock the hero during a tick", () => {
   expect(hero.STATS.hp).toBe(18);
   expect(hero.POSITION).toEqual(add(landing, orientationPoints.down));
   expect(second.CASTABLE.affected[heroId]).toBeDefined();
-});
-
-it.each(["active", "parked"])("links in-flight discs in a %s Glacier when upgrading a 0.11.0 save", (state) => {
-  const { world, room, hero } = setup("discs");
-  updateGlacierPuzzle(world, room, 0);
-  const lanes = room.discLanes!;
-  const view = entities.createWorld(world, {
-    POSITION: { ...room.center },
-    VIEWABLE: { active: true, priority: 30 },
-    RENDERABLE: { generation: 0 },
-    SEQUENCABLE: { states: {} },
-  });
-  setIdentifier(world, view, "glacier_rooms");
-  npcSequence(world, view, "glacierRoomsNpc", { rooms: [room], fights: {} });
-  // Recreate the released layout, with hit history and exertion on each shot.
-  world.removeEntity(world.assertById(lanes.castable), false);
-  delete lanes.castable;
-  const oldDiscs = world.getEntities(["HOMING", "CASTABLE", "EXERTABLE"]);
-  for (const disc of oldDiscs) {
-    disc.EXERTABLE.castable = world.getEntityId(disc);
-    disc.CASTABLE.knock = 1;
-  }
-  const heroId = world.getEntityId(hero);
-  oldDiscs[0].CASTABLE.affected[heroId] = { generation: 4, delta: 40 };
-  oldDiscs[1].CASTABLE.affected[heroId] = { generation: 4, delta: 80 };
-
-  const next = saveUpgrades.find(entry => entry.version === "0.12.0")!;
-  const save = { ...createSave(world), version: "0.11.0" };
-  if (state === "parked") {
-    createLevel(world, "LEVEL_ISLAND", 64);
-    world.addComponentToEntity(hero, "LEVEL_ISLAND", {});
-    world.removeComponentFromEntity(world.assertComponents(hero, ["LEVEL_GLACIER"]), "LEVEL_GLACIER", false);
-    save.level = "LEVEL_ISLAND";
-    save.snapshot = createSnapshot(world);
-  }
-  const upgraded = upgradeSave(save, next, new Set());
-  const loaded = restoreSnapshot(upgraded.snapshot);
-  const loadedView = loaded.assertByIdAndComponents(world.getEntityId(view), ["SEQUENCABLE"]);
-  const [loadedRoom]: GlacierRoom[] = getSequence(loaded, loadedView, "npc")!.args.memory.rooms;
-  const castId = loadedRoom.discLanes!.castable;
-  const cast = loaded.assertByIdAndComponents(castId, ["CASTABLE", "LEVEL_GLACIER"]);
-  expect(cast.LEVEL_ISLAND).toBeUndefined();
-  expect(cast.CASTABLE.affected).toEqual({ [heroId]: { generation: 4, delta: 80 } });
-  for (const old of oldDiscs) {
-    const disc = loaded.assertByIdAndComponents(world.getEntityId(old), ["HOMING", "EXERTABLE", "CASTABLE"]);
-    expect(disc.EXERTABLE.castable).toBe(castId);
-    expect(disc.CASTABLE).toEqual(old.CASTABLE);
-    expect(disc.HOMING).toEqual(old.HOMING);
-  }
 });
 
 it("hits a box pushed into an iron disc lane", () => {

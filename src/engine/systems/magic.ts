@@ -1,3 +1,4 @@
+import { stumpFossilTree } from "../../bindings/creation";
 import { recordPetOpponent } from "./petSkills";
 import { World } from "../ecs";
 import { entities } from "..";
@@ -36,7 +37,7 @@ import {
 } from "./damage";
 import { STATS } from "../components/stats";
 import { rerenderEntity } from "./renderer";
-import { relativeOrientations } from "../../game/math/path";
+import { findPath, relativeOrientations } from "../../game/math/path";
 import { BURNABLE } from "../components/burnable";
 import { emptyReceivedStats, Player, PLAYER } from "../components/player";
 import { extinguishEntity, getBurnables } from "./burn";
@@ -49,7 +50,7 @@ import {
 } from "../components/orientable";
 import { SPRITE } from "../components/sprite";
 import { ITEM, Material } from "../components/item";
-import { combine, copy } from "../../game/math/std";
+import { combine, copy, signedDistance } from "../../game/math/std";
 import { none } from "../../game/assets/sprites";
 import { brighten, colors } from "../../game/assets/colors";
 import { MOVABLE } from "../components/movable";
@@ -171,7 +172,7 @@ export const getParticleAmount = (world: World, amount: number) => {
   return 0;
 };
 
-export const attemptBubbleAbsorb = (world: World, entity: TypedEntity) => {
+export const attemptBubbleAbsorb = (world: World, entity: TypedEntity, silent = false) => {
   if (entity[CONDITIONABLE]?.block) {
     entity[CONDITIONABLE].block.amount -= 1;
 
@@ -182,18 +183,18 @@ export const attemptBubbleAbsorb = (world: World, entity: TypedEntity) => {
       delay: 0,
     });
 
-    if (entity[CONDITIONABLE].block.amount <= 0) {
-      delete entity[CONDITIONABLE].block;
-      play(world, entity, "block", { variant: 3 });
-    } else {
-      play(world, entity, "block", { variant: 2 });
-    }
+    const depleted = entity[CONDITIONABLE].block.amount <= 0;
+    if (depleted) delete entity[CONDITIONABLE].block;
+    if (!silent) play(world, entity, "block", { variant: depleted ? 3 : 2 });
     return true;
   }
   return false;
 };
 
-export const chargeSlash = (world: World, entity: TypedEntity, slash: TypedEntity<"ITEM">) => {
+export const chargeSlash = (
+  world: World, entity: TypedEntity, slash: TypedEntity<"ITEM">, spendCharge = true,
+  { sweep, windup, warnings }: Pick<SlashSequence, "sweep" | "windup" | "warnings"> = {}
+) => {
   const weaponEntity = world.getEntityByIdAndComponents(
     entity[EQUIPPABLE]?.weapon,
     [ITEM]
@@ -201,14 +202,15 @@ export const chargeSlash = (world: World, entity: TypedEntity, slash: TypedEntit
 
   if (!weaponEntity) return;
 
-  spendItem(world, entity, { stackable: "charge", amount: 1 });
+  if (spendCharge) spendItem(world, entity, { stackable: "charge", amount: 1 });
 
   const weaponStats = getEquipmentStats(weaponEntity[ITEM], entity[NPC]?.type);
-  const abilityStats = getAbilityStats(slash[ITEM]);
+  const abilityStats = getAbilityStats(slash[ITEM], entity[NPC]?.type);
 
   const slashStats = {
     ...abilityStats,
     melee: abilityStats.melee + weaponStats.melee,
+    ...(sweep ? { melee: 5, knock: 4 } : {}),
   };
 
   const spellEntity = entities.createSpell(world, {
@@ -234,12 +236,15 @@ export const chargeSlash = (world: World, entity: TypedEntity, slash: TypedEntit
     "slash",
     "chargeSlash",
     {
-      tick,
+      tick: sweep ? tick * 5 : tick,
       material: slash[ITEM].material,
       castable: world.getEntityId(spellEntity),
       exertables: [],
+      sweep, windup, warnings,
     }
   );
+
+  if (sweep) return spellEntity;
 
   createSequence<"melee", MeleeSequence>(
     world,
@@ -250,6 +255,7 @@ export const chargeSlash = (world: World, entity: TypedEntity, slash: TypedEntit
   );
 
   play(world, entity, "slash");
+  return spellEntity;
 };
 
 const totemUnits = {
@@ -366,6 +372,9 @@ export const hasTriggered = (
 };
 
 export const trapWarningStep = 100;
+export const glacierWarningStep = 225;
+export const getWarningStep = (world: World, fallback = trapWarningStep) =>
+  world.metadata.gameEntity.LEVEL.name === "LEVEL_GLACIER" ? glacierWarningStep : fallback;
 export const trapBurstDuration = 500;
 
 export const getTrapBurstTime = (
@@ -476,6 +485,13 @@ export default function setupMagic(world: World) {
       const casterEntity = world.getEntityById(
         projectile?.caster ?? castableEntity[CASTABLE].caster
       );
+      if (casterEntity?.NPC?.type === "giantBoss") {
+        const spell = getSequence(world, castableEntity, "spell");
+        if (spell?.name === "castWave1" && spell.args.material === "iron" && !spell.args.element)
+          stumpFossilTree(world, entity[POSITION]);
+        if (getSequence(world, castableEntity, "slash")?.args.sweep && isDead(world, casterEntity))
+          continue;
+      }
       const aura = getSequence(world, castableEntity, "aura");
       const trap = aura?.name === "trapAura" ? aura : undefined;
       // Magic runs before sequences advance by this update's delta.
@@ -565,7 +581,7 @@ export default function setupMagic(world: World) {
         // prevent spell if bubble is active
         if (
           (hasDamage || hasProcs) &&
-          attemptBubbleAbsorb(world, targetEntity)
+          attemptBubbleAbsorb(world, targetEntity, castableEntity[CASTABLE].silent)
         ) {
           hasAffected = true;
         } else if (isFriendlyFire(world, castableEntity, targetEntity)) {
@@ -616,7 +632,8 @@ export default function setupMagic(world: World) {
             }
 
             // play sound
-            play(world, fragmentEntity, "magic", { actor: casterEntity, intensity: damage });
+            if (!castableEntity[CASTABLE].silent)
+              play(world, fragmentEntity, "magic", { actor: casterEntity, intensity: damage });
 
             // add hit marker
             createAmountMarker(
@@ -633,6 +650,15 @@ export default function setupMagic(world: World) {
           }
 
           if (hasProcs) {
+            if (entity[HOMING]?.type === "giantFreeze" && casterEntity?.[POSITION] && rootEntity[POSITION]) {
+              const level = world.metadata.gameEntity[LEVEL];
+              const from = casterEntity[POSITION];
+              const to = rootEntity[POSITION];
+              const route = findPath(level.walkable, from, to, true, true);
+              const steps = route.length || Math.abs(signedDistance(from.x, to.x, level.size)) +
+                Math.abs(signedDistance(from.y, to.y, level.size));
+              castableEntity[CASTABLE].freeze = steps + 7;
+            }
             // let cascades proc only once
             const cascadeEntity = world.getEntityById(
               castableEntity[CASTABLE].cascade
@@ -648,7 +674,9 @@ export default function setupMagic(world: World) {
                 : entity[EXERTABLE].castable,
               rootEntity,
               fragmentEntity,
-              entity[ORIENTABLE]?.facing || orientation
+              castableEntity[CASTABLE].outwardKnock
+                ? relativeOrientations(world, castableEntity[POSITION], entity[POSITION])[0]
+                : entity[ORIENTABLE]?.facing || orientation
             );
             hasAffected = hasAffected || procced;
           }
@@ -715,8 +743,10 @@ export default function setupMagic(world: World) {
           const id = world.getEntityId(drop);
           if (projectile?.affected[id] ||
               !hasTriggered(world, spell.affected[id], spell.retrigger || spell.reproc)) continue;
-          const direction = entity[ORIENTABLE]?.facing ||
-            relativeOrientations(world, projectile ? entity[POSITION] : castableEntity[POSITION], drop[POSITION])[0];
+          const direction = spell.outwardKnock
+            ? relativeOrientations(world, castableEntity[POSITION], entity[POSITION])[0]
+            : entity[ORIENTABLE]?.facing ||
+              relativeOrientations(world, projectile ? entity[POSITION] : castableEntity[POSITION], drop[POSITION])[0];
           knockEntity(world, drop, direction, spell.knock, casterEntity);
           const impact = { generation: worldGeneration, delta: worldDelta };
           spell.affected[id] = impact;

@@ -25,7 +25,7 @@ import { FRAGMENT } from "../engine/components/fragment";
 import { FREEZABLE } from "../engine/components/freezable";
 import { IMMERSIBLE } from "../engine/components/immersible";
 import { INVENTORY } from "../engine/components/inventory";
-import { ITEM, Item } from "../engine/components/item";
+import { ITEM, Item, Material } from "../engine/components/item";
 import { LAYER } from "../engine/components/layer";
 import { BiomeName, LEVEL } from "../engine/components/level";
 import { LIGHT } from "../engine/components/light";
@@ -104,6 +104,7 @@ import {
   fountainSide,
   fruit,
   granite,
+  glacierGranite,
   grass,
   heart,
   herb,
@@ -326,14 +327,14 @@ import { BUMPABLE } from "../engine/components/bumpable";
 import { PLAYER } from "../engine/components/player";
 import { HOOKABLE } from "../engine/components/hookable";
 import { FISHABLE } from "../engine/components/fishable";
-import { disposeSequence, getCellEntities } from "../engine/systems/map";
+import { disposeEntity, disposeSequence, getCellEntities, registerEntity } from "../engine/systems/map";
 import { getSaveSummaries } from "../game/saves";
 import { REFILLABLE } from "../engine/components/refillable";
 import { brewingRecipes } from "../game/balancing/brewing";
 import { BREWABLE } from "../engine/components/brewable";
 import { FORGABLE } from "../engine/components/forgable";
 import { MOUNTABLE } from "../engine/components/mountable";
-import { habitatDistribution, habitatPopulationWeights } from "../game/balancing/fishing";
+import { habitatDistribution, habitatPopulationWeights, swimmingFish } from "../game/balancing/fishing";
 import { REMAINABLE } from "../engine/components/remainable";
 import { FARMABLE } from "../engine/components/farmable";
 import { invertOrientation } from "../game/math/path";
@@ -355,11 +356,15 @@ export const cellNames = [
   "jetty_vertical",
   "wood_frame",
   "air_frame",
+  "iron_frame",
+  "gold_frame",
+  "water_frame",
   "diamond_frame",
   "iron_entry",
   "gold_entry",
   "water_entry",
   "granite",
+  "glacier_granite",
   "portal",
   "iron_key",
   "igloo",
@@ -409,6 +414,7 @@ export const cellNames = [
   "tree",
   "glacier_tree",
   "fossil_tree",
+  "fossil_stump",
   "birch",
   "apple",
   "leaves",
@@ -490,6 +496,25 @@ const stumps = [treeBurnt1, treeBurnt2];
 export const glacierStumps = stumps.map((stump) =>
   recolorSprite(stump, glacierBark)
 );
+
+const fossilStumps = stumps.map(stump => recolorSprite(
+  { ...stump, name: "Fossilized Stump" },
+  { [colors.maroon]: colors.grey, [colors.grey]: colors.white },
+  `fossil_${stump.id}`
+));
+
+export function stumpFossilTree(world: World, position: Position) {
+  const tree = getCellEntities(world, position).find(entity =>
+    fossilTrees.some(sprite => sprite.id === entity.SPRITE?.id));
+  if (!tree) return;
+  const level = world.metadata.gameEntity[LEVEL];
+  if (level.cells[position.x][position.y] === "fossil_tree")
+    level.cells[position.x][position.y] = "fossil_stump";
+  const visibility = tree.FOG?.visibility ?? "hidden";
+  disposeEntity(world, tree, false);
+  const stump = createCell(world, position, "fossil_stump", visibility, false).cell;
+  registerEntity(world, world.assertComponents(stump, [POSITION]));
+}
 
 export const populateItems = (
   world: World,
@@ -1152,10 +1177,10 @@ export const getPortalMapLines = () => [
   ],
   [ice, ...repeat(waterDeep, 6), ...repeat(sand, 9), waterDeep],
   [...repeat(ice, 2), ...repeat(waterDeep, 11), ...repeat(sand, 3), waterDeep],
-  [ice, ...repeat(wall, 11), ice, ...repeat(waterDeep, 4)],
+  [ice, ...repeat(glacierGranite, 11), ice, ...repeat(waterDeep, 4)],
   [
     ice,
-    wall,
+    glacierGranite,
     gravel2,
     mergeSprites(gravel1, fossilTrees[0]),
     gravel2,
@@ -1165,13 +1190,13 @@ export const getPortalMapLines = () => [
     gravel2,
     mergeSprites(gravel1, fossilTrees[1]),
     gravel2,
-    wall,
+    glacierGranite,
     ...repeat(ice, 2),
     ...repeat(waterDeep, 3),
   ],
   [
     ice,
-    wall,
+    glacierGranite,
     gravel1,
     gravel2,
     gravel1,
@@ -1181,13 +1206,13 @@ export const getPortalMapLines = () => [
     mergeSprites(gravel1, bandit),
     mergeSprites(gravel2, diamondChest),
     gravel1,
-    wall,
+    glacierGranite,
     ...repeat(ice, 3),
     ...repeat(waterDeep, 2),
   ],
   [
     ice,
-    wall,
+    glacierGranite,
     gravel2,
     gravel1,
     mergeSprites(gravel2, fossilTrees[1]),
@@ -1197,10 +1222,10 @@ export const getPortalMapLines = () => [
     gravel2,
     gravel1,
     gravel2,
-    wall,
+    glacierGranite,
     ...repeat(ice, 5),
   ],
-  [ice, ...repeat(wall, 11), ...repeat(ice, 5)],
+  [ice, ...repeat(glacierGranite, 11), ...repeat(ice, 5)],
   repeat(ice, 17),
   repeat(ice, 17),
   repeat(ice, 17),
@@ -1212,7 +1237,8 @@ export const createCell = (
   position: Position,
   cell: string,
   visibility: Fog["visibility"],
-  air = true
+  air = true,
+  mobLoot?: { drops: Omit<Item, "carrier" | "bound">[]; weapon?: Material | false }
 ): { cell: TypedEntity; all: TypedEntity[] } => {
   const size = world.metadata.gameEntity[LEVEL].size;
   const x = normalize(position.x, size);
@@ -1383,12 +1409,12 @@ export const createCell = (
     });
     all.push(tree);
     return { cell: tree, all };
-  } else if (cell === "granite") {
+  } else if (cell === "granite" || cell === "glacier_granite") {
     const mountainEntity = entities.createGranite(world, {
       [COLLIDABLE]: {},
       [FOG]: { visibility, type: "terrain" },
       [POSITION]: { x, y },
-      [SPRITE]: granite,
+      [SPRITE]: cell === "granite" ? granite : glacierGranite,
       [LIGHT]: { brightness: 0, darkness: 1, visibility: 0 },
       [RENDERABLE]: { generation: 0 },
     });
@@ -2090,6 +2116,7 @@ export const createCell = (
   } else if (
     cell === "stump" ||
     cell === "glacier_stump" ||
+    cell === "fossil_stump" ||
     cell === "husk" ||
     cell === "desert_husk" ||
     cell === "post" ||
@@ -2099,12 +2126,12 @@ export const createCell = (
     cell === "fence_hinge" ||
     cell === "palisade_hinge"
   ) {
-    const kind = cell === "glacier_stump" ? "stump" : cell;
+    const kind = cell === "glacier_stump" || cell === "fossil_stump" ? "stump" : cell;
     const { harvestable } = getHarvestConfig(
       kind === "fence_hinge" || kind === "palisade_hinge" ? "hinge" : kind
     );
     const remainsSprite: Record<typeof kind, Sprite> = {
-      stump: choice(...(cell === "glacier_stump" ? glacierStumps : stumps)),
+      stump: choice(...(cell === "fossil_stump" ? fossilStumps : cell === "glacier_stump" ? glacierStumps : stumps)),
       husk: choice(palmBurnt1, palmBurnt2),
       desert_husk: choice(desertPalmBurnt1, desertPalmBurnt2),
       post: choice(fenceBurnt1, fenceBurnt2),
@@ -2240,13 +2267,18 @@ export const createCell = (
     cell === "fire_port" ||
     cell === "iron_port" ||
     cell === "air_frame" ||
+    cell === "iron_frame" ||
+    cell === "gold_frame" ||
+    cell === "water_frame" ||
     cell === "diamond_frame" ||
     cell === "wood_frame"
   ) {
     const type = cell.endsWith("_frame") ? "frame" : "port";
-    const material =
-      cell === "fire_port" || cell === "air_frame" ? undefined : cell === "iron_port" ? "iron" : cell === "diamond_frame" ? "diamond" : "wood";
-    const element = cell === "fire_port" ? "fire" : cell === "air_frame" ? "air" : undefined;
+    const element = cell === "fire_port" ? "fire" :
+      cell === "air_frame" ? "air" : cell === "water_frame" ? "water" : undefined;
+    const material = element ? undefined :
+      cell === "iron_port" || cell === "iron_frame" ? "iron" :
+      cell === "diamond_frame" ? "diamond" : cell === "gold_frame" ? "gold" : "wood";
     const sprite = getItemSprite(
       { materialized: type, material, element },
       "resource"
@@ -2760,7 +2792,7 @@ export const createCell = (
 
     if (habitatCell === "fish") {
       const fishItem = {
-        stackable: choice("salmon", "tuna", "cod", "pike"),
+        stackable: choice(...swimmingFish),
         amount: 1,
       } as const;
       cellEntity = entities.createMiniature(world, {
@@ -3625,7 +3657,12 @@ export const createCell = (
     all.push(mobEntity);
     if (type === "discTower") world.removeComponentFromEntity(mobEntity, TOOLTIP, false);
     if (mobUnit.harvestable.resource === "plant") addBurnable(world, mobEntity);
-    populateInventory(world, mobEntity, mobUnit.items, mobUnit.equipments);
+    const equipment = mobLoot?.weapon === false
+      ? mobUnit.equipments.filter(item => item.weapon !== "sword")
+      : mobLoot?.weapon
+      ? mobUnit.equipments.map(item => item.weapon === "sword" ? { ...item, material: mobLoot.weapon || undefined } : item)
+      : mobUnit.equipments;
+    populateInventory(world, mobEntity, mobLoot?.drops ?? mobUnit.items, equipment);
 
     if (mobUnit.harvestable.maximum > 0) {
       addHarvestable(world, mobEntity, mobUnit.harvestable);

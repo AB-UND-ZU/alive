@@ -1,5 +1,7 @@
 import { Item } from "../../engine/components/item";
 
+export const swimmingFish = ["salmon", "tuna", "cod", "pike"] as const;
+
 export const habitatDistribution = [
   [75, "habitat"],
   [20, "algae"],

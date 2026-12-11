@@ -4,7 +4,7 @@ import {
   spriteRef,
 } from "../../game/assets/spriteIds";
 import { updateGiantTower } from "./giantTowers";
-import { spawnerPulse } from "../../game/assets/sprites";
+import { showSpawnerCountdown, spawnerCountdownTicks } from "./spawner";
 import { bumpEntity, syncMovementSpring } from "../motion";
 import { Position, POSITION } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
@@ -129,7 +129,7 @@ import { RECHARGABLE } from "../components/rechargable";
 import { addAffectable, addCollidable, addShootable } from "../components";
 import { COLLIDABLE } from "../components/collidable";
 import { NPC } from "../components/npc";
-import { getItemSprite, queueMessage } from "../../game/assets/utils";
+import { getItemSprite } from "../../game/assets/utils";
 import { pickupOptions, play } from "../../game/sound";
 import { iterateMatrixFromCenter } from "../../game/math/matrix";
 import { getImmersible, isImmersible, isSubmerged, isSwimming } from "./immersion";
@@ -176,7 +176,6 @@ import {
   whistle1,
   whistle2,
   createShout,
-  createText,
   rage2,
   recolorSprite,
   createDialog,
@@ -193,7 +192,8 @@ import { FARMABLE } from "../components/farmable";
 import { CONDITIONABLE } from "../components/conditionable";
 
 import { TAMEABLE } from "../components/tameable";
-import { updateGiant } from "./giantBoss";
+import { updateRevivedGiant } from "./giantCombat";
+import { resetGiantAfterHaloLeaves, updateGiant } from "./giantBoss";
 import { updateEvilPet } from "./evilPet";
 import { updatePet } from "./petAI";
 
@@ -323,6 +323,10 @@ export default function setupAi(world: World) {
     lastGeneration = generation;
     const rageHero = worldTick ? world.getEntity([PLAYER, POSITION]) : undefined;
     let bandits: TypedEntity<"POSITION" | "STATS" | "BELONGABLE">[] | undefined;
+    if (rageHero?.PLAYER.ghost) {
+      const giant = getIdentifierAndComponents(world, "giantBoss", ["POSITION", "MOVABLE", "BEHAVIOUR"]);
+      if (giant) resetGiantAfterHaloLeaves(world, giant, rageHero);
+    }
 
     const actors = worldTick ? world.getEntities([POSITION, MOVABLE, BEHAVIOUR]) :
       world.getEntities([POSITION, MOVABLE, BEHAVIOUR, TAMEABLE]);
@@ -373,6 +377,9 @@ export default function setupAi(world: World) {
           updateEvilPet(world, world.assertComponents(entity, [
             STATS, TOOLTIP, INVENTORY, BELONGABLE,
           ]), pattern.memory);
+          break;
+        } else if (pattern.name === "giant_revived") {
+          updateRevivedGiant(world, entity, pattern.memory, generation);
           break;
         } else if (pattern.name === "giant_boss") {
           updateGiant(world, entity, pattern.memory);
@@ -514,11 +521,24 @@ export default function setupAi(world: World) {
           if (!entity[STATS] || !entity[ACTIONABLE]) break;
           const memory = pattern.memory;
           const position = entity[POSITION];
+          if (memory.giant) {
+            bandits ??= world.getEntities([BELONGABLE, STATS, POSITION, BEHAVIOUR])
+              .filter(member => member[BELONGABLE].group !== undefined);
+            const mates = bandits.filter(member =>
+              member !== entity && member[BELONGABLE].group === entity[BELONGABLE]?.group &&
+              !isDead(world, member)
+            );
+            const hasBandits = mates.some(member => member[NPC]?.type !== "giantTower");
+            const patient = hasBandits && [...mates, entity]
+              .filter(member => member[STATS] && member[STATS].hp < member[STATS].maxHp)
+              .sort((first, second) => first[STATS]!.hp - second[STATS]!.hp)[0];
+            memory.ally = patient ? world.getEntityId(patient) : undefined;
+          }
           const ally = world.getEntityByIdAndComponents(memory.ally, [
             POSITION,
             STATS,
           ]);
-          const canUseMagic = entity[STATS].hp >= entity[STATS].maxHp * 0.15;
+          const canUseMagic = memory.giant || entity[STATS].hp >= entity[STATS].maxHp * 0.15;
           const now = world.metadata.playtime;
           if (!ally) {
             if (!rageHero) break;
@@ -529,7 +549,7 @@ export default function setupAi(world: World) {
             ) {
               entity[ACTIONABLE].skillTriggered = true;
               memory.nextBubble = now + 3000;
-            } else {
+            } else if (!memory.giant) {
               const fire = world.getEntityByIdAndComponents(
                 entity[BELONGABLE]?.group,
                 [POSITION]
@@ -577,7 +597,7 @@ export default function setupAi(world: World) {
           if (!wave) break;
           const range = getAbilityStats(wave[ITEM], entity[NPC]?.type).range;
           const retreat =
-            ally !== entity && distance < 2
+            !memory.giant && ally !== entity && distance < 2
               ? retreatFrom(world, position, target)
               : [];
           if (distance > range) {
@@ -1233,7 +1253,8 @@ export default function setupAi(world: World) {
             getBiome(world, entity[POSITION]) === getBiome(world, target);
 
           // unable to move, attempt reorienting
-          if (!isRoamable(world, entity, target) || !isSameBiome) {
+          if (!isRoamable(world, entity, target) || !isSameBiome ||
+              (entity[IDENTIFIABLE]?.name === "giant:prism" && getEnterable(world, target))) {
             const preferredFacing =
               orientations[
                 (orientations.indexOf(facing) + 1 + random(0, 1) * 2) %
@@ -1458,6 +1479,7 @@ export default function setupAi(world: World) {
           if (!entity[TOOLTIP]) continue;
 
           const isSpell = pattern.name === "orb" || pattern.name === "violet";
+          const stationary = pattern.memory.stationary;
           const halfStep = isSpell;
           const canReposition =
             movement === "archer" || pattern.name === "violet";
@@ -1513,7 +1535,7 @@ export default function setupAi(world: World) {
             ? blockDistance < gap + 1
             : circularDistance < 4;
           const attack =
-            blockDistance > gap &&
+            (stationary || blockDistance > gap) &&
             (isSpell
               ? visualDistance < (range / 9) * 7
               : blockDistance <= range);
@@ -1584,6 +1606,9 @@ export default function setupAi(world: World) {
               }
             }
 
+            if (!shootingOrientation && stationary && blockDistance <= 3)
+              shootingOrientation = relativeOrientations(world, entity[POSITION], heroEntity[POSITION])[0];
+
             if (
               entity[ORIENTABLE] &&
               entity[ACTIONABLE] &&
@@ -1600,6 +1625,7 @@ export default function setupAi(world: World) {
             }
           }
 
+          if (stationary) break;
           let movements: Orientation[] = [];
           if (flee && heroEntity) {
             // invert direction by argument order
@@ -2567,7 +2593,7 @@ export default function setupAi(world: World) {
               const spawnerPattern = spawner[BEHAVIOUR].patterns[0];
               if (!spawnerPattern) return;
 
-              spawnerPattern.memory.countdown = generation + 3 * 4 + 1;
+              spawnerPattern.memory.countdown = generation + spawnerCountdownTicks + 1;
             });
           } else if (countdown === 0) {
             // spawn next mob
@@ -2592,25 +2618,8 @@ export default function setupAi(world: World) {
             }
           }
 
-          // show countdown
-          if (countdown !== undefined && countdown <= 3 * 4 && nextSpawn) {
-            if (countdown % 4 === 0) {
-              play(world, entity, "countdown", {
-                variant: countdown === 0 ? 2 : 1,
-              });
-            }
-            queueMessage(world, entity, {
-              line:
-                countdown === 0
-                  ? [rage]
-                  : countdown % 4 === 0
-                  ? createText(`${countdown / 4}`, colors.red)
-                  : [spawnerPulse],
-              orientation: "up",
-              fast: false,
-              delay: 0,
-            });
-          }
+          if (countdown !== undefined && nextSpawn)
+            showSpawnerCountdown(world, entity, countdown);
         } else if (pattern.name === "dummy") {
           if (!entity[STATS]) {
             patterns.splice(patterns.indexOf(pattern), 1);
@@ -4225,7 +4234,7 @@ export default function setupAi(world: World) {
               ? getDistance(entity[POSITION], heroEntity[POSITION], size, 0.69)
               : Infinity;
 
-            if (distance > 7) break;
+            if (distance > (patterns.find(p => p.name === "chase_slow")?.memory.range ?? 7)) break;
 
             if (canWalk) {
               // show rage before walking

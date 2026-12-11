@@ -4,7 +4,7 @@ import type { Entity, EntityId, TypedEntity } from "../entities";
 import { World } from "../ecs";
 import * as sequences from "../../game/assets/sequences";
 import { Orientation } from "./orientable";
-import { Sprite } from "./sprite";
+import { Sprite, SpriteRef } from "./sprite";
 import { Position } from "./position";
 import { Viewable } from "./viewable";
 import { Light } from "./light";
@@ -102,8 +102,14 @@ export type SmokeSequence = {
   extinguish: number;
   simmer: boolean;
 };
-export type FlashSequence = { targets: Position[] };
-export type DisposeSequence = EmptyObject;
+export type FlashSequence = {
+  targets: Position[];
+  color?: string;
+  duration?: number;
+  sound?: boolean;
+  blink?: { intervals: number[]; sprites?: SpriteRef[] };
+};
+export type DisposeSequence = { iceCaster?: number; delay?: number };
 export type ReviveSequence = {
   target: Position;
   viewable: Viewable;
@@ -148,12 +154,21 @@ export type SpellSequence = {
 };
 export type AuraSequence = SpellSequence & { delay: number };
 export type ArrowSequence = { origin: Position; range: number; caster: number };
+export type SlashSweep = {
+  offset: Position;
+  sprite: SpriteRef;
+  areas: Position[];
+  exertables?: number[];
+};
 export type SlashSequence = {
   material?: Material;
   element?: Element;
   castable: number;
   exertables: number[];
   tick: number;
+  sweep?: SlashSweep[];
+  windup?: number;
+  warnings?: { offset: Position; sprites: [SpriteRef, SpriteRef] }[];
 };
 export type TornadoSequence = {
   material?: Material;

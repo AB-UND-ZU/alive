@@ -177,13 +177,19 @@ export type SmokeSequence = {
 ## FlashSequence
 
 ```ts src/engine/components/sequencable.ts
-export type FlashSequence = { targets: Position[] };
+export type FlashSequence = {
+  targets: Position[];
+  color?: string;
+  duration?: number;
+  sound?: boolean;
+  blink?: { intervals: number[]; sprites?: SpriteRef[] };
+};
 ```
 
 ## DisposeSequence
 
 ```ts src/engine/components/sequencable.ts
-export type DisposeSequence = EmptyObject;
+export type DisposeSequence = { iceCaster?: number; delay?: number };
 ```
 
 ## ReviveSequence
@@ -278,12 +284,21 @@ export type ArrowSequence = { origin: Position; range: number; caster: number };
 ## SlashSequence
 
 ```ts src/engine/components/sequencable.ts
+export type SlashSweep = {
+  offset: Position;
+  sprite: SpriteRef;
+  areas: Position[];
+  exertables?: number[];
+};
 export type SlashSequence = {
   material?: Material;
   element?: Element;
   castable: number;
   exertables: number[];
   tick: number;
+  sweep?: SlashSweep[];
+  windup?: number;
+  warnings?: { offset: Position; sprites: [SpriteRef, SpriteRef] }[];
 };
 ```
 

@@ -165,15 +165,22 @@ const frame = (id: string, port: SpriteArtwork, lock: Record<string, string> = {
 });
 const openFrame = frame("frame_open", portOpen.wood.default);
 export const frameOpen = {
-  default: { air: openFrame },
+  default: { air: openFrame, water: openFrame },
+  iron: { default: openFrame },
+  gold: { default: openFrame },
   wood: { default: openFrame },
   diamond: { default: openFrame },
 };
 export const frameClosed = {
-  default: { air: frame("frame_closed_air", portClosedElementTemplate, {
-    [TEMPLATE_COLORS.elementSecondary]: colors.silver,
-    [TEMPLATE_COLORS.transparent]: colors.black,
-  }) },
+  default: {
+    air: frame("frame_closed_air", portClosedElementTemplate, {
+      [TEMPLATE_COLORS.elementSecondary]: colors.silver,
+      [TEMPLATE_COLORS.transparent]: colors.black,
+    }),
+    water: frame("frame_closed_water", portClosed.default.water),
+  },
+  iron: { default: frame("frame_closed_iron", portClosed.iron.default) },
+  gold: { default: frame("frame_closed_gold", portClosed.gold.default) },
   wood: { default: frame("frame_closed", portClosed.wood.default) },
   diamond: { default: frame("frame_closed_diamond", portClosed.diamond.default) },
 };

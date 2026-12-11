@@ -10,6 +10,7 @@ Tracks decay and loot release.
 ```ts src/engine/components/droppable.ts
 export type Droppable = {
   decayed: boolean;
+  recoverAmmo?: boolean;
   evaporate?: { sprite: Sprite; fast: boolean };
 };
 ```

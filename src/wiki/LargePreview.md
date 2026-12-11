@@ -2,7 +2,7 @@
 
 `LargePreview` accepts an existing item or unit sprite. It composes the game's sprite layers through the shared font masks. Each output character holds two source pixels, using upper and lower half blocks.
 
-`previewRows` trims empty and black margins before pairing pixels. An optional shared `bounds` from `previewBounds` keeps related portraits on the same pixel coordinates. Standalone portraits still trim their own margins. An odd last pixel row keeps a black lower half. Empty sprites produce no cells. Every output cell uses the normal wiki character size.
+`previewRows` trims empty and black margins before pairing pixels. An optional shared `bounds` from `previewBounds` keeps related portraits on the same pixel coordinates. Standalone portraits still trim their own margins. An odd last pixel row keeps a black lower half. Empty sprites produce no cells. Every output cell uses the native character size. The Giant uses the same half blocks for its enlarged body.
 
 A `grid` renders multi-cell bodies in both directions, preserving the complete native arrangement before cropping the outer margins. Rotten uses the three actual cell-factory fragments.
 
@@ -14,10 +14,5 @@ Character definitions may include a backdrop. It is merged before the character'
 ## PreviewBounds
 
 ```ts src/wiki/LargePreview.tsx
-export type PreviewBounds = {
-  left: number;
-  right: number;
-  top: number;
-  bottom: number;
-};
+export type PreviewBounds = NonNullable<ReturnType<typeof previewBounds>>;
 ```

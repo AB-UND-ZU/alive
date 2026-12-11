@@ -28,7 +28,7 @@ function setup(kind: GlacierRoom["kind"], enter = true) {
   const room = { kind, center: { x: 14, y: 12 }, doors: [{ x: 14, y: 18 }] };
   moveEntity(world, hero, { x: 14, y: 16 });
   toughen(hero);
-  const memory = {};
+  const memory: Parameters<typeof updateGlacierCombat>[2] = {};
   placeGlacierCombat(world, room);
   const update = () => updateGlacierCombat(world, room, memory);
   const tick = () => {
@@ -38,7 +38,7 @@ function setup(kind: GlacierRoom["kind"], enter = true) {
   const blocked = () =>
     getCellEntities(world, room.doors[0]).some((e) => e.BLOCKABLE);
   if (enter) update();
-  return { world, hero, room, update, tick, blocked };
+  return { world, hero, room, memory, update, tick, blocked };
 }
 
 it("seals the sleeping pet's room and releases its key and potions after combat", () => {
@@ -119,10 +119,10 @@ it("wakes the optional gold golem when hit and drops its gold key with its treas
   advanceUntil(world, () => golem.SPRITE.id !== dormant);
   expect(resolveSprite(golem.SPRITE).layers.some(l => l.color === colors.yellow)).toBe(true);
   golem.STATS.hp = 0;
-  advanceUntil(world, () => getDrops(world).length === 5);
+  advanceUntil(world, () => getDrops(world).length === 4);
   expect(countDrops(world, { consume: "key", material: "gold" })).toBe(1);
-  expect(countDrops(world, { stackable: "resource", material: "gold" })).toBe(1);
-  expect(countDrops(world, { stackable: "ingot" })).toBe(4);
+  expect(countDrops(world, { stackable: "resource", material: "gold" })).toBe(2);
+  expect(countDrops(world, { stackable: "ingot" })).toBe(0);
   expect(countDrops(world, { stat: "xp" })).toBe(3);
   expect(countDrops(world, { consume: "potion", material: "gold", stat: "hp" })).toBe(3);
 });
@@ -151,7 +151,7 @@ it("spawns all three diamond waves in varying order, with four of the same kind 
   expect(new Set(orders).size).toBeGreaterThan(1);
 });
 
-it("gives each knock tower a solo three-tick warning before its gold wave", () => {
+it("gives each diamond tower a solo three-tick warning before its iron wave", () => {
   const { world, hero, tick } = setup("knock");
   expect(getCreatures(world, "glacierTower")).toHaveLength(0);
   for (let i = 0; i < 20 && !getCreatures(world, "glacierTower").length; i++)
@@ -178,12 +178,56 @@ it("gives each knock tower a solo three-tick warning before its gold wave", () =
       .some(
         (e) =>
           e.CASTABLE.caster === world.getEntityId(first) &&
-          e.CASTABLE.knock === 1 && e.CASTABLE.retrigger === 2
+          e.CASTABLE.knock === 1 && e.CASTABLE.retrigger === 2 &&
+          getSequence(world, e, "spell")?.args.material === "iron"
       )
   ).toBe(true);
   for (let i = 0; i < 25 && !warned().length; i++) tick();
   expect(warned()).toHaveLength(1);
   expect(warned()[0]).not.toBe(first);
+});
+
+it("fires three straight iron discs per burst and retargets the next wave caster", () => {
+  const { world, memory, tick } = setup("knock");
+  for (let i = 0; i < 20 && !getCreatures(world, "glacierTower").length; i++) tick();
+  const towers = getCreatures(world, "glacierTower");
+  const states = memory.combat!;
+  const alreadySeen = new Set<number>();
+  const shots: number[] = [];
+  const selected = new Set<number>();
+  const changed = [];
+  for (let i = 0; i < 28; i++) {
+    const previous = { ...states.discPaths };
+    const warning = states.castAt;
+    tick();
+    for (const disc of world.getEntities(["HOMING", "CASTABLE", "SPRITE"])) {
+      const id = world.getEntityId(disc);
+      if (alreadySeen.has(id)) continue;
+      alreadySeen.add(id);
+      expect(disc.HOMING.type).toBe("ironDisc");
+      expect(disc.CASTABLE.magic).toBe(2);
+      if (disc.CASTABLE.caster === world.getEntityId(towers[0])) shots.push(i);
+    }
+    if (states.tower === undefined || states.castAt === warning) continue;
+    const path = states.discPaths![states.tower];
+    const tower = world.getEntityById(states.tower)!;
+    const origin = tower.POSITION!;
+    const target = path.at(-1)!;
+    expect(towers.filter(other => other !== tower).map(other => other.POSITION)).toContainEqual(target);
+    expect(path.every((point, index) => {
+      const previous = path[index - 1] ?? origin;
+      return Math.abs(point.x - previous.x) + Math.abs(point.y - previous.y) === 1;
+    })).toBe(true);
+    if (previous[states.tower]) changed.push({ target, previous: previous[states.tower].at(-1) });
+    selected.add(states.tower);
+  }
+  expect(selected.size).toBeGreaterThan(1);
+  expect(changed.length).toBeGreaterThan(0);
+  expect(changed.every(({ target, previous }) => target.x !== previous?.x || target.y !== previous?.y)).toBe(true);
+  expect(shots.slice(1).some((shot, index) =>
+    shot - shots[index] === 6 &&
+    shots[index + 2] - shot === 1 &&
+    shots[index + 3] - shots[index + 2] === 1)).toBe(true);
 });
 
 it("gives a lone knock tower the same time between attacks as a tower in a pair", () => {
@@ -222,6 +266,23 @@ it("brings all four bandit roles to one fire", () => {
   const group = new Set(bandits.map((b) => b.BELONGABLE.group));
   expect(group.size).toBe(1);
   expect(world.getEntityById([...group][0])?.BURNABLE?.burning).toBe(true);
+});
+
+it("pursues from the far corner of the four-golem room", () => {
+  const { world, hero, tick } = setup("golems");
+  const corner = { x: 5, y: 7 };
+  moveEntity(world, hero, corner);
+  const far = getCreatures(world, "golem").find(golem => golem.POSITION.x === 21 && golem.POSITION.y === 16)!;
+  expect(far).toBeDefined();
+  let chased = false;
+  for (let i = 0; i < 45; i++) {
+    tick();
+    if (far.POSITION.x < 21 || far.POSITION.y < 16) {
+      chased = true;
+      break;
+    }
+  }
+  expect(chased).toBe(true);
 });
 
 it("counts down under each stone formation, lets a hit wake one early and clears after four golems", () => {

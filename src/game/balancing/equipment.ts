@@ -259,7 +259,10 @@ export const gearStats: Partial<
     },
   },
 
-  giantBoss: { sword: { iron: { default: { melee: 0, true: 1 } } } },
+  giantBoss: { sword: {
+    iron: { default: { melee: 0, true: 1 } },
+    diamond: { default: { melee: 4, knock: 2, reproc: 1 } },
+  } },
   pet: { sword: { iron: { default: { melee: 1, heal: 1 } } } },
   prism: {
     sword: {

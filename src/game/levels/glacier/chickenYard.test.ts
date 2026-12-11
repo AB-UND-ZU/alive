@@ -2,7 +2,7 @@ import { orientationPoints, orientations } from "../../../engine/components/orie
 import { createAreaWorld } from "../../../testing/harness";
 import { plantChickenYard } from "./chickenYard";
 
-it("keeps two pen gates and a clear approach from every room door", () => {
+it("gives every chicken-yard path a gate and keeps the approaches clear", () => {
   const world = createAreaWorld("|♀|", { size: 60 });
   const level = world.metadata.gameEntity.LEVEL;
   const center = { x: 30, y: 30 };
@@ -18,8 +18,9 @@ it("keeps two pen gates and a clear approach from every room door", () => {
     const cell = (x: number, y: number) => level.cells[center.x + x][center.y + y];
     const yard = level.cells.slice(center.x - 9, center.x + 10)
       .flatMap(column => column.slice(center.y - 5, center.y + 6));
-    expect(yard.filter(cell => cell === "fence")).toHaveLength(22);
-    expect(yard.filter(cell => cell === "fence_door_path")).toHaveLength(2);
+    const count = Math.max(2, sides.length);
+    expect(yard.filter(cell => cell === "fence")).toHaveLength(24 - count);
+    expect(yard.filter(cell => cell === "fence_door_path")).toHaveLength(count);
     expect(yard.filter(cell => cell === "air").length).toBeGreaterThanOrEqual(20);
     for (const d of sides) {
       const gate = d.x ? 4 : 2;
@@ -28,8 +29,8 @@ it("keeps two pen gates and a clear approach from every room door", () => {
     }
     const expectedGates = sides.length === 1
       ? [sides[0], { x: -sides[0].x, y: -sides[0].y }]
-      : sides.slice(0, 2);
-    expect(expectedGates.map(d => cell(4 * d.x, 2 * d.y))).toEqual(["fence_door_path", "fence_door_path"]);
+      : sides;
+    expect(expectedGates.every(d => cell(4 * d.x, 2 * d.y) === "fence_door_path")).toBe(true);
     for (let x = -3; x <= 3; x++)
       for (let y = -1; y <= 1; y++) expect(cell(x, y)).not.toBe("path");
     expect(cell(0, 0)).toBe("air");

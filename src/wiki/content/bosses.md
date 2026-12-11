@@ -14,7 +14,7 @@ units bosses
 
 Step next to the sleeping [[unit:evilPet]] in the [Glacier](glacier.md) to wake it. Drop your cheapest food first, then your most expensive food. Next it asks for your most valuable item with a sell price of at least 100 coins, or a [[item:gem]] if you have none. Finally, throw a [[item:stick]] for it to fetch. It brings you an [[item:key iron]], a [[item:key default water]] and [[item:5 potion iron hp]], then runs around with a heart before returning to sleep.
 
-Each request appears for five seconds, then disappears for two. Ignore the third, red request or attack first to start the fight. It returns to the center before each attack. Its iron wave knocks you back before two to four fish fall on the flashing marks. Pick them up first or the pet heals for four times their food value. It also fires discs from a bubble and shows its anger before waking to chase you. Defeating it drops [[item:5 salmon]], [[item:5 pike]], the gifts it collected and any unpaid rewards.
+Each request appears for five seconds, then disappears for two. Ignore the third, red request or attack first to start the fight. It returns to the center before each attack. Its iron wave knocks you back before four fish fall on the flashing marks. Kill the fish before the pet eats them to heal. It also fires discs from a bubble and shows its anger before waking to chase you. Defeating it drops [[item:5 salmon]], [[item:5 pike]], the gifts it collected and any unpaid rewards.
 
 ## Evil Chickens
 
@@ -24,6 +24,12 @@ Killing either parent starts a fight. After hatching, hitting any family member 
 
 ## Giant
 
-Use the miniboss’s [[item:key default water]] to open the Giant’s arena in the [Glacier](glacier.md). The door stays unlocked. Crossing the innermost ring of rubble wakes the Giant inside the igloo.
+Use the miniboss’s [[item:key default water]] to open the Giant’s arena in the [Glacier](glacier.md). The door stays unlocked. Crossing the innermost ring wakes the Giant inside the igloo.
 
-The four spawners release two groups of [[unit:giantTower]]. The towers fire water beams toward the center and walls, then cast freezing waves in turn. Defeat both groups to draw the Giant outside.
+Eight [[unit:giantTower]] fire discs around the outer ring. Diamond discs freeze. Destroying a tower lets incoming discs travel farther. A mage, archer, and priest leave the igloo, with replacements for fallen bandits and a knight at the end. Priests heal wounded allies, including towers.
+
+After the bandits fall, watch for the Giant’s homing ice shot, flashing artillery marks, and tornadoes circling the middle ring. The spawners release diamond prisms one at a time. Each add drops a [[item:potion wood hp]].
+
+The Giant casts three iron waves and sends gold discs spiraling outward. Outer towers then switch to freezing waves. Follow gaps in the discs, stop for the beams, and strike between slashes. If the Giant retreats, survive the next round for another chance to strike.
+
+The Giant drops an [[item:key default air]]. Open the igloo and break the diamond chest. After the ritual, stay clear of the blasts. Destroy the four frozen fountain centers to cut off the Giant’s healing. Step off flashing rings before the spikes rise, and back away when the Giant warns before its sweeping slash. When it falls, the arena shakes and the grave assembles a larger Giant.

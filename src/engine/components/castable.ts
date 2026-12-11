@@ -44,6 +44,8 @@ export type Castable = {
   BuffStats & {
     caster: number;
     cascade?: number;
+    outwardKnock?: boolean;
+    silent?: boolean;
     retrigger: number;
     reproc: number;
     forceAffecting: boolean;

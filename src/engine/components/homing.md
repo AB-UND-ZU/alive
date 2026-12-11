@@ -16,6 +16,8 @@ export type Homing = {
     | "wormTower"
     | "oakTower"
     | "oakHedge"
+    | "giantBlock"
+    | "giantFreeze"
     | "oakLily"
     | "ilexTulip"
     | "ironDisc"

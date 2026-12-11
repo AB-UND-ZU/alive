@@ -135,6 +135,19 @@ it("starts inside the open return igloo and slides the camera between ordinary r
     ])!.POSITION
   ).toEqual({ x: hero.POSITION.x + 1, y: hero.POSITION.y });
   expect(hero.POSITION).toEqual(start.center);
+  for (const [room, key, sprite] of [
+    [start, { material: "iron" }, "frame_closed_iron"],
+    [rooms.find(room => room.kind === "reward")!, { material: "gold" }, "frame_closed_gold"],
+    [rooms.find(room => room.kind === "giant")!, { element: "water" }, "frame_closed_water"],
+  ] as const) {
+    const door = getCellEntities(world, room.doors[0]).find(e => e.LOCKABLE)!;
+    expect(door).toMatchObject({
+      LOCKABLE: { ...key, type: "frame", locked: true }, SPRITE: { id: sprite },
+    });
+    expect(door.LOCKABLE?.sprite).toBeUndefined();
+    openDoor(world, door);
+    expect(door.SPRITE?.id).toBe("none");
+  }
   for (const dx of [-4, 4])
     expect(getCellEntities(world, { x: start.center.x + dx, y: start.center.y })
       .some(e => e.BURNABLE?.burning)).toBe(true);

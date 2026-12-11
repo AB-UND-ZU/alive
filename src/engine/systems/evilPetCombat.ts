@@ -1,5 +1,10 @@
-import { warnOn } from "../../game/assets/sprites";
-import { rage, sleep1, sleep2 } from "../../game/assets/ui";
+import { colors } from "../../game/assets/colors";
+import { swimmingFish } from "../../game/balancing/fishing";
+import { getEmptyAffectable } from "../components/affectable";
+import { emptyUnitStats } from "../components/stats";
+import { spriteRef } from "../../game/assets/spriteIds";
+import { shadow, warnOn } from "../../game/assets/sprites";
+import { mergeSprites, rage, sleep1, sleep2 } from "../../game/assets/ui";
 import { getItemSprite } from "../../game/assets/utils";
 import { getAbilityStats } from "../../game/balancing/abilities";
 import { roomSize } from "../../game/levels/tutorial/areas";
@@ -12,10 +17,11 @@ import { World } from "../ecs";
 import { TypedEntity } from "../entities";
 import { collectItem } from "./collect";
 import { consumeItem, getItemConsumption } from "./consume";
+import { isDead } from "./damage";
 import { createItemAsDrop } from "./drop";
 import { shootHoming } from "./homing";
 import { getActiveSpell } from "./magic";
-import { moveEntity, registerEntity } from "./map";
+import { disposeEntity, moveEntity, registerEntity } from "./map";
 import { isWalkable } from "./movement";
 import { createSequence, getSequence } from "./sequence";
 import { applyCondition, castSpell } from "./trigger";
@@ -58,16 +64,36 @@ function fishTargets(world: World, pet: CombatPet, center: Position, hero: Posit
   const cells = shuffle(floor);
   const reachable = (p: Position) => !!findPath(world.metadata.gameEntity.LEVEL.walkable, pet.POSITION, p, true, true).length;
   const first = cells.find(p => Math.abs(signedDistance(p.x, hero.x, size)) <= 2 &&
-    Math.abs(signedDistance(p.y, hero.y, size)) <= 2 && reachable(p)) ?? cells.find(reachable);
-  if (!first) return [];
+    Math.abs(signedDistance(p.y, hero.y, size)) <= 2 && reachable(p)) ?? cells.find(reachable) ?? pet.POSITION;
   const targets = [first];
-  const count = random(2, 4);
-  for (const p of cells) {
-    if (targets.every(t => Math.abs(signedDistance(p.x, t.x, size)) +
-      Math.abs(signedDistance(p.y, t.y, size)) >= 3) && reachable(p)) targets.push(p);
-    if (targets.length === count) break;
+  for (const clearance of [3, 1]) {
+    for (const p of cells) {
+      if (targets.every(t => Math.abs(signedDistance(p.x, t.x, size)) +
+        Math.abs(signedDistance(p.y, t.y, size)) >= clearance) && reachable(p))
+        targets.push(p);
+      if (targets.length === 4) return targets;
+    }
   }
+  // The fight can still fill its volley if a player blocks most of the floor.
+  while (targets.length < 4) targets.push(first);
   return targets;
+}
+
+export function makePondFish(world: World, pet: number, fish: TypedEntity<"ITEM">) {
+  const drop = world.getEntityByIdAndComponents(fish.ITEM.carrier, ["POSITION", "LOOTABLE"]);
+  if (!drop || drop.ATTACKABLE) return;
+  fish.ITEM.bound = true;
+  drop.SPRITE = spriteRef(mergeSprites(shadow, getItemSprite(fish.ITEM)));
+  drop.LOOTABLE.offering = { pet, owner: pet };
+  if (drop.HOOKABLE)
+    world.removeComponentFromEntity(world.assertComponents(drop, ["HOOKABLE"]), "HOOKABLE");
+  world.addComponentToEntity(drop, "BELONGABLE", { faction: "hostile" });
+  world.addComponentToEntity(drop, "ATTACKABLE", { scratchColor: colors.silver });
+  world.addComponentToEntity(drop, "AFFECTABLE", getEmptyAffectable());
+  world.addComponentToEntity(drop, "DROPPABLE", { decayed: false, recoverAmmo: false });
+  world.addComponentToEntity(drop, "SHOOTABLE", { shots: 0 });
+  world.addComponentToEntity(drop, "STATS", { ...emptyUnitStats, hp: 1, maxHp: 1 });
+  registerEntity(world, drop);
 }
 
 function fishAttack(world: World, pet: CombatPet, hero: Position, center: Position, state: EvilPetCombat, tick: number) {
@@ -77,11 +103,12 @@ function fishAttack(world: World, pet: CombatPet, hero: Position, center: Positi
     pet.TOOLTIP.override = "idle";
     pet.TOOLTIP.changed = true;
   }
-  if (tick === 4) {
+  if (tick >= 4 && !state.targets) {
     pet.TOOLTIP.idle = undefined;
     pet.TOOLTIP.override = undefined;
     pet.TOOLTIP.changed = true;
-    castSpell(world, pet, { ITEM: { spell: "wave", material: "iron", amount: 1 } });
+    const wave = castSpell(world, pet, { ITEM: { spell: "wave", material: "iron", amount: 1 } });
+    registerEntity(world, wave);
     state.targets = fishTargets(world, pet, center, hero);
     for (const position of state.targets) {
       const marker = entities.createGround(world, {
@@ -102,15 +129,19 @@ function fishAttack(world: World, pet: CombatPet, hero: Position, center: Positi
       const wave = getSequence(world, spell, "spell")!;
       wave.args.range = 2;
       wave.args.duration = 2;
-      const item = { stackable: choice("salmon", "tuna") as "salmon" | "tuna", amount: 1, bound: false };
-      return world.getEntityId(createItemAsDrop(world, position, entities.createItem, { ITEM: item, SPRITE: getItemSprite(item) }));
+      const item = { stackable: choice(...swimmingFish), amount: 1, bound: true };
+      const fish = createItemAsDrop(world, position, entities.createItem, {
+        ITEM: item, SPRITE: getItemSprite(item),
+      });
+      makePondFish(world, world.getEntityId(pet), fish);
+      return world.getEntityId(fish);
     });
   }
   if (tick < 11 || getSequence(world, pet, "collect")) return false;
   if (state.meal) {
     const meal = world.getEntityByIdAndComponents(state.meal, ["ITEM"]);
     const food = meal && getItemConsumption(meal);
-    if (food) consumeItem(world, pet, { ...food, amount: food.amount * 4 });
+    if (food) consumeItem(world, pet, { ...food, countable: "hp", amount: food.amount * 4 });
     delete state.meal;
   }
   const steps = (p: Position) => Math.abs(signedDistance(p.x, pet.POSITION.x, size)) +
@@ -118,11 +149,15 @@ function fishAttack(world: World, pet: CombatPet, hero: Position, center: Positi
   const remaining = state.fish!.flatMap(id => {
     const item = world.getEntityByIdAndComponents(id, ["ITEM"]);
     const drop = item && world.getEntityByIdAndComponents(item.ITEM.carrier, ["LOOTABLE", "INVENTORY", "POSITION"]);
-    return drop?.INVENTORY.items.includes(id) ? [{ id, drop }] : [];
+    return item && drop?.INVENTORY.items.includes(id) && !isDead(world, drop) ? [{ id, drop, item }] : [];
   }).sort((a, b) => steps(a.drop.POSITION) - steps(b.drop.POSITION));
-  for (const { id, drop } of remaining) {
+  for (const { id, drop, item } of remaining) {
     if (steps(drop.POSITION) <= 1) {
-      if (collectItem(world, pet, drop, undefined, id)) state.meal = getSequence(world, pet, "collect")!.args.itemId;
+      item.ITEM.bound = false;
+      if (collectItem(world, pet, drop, undefined, id)) {
+        state.meal = getSequence(world, pet, "collect")!.args.itemId;
+        if (!drop.INVENTORY.items.length) disposeEntity(world, drop);
+      } else item.ITEM.bound = true;
       return false;
     }
     if (moveEvilPet(world, pet, drop.POSITION, undefined, true)) return false;

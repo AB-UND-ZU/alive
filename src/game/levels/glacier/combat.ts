@@ -18,7 +18,7 @@ import {
 import { roomSize } from "../tutorial/areas";
 import { createRoomBarrier } from "../tutorial/barrier";
 import { rage2 } from "../../assets/ui";
-import { add, choice, shuffle } from "../../math/std";
+import { add, choice, range, shuffle } from "../../math/std";
 import { iterations } from "../../math/tracing";
 import { play } from "../../sound";
 import { ChickenRoomState, updateChickenRoom } from "./chickens";
@@ -36,6 +36,7 @@ type Combat = {
   castAt?: number;
   spell?: number;
   restUntil?: number;
+  discPaths?: Record<number, Position[]>;
 };
 
 // The terrain generator leaves these footprints clear before it paints the room.
@@ -85,6 +86,10 @@ export function placeGlacierCombat(world: World, room: GlacierRoom) {
         place(world, pos, "spawner").cell,
         `${name}:spawner`
       );
+    }
+    if (room.kind === "golems") {
+      const chase = result.cell.BEHAVIOUR?.patterns.find(pattern => pattern.name === "chase_slow");
+      if (chase) chase.memory.range = roomSize.x;
     }
     if (type === "full_bandit_camp") {
       for (const member of result.all)
@@ -286,6 +291,29 @@ export function updateGlacierCombat(
         });
     }
   } else if (room.kind === "knock") {
+    const living = getIdentifiersAndComponents(world, `${name}:mob`, ["NPC", "STATS", "POSITION"])
+      .filter(tower => !isDead(world, tower));
+    const paths = state.discPaths ??= {};
+    const aim = (tower: { POSITION: Position }, previous?: Position) => {
+      const origin = tower.POSITION;
+      const targets = combatSites(room).map(site => add(room.center, site)).filter(({ x, y }) =>
+        (x !== origin.x || y !== origin.y) && (x !== previous?.x || y !== previous?.y));
+      const target = choice(...targets);
+      const dx = target.x - origin.x;
+      const dy = target.y - origin.y;
+      const distance = Math.abs(dx) + Math.abs(dy);
+      return range(1, distance).map(step => {
+        const horizontal = Math.round(step * Math.abs(dx) / distance);
+        return add(origin, { x: horizontal * Math.sign(dx), y: (step - horizontal) * Math.sign(dy) });
+      });
+    };
+    if (tick % 8 < 3) {
+      for (const tower of living) {
+        const positions = paths[world.getEntityId(tower)] ??= aim(tower);
+        const disc = shootHoming(world, tower, { type: "ironDisc", positions: [...positions], ttl: positions.length + 1 });
+        disc.CASTABLE.magic = 2;
+      }
+    }
     if (state.spell) {
       if (world.getEntityById(state.spell)) return false;
       // A lone tower skips the turn a second tower would have taken.
@@ -303,7 +331,7 @@ export function updateGlacierCombat(
         const spell = castSpell(world, pending, {
           ITEM: {
             spell: "wave",
-            material: "gold",
+            material: "iron",
             amount: 1,
             carrier: -1,
             bound: true,
@@ -314,21 +342,15 @@ export function updateGlacierCombat(
         state.tower = undefined;
       }
     } else {
-      const living = getIdentifiersAndComponents(world, `${name}:mob`, [
-        "NPC",
-        "STATS",
-      ])
-        .filter((tower) => !isDead(world, tower))
-        .map(world.getEntityId);
-      const candidates = living.filter(
-        (id) =>
-          id !== state.previous ||
-          (living.length === 1 && tick >= (state.restUntil ?? 0))
+      const candidates = living.filter(tower =>
+        world.getEntityId(tower) !== state.previous ||
+        (living.length === 1 && tick >= (state.restUntil ?? 0))
       );
       if (candidates.length) {
-        state.tower = choice(...candidates);
+        const tower = world.assertComponents(choice(...candidates), ["TOOLTIP"]);
+        state.tower = world.getEntityId(tower);
+        paths[state.tower] = aim(tower, paths[state.tower]?.at(-1));
         state.castAt = tick + 3;
-        const tower = world.assertByIdAndComponents(state.tower, ["TOOLTIP"]);
         tower.TOOLTIP.idle = rage2;
         tower.TOOLTIP.changed = true;
         play(world, tower, "danger", { intensity: 2 });

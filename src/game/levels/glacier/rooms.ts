@@ -12,8 +12,7 @@ import { roomSize } from "../tutorial/areas";
 
 export const giantSize = { x: 2 * roomSize.x - 1, y: 2 * roomSize.y - 1 };
 export const giantRatio = (giantSize.y - 1) / (giantSize.x - 1);
-export const giantRingSpacing = ((giantSize.y - 1) / 2 - 1) / 4;
-export const giantRingRadius = 1 + giantRingSpacing;
+export const giantRingRadii = [4, 7, 10] as const;
 
 export const combatKinds = [
   "diamonds",
@@ -41,7 +40,7 @@ export type GlacierRoom = {
   doors: Position[]; // towards spawn first; the optional gold door is last
   goldObjective?: "trees" | "lake" | "mountain" | "golem";
   discLanes?: {
-    castable?: number;
+    castable: number;
     towers: { id: number; target: Position; phase: number }[];
     lastTick?: number;
   };

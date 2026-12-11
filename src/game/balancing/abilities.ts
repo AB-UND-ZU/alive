@@ -13,6 +13,7 @@ import { giantSize } from "../levels/glacier/rooms";
 
 const bossDashDuration = 21;
 export const beamSpeed = 100;
+export const waveSpeed = 350;
 export const beamSpacing = 3;
 
 // A wave moves one cell per ring along the two axes.
@@ -435,7 +436,17 @@ export const abilityStats: Partial<
   },
 
   giantBoss: {
-    wave: { default: { water: { freeze: 30, retrigger: 1, range: giantWaveRange, duration: giantWaveRange + 2 } } },
+    blast: { diamond: { default: { magic: 5, knock: 2, reproc: 1 } } },
+    beam: { diamond: { default: { magic: 3, retrigger: 1 } } },
+    bolt: { diamond: { default: { magic: 4, knock: 2 } } },
+    slash: { iron: { default: { melee: 3 } } },
+    wave: {
+      default: { water: { freeze: 30, retrigger: 1, range: giantWaveRange, duration: giantWaveRange + 2 } },
+      iron: {
+        default: { magic: 1, knock: 1, retrigger: 1, reproc: 1, range: 18, duration: 18 },
+        water: { magic: 0, knock: 0, freeze: 5, range: 7, duration: 9 },
+      },
+    },
   },
   oakBoss: {
     wave: {
@@ -455,16 +466,13 @@ export const abilityStats: Partial<
     },
   },
 
+  giantTower: { beam: { diamond: { default: { magic: 2 } } } },
   glacierViolet: { bolt: { iron: { default: { magic: 4 } } } },
-  glacierTower: { wave: { gold: { default: { magic: 2, knock: 1, retrigger: 2 } } } },
+  glacierTower: { wave: { iron: { default: { magic: 2, knock: 1, retrigger: 2 } } } },
   goldGolem: {
     default: { default: { default: { melee: 4, knock: 1, retrigger: 1, reproc: 1 } } },
     wave: { diamond: { default: { magic: 4, range: 4, duration: 4, knock: 1, retrigger: 1, reproc: 1 } } },
     bolt: { diamond: { default: { magic: 8 } } },
-  },
-  giantTower: {
-    beam: { iron: { water: { magic: 1, freeze: 6 } } },
-    wave: { iron: { water: { magic: 1, freeze: 6 } } },
   },
   oakTower: {
     wave: {

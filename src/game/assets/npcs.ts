@@ -4036,3 +4036,7 @@ export const wormRoom: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
 };
 
 export { glacierRoomsNpc } from "../levels/glacier";
+
+export { giantDemolition, giantRevival } from "../../engine/systems/giantRevival";
+
+export { giantAscension } from "../../engine/systems/giantAscension";

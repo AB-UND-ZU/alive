@@ -1,3 +1,4 @@
+import { createTornado } from "../../../engine/systems/tornado";
 import { resolveSprite, spriteRef } from "../../assets/spriteIds";
 import { mapLoading, worldLoading } from "../../assets/loading";
 import { levelConfig } from "..";
@@ -38,7 +39,6 @@ import {
 import { FOG } from "../../../engine/components/fog";
 import { ATTACKABLE } from "../../../engine/components/attackable";
 import {
-  ORIENTABLE,
   Orientation,
   orientationPoints,
 } from "../../../engine/components/orientable";
@@ -75,7 +75,6 @@ import { TOOLTIP } from "../../../engine/components/tooltip";
 import { DROPPABLE } from "../../../engine/components/droppable";
 import {
   SEQUENCABLE,
-  TornadoSequence,
   WeatherSequence,
 } from "../../../engine/components/sequencable";
 import {
@@ -132,11 +131,6 @@ import { getConstruction } from "../../balancing/building";
 import { placePlot } from "../../../engine/systems/trigger";
 import { getTraderDeals } from "../../balancing/trading";
 import { POI } from "../../../engine/components/poi";
-import {
-  CASTABLE,
-  getEmptyCastable,
-} from "../../../engine/components/castable";
-import { MOVABLE } from "../../../engine/components/movable";
 import { pixelCircle } from "../../math/tracing";
 import { aspectRatio } from "../../../renderers/interface/dimensions";
 import generateHaven from "../../../engine/wfc/haven";
@@ -1749,44 +1743,7 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
 
       // create tornados in desert
       for (let tornadoIndex = 0; tornadoIndex < 5; tornadoIndex += 1) {
-        const tornadoEntity = entities.createTornado(world, {
-          [BELONGABLE]: { faction: "hostile" },
-          [CASTABLE]: {
-            ...getEmptyCastable(world, world.metadata.gameEntity),
-            reproc: 3,
-          },
-          [MOVABLE]: {
-            orientations: [],
-            reference: world.getEntityId(world.metadata.gameEntity),
-            spring: {
-              duration: 200,
-            },
-            lastInteraction: 0,
-            flying: true,
-            swimming: false,
-          },
-          [ORIENTABLE]: {},
-          [POSITION]: { x: 13, y: 30 },
-          [RENDERABLE]: { generation: 0 },
-          [SEQUENCABLE]: { states: {} },
-          [SPRITE]: none,
-        });
-        tornadoEntity[CASTABLE].caster = world.getEntityId(tornadoEntity);
-        createSequence<"tornado", TornadoSequence>(
-          world,
-          tornadoEntity,
-          "tornado",
-          "tornadoSpin",
-          {
-            element: "air",
-            position: copy(tornadoEntity[POSITION]),
-            radius: 0,
-            amount: 2,
-            exertables: [],
-            gusts: [],
-            generation: 0,
-          }
-        );
+        const tornadoEntity = createTornado(world, { x: 13, y: 30 });
         npcSequence(world, tornadoEntity, "wanderingTornadoNpc", {
           maximum: 3,
           lastMove: world.metadata.gameEntity[RENDERABLE].generation,

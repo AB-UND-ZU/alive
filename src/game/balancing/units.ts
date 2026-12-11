@@ -1993,9 +1993,10 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
   giantBoss: {
     faction: "wild",
     scratch: colors.aqua,
-    stats: { hp: 500, mp: 1 },
+    stats: { ...towerStats, hp: 200, resist: -2 },
     equipments: [{ weapon: "sword", material: "iron", amount: 0, bound: true }],
-    drops: [],
+    drops: [{ chance: 100, items: [{ consume: "key", element: "air", amount: 1 }] }],
+    remains: "tombstone2",
     patternNames: ["invincible", "giant_boss"],
     sprite: namedSprite("unit_giant", {
       ...recolorSprite(bandit, { [colors.white]: colors.aqua }),
@@ -2061,13 +2062,13 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
   ]),
   glacierTower: {
     faction: "wild",
-    scratch: colors.grey,
+    scratch: colors.aqua,
     stats: { ...towerStats, resist: -2 },
     equipments: [],
     drops: [],
     patternNames: [],
-    sprite: namedSprite("unit_glacier_tower", { ...waveTower.gold.default, name: "" }),
-    evaporate: { sprite: evaporate.gold.default, fast: true },
+    sprite: namedSprite("unit_glacier_tower", { ...waveTower.diamond.default, name: "" }),
+    evaporate: { sprite: evaporate.diamond.default, fast: true },
   },
   discTower: {
     faction: "hostile",
@@ -2089,7 +2090,7 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
     equipments: [],
     drops: [],
     patternNames: ["giant_tower"],
-    sprite: namedSprite("unit_giant_tower", { ...beamTower.iron.water, name: "" }),
+    sprite: namedSprite("unit_giant_tower", { ...waveTower.iron.default, name: "" }),
     evaporate: { sprite: evaporate.iron.water, fast: true },
   },
   oakLily: {
@@ -2218,8 +2219,7 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
       chance: 100,
       items: [
         { consume: "key", material: "gold", amount: 1 },
-        { stackable: "resource", material: "gold", amount: 1 },
-        { stackable: "ingot", amount: 4 },
+        { stackable: "resource", material: "gold", amount: 2 },
         { stat: "xp", amount: 3 },
         { consume: "potion", material: "gold", stat: "hp", amount: 3 },
       ],

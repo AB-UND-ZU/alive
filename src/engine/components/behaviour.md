@@ -30,6 +30,7 @@ export type Pattern = {
     | "ilex"
     | "tutorial_boss"
     | "giant_boss"
+    | "giant_revived"
     | "oak_boss"
     | "oak_tower"
     | "giant_tower"

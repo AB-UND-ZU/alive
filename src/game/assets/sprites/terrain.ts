@@ -65,6 +65,17 @@ export const granite: Sprite = {
   layers: wall.layers,
 };
 
+export const glacierGranite: Sprite = {
+  id: "glacier_granite",
+  name: "Glacier Granite",
+  layers: [
+    { char: "█", color: colors.aqua },
+    { char: "░", color: colors.black },
+    { char: "∞", color: colors.aqua },
+    { char: "─", color: colors.teal },
+  ],
+};
+
 export const ironMine: Sprite = {
   id: "iron_mine",
   name: "Iron",

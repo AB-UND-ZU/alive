@@ -11,6 +11,7 @@ import {
 import { entities, World } from "../../../engine";
 import { NpcSequence, Sequence } from "../../../engine/components/sequencable";
 import { Position } from "../../../engine/components/position";
+import { getLockable } from "../../../engine/systems/action";
 import { initializeArea } from "../../../engine/systems/initialize";
 import {
   getCellEntities,
@@ -164,7 +165,7 @@ export function* generateGlacier(world: World) {
   yield worldLoading("Glacier");
   const level = world.metadata.gameEntity.LEVEL;
   const { size } = level;
-  level.cells = createMatrix<CellType>(size, size, "granite");
+  level.cells = createMatrix<CellType>(size, size, "glacier_granite");
   level.biomes = createMatrix(size, size, "glacier");
   level.objects = createMatrix(size, size, undefined);
   level.initialized = createMatrix(size, size, false);
@@ -175,10 +176,10 @@ export function* generateGlacier(world: World) {
     for (let dx = 1 - half.x; dx < half.x; dx++)
       for (let dy = 1 - half.y; dy < half.y; dy++)
         level.cells[room.center.x + dx][room.center.y + dy] = "air";
-    for (const door of room.doors) level.cells[door.x][door.y] = "iron_entry";
+    for (const door of room.doors) level.cells[door.x][door.y] = "iron_frame";
   }
   const reward = rooms.find((room) => room.kind === "reward")!.doors[0];
-  level.cells[reward.x][reward.y] = "gold_entry";
+  level.cells[reward.x][reward.y] = "gold_frame";
 
   const fountain = add(start.center, { x: choice(-5, 5), y: half.y - 2 });
   level.objects[start.center.x][start.center.y] = ["player"];
@@ -204,6 +205,10 @@ export function* generateGlacier(world: World) {
     );
     placeGlacierCombat(world, room);
     furnish(world, room);
+  }
+  for (const room of rooms) for (const position of room.doors) {
+    const door = getLockable(world, position);
+    if (door) delete door.LOCKABLE.sprite;
   }
   const view = entities.createWorld(world, {
     POSITION: { ...start.center },

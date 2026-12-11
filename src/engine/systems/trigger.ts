@@ -839,7 +839,8 @@ export const castSpell = (
   world: World,
   entity: TypedEntity<"POSITION">,
   item: TypedEntity<"ITEM">,
-  orientation?: Orientation
+  orientation?: Orientation,
+  { origin = entity[POSITION], silent = false, volume }: { origin?: Position; silent?: boolean; volume?: number } = {}
 ) => {
   // use overriden damage values for NPCs and mobs
   const castableEntity =
@@ -859,9 +860,10 @@ export const castSpell = (
     [CASTABLE]: {
       ...getEmptyCastable(world, castableEntity),
       ...spellStats,
+      ...(silent ? { silent: true } : {}),
     },
     [ORIENTABLE]: { facing: targetOrientation },
-    [POSITION]: copy(entity[POSITION]),
+    [POSITION]: copy(origin),
     [RENDERABLE]: { generation: 0 },
     [SEQUENCABLE]: { states: {} },
     [SPRITE]: none,
@@ -912,7 +914,7 @@ export const castSpell = (
       "spell",
       "castBlast",
       {
-        memory: {},
+        memory: { speed: castableEntity[NPC]?.type === "giantBoss" ? 2 : 1 },
         progress: 0,
         range: spellStats.range,
         duration: spellStats.duration,
@@ -976,7 +978,8 @@ export const castSpell = (
         element: item[ITEM].element,
       }
     );
-    play(world, entity, "wave", {
+    if (!silent) play(world, origin === entity[POSITION] ? entity : spellEntity, "wave", {
+      ...(volume === undefined ? {} : { volume }),
       intensity:
         castableEntity[NPC]?.type === "wormBoss" || castableEntity[NPC]?.type === "giantBoss"
           ? Math.min(spellStats.duration / 7, 1.25)

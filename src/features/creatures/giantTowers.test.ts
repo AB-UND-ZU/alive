@@ -1,111 +1,104 @@
-import { createCell } from "../../bindings/creation";
-import { getMotion, sampleMotion } from "../../engine/motion";
-import { beamSpacing } from "../../game/balancing/abilities";
-import { CASTABLE } from "../../engine/components/castable";
-import { orientations, orientationPoints } from "../../engine/components/orientable";
-import { getExertables } from "../../engine/systems/magic";
-import { giantTowersDefeated, startGiantTowers } from "../../engine/systems/giantTowers";
-import { registerEntity } from "../../engine/systems/map";
-import { setIdentifier } from "../../engine/utils";
-import { combine } from "../../game/math/std";
-import { unitDefinitions } from "../../game/balancing/units";
-import { rage2 } from "../../game/assets/ui";
 import { advanceUntil } from "../../testing/harness";
-import { advanceTicks, createCreatureWorld, getCreatures, getGeneration, getSpells } from "./helpers";
+import { moveEntity } from "../../engine/systems/map";
+import { isHomingActive } from "../../engine/systems/homing";
+import { getSequence } from "../../engine/systems/sequence";
+import { placeGiantSpawners } from "../../game/levels/glacier/giant";
+import { giantRingRadii } from "../../game/levels/glacier/rooms";
+import { unitDefinitions } from "../../game/balancing/units";
+import { resolveSprite } from "../../game/assets/spriteIds";
+import { disc } from "../../game/assets/templates/particles";
+import { giantRingPath, spawnGiantTowers, switchGiantTowersToBeams } from "../../engine/systems/giantTowers";
+import { advanceTicks, createCreatureWorld, getCreatures, getSpells } from "./helpers";
 
-const center = { x: 0, y: 0 };
-const size = 48;
-const setup = () => {
-  const { world } = createCreatureWorld("|   ♀ |", {}, { size });
-  const door = createCell(world, { x: 0, y: 1 }, "wood_door", "visible").cell;
-  setIdentifier(world, door, "giant_door");
-  for (const direction of orientations) {
-    const delta = orientationPoints[direction];
-    const pos = combine(size, center, { x: delta.x * 10, y: delta.y * 6 });
-    const spawner = createCell(world, pos, "spawner", "visible").cell;
-    registerEntity(world, spawner);
-    setIdentifier(world, spawner, `giant_spawner_${direction}`);
-  }
-  startGiantTowers(world);
-  return world;
-};
-
-it("fires freezing beams from each tower towards both the arena wall and the center", () => {
-  const world = setup();
-  advanceUntil(world, () => getCreatures(world, "giantTower").length === 4);
+it.each([-1, 1])("fires in direction %i into the next living tower with every third shot freezing", direction => {
+  const { world, hero } = createCreatureWorld("|♀|", {}, { size: 64 });
+  const center = { x: 32, y: 32 };
+  placeGiantSpawners(world, center);
+  spawnGiantTowers(world, center, world.getEntityId(hero), direction);
   const towers = getCreatures(world, "giantTower");
-  const lanes = towers.map(tower => {
-    const id = world.getEntityId(tower);
-    const spellAt = (position: typeof center) => getExertables(world, position)
-      .some(area => world.getEntityById(area.EXERTABLE.castable)?.[CASTABLE]?.caster === id);
-    return { tower, spellAt };
-  });
-  advanceUntil(world, () => lanes.every(({ spellAt }) => spellAt(center)));
-  const first = getSpells(world, towers[0])[0];
-  expect(first.SEQUENCABLE.states.spell?.args).toMatchObject({ material: "iron", element: "water" });
-  expect(first.CASTABLE.freeze).toBe(6);
-  for (const { tower, spellAt } of lanes) {
-    const away = orientationPoints[getSpells(world, tower)[0].ORIENTABLE!.facing!];
-    const range = away.x ? 10 : 6;
-    for (const side of [-1, 1]) for (let i = 1; i <= range; i++)
-      expect(spellAt(combine(size, tower.POSITION, { x: away.x * i * side, y: away.y * i * side }))).toBe(true);
-  }
-  const sameLane = () => getSpells(world, towers[0]).filter(spell =>
-    spell.ORIENTABLE?.facing === first.ORIENTABLE!.facing);
-  advanceUntil(world, () => sameLane().length === 2 && !!sameLane()[1].SEQUENCABLE.states.spell?.particles.start);
-  const position = (id: number) =>
-    sampleMotion(getMotion(world.assertById(id))!, world.metadata.elapsed);
-  const previous = position(first.SEQUENCABLE.states.spell!.particles.end);
-  const next = position(sameLane()[1].SEQUENCABLE.states.spell!.particles.start);
-  expect(Math.abs(Math.hypot(previous.x - next.x, previous.y - next.y) - beamSpacing)).toBeLessThan(0.6);
+  expect(towers).toHaveLength(8);
+  const ring = giantRingPath(center, giantRingRadii[2], direction);
+  const seen = new Set<number>();
+  const volleys = new Map(towers.map(tower => [
+    world.getEntityId(tower) as number, [] as { at: number; freeze: number; reproc: number; cascade?: number }[],
+  ]));
 
-});
-
-it("warns three ticks before each wave, spaces the four casts six ticks apart, and resumes beams", () => {
-  const world = setup();
-  advanceUntil(world, () => getCreatures(world, "giantTower").length === 4);
-  const towers = getCreatures(world, "giantTower");
-  const warnings = new Map<number, number>();
-  const cast = new Map<number, number>();
-  const waveStats = [];
-  for (let ticks = 0; ticks < 65 && cast.size < 4; ticks++) {
+  for (let tick = 0; tick < 17; tick++) {
     advanceTicks(world, 1);
-    for (const tower of towers) {
-      const id = world.getEntityId(tower);
-      if (tower.TOOLTIP.idle?.id === rage2.id && !warnings.has(id))
-        warnings.set(id, getGeneration(world));
-      const wave = getSpells(world, tower).find(s => s.SEQUENCABLE.states.spell?.name === "castWave1");
-      if (wave && !cast.has(id)) {
-        cast.set(id, getGeneration(world));
-        waveStats.push({ freeze: wave.CASTABLE.freeze, ...wave.SEQUENCABLE.states.spell!.args });
-      }
+    for (const shot of world.getEntities(["HOMING", "CASTABLE", "POSITION"])) {
+      const id = world.getEntityId(shot);
+      const volley = volleys.get(shot.CASTABLE.caster);
+      if (!volley || seen.has(id)) continue;
+      seen.add(id);
+      expect(shot.CASTABLE.magic).toBe(2);
+      const tower = world.assertByIdAndComponents(shot.CASTABLE.caster, ["POSITION"]);
+      const start = ring.findIndex(p => p.x === tower.POSITION.x && p.y === tower.POSITION.y);
+      expect(start).toBeGreaterThanOrEqual(0);
+      const path = [...ring.slice(start + 1), ...ring.slice(0, start + 1)];
+      const stop = path.findIndex(p => towers.some(tower => tower.POSITION.x === p.x && tower.POSITION.y === p.y));
+      expect(stop).toBeGreaterThan(0);
+      expect(shot.HOMING.positions).toEqual(path.slice(0, stop + 1));
+      const sprite = resolveSprite(shot.SPRITE!);
+      const base = (shot.CASTABLE.freeze ? disc.diamond : disc.iron).default;
+      expect(sprite.layers.filter(layer => layer.char !== "∙")).toEqual(base.layers);
+      volley.push({
+        at: shot.HOMING.generation, freeze: shot.CASTABLE.freeze,
+        reproc: shot.CASTABLE.reproc, cascade: shot.CASTABLE.cascade,
+      });
     }
   }
-  expect(cast.size).toBe(4);
-  for (const stats of waveStats)
-    expect(stats).toMatchObject({ freeze: 6, range: 7, material: "iron", element: "water" });
-  const times = [...cast.values()];
-  expect(times.map(time => time - times[0])).toEqual([0, 6, 12, 18]);
-  expect([...cast].map(([id, time]) => time - warnings.get(id)!)).toEqual([3, 3, 3, 3]);
-  advanceUntil(world, () => towers.every(t => getSpells(world, t).some(s => s.SEQUENCABLE.states.spell?.name === "castBeam1")));
+  for (const tower of towers) {
+    expect(tower.STATS).toMatchObject(unitDefinitions.oakTower.stats);
+    const loot = tower.INVENTORY.items.map(id => world.assertByIdAndComponents(id, ["ITEM"]).ITEM);
+    expect(loot).toEqual([expect.objectContaining({ material: "wood", consume: "potion", stat: "hp", amount: 1 })]);
+    const shots = volleys.get(world.getEntityId(tower))!;
+    expect(shots.map(({ freeze }) => freeze)).toEqual([0, 0, 6, 0]);
+    expect(shots[2]).toMatchObject({ reproc: 8, cascade: world.getEntityId(hero) });
+    expect(shots.map(({ at }) => at - shots[0].at)).toEqual([0, 5, 10, 15]);
+  }
 });
 
-it("counts down in two groups of four and waits for the last tower to fall", () => {
-  const world = setup();
-  const towers = () => getCreatures(world, "giantTower");
-  expect(giantTowersDefeated(world)).toBe(false);
-  for (let wave = 0; wave < 2; wave++) {
-    advanceUntil(world, () => towers().length === 4);
-    for (const tower of towers()) {
-      expect(tower.STATS).toMatchObject(unitDefinitions.oakTower.stats);
-    }
-    towers().slice(1).forEach(t => { t.STATS.hp = 0; });
-    advanceUntil(world, () => towers().length === 1);
-    advanceTicks(world, 15);
-    expect(towers()).toHaveLength(1);
-    expect(giantTowersDefeated(world)).toBe(false);
-    towers()[0].STATS.hp = 0;
-    advanceUntil(world, () => towers().length === 0);
-  }
-  advanceUntil(world, () => giantTowersDefeated(world));
+it("extends the next shot across a fallen tower and ends inside the next survivor", () => {
+  const { world, hero } = createCreatureWorld("|♀|", {}, { size: 64 });
+  const center = { x: 32, y: 32 };
+  placeGiantSpawners(world, center);
+  spawnGiantTowers(world, center, world.getEntityId(hero), 1);
+  const towers = getCreatures(world, "giantTower");
+  const tower = towers.find(entity => entity.POSITION.x === center.x && entity.POSITION.y < center.y)!;
+  const route = tower.BEHAVIOUR.patterns[0].memory.path as { x: number; y: number }[];
+  const stop = route.flatMap((p, index) => towers
+    .filter(entity => entity.POSITION.x === p.x && entity.POSITION.y === p.y)
+    .map(entity => ({ entity, index })));
+  advanceTicks(world, 1);
+  const shots = () => world.getEntities(["CASTABLE", "HOMING"])
+    .filter(shot => shot.CASTABLE.caster === world.getEntityId(tower));
+  expect(shots().at(-1)!.HOMING.positions).toEqual(route.slice(0, stop[0].index + 1));
+  stop[0].entity.STATS.hp = 0;
+  advanceTicks(world, 5);
+  expect(shots().at(-1)!.HOMING.positions).toEqual(route.slice(0, stop[1].index + 1));
+});
+
+it("aims beams like an orb after the ritual switches the tower and keeps its position", () => {
+  const { world, hero } = createCreatureWorld("|♀|", {}, { size: 64 });
+  const center = { x: 32, y: 32 };
+  placeGiantSpawners(world, center);
+  spawnGiantTowers(world, center, world.getEntityId(hero), 1);
+  const tower = getCreatures(world, "giantTower").find(unit => unit.POSITION.x === center.x)!;
+  const position = { ...tower.POSITION };
+  advanceUntil(world, () => world.getEntities(["HOMING", "CASTABLE"]).some(
+    disc => disc.CASTABLE.caster === world.getEntityId(tower)
+  ));
+  const inFlight = world.getEntities(["HOMING", "CASTABLE"]).find(disc =>
+    disc.CASTABLE.caster === world.getEntityId(tower))!;
+  switchGiantTowersToBeams(world);
+  expect(isHomingActive(world, inFlight)).toBe(true);
+  moveEntity(world, hero, { x: position.x + 4, y: position.y });
+  advanceUntil(world, () => getSpells(world, tower).some(
+    cast => getSequence(world, cast, "spell")?.name === "castBeam1"
+  ));
+  expect(getSpells(world, tower).find(cast => getSequence(world, cast, "spell")?.name === "castBeam1")!.CASTABLE.magic).toBe(2);
+  expect(tower.POSITION).toEqual(position);
+  expect(world.getEntities(["HOMING", "CASTABLE"]).every(
+    disc => disc.CASTABLE.caster !== world.getEntityId(tower) || disc === inFlight
+  )).toBe(true);
 });

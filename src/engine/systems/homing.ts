@@ -20,7 +20,7 @@ import {
 } from "../components/orientable";
 import { SEQUENCABLE } from "../components/sequencable";
 import { entities } from "..";
-import { Sprite, SPRITE } from "../components/sprite";
+import { Layer, Sprite, SpriteRef, SPRITE } from "../components/sprite";
 import { INVENTORY } from "../components/inventory";
 import { BELONGABLE } from "../components/belongable";
 import { isWalkable } from "./movement";
@@ -41,6 +41,7 @@ import { relativeOrientations } from "../../game/math/path";
 import { SHOOTABLE } from "../components/shootable";
 import { IDENTIFIABLE } from "../components/identifiable";
 import { BEHAVIOUR } from "../components/behaviour";
+import { customSprite, spriteRef } from "../../game/assets/spriteIds";
 import { disc, homing, summon } from "../../game/assets/templates/particles";
 import { attemptBubbleAbsorb } from "./magic";
 import { getRoot, isDead } from "./damage";
@@ -53,12 +54,11 @@ export const decayHoming = (world: World, entity: TypedEntity<"HOMING">) => {
   entity[HOMING].decayedGeneration =
     world.metadata.gameEntity[RENDERABLE].generation;
   requireComponent(entity, MOVABLE).orientations = [];
-  requireComponent(entity, ORIENTABLE).facing = undefined;
   rerenderEntity(world, entity);
 };
 
 export const isHomingActive = (world: World, entity: TypedEntity<"HOMING">) =>
-  !entity[HOMING].decayedGeneration;
+  entity[HOMING].decayedGeneration === undefined;
 
 export const isHomingDisposable = (world: World, entity: TypedEntity<"HOMING">) =>
   world.metadata.gameEntity[RENDERABLE].generation >
@@ -79,12 +79,33 @@ const discConfig: Record<
   wormTower: { sprite: summon.default.fire, magic: 1, burn: 2, retrigger: 2 },
   oakTower: { sprite: summon.iron.default, magic: 2, retrigger: 2 },
   oakHedge: { sprite: homing.default.earth, forceAffecting: true },
+  giantBlock: { sprite: summon.iron.default },
+  giantFreeze: { sprite: homing.diamond.default, freeze: 1 },
   oakLily: { sprite: summon.default.earth, magic: 2, retrigger: 2 },
   ilexTulip: { sprite: summon.default.earth, magic: 1, retrigger: 2 },
   ironDisc: { sprite: disc.iron.default, magic: 1 },
   goldDisc: { sprite: disc.gold.default, magic: 2 },
   ironOrbit: { sprite: disc.iron.default, magic: 1, orbit: true },
 };
+
+const homingBlink = new Map<Homing["type"], [SpriteRef, SpriteRef]>();
+for (const [type, sprite] of [
+  ["oakHedge", homing.default.earth],
+  ["giantFreeze", homing.diamond.default],
+  ["goldDisc", homing.gold.default],
+] as const) {
+  const frame = (visible: boolean) => {
+    const dot = (layers: Layer[]) => visible
+      ? layers.some(layer => layer.char === "∙") ? layers : [...layers, { char: "∙", color: sprite.layers[0].color }]
+      : layers.filter(layer => layer.char !== "∙");
+    return spriteRef(customSprite({
+      ...sprite,
+      layers: dot(sprite.layers),
+      facing: Object.fromEntries(Object.entries(sprite.facing!).map(([facing, layers]) => [facing, dot(layers)])),
+    }));
+  };
+  homingBlink.set(type, [frame(true), frame(false)]);
+}
 
 const HOMING_TTL = 30;
 
@@ -124,7 +145,8 @@ export const shootHoming = (
     [ORIENTABLE]: {},
     [POSITION]: copy(origin),
     [RENDERABLE]: { generation: 0 },
-    [SPRITE]: sprite,
+    [SPRITE]: (homingData.target === undefined ? undefined :
+      homingBlink.get(homingData.type)?.[Math.floor(world.metadata.elapsed / 200) % 2]) ?? sprite,
   });
   discEntity[EXERTABLE].castable = world.getEntityId(discEntity);
   registerEntity(world, discEntity);
@@ -136,9 +158,22 @@ export const shootHoming = (
 
 export default function setupHoming(world: World) {
   let referenceGenerations = -1;
+  let lastBlink = -1;
   const entityReferences: Record<string, number> = {};
 
   const onUpdate = (delta: number) => {
+    const blink = Math.floor(world.metadata.elapsed / 200) % 2;
+    if (lastBlink !== blink) {
+      lastBlink = blink;
+      for (const shot of world.getEntities([HOMING, SPRITE, RENDERABLE])) {
+        if (shot[HOMING].target === undefined) continue;
+        const sprite = homingBlink.get(shot[HOMING].type)?.[blink];
+        if (!sprite || shot[SPRITE].id === sprite.id || !isHomingActive(world, shot)) continue;
+        shot[SPRITE] = sprite;
+        rerenderEntity(world, shot);
+      }
+    }
+
     const generation = world
       .getEntities([RENDERABLE, REFERENCE])
       .reduce((total, entity) => entity[RENDERABLE].generation + total, 0);
@@ -363,7 +398,6 @@ export default function setupHoming(world: World) {
         continue;
       }
 
-      entity[ORIENTABLE].facing = orientation;
       entity[MOVABLE].orientations = [orientation];
     }
 
@@ -388,9 +422,10 @@ export default function setupHoming(world: World) {
 
       entityReferences[entityId] = entityReference;
 
-      if (!entity[ORIENTABLE].facing) continue;
+      const facing = entity[MOVABLE].orientations[0];
+      if (!facing) continue;
 
-      const delta = orientationPoints[entity[ORIENTABLE].facing];
+      const delta = orientationPoints[facing];
       const target = add(entity[POSITION], delta);
 
       if (getOpaque(world, target)) {

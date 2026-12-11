@@ -6,7 +6,7 @@ import { moveEntity } from "../../engine/systems/map";
 import { getAbilityStats } from "../../game/balancing/abilities";
 import { rage } from "../../game/assets/ui";
 import { seedRandom } from "../../testing/env";
-import { advanceUntil, step } from "../../testing/harness";
+import { advanceUntil, giveItems, holdMove, step } from "../../testing/harness";
 import { advanceTicks, createCreatureWorld, getCreature, toughen } from "./helpers";
 
 function fight(phase: EvilPetCombat["phase"], offset = 0) {
@@ -29,7 +29,7 @@ function fight(phase: EvilPetCombat["phase"], offset = 0) {
 
 it.each([false, true])("warns on each fish impact and heals only for its own fish (hero camping center: %s)", camping => {
   const { world, hero, pet, center, state } = fight("fish");
-  advanceUntil(world, () => world.getEntities(["SPRITE"]).filter(e => e.SPRITE.id === "warn_on").length >= 2);
+  advanceUntil(world, () => world.getEntities(["SPRITE"]).filter(e => e.SPRITE.id === "warn_on").length === 4);
   const wave = world.getEntities(["CASTABLE"]).find(e => e.CASTABLE.caster === world.getEntityId(pet))!;
   expect(wave.CASTABLE).toMatchObject({ magic: 3, knock: 1, retrigger: 2 });
   const warned = world.metadata.playtime;
@@ -51,16 +51,21 @@ it.each([false, true])("warns on each fish impact and heals only for its own fis
   const before = hero.STATS.hp;
   advanceUntil(world, () => !!state.fish?.length);
   expect(Math.abs(world.metadata.playtime - warned - 6 * tick)).toBeLessThanOrEqual(17);
-  expect(state.fish!.length).toBeGreaterThanOrEqual(2);
-  expect(state.fish!.length).toBeLessThanOrEqual(4);
-  const [stolen, ...meals] = state.fish!.map(id => world.assertByIdAndComponents(id, ["ITEM"]));
+  expect(state.fish).toHaveLength(4);
+  const [killed, ...meals] = state.fish!.map(id => world.assertByIdAndComponents(id, ["ITEM"]));
   const healing = meals.reduce((total, meal) => total + getItemConsumption(meal)!.amount * 4, 0);
-  const drop = world.assertById(stolen.ITEM.carrier);
-  expect(collectItem(world, hero, drop, undefined, world.getEntityId(stolen))).toBe(true);
+  const fish = world.assertByIdAndComponents(killed.ITEM.carrier, ["POSITION", "ATTACKABLE", "STATS"]);
+  expect(fish.STATS.hp).toBe(1);
+  expect(collectItem(world, hero, fish, undefined, world.getEntityId(killed))).toBe(false);
   const impacts = world.getEntities(["CASTABLE", "POSITION"]).filter(e => e !== wave && e.CASTABLE.caster === world.getEntityId(pet));
   expect(impacts).toHaveLength(state.targets!.length);
   expect(impacts.every(e => e.CASTABLE.magic === 4 && !e.CASTABLE.burn && !e.CASTABLE.freeze)).toBe(true);
   advanceUntil(world, () => hero.STATS.hp <= before - 4);
+  giveItems(world, hero, [{ weapon: "sword", material: "iron", amount: 1 }]);
+  moveEntity(world, hero, { x: fish.POSITION.x, y: fish.POSITION.y + 1 });
+  holdMove(world, ["up"]);
+  advanceUntil(world, () => fish.STATS.hp === 0);
+  holdMove(world, []);
   moveEntity(world, hero, { x: 16, y: 20 });
   if (camping) {
     advanceUntil(world, () => pet.POSITION.x !== center.x || pet.POSITION.y !== center.y);
@@ -71,6 +76,21 @@ it.each([false, true])("warns on each fish impact and heals only for its own fis
   advanceUntil(world, () => !!state.phase, 10000);
   expect(Math.abs(pet.POSITION.x - center.x) + Math.abs(pet.POSITION.y - center.y)).toBe(camping ? 1 : 0);
   expect(state.phase).not.toBe("fish");
+});
+
+it("casts the knocking wave before fish land when fish is the first phase", () => {
+  const { world, pet, state } = fight(undefined, 5);
+  const random = jest.spyOn(Math, "random").mockReturnValue(0);
+  try {
+    advanceUntil(world, () => !!getActiveSpell(world, pet, "castWave1"));
+    expect(state.phase).toBe("fish");
+    const wave = world.getEntities(["CASTABLE"]).find(e => e.CASTABLE.caster === world.getEntityId(pet));
+    expect(wave?.CASTABLE).toMatchObject({ knock: 1, retrigger: 2 });
+    expect(state.targets).toHaveLength(4);
+    expect(state.fish).toBeUndefined();
+  } finally {
+    random.mockRestore();
+  }
 });
 
 it("returns to the center before starting combat when the hero attacks after fetch", () => {

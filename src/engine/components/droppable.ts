@@ -4,6 +4,7 @@ import { Sprite } from "./sprite";
 
 export type Droppable = {
   decayed: boolean;
+  recoverAmmo?: boolean;
   evaporate?: { sprite: Sprite; fast: boolean };
 };
 

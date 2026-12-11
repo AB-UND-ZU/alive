@@ -1,4 +1,4 @@
-import { beamSpeed, beamSpacing } from "../balancing/abilities";
+import { beamSpeed, beamSpacing, waveSpeed } from "../balancing/abilities";
 import { petLevels } from "../balancing/pets";
 import { gainPetXp, petSkillSprite, setPetDialog } from "../../engine/systems/petCare";
 import { inPetAuraRange } from "../../engine/systems/petSkills";
@@ -88,6 +88,7 @@ import {
 } from "../../engine/systems/map";
 import { rerenderEntity } from "../../engine/systems/renderer";
 import {
+  castSpell,
   getSelectedConstruction,
   openDoor,
 } from "../../engine/systems/trigger";
@@ -355,7 +356,8 @@ import {
   showStatGain,
   getTrapBurstTime,
   trapBurstDuration,
-  trapWarningStep,
+  getWarningStep,
+  glacierWarningStep,
   getExertables,
   getParticleAmount,
   hasTriggered,
@@ -544,7 +546,7 @@ import {
 } from "../../engine/systems/harvest";
 import { requireComponent, hasComponent, TypedEntity } from "../../engine/entities";
 import { BUMPABLE } from "../../engine/components/bumpable";
-import { drawArtilleryTrail, getSequence } from "../../engine/systems/sequence";
+import { createScratchParticle, drawArtilleryTrail, getSequence, hitScratchDuration } from "../../engine/systems/sequence";
 import { POI } from "../../engine/components/poi";
 import { isWalkable } from "../../engine/systems/movement";
 import {
@@ -997,22 +999,8 @@ export const toolCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITIO
               ? targetOrientation || entityOrientation
               : entityOrientation || targetOrientation;
           const delta = orientationPoints[scratchOrientation];
-          const scratchParticle = entities.createParticle(world, {
-            [PARTICLE]: {
-              offsetX: delta.x * 2,
-              offsetY: delta.y * 2,
-              offsetZ: particleHeight,
-              animatedOrigin: copy(delta),
-              duration: tick / 2,
-            },
-            [RENDERABLE]: { generation: 1 },
-            [SPRITE]: createText(
-              choice(...scratchChars),
-              harvestScratches[
-                (targetEntity[HARVESTABLE] as Harvestable).resource
-              ]
-            )[0],
-          });
+          const scratchParticle = createScratchParticle(world, delta, delta,
+            harvestScratches[(targetEntity[HARVESTABLE] as Harvestable).resource], tick / 2);
           const scratchId = world.getEntityId(scratchEntity);
           state.particles[
             `scratch-${scratchId}-${requireComponent(scratchEntity, RENDERABLE).generation}`
@@ -1851,26 +1839,66 @@ export const chargeSlash: Sequence<SlashSequence> = (world, entity, state) => {
   const castableEntity = world.assertByIdAndComponents(state.args.castable, [
     POSITION,
   ]);
+  const { sweep, windup = 0 } = state.args;
+  const steps = sweep?.length ?? slashTicks;
+  const caster = sweep && world.getEntityById(castableEntity.CASTABLE?.caster);
+  if (sweep && (!caster || isDead(world, caster))) {
+    disposeParticles(world, state);
+    state.particles = {};
+    for (const id of state.args.exertables) disposeEntity(world, world.assertById(id));
+    state.args.exertables = [];
+    return { finished: true, updated: true };
+  }
+  const elapsed = state.elapsed - windup;
+  if (sweep && elapsed < 0) {
+    const blink = Math.floor(state.elapsed / getWarningStep(world)) % 2;
+    let updated = false;
+    state.args.warnings?.forEach(({ offset, sprites }, index) => {
+      const sprite = sprites[blink];
+      const name = `warning-${index}`;
+      const warning = world.getEntityByIdAndComponents(state.particles[name], [SPRITE]);
+      if (warning) {
+        if (warning[SPRITE].id === sprite.id) return;
+        warning[SPRITE] = sprite;
+        rerenderEntity(world, warning);
+      } else {
+        const marker = entities.createParticle(world, {
+          [PARTICLE]: { offsetX: offset.x, offsetY: offset.y, offsetZ: particleHeight },
+          [RENDERABLE]: { generation: 1 },
+          [SPRITE]: sprite,
+        });
+        state.particles[name] = world.getEntityId(marker);
+      }
+      updated = true;
+    });
+    return { finished: false, updated };
+  }
+  const warned = sweep && Object.keys(state.particles).some(name => name.startsWith("warning-"));
+  if (warned) {
+    disposeParticles(world, state);
+    play(world, castableEntity, "slash");
+  }
+
   const particleCount = Object.keys(state.particles).length;
   const targetProgress = Math.min(
-    Math.ceil((state.elapsed * slashTicks) / state.args.tick),
-    slashTicks
+    Math.ceil((elapsed * steps) / state.args.tick),
+    steps
   );
   const cleanupProgress = Math.min(
     Math.max(
-      Math.ceil((state.elapsed * slashTicks) / state.args.tick) - slashTicks,
+      Math.ceil((elapsed * steps) / state.args.tick) - steps,
       0
     ),
-    slashTicks
+    steps
   );
-  const currentProgress = cleanupProgress === 0 ? particleCount : slashTicks;
-  const recentParticle = slashTicks - particleCount;
+  const currentProgress = cleanupProgress === 0 ? particleCount : steps;
+  const recentParticle = steps - particleCount;
 
-  let finished = state.elapsed > state.args.tick * 2;
-  let updated = false;
+  let finished = elapsed > state.args.tick * 2;
+  let updated = !!warned;
 
   // create spell AoE
-  if (state.args.exertables.length === 0 && !finished) {
+  if (!sweep && state.args.exertables.length === 0 && !finished) {
     // create ring around castable
     for (const iteration of iterations) {
       const sidePosition = combine(
@@ -1910,6 +1938,25 @@ export const chargeSlash: Sequence<SlashSequence> = (world, entity, state) => {
       particleIndex < targetProgress;
       particleIndex += 1
     ) {
+      const slice = sweep?.[particleIndex];
+      if (slice) {
+        const particle = entities.createParticle(world, {
+          [PARTICLE]: { offsetX: slice.offset.x, offsetY: slice.offset.y, offsetZ: particleHeight },
+          [RENDERABLE]: { generation: 1 },
+          [SPRITE]: slice.sprite,
+        });
+        state.particles[`slash-${particleIndex}`] = world.getEntityId(particle);
+        slice.exertables = slice.areas.map(position => {
+          const area = entities.createAoe(world, {
+            [EXERTABLE]: { castable: state.args.castable },
+            [POSITION]: combine(size, castableEntity[POSITION], position),
+          });
+          registerEntity(world, area);
+          return world.getEntityId(area);
+        });
+        state.args.exertables.push(...slice.exertables);
+        continue;
+      }
       const iterationIndex = Math.floor(particleIndex / 2);
       const isCorner = particleIndex % 2 === 1;
 
@@ -1982,6 +2029,10 @@ export const chargeSlash: Sequence<SlashSequence> = (world, entity, state) => {
 
       disposeEntity(world, particleEntity);
       delete state.particles[particleName];
+      for (const id of sweep?.[particleIndex].exertables ?? []) {
+        disposeEntity(world, world.assertById(id));
+        state.args.exertables.splice(state.args.exertables.indexOf(id), 1);
+      }
     }
     updated = true;
   }
@@ -2397,7 +2448,7 @@ export const trapAura: Sequence<AuraSequence, "CASTABLE" | "POSITION"> = (world,
       SPRITE,
     ]);
     const sprite =
-      Math.floor(state.elapsed / trapWarningStep) % 2 ? warnOff : warnOn;
+      Math.floor(state.elapsed / getWarningStep(world)) % 2 ? warnOff : warnOn;
     if (warning[SPRITE].id !== sprite.id) {
       warning[SPRITE] = spriteRef(sprite);
       rerenderEntity(world, warning);
@@ -2692,7 +2743,8 @@ const blastSpeed = 700;
 export const castBlast: Sequence<SpellSequence, "ORIENTABLE" | "POSITION"> = (world, entity, state) => {
   const entityId = world.getEntityId(entity);
   const size = world.metadata.gameEntity[LEVEL].size;
-  const progress = Math.round(state.elapsed / blastSpeed);
+  const speed = blastSpeed / (state.args.memory?.speed ?? 1);
+  const progress = Math.round(state.elapsed / speed);
   const orientation = entity[ORIENTABLE].facing as Orientation;
   const delta = orientationPoints[orientation];
   const material = state.args.memory?.elemental
@@ -2714,7 +2766,7 @@ export const castBlast: Sequence<SpellSequence, "ORIENTABLE" | "POSITION"> = (wo
         offsetX: 0,
         offsetY: 0,
         offsetZ: particleHeight,
-        duration: blastSpeed * state.args.range,
+        duration: speed * state.args.range,
         animatedOrigin: { x: 0, y: 0 },
         amount: 3,
       },
@@ -2730,7 +2782,7 @@ export const castBlast: Sequence<SpellSequence, "ORIENTABLE" | "POSITION"> = (wo
           offsetX: iteration.direction.x,
           offsetY: iteration.direction.y,
           offsetZ: particleHeight,
-          duration: blastSpeed * state.args.range,
+          duration: speed * state.args.range,
           animatedOrigin: copy(iteration.direction),
         },
         [RENDERABLE]: { generation: 1 },
@@ -3012,7 +3064,6 @@ export const totemAura: Sequence<AuraSequence, "POSITION" | "STATS"> = (world, e
   return { finished, updated };
 };
 
-const markerDuration = 150;
 const healMultiplier = 2;
 const markerType: Record<MarkerType, Sprite> = {
   melee: meleeHit,
@@ -3021,7 +3072,6 @@ const markerType: Record<MarkerType, Sprite> = {
   heal: healHit,
 };
 
-const scratchChars = [..."',.`·∙"];
 
 export const amountMarker: Sequence<MarkerSequence> = (
   world,
@@ -3029,7 +3079,7 @@ export const amountMarker: Sequence<MarkerSequence> = (
   state
 ) => {
   const markerTime =
-    state.args.amount > 0 ? healMultiplier * markerDuration : markerDuration;
+    (state.args.amount > 0 ? healMultiplier : 1) * hitScratchDuration;
   const finished = state.elapsed > markerTime;
   let updated = false;
   const particleAmount = getParticleAmount(world, Math.abs(state.args.amount));
@@ -3062,17 +3112,7 @@ export const amountMarker: Sequence<MarkerSequence> = (
     state.args.type !== "heal"
   ) {
     const delta = orientationPoints[orientation];
-    const scratchParticle = entities.createParticle(world, {
-      [PARTICLE]: {
-        offsetX: delta.x,
-        offsetY: delta.y,
-        offsetZ: particleHeight,
-        animatedOrigin: { x: 0, y: 0 },
-        duration: markerTime,
-      },
-      [RENDERABLE]: { generation: 1 },
-      [SPRITE]: createText(choice(...scratchChars), scratchColor)[0],
-    });
+    const scratchParticle = createScratchParticle(world, { x: 0, y: 0 }, delta, scratchColor, markerTime);
     state.particles.scratch = world.getEntityId(scratchParticle);
 
     updated = true;
@@ -7463,7 +7503,6 @@ export const displayChat = displayPopupView((world, entity, state) => {
       └─┘   ╚┐ ┌╝
              └─┘    */
 
-const waveSpeed = 350;
 const waveDissolve = 1;
 
 export const castWave1: Sequence<SpellSequence, "CASTABLE" | "POSITION"> = (world, entity, state) => {
@@ -8201,11 +8240,20 @@ export const lightningFlash: Sequence<FlashSequence, "POSITION"> = (
   entity,
   state
 ) => {
-  const finished = state.elapsed > lightningTime;
+  const { blink } = state.args;
+  let remaining = state.elapsed - (state.args.duration ?? lightningTime);
+  let visible = true;
+  // The initial hold is visible, then intervals alternate between off and on.
+  for (const interval of blink?.intervals ?? []) {
+    if (remaining < 0) break;
+    visible = !visible;
+    remaining -= interval;
+  }
+  const finished = remaining > 0;
   let updated = false;
 
   // create lightning
-  if (!state.particles["flash-0"]) {
+  if (!finished && !state.particles["flash-0"]) {
     updated = true;
     const size = world.metadata.gameEntity[LEVEL].size;
     let currentPosition = copy(entity[POSITION]);
@@ -8282,12 +8330,15 @@ export const lightningFlash: Sequence<FlashSequence, "POSITION"> = (
     particles.push([currentOffset, lightningSide, undefined]);
 
     // create lightning particles
+    if (blink) blink.sprites = [];
     for (
       let particleIndex = 0;
       particleIndex < particles.length;
       particleIndex += 1
     ) {
       const [offset, sprite, orientation] = particles[particleIndex];
+      const flashSprite = spriteRef(state.args.color ? recolorSprite(sprite, state.args.color) : sprite);
+      blink?.sprites?.push(flashSprite);
       const flashParticle = entities.createFibre(world, {
         [ORIENTABLE]: { facing: orientation },
         [PARTICLE]: {
@@ -8296,12 +8347,26 @@ export const lightningFlash: Sequence<FlashSequence, "POSITION"> = (
           offsetZ: particleHeight,
         },
         [RENDERABLE]: { generation: 1 },
-        [SPRITE]: sprite,
+        [SPRITE]: flashSprite,
       });
       state.particles[`flash-${particleIndex}`] =
         world.getEntityId(flashParticle);
     }
   }
+
+  if (blink?.sprites && !finished) {
+    const first = world.assertByIdAndComponents(state.particles["flash-0"], [SPRITE]);
+    if ((first[SPRITE].id !== none.id) !== visible) {
+      blink.sprites.forEach((sprite, index) => {
+        const particle = world.assertByIdAndComponents(state.particles[`flash-${index}`], [SPRITE]);
+        particle[SPRITE] = visible ? sprite : spriteRef(none);
+        rerenderEntity(world, particle);
+      });
+      updated = true;
+    }
+  }
+  if (state.args.sound && updated && visible && !finished)
+    play(world, entity, "zap", { variant: 2, volume: blink ? 0.25 : 1 });
 
   if (finished) {
     for (const particleName in state.particles) {
@@ -8454,15 +8519,36 @@ export const tragicDeath: Sequence<PerishSequence, "REVIVABLE" | "TOOLTIP"> = (w
   return { finished, updated };
 };
 
-export const artilleryWarning: Sequence<DisposeSequence, "SPRITE"> = (world, marker, state) => {
+export const artilleryWarning: Sequence<DisposeSequence, "SPRITE" | "POSITION"> = (world, marker, state) => {
   const progress = state.elapsed / world.metadata.gameEntity[REFERENCE].tick;
-  if (progress >= 6) {
+  const iceCaster = state.args.iceCaster;
+  const impactTick = iceCaster ? 5 : 6;
+  if (progress >= impactTick) {
+    const caster = world.getEntityByIdAndComponents(iceCaster, ["POSITION", "BELONGABLE"]);
+    if (caster) {
+      const wave = castSpell(world, caster, { ITEM: {
+        carrier: iceCaster!, bound: true, amount: 1, spell: "wave", material: "iron", element: "water",
+      } }, undefined, { origin: marker.POSITION, silent: true });
+      Object.assign(wave.CASTABLE, { magic: 1, freeze: 3, retrigger: 0 });
+      const splash = getSequence(world, wave, "spell")!;
+      splash.args.range = 2;
+      splash.args.duration = 2;
+      // Skip the long swell so the wave peaks at the impact.
+      play(world, marker, "wave", { intensity: splash.args.duration / 7, offset: 440, volume: 0.8 });
+      splash.args.memory.bounds = Object.fromEntries(
+        [-1, 0, 1].flatMap(x => [-1, 0, 1].map(y => [`${x},${y}`, true]))
+      );
+    }
     disposeEntity(world, marker, false);
     return { finished: true, updated: true };
   }
-  const sprite = Math.floor(progress * 2) % 2 ? warnOff : warnOn;
-  const falling = progress >= 4 && !state.particles.artillery0;
-  if (falling) drawArtilleryTrail(world, state.particles, { x: 0, y: 0 }, false);
+  const step = iceCaster ? glacierWarningStep : getWarningStep(world, world.metadata.gameEntity.REFERENCE.tick / 2);
+  const sprite = Math.floor(state.elapsed / step) % 2 ? warnOff : warnOn;
+  const falling = progress >= impactTick - 2 && !state.particles.artillery0;
+  if (falling) {
+    drawArtilleryTrail(world, state.particles, { x: 0, y: 0 }, false, iceCaster ? colors.aqua : colors.red);
+    if (iceCaster) play(world, marker, "bolt", { volume: 0.55 });
+  }
   const updated = marker[SPRITE].id !== sprite.id || falling;
   if (updated) marker[SPRITE] = spriteRef(sprite);
   return { finished: false, updated };
@@ -8477,7 +8563,7 @@ export const entityDispose: Sequence<DisposeSequence> = (
   state
 ) => {
   const updated = false;
-  const finished = state.elapsed > disposeTime;
+  const finished = state.elapsed > (state.args.delay ?? disposeTime);
 
   if (finished) {
     disposeEntity(world, entity, false);
@@ -10399,3 +10485,5 @@ export const unitLimbs: Sequence<LimbSequence, "ORIENTABLE" | "POSITION"> = (wor
 
   return { finished, updated };
 };
+
+export { giantRingSpikes } from "../../engine/systems/giantCombat";

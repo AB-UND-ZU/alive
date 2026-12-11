@@ -80,7 +80,7 @@ import { Affectable, AFFECTABLE } from "../components/affectable";
 import { BURNABLE } from "../components/burnable";
 import { extinguishEntity } from "./burn";
 import { FRAGMENT } from "../components/fragment";
-import { isFragment } from "./enter";
+import { getEnterable, isFragment } from "./enter";
 import { CONDITIONABLE } from "../components/conditionable";
 import { isDecaying, isHarvested } from "./drop";
 import { STRUCTURABLE } from "../components/structurable";
@@ -591,6 +591,11 @@ export const applyEffects = (
   ) {
     hasAffected = true;
     targetEntity[AFFECTABLE].freeze = targetFreeze;
+    const sequence = getSequence(world, targetEntity, "freeze");
+    if (sequence) {
+      sequence.args.total = targetFreeze;
+      sequence.elapsed = 0;
+    }
   }
 
   // extinguish unit if burning and frozen
@@ -702,7 +707,8 @@ export const knockEntity = (
   if (
     source?.[LAYER]?.structure !== entity[LAYER]?.structure ||
     entity[BELONGABLE]?.faction === "fire" ||
-    entity[NPC]?.type === "wormTower"
+    entity[NPC]?.type === "wormTower" ||
+    entity[NPC]?.type === "giantTower"
   )
     return;
 
@@ -721,6 +727,7 @@ export const knockEntity = (
 
     while (slide > 0) {
       const newTarget = combine(size, target, delta);
+      if (entity[IDENTIFIABLE]?.name === "giant:prism" && getEnterable(world, newTarget)) break;
       const spikable = getSpikable(world, newTarget);
       if (spikable) {
         sting = spikable;

@@ -9,10 +9,10 @@ import {
   gravel1,
   gravel2,
   ice,
+  glacierGranite,
   portal as portalSprite,
   portalVortex,
   sand,
-  wall,
   waterDeep,
 } from "../game/assets/sprites";
 import { mergeSprites } from "../game/assets/ui";
@@ -84,9 +84,12 @@ describe("portal world map", () => {
     const { background, content } = getWarpMap(world, portal);
 
     expect(background[mapOffsetY].slice(x - 5, x + 6)).toEqual(
-      Array(11).fill(wall)
+      Array(11).fill(glacierGranite)
     );
     const room = background.slice(mapOffsetY + 1, mapOffsetY + 4);
+    expect(room.map(row => [row[x - 5], row[x + 5]])).toEqual(
+      Array.from({ length: 3 }, () => [glacierGranite, glacierGranite])
+    );
     expect(
       room.flat().filter((cell) => cell.name === "Fossilized Tree")
     ).toHaveLength(3);

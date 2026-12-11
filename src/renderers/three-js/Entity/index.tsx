@@ -115,7 +115,7 @@ function Entity({
     darkness: spring.opacity,
     opacity: isUnit ? spring.opacity : undefined,
     receiveShadow: shadows && !isAir && !isOpaque && !isFloat && !inside,
-    colorFactor: outside ? shadowFactor : undefined,
+    colorFactor: outside && !(isFloat && isFixed) ? shadowFactor : undefined,
   };
 
   const [opacity, setOpacity] = useState(layerProps.isTransparent ? 0 : 1);
