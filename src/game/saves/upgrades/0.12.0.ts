@@ -1,8 +1,10 @@
+import type { Castable } from "../../../engine/components/castable";
+import { materials } from "../../../engine/components/item";
 import { createCell, populateInventory } from "../../../bindings/creation";
 import { orientations } from "../../../engine/components/orientable";
 import { Position } from "../../../engine/components/position";
 import type { World } from "../../../engine";
-import type { ReviveSequence } from "../../../engine/components/sequencable";
+import type { ReviveSequence, Sequencable } from "../../../engine/components/sequencable";
 import type { Spawnable } from "../../../engine/components/spawnable";
 import { disposeEntity, disposeSequence, getCellEntities, registerEntity } from "../../../engine/systems/map";
 import { getSequence } from "../../../engine/systems/sequence";
@@ -10,6 +12,7 @@ import { removeFromInventory } from "../../../engine/systems/trigger";
 import { createSnapshot, restoreSnapshot } from "../../../engine/snapshot";
 import { getIdentifier, getIdentifierAndComponents, setIdentifier } from "../../../engine/utils";
 import { customSprite, spriteRef } from "../../assets/spriteIds";
+import { getAbilityStats } from "../../balancing/abilities";
 import { unitDefinitions } from "../../balancing/units";
 import { giantFountainSites, giantRingTerrain, placeGiantSpawners } from "../../levels/glacier/giant";
 import { giantRatio } from "../../levels/glacier/rooms";
@@ -115,7 +118,26 @@ function upgradeUnstartedGiant(world: World) {
   }
 }
 
+function upgradeTraps(save: SaveGame): SaveGame {
+  let changed = false;
+  const entities = save.snapshot.entities.map(entry => {
+    const [id, components] = entry;
+    const castable = components.CASTABLE as Castable | undefined;
+    const aura = (components.SEQUENCABLE as Sequencable | undefined)?.states.aura;
+    if (!castable || aura?.name !== "trapAura" || !aura.args.material) return entry;
+    const { material, element } = aura.args;
+    const level = materials.indexOf(material) + 1;
+    // Keep bespoke traps, such as the Bandit Mage's three-damage water trap.
+    if (!level || castable.magic !== level * (element === "earth" ? 4 : 5)) return entry;
+    const { magic } = getAbilityStats({ spell: "trap", material, element });
+    changed = true;
+    return [id, { ...components, CASTABLE: { ...castable, magic } }] as typeof entry;
+  });
+  return changed ? { ...save, snapshot: { ...save.snapshot, entities } } : save;
+}
+
 export default function upgrade(save: SaveGame): SaveGame {
+  save = upgradeTraps(save);
   if (!save.snapshot.entities.some(([, components]) =>
     (components.IDENTIFIABLE as { name: string } | undefined)?.name === "giantBoss" ||
     (components.SPAWNABLE as LegacySpawn | undefined)?.compassId !== undefined ||

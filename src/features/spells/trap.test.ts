@@ -382,11 +382,11 @@ describe("trap spell", () => {
   });
 
   it.each([
-    { material: "wood", damage: 4 },
-    { material: "iron", damage: 8 },
-    { material: "gold", damage: 12 },
-    { material: "diamond", damage: 16 },
-    { material: "ruby", damage: 20 },
+    { material: "wood", damage: 3 },
+    { material: "iron", damage: 7 },
+    { material: "gold", damage: 11 },
+    { material: "diamond", damage: 15 },
+    { material: "ruby", damage: 19 },
   ] as const)(
     "heals 3 HP and deals $damage damage with a $material Earth trap",
     ({ material, damage }) => {
@@ -547,7 +547,7 @@ describe("trap spell", () => {
     }
   );
 
-  it.each(materials)("deals the damage of a %s trap", (material) => {
+  it.each(materials)("deals four damage per material level with a %s trap", (material) => {
     const item = { spell: "trap", material } as const;
     const { world, spell, center, enemies, arm } = setup(item);
     arm();
@@ -555,6 +555,6 @@ describe("trap spell", () => {
     step(world);
 
     advanceTriggerTo(world, spell, 500);
-    expect(enemies[0][STATS].hp).toBe(99 - getAbilityStats(item).magic);
+    expect(enemies[0][STATS].hp).toBe(99 - 4 * (materials.indexOf(material) + 1));
   });
 });

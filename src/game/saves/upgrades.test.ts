@@ -550,3 +550,21 @@ it("leaves a 0.11 Glacier arena with an in-progress fight untouched", () => {
   const { save } = createLegacyGiantSave("fighting");
   expect(upgradeGiantSave(save, new Set())).toBe(save);
 });
+
+it("updates damage on released traps without changing their cast state", () => {
+  const { world, hero } = createSpellWorld("|  ♀   D|", undefined);
+  const traps = [
+    castAs(world, hero, { spell: "trap", material: "wood" }, "right"),
+    castAs(world, hero, { spell: "trap", material: "diamond", element: "earth" }, "right"),
+    castAs(world, hero, { spell: "trap", material: "iron", element: "water" }, "right"),
+  ];
+  [5, 16, 3].forEach((damage, index) => { traps[index].CASTABLE.magic = damage; });
+  traps[1].SEQUENCABLE.states.aura!.elapsed = 250;
+  const save = { ...createSave(world), version: "0.11.0" };
+  const upgraded = upgradeGiantSave(save, new Set());
+  expect(upgradeGiantSave(upgraded, new Set())).toBe(upgraded);
+  const reloaded = restoreSnapshot(deserialize(serialize(upgraded.snapshot)));
+  const restored = traps.map(trap => reloaded.assertByIdAndComponents(world.getEntityId(trap), [CASTABLE, SEQUENCABLE]));
+  expect(restored.map(trap => trap.CASTABLE.magic)).toEqual([4, 15, 3]);
+  expect(restored[1].SEQUENCABLE.states.aura!.elapsed).toBe(250);
+});
