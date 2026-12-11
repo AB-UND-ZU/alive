@@ -87,7 +87,7 @@ test("Trading shows both native prices and Fishing shows every supported level c
   cleanup();
   renderSources({ stackable: "salmon" });
   const fishing = screen.getByLabelText("Fishing");
-  for (const [index, chance] of [54, 30, 14].entries()) {
+  for (const [index, chance] of [54, 30, 12].entries()) {
     const row = within(fishing).getByText(String(chance)).closest("div")!;
     expect(row).toHaveTextContent(`${chance}%`);
     expect(within(row).getByText("Fishing")).toBeInTheDocument();

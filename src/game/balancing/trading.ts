@@ -10,7 +10,7 @@ import { Deal } from "../../engine/components/popup";
 import { UnitStats } from "../../engine/components/stats";
 
 export const itemPrices: Partial<Record<Stackable, number>> = {
-  worm: 1,
+  worm: 2,
   thorn: 2,
   egg: 8,
   raw: 2,
@@ -42,8 +42,8 @@ export const itemPrices: Partial<Record<Stackable, number>> = {
   algae: 15,
   eel: 30,
 
-  pearl: 50,
-  seastar: 30,
+  pearl: 100,
+  seastar: 50,
 
   sapling: 3,
   wheat: 3,
@@ -65,6 +65,7 @@ export const itemPrices: Partial<Record<Stackable, number>> = {
   book: 40,
 
   plank: 100,
+  steel: 100,
   gem: 2500,
 
   // exchange items
@@ -91,6 +92,7 @@ export const itemElementPrices: Partial<
     Partial<Record<Material, Partial<Record<Element, number>>>>
   >
 > = {
+  resource: { wood: { fire: 200, water: 200, earth: 200, air: 200 } },
   bucket: { iron: { water: 25 } },
 };
 
@@ -192,6 +194,7 @@ export const purchasableItems: Omit<Item, "amount" | "carrier" | "bound">[] = [
   { stackable: "plank" },
   { stackable: "ore" },
   { stackable: "resource", material: "iron" },
+  { stackable: "steel" },
   { stackable: "nugget" },
   { stackable: "resource", material: "gold" },
   { stackable: "ingot" },

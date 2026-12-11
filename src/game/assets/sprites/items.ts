@@ -447,6 +447,21 @@ export const nugget: Sprite = {
   ],
 };
 
+export const steel: Sprite = {
+  id: "steel",
+  name: "Steel",
+  terminal: { layers: [{ char: "▬", color: colors.silver }] },
+  layers: [
+    { char: "\u0115", color: colors.grey },
+    { char: "\u011d", color: colors.silver },
+    { char: "#", color: colors.silver },
+    { char: ".", color: colors.silver },
+    { char: "º", color: colors.black },
+    { char: "²", color: colors.black },
+    { char: "╝", color: colors.black },
+  ],
+};
+
 export const ingot: Sprite = {
   id: "ingot",
   name: "Ingot",

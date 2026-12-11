@@ -69,6 +69,7 @@ export const craftables = [
   "coin",
   "stick",
   "plank",
+  "steel",
   "ore",
   "berry",
   "flower",

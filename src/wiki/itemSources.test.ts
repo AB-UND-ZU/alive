@@ -82,7 +82,17 @@ describe("item acquisition", () => {
     );
     expect(
       obtainedFrom({ stackable: "resource", material: "wood", element: "fire" })
-    ).toEqual([{ kind: "drop", key: "wormBoss", chance: 100 }]);
+    ).toEqual([
+      { kind: "drop", key: "wormBoss", chance: 100 },
+      {
+        kind: "brewing",
+        parts: [
+          { stackable: "plank", amount: 4 },
+          { consume: "potion", material: "gold", stat: "hp", amount: 3 },
+        ],
+      },
+      { kind: "trading", buy: [], sell: [{ stackable: "coin", amount: 100 }] },
+    ]);
   });
   it("groups every canonical resource and food exactly once", () => {
     for (const category of ["resources", "consumables"]) {
@@ -108,7 +118,7 @@ it("retains all native fishing levels and exact buy/sell prices", () => {
   ).toEqual([
     { kind: "fishing", fishingLevel: 1, chance: 54 },
     { kind: "fishing", fishingLevel: 2, chance: 30 },
-    { kind: "fishing", fishingLevel: 3, chance: 14 },
+    { kind: "fishing", fishingLevel: 3, chance: 12 },
   ]);
   expect(obtainedFrom({ stackable: "ore" })).toContainEqual({
     kind: "trading",

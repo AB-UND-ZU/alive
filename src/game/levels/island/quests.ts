@@ -12,6 +12,7 @@ import { frameClosed } from "../../assets/templates/units";
 import { createText, mergeSprites } from "../../assets/ui";
 import {
   createItemName,
+  createItemText,
   createUnitName,
   frameWidth,
   getItemSprite,
@@ -30,6 +31,18 @@ export const banditCampLine = () => [
   ...createText("Camps", colors.grey),
   ...createText("."),
 ];
+
+export const nomadSchemaPrice = { stackable: "steel", amount: 2 } as const;
+export const nomadSchemaRequest = () => [
+  ...createText("How about "),
+  ...createItemText(nomadSchemaPrice),
+  ...createText("?"),
+];
+
+export const waterWallMaterials = [
+  { stackable: "plank", amount: 2 },
+  { stackable: "steel", amount: 2 },
+] satisfies Deal["prices"];
 
 export const questRewards = (
   xp: number,

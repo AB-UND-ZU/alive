@@ -54,7 +54,11 @@ it("delivers the letter and books, then pays the saved wall request for the wood
   expect(countItems(world, hero, { tool: "axe" })).toBe(1);
   expect(countItems(world, hero, { stackable: "book" })).toBe(0);
   const prices = chief.POPUP.deals[0].prices;
-  expect(prices.map((p) => p.amount)).toEqual([10, 10, 20, 20, 30]);
+  expect(prices.slice(0, 2)).toEqual([
+    { stackable: "plank", amount: 2 },
+    { stackable: "steel", amount: 2 },
+  ]);
+  expect(prices.map((p) => p.amount)).toEqual([2, 2, 20, 20, 30]);
   expect(
     saveAndLoad(world).assertByIdAndComponents(world.getEntityId(chief), [
       "POPUP",

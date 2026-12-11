@@ -26,6 +26,7 @@ const stackGroups: Record<Exclude<Stackable, "resource">, ItemGroup> = {
   stick: "plantItems",
   sapling: "plantItems",
   plank: "plantItems",
+  steel: "mining",
   thorn: "plantItems",
   spore: "plantItems",
   coin: "gold",

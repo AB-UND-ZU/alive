@@ -374,7 +374,7 @@ const resourceFamilies = [
   {
     name: "gathered",
     title: "Gathered",
-    keys: ["stick", "plank", "ore", "crystal", "mineral"],
+    keys: ["stick", "plank", "ore", "steel", "crystal", "mineral"],
   },
   {
     name: "seeds",

@@ -1,6 +1,7 @@
 import type { Castable } from "../../../engine/components/castable";
 import { materials } from "../../../engine/components/item";
 import { createCell, populateInventory } from "../../../bindings/creation";
+import type { Deal, Popup } from "../../../engine/components/popup";
 import { orientations } from "../../../engine/components/orientable";
 import { Position } from "../../../engine/components/position";
 import type { World } from "../../../engine";
@@ -13,9 +14,13 @@ import { createSnapshot, restoreSnapshot } from "../../../engine/snapshot";
 import { getIdentifier, getIdentifierAndComponents, setIdentifier } from "../../../engine/utils";
 import { customSprite, spriteRef } from "../../assets/spriteIds";
 import { getAbilityStats } from "../../balancing/abilities";
+import { brewingRecipes } from "../../balancing/brewing";
+import { craftingIngredients } from "../../balancing/crafting";
+import { getTraderDeal } from "../../balancing/trading";
 import { unitDefinitions } from "../../balancing/units";
 import { giantFountainSites, giantRingTerrain, placeGiantSpawners } from "../../levels/glacier/giant";
 import { giantRatio } from "../../levels/glacier/rooms";
+import { nomadSchemaPrice, nomadSchemaRequest, waterWallMaterials } from "../../levels/island/quests";
 import { add } from "../../math/std";
 import { pixelCircle } from "../../math/tracing";
 import type { SaveGame } from "..";
@@ -148,19 +153,92 @@ function upgradeBless(world: World) {
   return changed;
 }
 
+function upgradeEconomy(world: World) {
+  let changed = false;
+  const updateTraderDeals = (deals: Deal[]) => {
+    const worm = deals.find(({ item }) => item.stackable === "worm");
+    if (worm?.prices[0]?.stackable === "coin" && worm.prices[0].amount === 1) {
+      worm.prices = getTraderDeal(worm.item).prices;
+      changed = true;
+    }
+
+    const iron = deals.findIndex(({ item }) => item.stackable === "resource" && item.material === "iron");
+    if (iron < 0 || deals.some(({ item }) => item.stackable === "steel")) return -1;
+    const position = iron + 1;
+    deals.splice(position, 0, getTraderDeal({ stackable: "steel" }));
+    changed = true;
+    return position;
+  };
+
+  for (const entity of world.metadata.ecs.entities) {
+    const popup = entity.POPUP;
+    const buy = popup?.tabs.indexOf("buy") ?? -1;
+    if (popup && buy >= 0) {
+      const position = updateTraderDeals(popup.deals);
+      if (position >= 0 && popup.verticalIndezes[buy] >= position) {
+        popup.verticalIndezes[buy] += 1;
+      }
+    }
+    if (entity.NPC?.type === "waterTrader") {
+      const deals = getSequence(world, entity, "npc")?.args.memory.traderDeals;
+      if (deals) updateTraderDeals(deals);
+    }
+    if (!popup) continue;
+
+    const brew = popup.tabs.indexOf("brew");
+    if (entity.BREWABLE && brew >= 0 && popup.recipes.length < brewingRecipes.length) {
+      popup.recipes = brewingRecipes;
+      changed = true;
+    }
+
+    const craft = popup.tabs.indexOf("craft");
+    if (entity.CRAFTABLE && craft >= 0 && !popup.ingredients.some(({ item }) => item.stackable === "steel")) {
+      const iron = popup.ingredients.findIndex(({ item }) => item.stackable === "resource" && item.material === "iron");
+      const steel = craftingIngredients.find(({ item }) => item.stackable === "steel")!;
+      const position = iron < 0 ? popup.ingredients.length : iron + 1;
+      popup.ingredients = [...popup.ingredients.slice(0, position), steel, ...popup.ingredients.slice(position)];
+      const shift = (row: number) => row >= position ? row + 1 : row;
+      popup.verticalIndezes[craft] = shift(popup.verticalIndezes[craft]);
+      popup.selections[craft] = popup.selections[craft].map(shift);
+      changed = true;
+    }
+
+    const quest = popup.tabs.indexOf("quest");
+    const deal = popup.deals[0];
+    if (quest < 0 || !deal) continue;
+    const [first, second] = deal.prices;
+    if (entity.NPC?.type === "fireNomad" && deal.item.stackable === "schema" &&
+        first?.stackable === "resource" && first.material === "iron" && first.amount === 8) {
+      deal.prices = [nomadSchemaPrice];
+      const lines = popup.lines[quest];
+      if (lines?.length) lines[lines.length - 1] = nomadSchemaRequest();
+      changed = true;
+    }
+    if (entity.NPC?.type === "waterChief" && first?.stackable === "resource" &&
+        first.material === "wood" && first.amount === 10 && second?.stackable === "resource" &&
+        second.material === "iron" && second.amount === 10) {
+      deal.prices = [...waterWallMaterials, ...deal.prices.slice(2)];
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 export default function upgrade(save: SaveGame): SaveGame {
   save = upgradeTraps(save);
   if (!save.snapshot.entities.some(([, components]) =>
     (components.IDENTIFIABLE as { name: string } | undefined)?.name === "giantBoss" ||
     (components.SPAWNABLE as LegacySpawn | undefined)?.compassId !== undefined ||
-    components.SOUL || components.PLAYER
+    components.SOUL || components.PLAYER ||
+    (components.POPUP as Popup | undefined)?.tabs.some(tab => ["brew", "craft", "quest", "buy"].includes(tab))
   )) return save;
 
   const world = restoreSnapshot(save.snapshot);
   const revival = upgradeRevival(world);
   const giant = upgradeUnstartedGiant(world);
   const bless = upgradeBless(world);
-  return revival || giant || bless
+  const economy = upgradeEconomy(world);
+  return revival || giant || bless || economy
     ? { ...save, snapshot: createSnapshot(world) }
     : save;
 }

@@ -108,6 +108,21 @@ describe("buying from a trader", () => {
     expect(playedSounds).not.toContain("deny");
   });
 
+  it("sells Steel for 100 coins in the row after Iron", () => {
+    const { world, hero, trader } = setup();
+    giveItems(world, hero, [{ stackable: "coin", amount: 100 }]);
+    openStation(world);
+    const ironRow = trader[POPUP].deals.findIndex(
+      ({ item }) => item.stackable === "resource" && item.material === "iron"
+    );
+
+    selectRow(world, trader, ironRow + 1);
+    act(world, "right");
+
+    expect(countItems(world, hero, { stackable: "steel" })).toBe(1);
+    expect(countItems(world, hero, { stackable: "coin" })).toBe(0);
+  });
+
   it("sells an Ingot for 1000 coins and a Diamond for 500", () => {
     const { world, hero, trader } = setup();
     giveItems(world, hero, [{ stackable: "coin", amount: 1500 }]);

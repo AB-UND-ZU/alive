@@ -129,14 +129,14 @@ describe("fire nomad", () => {
     expect(nomad[POPUP].deals[0].carrier).toBe(world.getEntityId(chest));
 
     giveItems(world, hero, [
-      { stackable: "resource", material: "iron", amount: 8 },
+      { stackable: "steel", amount: 2 },
     ]);
     revisit(world);
     claimQuest(world);
     step(world, 5);
 
     expect(countItems(world, hero, { stackable: "schema" })).toBe(1);
-    expect(countItems(world, hero, { stackable: "resource" })).toBe(0);
+    expect(countItems(world, hero, { stackable: "steel" })).toBe(0);
     expect(getStep(world, nomad)).toBe("wait");
   });
 

@@ -1,4 +1,15 @@
+import type { Element } from "../../engine/components/item";
 import { Deal, Recipe } from "../../engine/components/popup";
+
+const elementRecipe = (
+  element: Element,
+  reagent: Recipe["item"],
+  options: Recipe["options"]
+): Recipe => ({
+  item: { stackable: "resource", material: "wood", element, amount: 1 },
+  duration: 50,
+  options: options.map(parts => [...parts, reagent]),
+});
 
 export const brewingRecipes: Recipe[] = [
   {
@@ -322,6 +333,26 @@ export const brewingRecipes: Recipe[] = [
     duration: 10,
     options: [[{ stackable: "raw", amount: 1 }, { stackable: "stick", amount: 1 }]],
   },
+  elementRecipe("fire", { consume: "potion", material: "gold", stat: "hp", amount: 3 }, [
+    [{ stackable: "plank", amount: 4 }],
+  ]),
+  elementRecipe("water", { consume: "potion", material: "gold", stat: "mp", amount: 3 }, [
+    [{ stackable: "tuna", amount: 20 }],
+    [{ stackable: "cod", amount: 20 }],
+    [{ stackable: "tuna", amount: 10 }, { stackable: "cod", amount: 10 }],
+    [{ stackable: "eel", amount: 10 }],
+    [{ stackable: "seastar", amount: 10 }],
+  ]),
+  elementRecipe("earth", { consume: "bucket", material: "iron", element: "water", amount: 3 }, [
+    [{ stackable: "fruit", amount: 50 }],
+    [{ stackable: "herb", amount: 50 }],
+    [{ stackable: "fruit", amount: 25 }, { stackable: "herb", amount: 25 }],
+    [{ stackable: "sapling", amount: 20 }],
+    [{ stackable: "wheat", amount: 100 }],
+  ]),
+  elementRecipe("air", { stackable: "charge", amount: 10 }, [
+    [{ stackable: "steel", amount: 4 }],
+  ]),
 ];
 
 export const getBrewingDeal = (recipe: Recipe, optionIndex: number): Deal => ({

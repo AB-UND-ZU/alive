@@ -86,6 +86,18 @@ describe("crafting at a bench", () => {
     expect(playedSounds).not.toContain("deny");
   });
 
+  it("crafts one Steel from five Iron", () => {
+    const { world, hero } = setup();
+    const iron = { stackable: "resource", material: "iron" } as const;
+    const steel = findRecipe(({ item }) => item.stackable === "steel");
+    giveItems(world, hero, [{ ...iron, amount: 5 }]);
+    const popup = openStation(world);
+    selectRow(world, popup, steel.row);
+    act(world, "right");
+    expect(countItems(world, hero, { stackable: "steel" })).toBe(1);
+    expect(countItems(world, hero, iron)).toBe(0);
+  });
+
   it("crafts one Gem from five Diamonds", () => {
     const { world, hero } = setup();
     const diamond = { stackable: "resource", material: "diamond" } as const;

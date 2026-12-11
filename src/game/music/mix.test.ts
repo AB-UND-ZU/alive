@@ -278,6 +278,7 @@ it("ranks item groups by stack sale value and distance with a floor for importan
   const fish = add({ stackable: "cod", amount: 2 });
   add({ weapon: "sword", material: "wood", amount: 1 });
   add({ stackable: "letter", amount: 1 });
+  add({ stackable: "book", amount: 1 });
   add({ stackable: "resource", material: "wood", element: "air", amount: 1 });
   const chosen = () => {
     const mix = sceneMusic(world);
@@ -285,9 +286,9 @@ it("ranks item groups by stack sale value and distance with a floor for importan
   };
 
   expect(chosen()).toEqual(["elements", "gear"]);
-  fruit.amount = 15;
+  fruit.amount = 26;
   expect(chosen()).toEqual(["fruit", "gear"]);
-  fish.amount = 11;
+  fish.amount = 18;
   expect(chosen()).toEqual(["fishing", "gear"]);
   const carrier = world.assertByIdAndComponents(fish.carrier, ["POSITION"]);
   moveEntity(world, carrier, { x: 4, y: 3 }, false);

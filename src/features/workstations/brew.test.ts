@@ -88,7 +88,7 @@ const openRecipe = (world: World, row: number) => {
 };
 
 describe("brewing in a kettle", () => {
-  it("cooks one Meat with one stick and accepts Roast in every tuna recipe", () => {
+  it("cooks one Meat with one stick and accepts Roast in food and potion recipes that use tuna", () => {
     const { world, hero } = setup();
     const { row, recipe } = findRecipe(({ item }) => item.stackable === "meat");
     giveItems(world, hero, [{ stackable: "raw", amount: 1 }, { stackable: "stick", amount: 1 }]);
@@ -98,12 +98,31 @@ describe("brewing in a kettle", () => {
     expect(countItems(world, hero, { stackable: "stick" })).toBe(0);
     advance(world, getBrewingTime(world, recipe) + 1000);
     expect(countItems(world, getKettle(world), { stackable: "meat" })).toBe(1);
-    for (const { options } of brewingRecipes) {
+    for (const { options } of brewingRecipes.filter(({ item }) => !item.element)) {
       for (const option of options.filter((parts) => parts.some((p) => p.stackable === "tuna"))) {
         expect(options).toContainEqual(option.map((p) => p.stackable === "tuna" ? { ...p, stackable: "meat" } : p));
       }
     }
   });
+  it.each(["fire", "water", "earth", "air"] as const)("brews a %s spirit from every listed option", (element) => {
+    const { row, recipe } = findRecipe(({ item }) => item.stackable === "resource" && item.element === element);
+    const optionCounts = { fire: 1, water: 5, earth: 5, air: 1 };
+    expect(recipe.duration).toBe(50);
+    expect(recipe.options).toHaveLength(optionCounts[element]);
+    for (const [option, ingredients] of recipe.options.entries()) {
+      const { world, hero } = setup();
+      const kettle = getKettle(world);
+      giveItems(world, hero, ingredients);
+      const popup = openRecipe(world, row);
+      selectRow(world, popup, option);
+      act(world, "right");
+      for (const ingredient of ingredients)
+        expect(countIngredient(world, hero, ingredient)).toBe(0);
+      advance(world, getBrewingTime(world, recipe) + 1000);
+      expect(countItems(world, kettle, { stackable: "resource", material: "wood", element })).toBe(1);
+    }
+  });
+
   it("opens the kettle and browses recipes and their options", () => {
     const { world, hero } = setup();
     const popup = openStation(world);

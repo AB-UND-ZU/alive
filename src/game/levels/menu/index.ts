@@ -348,6 +348,10 @@ export function* generateMenu(world: World) {
           amount: Infinity,
         },
         {
+          stackable: "steel",
+          amount: Infinity,
+        },
+        {
           stackable: "resource",
           material: "gold",
           amount: Infinity,

@@ -9,7 +9,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 1034
+      "line": 1042
     },
     {
       "npc": "earthChief",
@@ -19,7 +19,7 @@
         "amount": 3
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 1043
+      "line": 1051
     },
     {
       "npc": "earthChief",
@@ -29,7 +29,7 @@
         "amount": 3
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 1094
+      "line": 1102
     },
     {
       "npc": "earthChief",
@@ -40,7 +40,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 1102
+      "line": 1110
     },
     {
       "npc": "earthChief",
@@ -51,7 +51,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 1111
+      "line": 1119
     },
     {
       "npc": "earthChief",
@@ -62,7 +62,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 1112
+      "line": 1120
     },
     {
       "npc": "earthChief",
@@ -73,7 +73,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 1113
+      "line": 1121
     },
     {
       "npc": "earthChief",
@@ -83,7 +83,7 @@
         "amount": 3
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 1168
+      "line": 1176
     },
     {
       "npc": "earthChief",
@@ -94,7 +94,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 1176
+      "line": 1184
     },
     {
       "npc": "earthChief",
@@ -104,7 +104,7 @@
         "amount": 5
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 1260
+      "line": 1268
     },
     {
       "npc": "earthChief",
@@ -115,7 +115,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 1268
+      "line": 1276
     },
     {
       "npc": "earthChief",
@@ -126,7 +126,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 1277
+      "line": 1285
     },
     {
       "npc": "earthChief",
@@ -137,7 +137,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 850
+      "line": 858
     },
     {
       "npc": "earthChief",
@@ -148,7 +148,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 855
+      "line": 863
     },
     {
       "npc": "earthChief",
@@ -159,7 +159,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 860
+      "line": 868
     },
     {
       "npc": "earthChief",
@@ -170,7 +170,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 865
+      "line": 873
     },
     {
       "npc": "earthChief",
@@ -180,7 +180,7 @@
         "amount": 5
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 1332
+      "line": 1340
     },
     {
       "npc": "earthChief",
@@ -191,7 +191,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 1340
+      "line": 1348
     },
     {
       "npc": "earthChief",
@@ -202,7 +202,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 1349
+      "line": 1357
     },
     {
       "npc": "earthChief",
@@ -214,7 +214,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 873
+      "line": 881
     },
     {
       "npc": "earthChief",
@@ -226,7 +226,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 879
+      "line": 887
     },
     {
       "npc": "earthChief",
@@ -237,7 +237,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 885
+      "line": 893
     },
     {
       "npc": "earthChief",
@@ -248,7 +248,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 890
+      "line": 898
     },
     {
       "npc": "earthChief",
@@ -259,7 +259,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 895
+      "line": 903
     },
     {
       "npc": "earthChief",
@@ -270,7 +270,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 900
+      "line": 908
     },
     {
       "npc": "earthChief",
@@ -281,7 +281,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 905
+      "line": 913
     },
     {
       "npc": "earthChief",
@@ -291,7 +291,7 @@
         "amount": 3
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 1412
+      "line": 1420
     },
     {
       "npc": "earthChief",
@@ -301,7 +301,7 @@
         "amount": 5
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 1420
+      "line": 1428
     },
     {
       "npc": "earthChief",
@@ -312,7 +312,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 1428
+      "line": 1436
     },
     {
       "npc": "earthChief",
@@ -322,7 +322,7 @@
         "amount": 50
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 1477
+      "line": 1485
     },
     {
       "npc": "earthChief",
@@ -332,29 +332,29 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 1485
-    },
-    {
-      "npc": "earthChief",
-      "method": "quest",
-      "item": {
-        "accessory": "boots",
-        "material": "wood",
-        "amount": 1
-      },
-      "source": "src/game/assets/npcs.ts",
       "line": 1493
     },
     {
       "npc": "earthChief",
       "method": "quest",
       "item": {
+        "accessory": "boots",
+        "material": "wood",
+        "amount": 1
+      },
+      "source": "src/game/assets/npcs.ts",
+      "line": 1501
+    },
+    {
+      "npc": "earthChief",
+      "method": "quest",
+      "item": {
         "accessory": "torch",
         "material": "wood",
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 1494
+      "line": 1502
     },
     {
       "npc": "earthChief",
@@ -365,7 +365,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 1495
+      "line": 1503
     },
     {
       "npc": "waterChief",
@@ -376,7 +376,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 1992
+      "line": 2000
     },
     {
       "npc": "waterChief",
@@ -387,7 +387,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 1993
+      "line": 2001
     },
     {
       "npc": "waterChief",
@@ -398,7 +398,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 1994
+      "line": 2002
     },
     {
       "npc": "waterChief",
@@ -409,7 +409,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 2022
+      "line": 2030
     },
     {
       "npc": "waterChief",
@@ -420,7 +420,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 2023
+      "line": 2031
     },
     {
       "npc": "waterChief",
@@ -431,7 +431,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 2024
+      "line": 2032
     },
     {
       "npc": "waterChief",
@@ -442,7 +442,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 2085
+      "line": 2092
     },
     {
       "npc": "waterChief",
@@ -453,7 +453,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 850
+      "line": 858
     },
     {
       "npc": "waterChief",
@@ -464,7 +464,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 855
+      "line": 863
     },
     {
       "npc": "waterChief",
@@ -475,7 +475,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 860
+      "line": 868
     },
     {
       "npc": "waterChief",
@@ -486,7 +486,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 865
+      "line": 873
     },
     {
       "npc": "waterChief",
@@ -498,7 +498,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 873
+      "line": 881
     },
     {
       "npc": "waterChief",
@@ -510,7 +510,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 879
+      "line": 887
     },
     {
       "npc": "waterChief",
@@ -521,7 +521,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 885
+      "line": 893
     },
     {
       "npc": "waterChief",
@@ -532,7 +532,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 890
+      "line": 898
     },
     {
       "npc": "waterChief",
@@ -543,7 +543,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 895
+      "line": 903
     },
     {
       "npc": "waterChief",
@@ -554,7 +554,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 900
+      "line": 908
     },
     {
       "npc": "waterChief",
@@ -565,7 +565,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 905
+      "line": 913
     },
     {
       "npc": "waterChief",
@@ -576,7 +576,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 2089
+      "line": 2096
     },
     {
       "npc": "fireChief",
@@ -587,7 +587,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 2149
+      "line": 2156
     },
     {
       "npc": "fireChief",
@@ -597,7 +597,7 @@
         "amount": 10
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 2158
+      "line": 2165
     },
     {
       "npc": "fireChief",
@@ -608,7 +608,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 2166
+      "line": 2173
     },
     {
       "npc": "fireChief",
@@ -619,7 +619,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 2244
+      "line": 2251
     },
     {
       "npc": "fireChief",
@@ -629,7 +629,7 @@
         "amount": 3
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 2253
+      "line": 2260
     },
     {
       "npc": "fireChief",
@@ -640,7 +640,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 2261
+      "line": 2268
     },
     {
       "npc": "fireChief",
@@ -651,7 +651,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 2266
+      "line": 2273
     },
     {
       "npc": "fireChief",
@@ -661,7 +661,7 @@
         "amount": 75
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 2315
+      "line": 2322
     },
     {
       "npc": "fireChief",
@@ -671,7 +671,7 @@
         "amount": 10
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 2316
+      "line": 2323
     },
     {
       "npc": "fireChief",
@@ -681,7 +681,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 2317
+      "line": 2324
     },
     {
       "npc": "fireChief",
@@ -692,7 +692,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 2319
+      "line": 2326
     },
     {
       "npc": "fireGateGuard",
@@ -703,7 +703,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 2516
+      "line": 2523
     },
     {
       "npc": "fireGateGuard",
@@ -713,7 +713,7 @@
         "amount": 5
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 2525
+      "line": 2532
     },
     {
       "npc": "fireSmith",
@@ -724,7 +724,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 2600
+      "line": 2607
     },
     {
       "npc": "fireSmith",
@@ -734,7 +734,7 @@
         "amount": 5
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 2609
+      "line": 2616
     },
     {
       "npc": "fireDruid",
@@ -745,7 +745,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 2731
+      "line": 2738
     },
     {
       "npc": "fireDruid",
@@ -755,7 +755,7 @@
         "amount": 5
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 2740
+      "line": 2747
     },
     {
       "npc": "fireNomad",
@@ -765,7 +765,7 @@
         "amount": 5
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 2969
+      "line": 2976
     },
     {
       "npc": "fireNomad",
@@ -775,7 +775,7 @@
         "amount": 1
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 3024
+      "line": 3031
     },
     {
       "npc": "fireNomad",
@@ -785,7 +785,7 @@
         "amount": 3
       },
       "source": "src/game/assets/npcs.ts",
-      "line": 3039
+      "line": 3040
     }
   ],
   "unresolved": []

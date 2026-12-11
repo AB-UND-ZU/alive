@@ -1,3 +1,4 @@
+import { elements } from "../../engine/components/item";
 import {
   act,
   countItems,
@@ -57,6 +58,25 @@ it.each(["sand", "gravel"] as const)("offers %s for one coin and cannot buy it b
 
 
 describe("selling to a trader", () => {
+  it.each([["worm", 2, 1], ["pearl", 100, 50], ["seastar", 50, 25]] as const)(
+    "prices %s at its new base value and buys it back for half",
+    (stackable, buy, sell) => {
+      const item = { stackable, amount: 1 };
+      const { world, hero } = setup([item]);
+      expect(getItemBuyPrice(item)[0].amount).toBe(buy);
+      act(world, "right");
+      expect(countItems(world, hero, { stackable: "coin" })).toBe(sell);
+    }
+  );
+
+  it.each(elements)("pays 100 coins for a %s spirit without stocking it", element => {
+    const spirit = { stackable: "resource", material: "wood", element, amount: 1 } as const;
+    const { world, hero, trader } = setup([spirit]);
+    expect(trader.POPUP.deals.some(({ item }) => item.element)).toBe(false);
+    act(world, "right");
+    expect(countItems(world, hero, { stackable: "coin" })).toBe(100);
+  });
+
   it.each([["Meat", "raw", 1], ["Roast", "meat", 6]] as const)(
     "pays the player for %s", (name, stackable, coins) => {
       const { world, hero } = setup([{ stackable, amount: 1 }]);

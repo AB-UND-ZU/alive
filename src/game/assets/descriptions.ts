@@ -72,6 +72,7 @@ import {
   cactus1,
   spore,
   ingot,
+  steel,
   diamondGem,
   nugget,
   worm,
@@ -666,6 +667,17 @@ export const entitySprites: Record<
         ...createText("Regrows on "),
         soilWet,
         ...createText("Soil", colors.grey),
+        ...createText("."),
+      ],
+    ],
+  },
+  steel: {
+    sprite: steel,
+    getDescription: () => [
+      createText("A solid bar made"),
+      [
+        ...createText("from "),
+        ...createItemName({ stackable: "resource", material: "iron" }),
         ...createText("."),
       ],
     ],
@@ -1889,24 +1901,15 @@ export const elementSprites: Partial<
 
   resource: {
     sprite: spirit,
-    getDescription: (_, item) => {
-      if (item.element === "air") {
-        return [
-          createText("Elemental spirit"),
-          createText("used for forging."),
-        ];
-      }
-
-      return [
-        createText("Elemental spirit"),
-        createText("used for forging"),
-        [
-          ...createText("with "),
-          ...createText(item.element!, colorPalettes[item.element!].primary),
-          ...createText("."),
-        ],
-      ];
-    },
+    getDescription: (_, item) => [
+      createText("Elemental spirit"),
+      createText("used for forging"),
+      [
+        ...createText("with "),
+        ...createText(item.element!, colorPalettes[item.element!].primary),
+        ...createText("."),
+      ],
+    ],
   },
 
   // consumable

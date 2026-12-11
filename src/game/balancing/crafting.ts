@@ -20,6 +20,11 @@ export const craftingIngredients: Ingredients[] = [
   },
 
   {
+    item: { stackable: "steel", amount: 1 },
+    parts: [{ stackable: "resource", material: "iron", amount: 5 }],
+  },
+
+  {
     item: { stackable: "resource", material: "gold", amount: 1 },
     parts: [{ stackable: "nugget", amount: 10 }],
   },

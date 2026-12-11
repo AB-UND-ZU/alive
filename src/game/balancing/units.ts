@@ -882,7 +882,7 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
         chance: 10,
         items: [{ stackable: "resource", material: "gold", amount: 1 }],
       },
-      { chance: 10, items: [{ stackable: "pearl", amount: 2 }] },
+      { chance: 10, items: [{ stackable: "pearl", amount: 1 }] },
       { chance: 10, items: [{ stackable: "plank", amount: 1 }] },
       { chance: 10, items: [{ stackable: "toast", amount: 3 }] },
       { chance: 10, items: [{ stackable: "soup", amount: 3 }] },

@@ -50,7 +50,7 @@ Use the [[item:hammer wood]] to place a boat Plot in shallow water. Repair it wi
 | --- | --- | --- |
 | [[unit:waterChief]] | Deliver the Fire Chief’s [[item:letter]] | [[item:5 xp]] and a map, torch or boots |
 | [[unit:waterChief]] | Recover three [[item:book]] from gold chests in bandit camps | [[item:10 xp]], a diamond and an axe, shovel or hook |
-| [[unit:waterChief]] | Bring 10 wood, 10 iron, 20 of the requested food, 20 of the requested iron potion and 30 sand or gravel | [[item:key diamond]] for the [Glacier portal](glacier.md), [[item:10 xp]], a diamond and one shield, spell or skill |
+| [[unit:waterChief]] | Bring [[item:2 plank]], [[item:2 steel]], 20 of the requested food, 20 of the requested iron potion and 30 sand or gravel | [[item:key diamond]] for the [Glacier portal](glacier.md), [[item:10 xp]], a diamond and one shield, spell or skill |
 | [[unit:waterChief]] | Find the Glacier portal and face [[unit:giantBoss]]. The fight currently ends after the towers. | |
 | [[unit:waterTrader]] | Finish the bench plot in the Trader’s igloo | [[item:3 xp]], a diamond and access to the shop |
 | [[unit:waterDruid]] | Build a kettle inside the Druid’s igloo | [[item:3 xp]] and a diamond |
@@ -61,7 +61,7 @@ Use the [[item:hammer wood]] to place a boat Plot in shallow water. Repair it wi
 | Task | Reward |
 | --- | --- |
 | Bring one requested:<br>[[item:16 berry]]<br>[[item:16 flower]]<br>[[item:16 spore]] | [[item:5 xp]] |
-| Trade [[item:8 iron]] after completing the crop request | [[item:schema]]<br>[[item:3 xp]] |
+| Trade [[item:2 steel]] after completing the crop request | [[item:schema]]<br>[[item:3 xp]] |
 
 Taking items from [[unit:fireNomad]]'s chest makes him hostile. [[item:schema]] is needed for the request from [[unit:fireChief]] in Fire Haven.
 

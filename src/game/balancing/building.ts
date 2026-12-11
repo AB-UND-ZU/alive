@@ -196,7 +196,7 @@ export const buildConstructions: Construction[] = [
   {
     sprite: anvil,
     description: [
-      createText("Heavy iron block"),
+      createText("Heavy steel block"),
       createText("which can be used"),
       [
         ...createText("for "),
@@ -212,7 +212,7 @@ export const buildConstructions: Construction[] = [
     ],
     grounds: ["air", "sand", "path"],
     parts: [
-      { stackable: "resource", material: "iron", amount: 5 },
+      { stackable: "steel", amount: 1 },
       { stackable: "ore", amount: 10 },
     ],
     level: 1,

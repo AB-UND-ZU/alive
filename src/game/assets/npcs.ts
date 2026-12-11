@@ -161,7 +161,15 @@ import { isMusicEnabled, setMusicEnabled } from "../music/player";
 import { muteAudio, unmuteAudio } from "../sound/resumable";
 import { play } from "../sound";
 import { REFERENCE } from "../../engine/components/reference";
-import { banditCampLine, questRewards, startGiantQuest, waterWelcomeLine } from "../levels/island/quests";
+import {
+  banditCampLine,
+  nomadSchemaPrice,
+  nomadSchemaRequest,
+  questRewards,
+  startGiantQuest,
+  waterWallMaterials,
+  waterWelcomeLine,
+} from "../levels/island/quests";
 import { getTraderDeals } from "../balancing/trading";
 import { Deal, POPUP, Target } from "../../engine/components/popup";
 import { isTouch } from "../../renderers/interface/platform";
@@ -2071,8 +2079,7 @@ export const waterChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
         tabs: ["quest"],
         deals: [
           ...questRewards(10, [
-            { stackable: "resource", material: "wood", amount: 10 },
-            { stackable: "resource", material: "iron", amount: 10 },
+            ...waterWallMaterials,
             { stackable: choice("bread", "fruit", "herb"), amount: 20 },
             {
               consume: "potion",
@@ -3026,13 +3033,7 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
               amount: 1,
             },
             stock: 1,
-            prices: [
-              {
-                stackable: "resource",
-                material: "iron",
-                amount: 8,
-              },
-            ],
+            prices: [nomadSchemaPrice],
             carrier: nomadChest && world.getEntityId(nomadChest),
           },
           {
@@ -3055,15 +3056,7 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
             createText("It will cost you"),
             createText("a lot to get it."),
             [],
-            [
-              ...createText("How about "),
-              ...createItemText({
-                stackable: "resource",
-                material: "iron",
-                amount: 8,
-              }),
-              ...createText("?"),
-            ],
+            nomadSchemaRequest(),
           ],
         ],
         tabs: ["quest"],
