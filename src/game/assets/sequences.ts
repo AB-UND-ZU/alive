@@ -15,7 +15,7 @@ import { setParticleMotion } from "../../engine/motion";
 import { displaySpriteBuilder } from "./spriteBuilder";
 import { getCheatCommands } from "./cheatCommands";
 import { NPC } from "../../engine/components/npc";
-import { getWarpMap, warpBlink } from "./warp";
+import { getWarpMap, portalDuration, warpBlink } from "./warp";
 import {
   decayHeight,
   dialogHeight,
@@ -8470,7 +8470,7 @@ export const doorUnlock: Sequence<UnlockSequence, "POSITION"> = (world, entity, 
 };
 
 export const enterPortal: Sequence<PortalSequence, "VIEWABLE"> = (world, portal, state) => {
-  if (state.elapsed < 3000) return { finished: false, updated: false };
+  if (state.elapsed < portalDuration) return { finished: false, updated: false };
 
   const { traveler, movable, destination } = state.args;
   world.removeComponentFromEntity(portal, VIEWABLE, false);

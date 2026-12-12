@@ -14,7 +14,7 @@ import { createGameClock } from "../music/clock";
 import { musicLayerCount } from "../music/player";
 import * as synthesis from "./synthesis";
 import { ensureAudio, getMusicOutput } from "./resumable";
-import { getMusicRoom, setMusicRoom } from "./spatial";
+import { getMusicRoom, setMusicRoom, updateSoundPositions } from "./spatial";
 
 jest.mock("./createWorker", () => ({ createSoundWorker: () => undefined }));
 jest.mock("../music/synthesis", () => ({
@@ -123,7 +123,7 @@ describe("sound", () => {
     expect(filter.Q.value).toBe(music.filter.Q.value);
     expect(filterFade.mock.calls).toEqual(transition.mock.calls);
     const [, entered, fade] = transition.mock.calls[0];
-    expect(backingFade).toHaveBeenLastCalledWith(0, entered, fade);
+    expect(backingFade).toHaveBeenLastCalledWith(0.4, entered, fade);
     play(world, emitter, "beam", { ...options, variant: 3 });
     play(world, hero, "move", options);
     const room = filters.mock.results[1].value;
@@ -204,6 +204,31 @@ describe("sound", () => {
     const started = starts.length;
     play(world, { POSITION: { x: 0, y: 10 } }, "beam");
     expect(starts).toHaveLength(started);
+  });
+
+  it.each([20, 30, 50])("reduces the falloff of sounds in fixed rooms at priority %s", (priority) => {
+    const world = createAreaWorld("|♀ |", { size: 64 });
+    const hero = assertHero(world);
+    const center = { ...hero.POSITION };
+    const room = createViewpoint(world, {
+      POSITION: center,
+      RENDERABLE: { generation: 0 },
+      VIEWABLE: { active: false, priority },
+    });
+    play(world, { POSITION: center }, "fire", { seed: 0 });
+    play(world, { POSITION: { x: center.x, y: center.y + 6 } }, "fire", { seed: 0 });
+    const relativeVolume = () => gains[1].gain.value / gains[0].gain.value;
+    const ratio = relativeVolume();
+    const direct = gains[0].gain.value;
+    room.VIEWABLE.active = true;
+    updateSoundPositions(world);
+    expect(gains[0].gain.value).toBeCloseTo(direct * 0.8);
+    expect(relativeVolume()).toBeGreaterThan(ratio);
+    expect(play(world, { POSITION: { x: center.x, y: center.y + 10 } }, "fire")).toBe(false);
+    room.VIEWABLE.active = false;
+    updateSoundPositions(world);
+    expect(gains[0].gain.value).toBeCloseTo(direct);
+    expect(relativeVolume()).toBeCloseTo(ratio);
   });
 
   it("seeks into a beam that is already sounding when it becomes audible", () => {

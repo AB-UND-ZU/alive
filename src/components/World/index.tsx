@@ -10,6 +10,7 @@ import {
 import { createWorld, World as WorldType } from "../../engine";
 import { soundsLoading, updateLoading, worldLoading } from "../../game/assets/loading";
 import { loadLevel } from "../../game/levels/worker";
+import { portalDuration } from "../../game/assets/warp";
 import { createSnapshot, restoreSnapshot } from "../../engine/snapshot";
 import type { LevelDestination } from "../../game/levels/generation";
 import {
@@ -17,7 +18,11 @@ import {
   SaveStatus,
   WorldProvider,
 } from "../../renderers/interface/hooks";
-import { stopMusic } from "../../game/music/player";
+import {
+  fadeBackingForWarp,
+  recoverBackingAfterFailedWarp,
+  stopMusic,
+} from "../../game/music/player";
 import { loadSounds } from "../../game/sound";
 import { heroBaseHaste } from "../../engine/components/stats";
 import { classDefinitions } from "../../game/balancing/classes";
@@ -89,7 +94,10 @@ export default function World({
       world.metadata.generateLevel = (destination) => {
         if (activeWorld.current === world) void generate(world, destination);
       };
-      world.metadata.setLoading = setLoading;
+      world.metadata.setLoading = (line) => {
+        fadeBackingForWarp(portalDuration / 1000);
+        setLoading(line);
+      };
       world.metadata.setFlipped = setFlipped;
       world.metadata.loadGame = loadGame;
       world.metadata.readOnlySaves = !persistent;
@@ -120,6 +128,7 @@ export default function World({
     };
 
     const openMenu = () => {
+      fadeBackingForWarp();
       setLoading(worldLoading(levelConfig[initialLevel].name));
       setSuspended(true);
       setSaveStatus(undefined);
@@ -148,6 +157,7 @@ export default function World({
       destination: LevelDestination,
       preview?: typeof preset
     ) => {
+      fadeBackingForWarp();
       setSuspended(true);
       generation.current?.abort();
       const controller = new AbortController();
@@ -188,11 +198,15 @@ export default function World({
         if (controller.signal.aborted || activeWorld.current !== source) return;
         console.error("Loading failed:", error);
         if (menu || preview) setLoading(createDialog("Loading failed."));
-        else setSuspended(false);
+        else {
+          recoverBackingAfterFailedWarp();
+          setSuspended(false);
+        }
       }
     };
 
     const loadGame = async (saveId: string) => {
+      fadeBackingForWarp();
       setSuspended(true);
       try {
         const world = await restoreGame(saveId);

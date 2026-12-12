@@ -10,6 +10,8 @@ import {
   loadMusic,
   musicTime,
   applyMusicMix,
+  fadeBackingForWarp,
+  recoverBackingAfterFailedWarp,
   setMusicEnabled,
   stopMusic,
 } from "./player";
@@ -31,6 +33,11 @@ jest.mock("./synthesis", () => ({
     "buildings",
     "houses",
     "igloos",
+    "tutorial",
+    "oakBoss",
+    "wormBoss",
+    "glacier",
+    "giant",
   ],
   beatMs: 350,
   renderLayer: jest.fn(),
@@ -71,13 +78,14 @@ async function startPlayback() {
   const sources = jest.spyOn(context, "createBufferSource");
   musicTime();
   setTime(context, 1);
+  const normal: GainNode = gain.mock.results[1].value;
   const nodes = new Map<MusicLayer, GainNode>(
-    musicLayers.map((name, index) => [name, gain.mock.results[index + 1].value])
+    musicLayers.map((name, index) => [name, gain.mock.results[index + 2].value])
   );
   const gains = new Map(
     Array.from(nodes, ([name, node]) => [name, node.gain])
   );
-  return { context, gains, nodes, sources };
+  return { context, gains, nodes, normal, sources };
 }
 
 it("finishes a partial worker result, reuses buffers and keeps FX mute independent", async () => {
@@ -242,7 +250,7 @@ it("cancels the previous world's ending while keeping a layer shared by both wor
   applyMusicMix({ bass: 1 }, true);
   expect(cancel).toHaveBeenCalledWith(2);
   expect(fade).toHaveBeenLastCalledWith(0, 2.15);
-  expect(gains.get("bass")!.value).toBe(0.5);
+  expect(gains.get("bass")!.value).toBe(0.6);
   expect(sources).toHaveBeenCalledTimes(musicLayers.length);
 });
 
@@ -265,7 +273,7 @@ it("holds a weighted slot through its ending while exempt layers play", async ()
 });
 
 it("fades the backing with the music filter and keeps the building piano clear", async () => {
-  const { context, gains, nodes, sources } = await startPlayback();
+  const { context, gains, nodes, normal, sources } = await startPlayback();
   const output = getMusicOutput()!;
   const { backing, filter } = getMusicRoom(output);
   const backingFade = jest.spyOn(backing.gain, "setTargetAtTime");
@@ -273,17 +281,19 @@ it("fades the backing with the music filter and keeps the building piano clear",
   const stop = jest.spyOn(sources.mock.results[0].value, "stop");
   const mix = { bass: 1, buildings: 1, water: 0.4, hats: 1, pet: 1 };
 
-  expect(nodes.get("bass")!.connect).toHaveBeenCalledWith(backing);
+  expect(nodes.get("bass")!.connect).toHaveBeenCalledWith(normal);
+  expect(normal.connect).toHaveBeenCalledWith(backing);
+  expect(nodes.get("tutorial")!.connect).toHaveBeenCalledWith(filter);
   expect(nodes.get("buildings")!.connect).toHaveBeenCalledWith(output);
   for (const layer of ["water", "hats", "pet", "bossD4"] as const)
     expect(nodes.get(layer)!.connect).toHaveBeenCalledWith(filter);
 
   applyMusicMix(mix);
   applyMusicMix({ ...mix, indoors: true });
-  expect(backingFade).toHaveBeenLastCalledWith(0, context.currentTime, 0.28);
+  expect(backingFade).toHaveBeenLastCalledWith(0.4, context.currentTime, 0.28);
   expect(filterFade).toHaveBeenLastCalledWith(1350, context.currentTime, 0.28);
   expect(filter.Q.value).toBe(-6);
-  expect(gains.get("bass")!.value).toBe(0.5);
+  expect(gains.get("bass")!.value).toBe(0.6);
   expect(gains.get("buildings")!.value).toBe(0.5);
   applyMusicMix({ ...mix, indoors: true });
   expect(backingFade).toHaveBeenCalledTimes(1);
@@ -300,12 +310,114 @@ it("fades the backing with the music filter and keeps the building piano clear",
   expect(stop).not.toHaveBeenCalled();
 });
 
+it("crossfades backings on four-bar boundaries and holds a phrase before returning to normal", async () => {
+  const { context, gains, normal } = await startPlayback();
+  const oak = gains.get("oakBoss")!;
+  const fadeOak = jest.spyOn(oak, "linearRampToValueAtTime");
+  const fadeNormal = jest.spyOn(normal.gain, "linearRampToValueAtTime");
+  const atOak = jest.spyOn(oak, "setValueAtTime");
+  const unused = jest.spyOn(gains.get("wormBoss")!, "linearRampToValueAtTime");
+
+  applyMusicMix({ bass: 1 });
+  setTime(context, 2);
+  applyMusicMix({ backing: "oakBoss", bass: 1 });
+  expect(atOak.mock.calls[0][0]).toBe(0);
+  expect(atOak.mock.calls[0][1]).toBeCloseTo(5.64);
+  expect(fadeOak.mock.calls[0][0]).toBe(0.6);
+  expect(fadeOak.mock.calls[0][1]).toBeCloseTo(5.7);
+  expect(fadeNormal.mock.calls[0][0]).toBe(0);
+  expect(fadeNormal.mock.calls[0][1]).toBeCloseTo(5.7);
+  expect(unused).not.toHaveBeenCalled();
+
+  setTime(context, 6.4);
+  applyMusicMix({ bass: 1 }, true);
+  expect(fadeOak.mock.calls[1][0]).toBe(0);
+  expect(fadeOak.mock.calls[1][1]).toBeCloseTo(16.9);
+  expect(fadeNormal.mock.calls[1][0]).toBe(1);
+  expect(fadeNormal.mock.calls[1][1]).toBeCloseTo(16.9);
+});
+
+it("cancels an aligned backing change on re-entry and can fade to silence", async () => {
+  const { context, gains, normal } = await startPlayback();
+  const giant = gains.get("giant")!;
+  const cancelGiant = jest.spyOn(giant, "cancelScheduledValues");
+  const cancelNormal = jest.spyOn(normal.gain, "cancelScheduledValues");
+  const fadeGiant = jest.spyOn(giant, "linearRampToValueAtTime");
+  const fadeNormal = jest.spyOn(normal.gain, "linearRampToValueAtTime");
+
+  const fadeHats = jest.spyOn(gains.get("hats")!, "setTargetAtTime");
+  applyMusicMix({ backing: "giant", hats: 1 });
+  setTime(context, 2);
+  applyMusicMix({});
+  expect(fadeNormal.mock.calls[0][1]).toBeCloseTo(11.3);
+  setTime(context, 3);
+  applyMusicMix({ backing: "giant", hats: 1 });
+  expect(cancelGiant.mock.calls[0][0]).toBeCloseTo(11.24);
+  expect(cancelNormal.mock.calls[0][0]).toBeCloseTo(11.24);
+
+  setTime(context, 4);
+  applyMusicMix({ backing: "silent", houses: 1 });
+  expect(fadeGiant.mock.calls[1][0]).toBe(0);
+  expect(fadeGiant.mock.calls[1][1]).toBeCloseTo(5.7);
+  expect(fadeNormal).toHaveBeenCalledTimes(1);
+  expect(fadeHats).toHaveBeenLastCalledWith(0, 4, 0.075);
+  expect(gains.get("houses")!.value).toBe(0.5);
+});
+
+it("fades the backing as the portal starts and waits for the destination mix", async () => {
+  const { context, gains, normal } = await startPlayback();
+  const tutorial = gains.get("tutorial")!;
+  const fadeTutorial = jest.spyOn(tutorial, "linearRampToValueAtTime");
+  const cancelNormal = jest.spyOn(normal.gain, "cancelScheduledValues");
+  const startGlacier = jest.spyOn(gains.get("glacier")!, "setValueAtTime");
+  const fadeGlacier = jest.spyOn(gains.get("glacier")!, "linearRampToValueAtTime");
+
+  applyMusicMix({ backing: "tutorial", bass: 1 });
+  setTime(context, 1.2);
+  applyMusicMix({ bass: 1 });
+  setTime(context, 1.55);
+  fadeBackingForWarp(3);
+  expect(cancelNormal.mock.calls[0][0]).toBeCloseTo(11.24);
+  expect(fadeTutorial.mock.calls[1][0]).toBe(0);
+  expect(fadeTutorial.mock.calls[1][1]).toBeCloseTo(4.55);
+
+  setTime(context, 4.1);
+  applyMusicMix({ backing: "tutorial" });
+  fadeBackingForWarp();
+  expect(tutorial.value).toBe(0);
+  expect(startGlacier).not.toHaveBeenCalled();
+  expect(fadeTutorial).toHaveBeenCalledTimes(2);
+
+  setTime(context, 4.62);
+  applyMusicMix({ backing: "glacier" }, true);
+  expect(startGlacier).toHaveBeenCalledWith(0, 4.62);
+  expect(fadeGlacier.mock.calls[0][0]).toBe(0.6);
+  expect(fadeGlacier.mock.calls[0][1]).toBeCloseTo(4.97);
+  expect(tutorial.value).toBe(0);
+});
+
+it("restores the backing on the next mix after a failed warp", async () => {
+  const { context, normal } = await startPlayback();
+  const fade = jest.spyOn(normal.gain, "linearRampToValueAtTime");
+  applyMusicMix({ bass: 1 });
+  setTime(context, 2);
+  fadeBackingForWarp();
+  setTime(context, 3);
+  applyMusicMix({ bass: 1 });
+  expect(normal.gain.value).toBe(0);
+  recoverBackingAfterFailedWarp();
+  applyMusicMix({ bass: 1 });
+  expect(fade).toHaveBeenCalledTimes(2);
+  expect(fade.mock.calls[1][0]).toBe(1);
+  expect(fade.mock.calls[1][1]).toBeCloseTo(3.35);
+});
+
 it("starts with the indoor mix when the first scene is inside", async () => {
   await startPlayback();
   const { backing, filter } = getMusicRoom(getMusicOutput()!);
   const fade = jest.spyOn(backing.gain, "setTargetAtTime");
   applyMusicMix({ bass: 1, buildings: 1, indoors: true }, true);
-  expect(backing.gain.value).toBe(0);
+  expect(backing.gain.value).toBe(0.4);
   expect(filter.frequency.value).toBe(1350);
   expect(fade).not.toHaveBeenCalled();
 });

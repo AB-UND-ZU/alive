@@ -1,10 +1,11 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { bossLayers, itemGroups, mobGroups } from "../game/music/groups";
+import { bossLayers, itemGroups, mobGroups, sceneBackings } from "../game/music/groups";
 import { resumeAudioContext } from "../game/sound/resumable";
 import { Button, Frame, Text } from "./visuals";
 
 const groups = {
   Backing: ["Kick", "Bass", "Right pad", "Inner voice", "Quiet pad"],
+  "Scene backing": Object.values(sceneBackings),
   Terrain: [
     "Sand",
     "Stone",

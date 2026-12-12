@@ -1,5 +1,5 @@
 import score from "./alive.json";
-import { bossLayers, heartbeatLayers } from "./groups";
+import { bossLayers, heartbeatLayers, isSceneBacking } from "./groups";
 
 const { boss, buildings, heartbeat, houses, igloos, ...parts } = score;
 export const beatMs = 350;
@@ -154,8 +154,8 @@ export function renderLayer(name: MusicLayer) {
   const pan = voices.every((v) => v.pan === voices[0].pan)
     ? voices[0].pan
     : undefined;
-  // Keep broadband percussion at its original rate. The pitched voices fit below 11 kHz.
-  const stride = voices.some((v) => v.tone[8] || v.tone[9]) ? 1 : 2;
+  // Long backing mixes use the smaller rate to limit their audio buffers.
+  const stride = !isSceneBacking(name) && voices.some((v) => v.tone[8] || v.tone[9]) ? 1 : 2;
   const rate = sampleRate / stride;
   const channels = Array.from(
     { length: pan === undefined ? 2 : 1 },

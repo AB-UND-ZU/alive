@@ -17,6 +17,7 @@ import { frameWidth } from "./utils";
 const warpHeight = 5;
 const warpWidth = 11;
 export const warpBlink = 2;
+export const portalDuration = 3000;
 
 export const getWarpMap = (world: World, entity: TypedEntity) => {
   const generation = world.metadata.gameEntity[RENDERABLE].generation;

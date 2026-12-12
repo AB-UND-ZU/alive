@@ -7,11 +7,14 @@ import {
   trigger,
 } from "../../testing/harness";
 import { assignBuilding, createCell, createNpc } from "../../bindings/creation";
+import type { LevelName } from "../../engine/components/level";
 import { NpcType } from "../../engine/components/npc";
 import { entities } from "../../engine";
 import { createItemAsDrop } from "../../engine/systems/drop";
-import { moveEntity, registerEntity } from "../../engine/systems/map";
-import { getItemSprite } from "../assets/utils";
+import { disposeEntity, moveEntity, registerEntity } from "../../engine/systems/map";
+import { createSnapshot, restoreSnapshot } from "../../engine/snapshot";
+import { getIdentifierAndComponents, setIdentifier } from "../../engine/utils";
+import { getItemSprite, npcSequence } from "../assets/utils";
 import { sceneMusic } from "./mix";
 import {
   bossLayers,
@@ -24,8 +27,8 @@ import {
 import type { Item } from "../../engine/components/item";
 import { musicLayers } from "./synthesis";
 
-function arena() {
-  const world = createAreaWorld("|♀   |", { size: 64 });
+function arena(levelName: LevelName = "LEVEL_TUTORIAL") {
+  const world = createAreaWorld("|♀   |", { level: levelName, size: 64 });
   const hero = assertHero(world);
   for (const view of world.getEntities(["VIEWABLE"]))
     view.VIEWABLE.active = view === hero;
@@ -128,8 +131,9 @@ it("keeps creatures, items and boss cues within the active viewpoint's footprint
   world.metadata.dimensions.renderedColumns = 33;
   world.metadata.dimensions.renderedRows = 15;
   const position = { x: 11, y: 7 };
-  const boss = createNpc(world, "tutorialBoss", position);
+  const boss = createNpc(world, "chestBoss", position);
   boss.FOG!.visibility = "visible";
+  boss.BELONGABLE.faction = "wild";
   registerEntity(world, boss);
   const apple = { stackable: "apple", amount: 1 } as const;
   const item = createItemAsDrop(world, position, entities.createItem, {
@@ -333,9 +337,7 @@ it("switches from Golem toms to Bandit percussion when the Giant unfolds", () =>
 it.each<NpcType>([
   "tutorialBoss",
   "ilexElite",
-  "oakBoss",
   "fireNomad",
-  "wormBoss",
   "chestBoss",
   "golem",
 ])("gates the %s piano by proximity, encounter state and death", (type) => {
@@ -397,11 +399,113 @@ it.each<[Partial<Item>, keyof typeof itemGroups]>([
 
 it("uses the closer boss when two encounters are in range", () => {
   const { world } = arena();
-  createNpc(world, "tutorialBoss", { x: 6, y: 1 });
-  const nearby = createNpc(world, "tutorialBoss", { x: 1, y: 0 });
+  const far = createNpc(world, "chestBoss", { x: 6, y: 1 });
+  const nearby = createNpc(world, "chestBoss", { x: 1, y: 0 });
+  far.BELONGABLE.faction = nearby.BELONGABLE.faction = "wild";
   nearby.STATS.hp = nearby.STATS.maxHp / 4;
   const mix = sceneMusic(world);
   expect(bossLayers.filter((layer) => mix[layer] === 1)).toEqual(["bossD6"]);
+});
+
+it("keeps the Tutorial backing and gives its boss both the fairy melody and HP cue", () => {
+  const { world } = arena();
+  const house = world.assertComponents(
+    createCell(world, { x: 2, y: 0 }, "house", "visible").cell,
+    ["POSITION"]
+  );
+  world.addComponentToEntity(house, "FRAGMENT", { structure: world.getEntityId(house) });
+  world.metadata.gameEntity.LEVEL.cells[2][0] = "house";
+  registerEntity(world, house);
+
+  expect(sceneMusic(world)).toMatchObject({ backing: "tutorial", houses: 1 });
+  const boss = createNpc(world, "tutorialBoss", { x: 1, y: 0 });
+  boss.FOG!.visibility = "visible";
+  registerEntity(world, boss);
+  expect(sceneMusic(world)).toMatchObject({
+    backing: "tutorial", fairy: 1, houses: 1, bossD3: 1,
+  });
+  boss.STATS.hp = 5;
+  expect(sceneMusic(world)).toMatchObject({ fairy: 1, bossD6: 1 });
+  boss.STATS.hp = 0;
+  expect(sceneMusic(world).fairy).toBeUndefined();
+  expect(bossLayers.some((layer) => sceneMusic(world)[layer])).toBe(false);
+});
+
+it("starts the Oak backing while the Oak sleeps and adds the earth piano once it fights", () => {
+  const { world } = arena("LEVEL_ISLAND");
+  const oak = world.assertComponents(
+    createCell(world, { x: 0, y: 0 }, "oak_boss", "visible").cell,
+    ["BELONGABLE", "STATS"]
+  );
+  const room = getIdentifierAndComponents(world, "oakRoom", ["VIEWABLE"])!;
+  expect(sceneMusic(world).backing).toBeUndefined();
+  room.VIEWABLE.active = true;
+  expect(sceneMusic(world).backing).toBe("oakBoss");
+  expect(sceneMusic(world).houses).toBeUndefined();
+  oak.BELONGABLE.faction = "wild";
+  expect(sceneMusic(world)).toMatchObject({ backing: "oakBoss", houses: 1 });
+  oak.STATS.hp = 0;
+  expect(sceneMusic(world).backing).toBeUndefined();
+  expect(sceneMusic(world).houses).toBeUndefined();
+});
+
+it("plays the fort piano throughout the worm cave before, during and after the fight", () => {
+  const { world, hero } = arena("LEVEL_ISLAND");
+  createCell(world, { x: 0, y: 60 }, "worm_bait", "visible");
+  moveEntity(world, hero, { x: 0, y: 3 });
+  expect(sceneMusic(world).buildings).toBe(1);
+  const worm = createNpc(world, "wormBoss", { x: 0, y: 1 }, "worm_boss");
+  expect(sceneMusic(world)).toMatchObject({ backing: "wormBoss", buildings: 1 });
+  moveEntity(world, hero, { x: 0, y: 2 });
+  expect(sceneMusic(world)).toMatchObject({ backing: "wormBoss", buildings: 1 });
+  worm.STATS.hp = 0;
+  moveEntity(world, hero, { x: 54, y: 0 });
+  expect(sceneMusic(world).backing).toBeUndefined();
+  expect(sceneMusic(world).buildings).toBe(1);
+  moveEntity(world, hero, { x: 14, y: 7 });
+  expect(sceneMusic(world).buildings).toBeUndefined();
+});
+
+it("uses Giant throughout the encounter and only the earth piano after a restored victory", () => {
+  const { world, hero } = arena("LEVEL_GLACIER");
+  const view = entities.createWorld(world, {
+    POSITION: { x: 0, y: 0 },
+    RENDERABLE: { generation: 0 },
+    SEQUENCABLE: { states: {} },
+    VIEWABLE: { active: false, priority: 0 },
+  });
+  setIdentifier(world, view, "glacier_rooms");
+  const memory = { current: "start" };
+  npcSequence(world, view, "glacierRoomsNpc", memory);
+  const small = createNpc(world, "giantBoss", { x: 1, y: 0 });
+  registerEntity(world, small);
+  expect(sceneMusic(world).backing).toBe("glacier");
+  memory.current = "giant";
+  expect(sceneMusic(world).backing).toBe("giant");
+  disposeEntity(world, small, false, false);
+  hero.PLAYER.defeatedUnits.giantBoss = 1;
+  const ghost = entities.createWorld(world, {
+    POSITION: { x: 1, y: 0 },
+    RENDERABLE: { generation: 0 },
+    SEQUENCABLE: { states: {} },
+    VIEWABLE: { active: false, priority: 0 },
+  });
+  setIdentifier(world, ghost, "giant_ghost");
+  registerEntity(world, ghost);
+  npcSequence(world, ghost, "giantRevival", {});
+  expect(sceneMusic(world).backing).toBe("giant");
+  const giant = createNpc(world, "giantBoss", { x: 1, y: 0 }, "giant_large");
+  registerEntity(world, giant);
+  expect(sceneMusic(world).backing).toBe("giant");
+  disposeEntity(world, ghost, false, false);
+  giant.STATS.hp = 0;
+  expect(sceneMusic(world)).toEqual({ backing: "silent", houses: 1, indoors: false });
+  disposeEntity(world, giant, false, false);
+  hero.PLAYER.defeatedUnits.giantBoss = 3;
+  memory.current = "start";
+  expect(sceneMusic(restoreSnapshot(createSnapshot(world)))).toEqual({
+    backing: "silent", houses: 1, indoors: false,
+  });
 });
 
 it("selects one piano by the most common distinct building type in sight", () => {

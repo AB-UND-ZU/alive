@@ -490,12 +490,12 @@ class Presets extends Params {
   danger(options: SoundOptions) {
     const variant = options.variant || 1;
     const intensity = options.intensity || 1;
-    // one harsh alert beep, pitch and tone per mob type, longer for bosses
-    this.sound_vol = 1 / 12;
+    // Keep longer charge alerts below the short enemy warnings.
+    this.sound_vol = intensity === 2 ? 1 / 22 : 1 / 16;
     this.wave_type = waveforms.SQUARE;
-    this.p_env_attack = 0;
+    this.p_env_attack = 0.035;
     this.p_env_sustain = intensity === 2 ? 0.3 : 0.12;
-    this.p_env_punch = 0.5;
+    this.p_env_punch = 0.05;
     this.p_env_decay = intensity === 2 ? 0.25 : 0.1;
     this.p_base_freq = 0.42 + 0.01 * ((variant - 1) % 24) + frnd(0.002);
     this.p_vib_strength = intensity === 2 ? 0.4 : 0.3;

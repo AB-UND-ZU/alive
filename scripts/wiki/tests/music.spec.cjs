@@ -28,6 +28,7 @@ test("Music layers join the same beat and stop when leaving the mixer", async ({
     await expect(group("Terrain").getByRole("button", { name })).toBeVisible();
   }
   for (const [category, name] of [
+    ["Scene backing", "Giant"],
     ["Mobs", "Hostile hats"],
     ["Boss health", "Above 75%"],
     ["Heartbeat", "Critical HP"],
@@ -51,6 +52,8 @@ test("Music layers join the same beat and stop when leaving the mixer", async ({
   await page.waitForFunction(() => window.loopStarts.length === 6);
   await button("50-75%").click();
   await page.waitForFunction(() => window.loopStarts.length === 7);
+  await button("Giant").click();
+  await page.waitForFunction(() => window.loopStarts.length === 8);
   expect(
     await page.evaluate(() =>
       window.loopStarts.every(
@@ -65,16 +68,16 @@ test("Music layers join the same beat and stop when leaving the mixer", async ({
   await expect(button("Water")).toHaveAttribute("aria-pressed", "false");
   const requests = audioRequests.length;
   await button("Water").click();
-  await page.waitForFunction(() => window.loopStarts.length === 8);
+  await page.waitForFunction(() => window.loopStarts.length === 9);
   expect(await page.evaluate(() =>
-    window.loopStarts[0].node.buffer === window.loopStarts[7].node.buffer
+    window.loopStarts[0].node.buffer === window.loopStarts[8].node.buffer
   )).toBe(true);
   await button("Stop").click();
   await button("Play").click();
-  await page.waitForFunction(() => window.loopStarts.length === 15);
+  await page.waitForFunction(() => window.loopStarts.length === 17);
   expect(audioRequests).toHaveLength(requests);
   await page.locator('nav a[href$="/world/sounds.html"]').click();
   await page.waitForFunction(
-    () => window.loopStarts[14].node.context.state === "closed"
+    () => window.loopStarts[16].node.context.state === "closed"
   );
 });

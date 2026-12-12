@@ -103,6 +103,20 @@ describe("preset waveforms", () => {
     expect(buffers.mock.calls[0][1] / sampleRate).toBeGreaterThan(1.125);
   });
 
+  it("eases in danger warnings and keeps long charge warnings softer", () => {
+    play(undefined, undefined, "danger", { seed: 1, intensity: 1 });
+    play(undefined, undefined, "danger", { seed: 1, intensity: 2 });
+
+    const [short, long] = synthesized.mock.results.map(
+      ({ value }) => value.normalized as number[]
+    );
+    const peak = (samples: number[]) =>
+      samples.reduce((max, sample) => Math.max(max, Math.abs(sample)), 0);
+    for (const samples of [short, long])
+      expect(peak(samples.slice(0, 22))).toBeLessThan(peak(samples) * 0.25);
+    expect(peak(long)).toBeLessThan(peak(short));
+  });
+
   it("keeps the prompt cue shorter and quieter than a danger warning", () => {
     play(undefined, undefined, "prompt", { seed: 3 });
     play(undefined, undefined, "danger", { seed: 3 });

@@ -9,6 +9,7 @@ import { createWorld, World } from "../../engine";
 import { createLevel, createSystems, preloadLevel } from "../../engine/ecs";
 import { LevelName } from "../../engine/components/level";
 import { PLAYER } from "../../engine/components/player";
+import { portalDuration } from "../../game/assets/warp";
 import { POPUP } from "../../engine/components/popup";
 import { soundsLoading, updateLoading, worldLoading } from "../../game/assets/loading";
 import type { Sprite } from "../../engine/components/sprite";
@@ -38,6 +39,7 @@ import {
   WorldSnapshot,
 } from "../../engine/snapshot";
 import { createGameClock } from "../../game/music/clock";
+import { fadeBackingForWarp, recoverBackingAfterFailedWarp } from "../../game/music/player";
 import { systemsFrame } from "../interface/clock";
 import {
   createTerminalRoot,
@@ -148,6 +150,7 @@ export const runTerminal = async () => {
       );
     };
     world.metadata.setLoading = (value) => {
+      fadeBackingForWarp(portalDuration / 1000);
       loading = value;
     };
     world.metadata.loadGame = () => {
@@ -196,6 +199,7 @@ export const runTerminal = async () => {
     destination: LevelDestination,
     source?: WorldSnapshot
   ) => {
+    fadeBackingForWarp();
     suspended = true;
     loading = worldLoading(levelConfig[destination.level].name);
     const request: GenerationRequest = { ...destination, source };
@@ -227,6 +231,9 @@ export const runTerminal = async () => {
       preloadLevel(next);
       attach(next);
       if (frameArg === -1 && destination.level !== "LEVEL_MENU") save(snapshot);
+    } catch (error) {
+      recoverBackingAfterFailedWarp();
+      throw error;
     } finally {
       await worker.terminate();
       suspended = false;

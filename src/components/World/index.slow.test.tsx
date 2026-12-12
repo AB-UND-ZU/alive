@@ -8,7 +8,11 @@ import { useWorld, WorldContext } from "../../renderers/interface/hooks";
 import { LEVEL } from "../../engine/components/level";
 import { MOVABLE } from "../../engine/components/movable";
 import { POSITION } from "../../engine/components/position";
-import { TypedEntity } from "../../engine/entities";
+import { createCell } from "../../bindings/creation";
+import { registerEntity } from "../../engine/systems/map";
+import { enterPortal } from "../../engine/systems/trigger";
+import { worldLoading } from "../../game/assets/loading";
+import * as music from "../../game/music/player";
 import { getSaveSummaries, SaveGame, setSaveSummaries } from "../../game/saves";
 import * as generation from "../../game/levels/generation";
 import { hasUnlock, setUnlocks } from "../../game/unlocks";
@@ -114,13 +118,6 @@ const pause = () => {
   act(() => context.setPaused(false));
   act(() => context.setPaused(true));
 };
-
-const removeMovable = (world: WorldType) =>
-  world.removeComponentFromEntity(
-    assertHero(world) as TypedEntity<"MOVABLE">,
-    MOVABLE,
-    false
-  );
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -300,10 +297,23 @@ describe("World", () => {
     expect(readSaves()).toEqual([]);
   });
 
-  it("doesn't save while the hero steps through a portal", async () => {
+  it("fades the backing at portal entry and doesn't save during the warp", async () => {
+    const fade = jest.spyOn(music, "fadeBackingForWarp");
     renderGame();
-    removeMovable(ecs());
+    const world = ecs();
+    const portal = world.assertComponents(
+      createCell(world, { x: 3, y: 1 }, "portal", "visible").cell, [POSITION]
+    );
+    registerEntity(world, portal);
+    act(() => {
+      enterPortal(world, portal, assertHero(world), { level: "LEVEL_ISLAND" }, worldLoading("Island"));
+    });
 
+    expect(fade).toHaveBeenCalledTimes(1);
+    expect(fade).toHaveBeenCalledWith(3);
+    expect(ecs()).toBe(world);
+    expect(context.suspended).toBe(false);
+    act(() => step(world));
     pause();
     await flush();
 

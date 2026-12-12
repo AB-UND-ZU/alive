@@ -1,8 +1,10 @@
 import { createSoundWorker } from "../sound/createWorker";
 import {
+  Backing,
   bossLayers,
   buildingLayers,
   heartbeatLayers,
+  isSceneBacking,
   weightedLayerGroups,
   weightedLayerLimit,
 } from "./groups";
@@ -18,6 +20,7 @@ import { musicLayerLoader } from "./catalog";
 
 export type MusicMix = Partial<Record<MusicLayer, number>> & {
   indoors?: boolean;
+  backing?: Backing;
 };
 type Track = { buffer: AudioBuffer; pan?: number };
 type Playing = {
@@ -51,13 +54,22 @@ const keepEndingAcrossWorlds = new Set<MusicLayer>([
   ...bossLayers,
 ]);
 const musicVolume = 0.5;
-const backingLayers = new Set<MusicLayer>([
+const backingTrackVolume = 0.6;
+const normalBackingLayers = new Set<MusicLayer>([
   "kick",
   "bass",
   "rightPad",
   "innerVoice",
   "quietPad",
 ]);
+
+const backingPhrase = 4 * barSeconds;
+const backingFade = 0.06;
+const warpFade = beatMs / 1000;
+let normalBacking: GainNode | undefined;
+let activeBacking: Backing | undefined;
+let backingChange: { to: Backing; at: number } | undefined;
+let backingWarp: { ends: number; recover?: true } | undefined;
 
 const layerGroup = new Map<MusicLayer, number>();
 weightedLayerGroups.forEach((layers, group) => {
@@ -76,7 +88,9 @@ export function stopMusic() {
   if (output && playing.size) {
     const now = output.context.currentTime;
     restartAfter = now + 0.2;
-    for (const track of playing.values()) {
+    normalBacking?.gain.cancelScheduledValues(now);
+    for (const [name, track] of playing) {
+      if (isSceneBacking(name)) track.gain.gain.cancelScheduledValues(now);
       if (track.releaseEnd !== undefined) cancelRelease(track, now);
       track.gain.gain.setTargetAtTime(0, now, 0.035);
       track.source.stop(restartAfter);
@@ -84,6 +98,10 @@ export function stopMusic() {
   }
   playing.clear();
   origin = undefined;
+  normalBacking = undefined;
+  activeBacking = undefined;
+  backingChange = undefined;
+  backingWarp = undefined;
 }
 
 export function setMusicEnabled(value: boolean) {
@@ -170,11 +188,18 @@ export function loadMusic(report?: (prepared: number) => void) {
 function startMusic(bus: GainNode) {
   const ctx = bus.context;
   const { filter, backing } = getMusicRoom(bus);
+  const normal = ctx.createGain();
+  normal.gain.value = 0;
+  normal.connect(backing);
+  let remaining = tracks.size;
+  const releaseNormal = () => {
+    if (--remaining === 0) normal.disconnect();
+  };
   for (const [name, { buffer, pan }] of tracks) {
     const destination =
       buildingLayers.some((layer) => layer === name)
         ? bus
-        : backingLayers.has(name) ? backing : filter;
+        : normalBackingLayers.has(name) ? normal : filter;
     const source = ctx.createBufferSource();
     source.loop = true;
     source.buffer = buffer;
@@ -191,8 +216,12 @@ function startMusic(bus: GainNode) {
       source.disconnect();
       gain.disconnect();
       panner?.disconnect();
+      releaseNormal();
     };
-    const scale = musicVolume * (pan ? Math.hypot(1 - pan, 1 + pan) : 1);
+    const volume = normalBackingLayers.has(name) || isSceneBacking(name)
+      ? backingTrackVolume
+      : musicVolume;
+    const scale = volume * (pan ? Math.hypot(1 - pan, 1 + pan) : 1);
     playing.set(name, { source, gain, volume: 0, scale });
   }
 
@@ -201,7 +230,10 @@ function startMusic(bus: GainNode) {
     Math.ceil(Math.max(restartAfter, ctx.currentTime + 0.1) * ctx.sampleRate) /
     ctx.sampleRate;
   for (const { source } of playing.values()) source.start(start);
-  if (ctx.currentTime + 0.02 < start) return start;
+  if (ctx.currentTime + 0.02 < start) {
+    normalBacking = normal;
+    return start;
+  }
 
   // A stall during scheduling can make a start late. Discard the still-silent
   // batch and let the next frame try again.
@@ -222,10 +254,92 @@ export function musicTime() {
   if (origin !== undefined) return output.context.currentTime - origin;
 }
 
+function backingParam(name: Backing) {
+  if (name === "normal") return normalBacking?.gain;
+  if (name !== "silent") return playing.get(name)?.gain.gain;
+}
+
+function backingVolume(name: Backing) {
+  return name === "normal" ? 1 : name === "silent" ? 0 : playing.get(name)?.scale ?? 0;
+}
+
+function cancelBackingChange() {
+  if (!activeBacking || !backingChange) return;
+  const from = backingChange.at - backingFade;
+  backingParam(activeBacking)?.cancelScheduledValues(from);
+  backingParam(backingChange.to)?.cancelScheduledValues(from);
+  backingChange = undefined;
+}
+
+export function fadeBackingForWarp(duration = warpFade) {
+  if (backingWarp) {
+    delete backingWarp.recover;
+    return;
+  }
+  if (!output || !activeBacking) return;
+  const when = output.context.currentTime;
+  const ends = when + duration;
+  if (backingChange && when < backingChange.at - backingFade) cancelBackingChange();
+  for (const name of [activeBacking, backingChange?.to]) {
+    const gain = name && backingParam(name);
+    if (!gain) continue;
+    const current = gain.value;
+    gain.cancelScheduledValues(when);
+    gain.setValueAtTime(current, when);
+    gain.linearRampToValueAtTime(0, ends);
+  }
+  activeBacking = undefined;
+  backingChange = undefined;
+  backingWarp = { ends };
+}
+
+export function recoverBackingAfterFailedWarp() {
+  if (backingWarp) backingWarp.recover = true;
+}
+
+function applyBacking(next: Backing, when: number, start: number, newWorld: boolean) {
+  if (backingWarp) {
+    if (!newWorld && !backingWarp.recover) return;
+    const at = Math.max(when, backingWarp.ends);
+    const gain = backingParam(next);
+    gain?.setValueAtTime(0, at);
+    gain?.linearRampToValueAtTime(backingVolume(next), at + warpFade);
+    activeBacking = next;
+    backingWarp = undefined;
+    return;
+  }
+  if (!activeBacking) {
+    activeBacking = next;
+    backingParam(next)?.setValueAtTime(backingVolume(next), when);
+    return;
+  }
+  if (backingChange && when >= backingChange.at - backingFade) {
+    if (when < backingChange.at) return;
+    activeBacking = backingChange.to;
+    backingChange = undefined;
+  }
+  if (backingChange?.to === next) return;
+  cancelBackingChange();
+  if (activeBacking === next) return;
+
+  // Keep the departing scene's backing for a full phrase before returning to normal.
+  const hold = next === "normal" && activeBacking !== "silent" ? backingPhrase : 0;
+  const phrase = Math.ceil((when + hold + backingFade - start) / backingPhrase);
+  const at = start + phrase * backingPhrase;
+  const leaving = backingParam(activeBacking);
+  const entering = backingParam(next);
+  leaving?.setValueAtTime(backingVolume(activeBacking), at - backingFade);
+  entering?.setValueAtTime(0, at - backingFade);
+  leaving?.linearRampToValueAtTime(0, at);
+  entering?.linearRampToValueAtTime(backingVolume(next), at);
+  backingChange = { to: next, at };
+}
+
 export function applyMusicMix(mix: MusicMix, newWorld = false) {
   if (!output || origin === undefined || !enabled) return;
   const when = output.context.currentTime;
   setMusicRoom(!!mix.indoors, when);
+  applyBacking(mix.backing ?? "normal", when, origin, newWorld);
   const activeVariants = [bossLayers, heartbeatLayers, buildingLayers].filter(
     (layers) => layers.some((name) => mix[name])
   );
@@ -240,10 +354,12 @@ export function applyMusicMix(mix: MusicMix, newWorld = false) {
   }
 
   for (const [name, track] of playing) {
+    if (isSceneBacking(name)) continue;
     const volume = mix[name] ?? 0;
     const gain = track.gain.gain;
     const group = layerGroup.get(name);
     const immediate =
+      mix.backing === "silent" ||
       (newWorld && !keepEndingAcrossWorlds.has(name)) ||
       activeVariants.some((layers) => layers.some((layer) => layer === name));
     if (track.releaseEnd !== undefined) {

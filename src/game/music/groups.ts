@@ -97,6 +97,18 @@ export function itemMusicGroup(item: Item): ItemGroup {
   return item.stat ? "potions" : "gear";
 }
 
+export const sceneBackings = {
+  tutorial: "Tutorial",
+  oakBoss: "Oak Boss",
+  wormBoss: "Worm Boss",
+  glacier: "Glacier",
+  giant: "Giant",
+};
+type SceneBacking = keyof typeof sceneBackings;
+export type Backing = "normal" | "silent" | SceneBacking;
+export const isSceneBacking = (name: string): name is SceneBacking =>
+  Object.prototype.hasOwnProperty.call(sceneBackings, name);
+
 export const buildingLayers = ["houses", "buildings", "igloos"] as const;
 export const bossLayers = ["bossD3", "bossD4", "bossD5", "bossD6"] as const;
 export const heartbeatLayers = [
@@ -168,7 +180,7 @@ export const mobMusicGroups: Record<
   banditMage: "bandits",
   banditKnight: "bandits",
   banditRogue: "bandits",
-  tutorialBoss: "bandits",
+  tutorialBoss: "fairy",
   giantBoss: "bandits",
   prism: "prisms",
   goldPrism: "prisms",

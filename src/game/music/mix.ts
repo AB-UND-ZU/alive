@@ -11,6 +11,8 @@ import {
 import { isLootable } from "../../engine/systems/collect";
 import { isOutside } from "../../engine/systems/enter";
 import { getCellEntities } from "../../engine/systems/map";
+import { getSequence } from "../../engine/systems/sequence";
+import { getIdentifier, getIdentifierAndComponents } from "../../engine/utils";
 import {
   maxWorldRows,
   minWorldColumns,
@@ -21,10 +23,11 @@ import {
   terrainHeight,
   wallHeight,
 } from "../../renderers/interface/segments";
-import { getDistance, normalize, within } from "../math/std";
+import { getDistance, normalize, signedDistance, within } from "../math/std";
 import { colors } from "../assets/colors";
 import { resolveSprite } from "../assets/spriteIds";
 import { lastTitleBlock } from "../levels/menu/title";
+import { wormRadius, wormSize } from "../levels/island/areas";
 import { getItemStats } from "../balancing/equipment";
 import { getItemSellPrice } from "../balancing/trading";
 import type { MusicMix } from "./player";
@@ -142,6 +145,26 @@ const strongest = <Layer extends MusicLayer>(
 const strength = (count: number, half: number) => count / (count + half);
 const halfWeightDistance = 4;
 
+function glacierMusic(world: World, hero: TypedEntity<"PLAYER">): MusicMix["backing"] {
+  const rooms = getIdentifier(world, "glacier_rooms");
+  if (!rooms) return "glacier";
+  const state = getSequence(world, rooms, "npc");
+  const large = getIdentifier(world, "giant_large");
+  if (large && isDead(world, large)) return "silent";
+  // The kill count survives looting. A smaller form or an active resurrection
+  // still owns the encounter between the earlier defeats.
+  if (!large && hero.PLAYER.defeatedUnits.giantBoss &&
+      !getIdentifier(world, "giantBoss") && !getIdentifier(world, "giant_revived")) {
+    const reviving = world.getEntities(["IDENTIFIABLE", "SEQUENCABLE"]).some(
+      ({ IDENTIFIABLE, SEQUENCABLE }) =>
+        (IDENTIFIABLE.name === "giant_ghost" || IDENTIFIABLE.name === "giant_ascension") &&
+        SEQUENCABLE.states.npc
+    );
+    if (!reviving) return "silent";
+  }
+  return state?.args.memory.current === "giant" ? "giant" : "glacier";
+}
+
 export function sceneMusic(world: World): MusicMix {
   const level = world.metadata.gameEntity.LEVEL;
   const mix: MusicMix = {
@@ -164,6 +187,34 @@ export function sceneMusic(world: World): MusicMix {
   const hero = world.getEntity(["PLAYER", "POSITION"]);
   const structure = hero?.LAYER?.structure;
   if (structure) mix.indoors = true;
+  let pianoOverride: (typeof buildingLayers)[number] | undefined;
+  if (level.name === "LEVEL_TUTORIAL") {
+    mix.backing = "tutorial";
+  } else if (level.name === "LEVEL_GLACIER") {
+    mix.backing = hero ? glacierMusic(world, hero) : "glacier";
+    if (mix.backing === "silent") return { backing: "silent", houses: 1, indoors: !!structure };
+  } else if (hero) {
+    const oakRoom = getIdentifier(world, "oakRoom");
+    if (oakRoom?.VIEWABLE?.active) {
+      const oak = getIdentifier(world, "oak_boss");
+      if (oak && !isDead(world, oak)) {
+        mix.backing = "oakBoss";
+        if (oak.BELONGABLE?.faction === "wild") pianoOverride = "houses";
+      }
+    }
+    const wormRoom = getIdentifierAndComponents(world, "wormRoom", ["POSITION"]);
+    if (wormRoom) {
+      const dx = signedDistance(wormRoom.POSITION.x, hero.POSITION.x, level.size);
+      const dy = signedDistance(wormRoom.POSITION.y, hero.POSITION.y, level.size);
+      if (Math.abs(dx) < wormSize.x && Math.abs(dy) < wormSize.y) {
+        const worm = getIdentifier(world, "worm_boss");
+        if (worm && !isDead(world, worm)) mix.backing = "wormBoss";
+        if (getDistance(wormRoom.POSITION, hero.POSITION, level.size) <= wormRadius)
+          pianoOverride = "buildings";
+      }
+    }
+  }
+  if (pianoOverride) mix[pianoOverride] = 1;
   const view = getActiveViewable(world.getEntities(["VIEWABLE", "POSITION"]));
   if (!hero || !view) return mix;
   const cells = {
@@ -302,7 +353,7 @@ export function sceneMusic(world: World): MusicMix {
   const piano = buildingLayers.reduce((best, layer) =>
     buildingCounts[layer] > buildingCounts[best] ? layer : best
   );
-  if (buildingCounts[piano]) mix[piano] = 1;
+  if (!pianoOverride && buildingCounts[piano]) mix[piano] = 1;
 
   const t = Math.max(
     0,
@@ -355,6 +406,9 @@ export function sceneMusic(world: World): MusicMix {
   let nearestDistance = Infinity;
   for (const entity of world.getEntities(["NPC", "POSITION", "STATS"])) {
     const type = entity.NPC.type;
+    // These encounters have their own boss backing.
+    if (type === "oakBoss" || type === "wormBoss" || type === "giantBoss")
+      continue;
     if (
       !(
         type.endsWith("Boss") ||
@@ -373,7 +427,7 @@ export function sceneMusic(world: World): MusicMix {
       continue;
     if (type === "golem" && !isGiant(entity)) continue;
     const position =
-      type === "ilexElite" || type === "oakBoss"
+      type === "ilexElite"
         ? { x: entity.POSITION.x, y: entity.POSITION.y + 1 }
         : entity.POSITION;
     const distance = getDistance(position, hero.POSITION, level.size);

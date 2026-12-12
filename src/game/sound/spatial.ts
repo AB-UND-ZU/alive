@@ -21,7 +21,7 @@ const nearDistances: Partial<Record<SoundPreset, number>> = {
   slide: 1,
 };
 
-type Listener = Position & { visibility: number };
+type Listener = Position & { visibility: number; centered: boolean };
 
 const getPlayer = (world: World) =>
   world.getEntity([PLAYER, SOUL, POSITION]) ??
@@ -34,11 +34,12 @@ function getListener(
   const view =
     getActiveViewable(world.getEntities([VIEWABLE, POSITION])) ?? player;
   if (!view) return;
-  const fraction = view[VIEWABLE]?.fraction;
+  const { fraction, priority = 0 } = view[VIEWABLE] ?? {};
   return {
     x: view[POSITION].x + (fraction?.x ?? 0),
     y: view[POSITION].y + (fraction?.y ?? 0),
     visibility: player?.[LIGHT]?.visibility ?? 0,
+    centered: priority >= 20 && priority <= 50,
   };
 }
 
@@ -49,8 +50,9 @@ function mixAt(source: Position, listener: Listener, size: number, near: number,
   const beyondSight = Math.max(0, distance - listener.visibility);
   const effectiveDistance = (2 * distance) / 3 + beyondSight;
   const edge = Math.max(0, Math.min(1, (range - distance) / 2));
+  const volume = near / Math.max(near, effectiveDistance);
   return {
-    volume: edge * (near / Math.max(near, effectiveDistance)),
+    volume: edge * (listener.centered ? 0.8 * volume ** 0.75 : volume),
     pan: Math.max(-1, Math.min(1, x / range)),
   };
 }
@@ -137,7 +139,7 @@ export function setMusicRoom(indoors: boolean, when?: number) {
   if (!room || room.indoors === indoors) return;
   const { filter, backing } = room;
   const cutoff = roomCutoff(filter, indoors);
-  const volume = indoors ? 0 : 1;
+  const volume = indoors ? 0.4 : 1;
   if (room.indoors === undefined) {
     filter.frequency.value = cutoff;
     backing.gain.value = volume;
@@ -248,7 +250,8 @@ export function updateSoundPositions(
   const changed =
     listener.x !== previous.x ||
     listener.y !== previous.y ||
-    listener.visibility !== previous.visibility;
+    listener.visibility !== previous.visibility ||
+    listener.centered !== previous.centered;
   if (moving && mover && !hasComponent(mover, LAYER))
     changeSoundLayer(world, mover);
   if (!changed && !moving) return;
