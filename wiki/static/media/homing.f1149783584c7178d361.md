@@ -22,6 +22,7 @@ export type Homing = {
     | "ilexTulip"
     | "ironDisc"
     | "goldDisc"
+    | "rubyDisc"
     | "ironOrbit";
   target?: number;
   positions: Position[];

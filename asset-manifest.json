@@ -1,12 +1,12 @@
 {
   "files": {
-    "main.js": "/alive/static/js/main.697bb2ed.js",
+    "main.js": "/alive/static/js/main.56dfc5e7.js",
     "static/css/662.0fda2589.chunk.css": "/alive/static/css/662.0fda2589.chunk.css",
-    "static/js/662.25d46586.chunk.js": "/alive/static/js/662.25d46586.chunk.js",
+    "static/js/662.28b10f10.chunk.js": "/alive/static/js/662.28b10f10.chunk.js",
     "static/js/65.e5a6bb1f.chunk.js": "/alive/static/js/65.e5a6bb1f.chunk.js",
     "static/js/345.76f3046e.chunk.js": "/alive/static/js/345.76f3046e.chunk.js",
-    "static/js/375.b8701f9e.chunk.js": "/alive/static/js/375.b8701f9e.chunk.js",
-    "static/js/103.37dde9e8.chunk.js": "/alive/static/js/103.37dde9e8.chunk.js",
+    "static/js/375.71d3d6df.chunk.js": "/alive/static/js/375.71d3d6df.chunk.js",
+    "static/js/103.2215da7c.chunk.js": "/alive/static/js/103.2215da7c.chunk.js",
     "static/js/773.c981521d.chunk.js": "/alive/static/js/773.c981521d.chunk.js",
     "static/js/831.adf81620.chunk.js": "/alive/static/js/831.adf81620.chunk.js",
     "static/js/133.d20324b5.chunk.js": "/alive/static/js/133.d20324b5.chunk.js",
@@ -18,6 +18,6 @@
     "static/media/MostPerfectDOSVGA.woff2": "/alive/static/media/MostPerfectDOSVGA.d0760396b796111f4b25.woff2"
   },
   "entrypoints": [
-    "static/js/main.697bb2ed.js"
+    "static/js/main.56dfc5e7.js"
   ]
 }
