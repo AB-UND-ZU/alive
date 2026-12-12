@@ -3,17 +3,22 @@ import { World } from "../../engine";
 import { BEHAVIOUR, Pattern } from "../../engine/components/behaviour";
 import { FOG } from "../../engine/components/fog";
 import { LEVEL } from "../../engine/components/level";
+import { LOCKABLE } from "../../engine/components/lockable";
 import { POSITION } from "../../engine/components/position";
 import { STATS } from "../../engine/components/stats";
 import { TypedEntity } from "../../engine/entities";
 import { createMatrix } from "../../game/math/matrix";
-import { advanceUntil } from "../../testing/harness";
+import { openDoor } from "../../engine/systems/trigger";
+import { advanceUntil, findEntityAt } from "../../testing/harness";
 import { createCreatureWorld, trace } from "./helpers";
 
 const desertWidth = 10;
 
-const setup = (area: string) => {
-  const { world } = createCreatureWorld(area);
+const setup = (
+  area: string,
+  legend?: Parameters<typeof createCreatureWorld>[1]
+) => {
+  const { world } = createCreatureWorld(area, legend);
   const level = world.metadata.gameEntity[LEVEL];
   level.biomes = createMatrix(level.size, level.size, "jungle");
   for (let x = 0; x < desertWidth; x += 1) {
@@ -72,6 +77,34 @@ describe("tumbleweed", () => {
     advanceUntil(world, () => tumbleweed[POSITION].x === 0, 5000);
     expect(tumbleweed[POSITION].y).toBe(1);
   });
+
+  it.each(["fence_door", "palisade_door_path"])(
+    "rolls again between closed %s gates and passes through an open gate",
+    (gate) => {
+      const world = setup(
+        `
+|          |
+|D ø    D  |
+|          |
+|♀         |
+`,
+        { D: gate }
+      );
+      const [tumbleweed] = getTumbleweeds(world);
+      const eastGate = findEntityAt(world, { x: 7, y: 1 }, [LOCKABLE])!;
+
+      advanceUntil(world, () => tumbleweed[POSITION].x === 7, 10000);
+      expect(tumbleweed[FOG].visibility).toBe("hidden");
+
+      advanceUntil(world, () => tumbleweed[POSITION].x === 0, 3000);
+      advanceUntil(world, () => tumbleweed[POSITION].x === 1, 5000);
+      expect(tumbleweed[POSITION].y).toBe(1);
+      expect(eastGate[LOCKABLE].locked).toBe(true);
+
+      openDoor(world, eastGate);
+      advanceUntil(world, () => tumbleweed[POSITION].x === 8, 5000);
+    }
+  );
 
   it("never rolls into another visible tumbleweed", () => {
     const world = setup(`

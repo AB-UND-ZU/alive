@@ -15,6 +15,7 @@ import { Behaviour, BEHAVIOUR, Pattern } from "../components/behaviour";
 import {
   getBiome,
   getTempo,
+  isFlyable,
   isMovable,
   isPathable,
   isRoamable,
@@ -108,7 +109,7 @@ import {
   moveEntity,
   registerEntity,
 } from "./map";
-import { getEnterable, getFragment, getFragments, getOpaque } from "./enter";
+import { getEnterable, getFragment, getFragments } from "./enter";
 import { requireComponent, TypedEntity } from "../entities";
 import { STATS } from "../components/stats";
 import { EXERTABLE } from "../components/exertable";
@@ -313,6 +314,11 @@ function regenerate(world: World, entity: TypedEntity<"STATS">, memory: { heal?:
     play(world, entity, "pickup", { ...pickupOptions.hp });
   }
 }
+
+const canRollTumbleweed = (world: World, position: Position) =>
+  getBiome(world, position) === "desert" &&
+  isFlyable(world, position) &&
+  !isImmersible(world, position);
 
 export default function setupAi(world: World) {
   let lastGeneration = -1;
@@ -718,22 +724,10 @@ export default function setupAi(world: World) {
           const facingPosition = add(entity[POSITION], orientationPoints.right);
 
           if (pattern.memory.hidden === true) {
-            let spawnPosition = copy(entity[POSITION]);
-            while (true) {
-              const newPosition = {
-                x: normalize(
-                  spawnPosition.x - 1,
-                  world.metadata.gameEntity[LEVEL].size
-                ),
-                y: spawnPosition.y,
-              };
-              spawnPosition.x = newPosition.x;
-              if (
-                getBiome(world, newPosition) !== "desert" ||
-                getOpaque(world, newPosition) ||
-                isImmersible(world, newPosition)
-              )
-                break;
+            const spawnPosition = copy(entity[POSITION]);
+            for (let step = 0; step < size; step += 1) {
+              spawnPosition.x = normalize(spawnPosition.x - 1, size);
+              if (!canRollTumbleweed(world, spawnPosition)) break;
             }
             moveEntity(world, entity, spawnPosition);
             pattern.memory.hidden = false;
@@ -757,19 +751,11 @@ export default function setupAi(world: World) {
               )
             )
           ) {
-            if (
-              getBiome(world, facingPosition) !== "desert" ||
-              getOpaque(world, facingPosition) ||
-              isImmersible(world, facingPosition)
-            ) {
+            if (!canRollTumbleweed(world, facingPosition)) {
               entity[FOG].fixed = true;
               entity[FOG].visibility = "hidden";
               pattern.memory.hidden = true;
-              moveEntity(
-                world,
-                entity,
-                add(entity[POSITION], orientationPoints.right)
-              );
+              moveEntity(world, entity, facingPosition);
             } else {
               entity[MOVABLE].orientations = ["right"];
             }
