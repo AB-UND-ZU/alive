@@ -6,7 +6,7 @@ import type { UnitStats } from "../../engine/components/stats";
 import { colors } from "./colors";
 import * as sprites from "./sprites";
 import { spirit } from "./templates/items";
-import { doorClosed, frameClosed, portClosed } from "./templates/units";
+import { doorClosed, frameClosed, graveChest, portClosed } from "./templates/units";
 import { prism } from "./templates/creatures";
 import {
   createItemName as item,
@@ -83,6 +83,36 @@ let history: Dialog[] | undefined;
 // Build once after game modules initialize; the history uses the normal popup labels.
 export const getUpdates = (): Dialog[] =>
   (history ||= [
+    update("1x00", "20261212", [
+      ...change(["Complete ", unit("giantBoss")], ["boss fight"]),
+      ...change(
+        ["Forge ", label(itemSprite({
+          weapon: "sword", material: "iron", element: "earth",
+          element2: "earth", element3: "earth",
+        }), "Elemental")],
+        ["weapons"]
+      ),
+      ...change(
+        ["Brew ", spirit.wood.fire, spirit.wood.water, spirit.wood.earth,
+          label(spirit.wood.air, "Spirits")],
+        ["and craft ", label(sprites.steel, "Steel")]
+      ),
+      ...change(
+        ["New stats:"],
+        [stat("bless"), " healing"],
+        [label(getStatSprite("flux"), "Flux", getStatColor("flux")), " get mana"]
+      ),
+      ...change(
+        ["Keep equipped"],
+        [label(itemSprite({ weapon: "sword", material: "iron" }), "Gear"), " on death,"],
+        ["loot in a ", label(graveChest, "Chest")]
+      ),
+      ...change(
+        ["New ", label(sprites.soundNotes, "Piano cues")],
+        ["in houses, forts"],
+        ["and igloos"]
+      ),
+    ]),
     update("0x0B", "20261202", [
       ...change(
         ["Theme ", label(note, "Music"), " and"],
