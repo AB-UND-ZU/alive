@@ -1000,12 +1000,19 @@ export default function Controls({
       }
 
       const touch = event.touches[0];
-      if ((touch.target as HTMLElement).closest(".PopupScroll")) {
+      const target = touch.target as HTMLElement;
+      if (target.closest(".PopupScroll")) {
         if (event.type === "touchstart" && pointer.current?.scrollDirection)
           handleMove([pointer.current.scrollDirection]);
         return;
       }
-      if (event.type === "touchstart") releaseTouch();
+      if (event.type === "touchstart") {
+        releaseTouch();
+        // Confirm the row shown when the player taps the button.
+        if (popup && hero?.[MOVABLE] && target.closest(".PopupRight")) {
+          hero[MOVABLE].pendingOrientation = undefined;
+        }
+      }
 
       const onKeyboard = [...event.changedTouches].some((touch) =>
         (touch.target as HTMLElement).closest("#keyboard")

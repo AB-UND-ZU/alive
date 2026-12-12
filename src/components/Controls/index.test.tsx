@@ -1747,6 +1747,38 @@ describe("touch controls", () => {
     }
   );
 
+  it("confirms the visible selection after a swipe ends between steps", () => {
+    localStorage.setItem(
+      "alive.sprites",
+      JSON.stringify(
+        ["First", "Second", "Third"].map((name) =>
+          customSprite({ name, layers: [] })
+        )
+      )
+    );
+    const { world, hero, container } = setup();
+    act(() => {
+      openSpriteBuilder(world, hero);
+      step(world, 30);
+    });
+    runUntil(world, () => !!isInPopup(world, hero));
+    const popup = world.assertByIdAndComponents(hero[PLAYER].popup, [POPUP]);
+    const content = getTouchArea(container, "content");
+    const right = getTouchArea(container, "right");
+
+    touch("touchStart", [[50, 100]], content);
+    touch("touchMove", [[50, 160]], content);
+    runUntil(world, () => getVerticalIndex(world, popup) === 1);
+    touch("touchMove", [[50, 40]], content);
+    touch("touchEnd", [], content);
+    touch("touchStart", [[50, 250]], right);
+    touch("touchEnd", [], right);
+    fireEvent.click(right);
+
+    runUntil(world, () => getTab(world, popup) === "sprite");
+    expect(popup[POPUP].sprite?.selected).toBe(1);
+  });
+
   it("a short direction press immediately after confirming a dialog moves exactly one row", () => {
     const { world, hero, container } = setup();
     act(() => {
