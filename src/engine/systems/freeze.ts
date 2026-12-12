@@ -7,6 +7,7 @@ import { FreezeSequence, SEQUENCABLE } from "../components/sequencable";
 import { disposeEntity, getCellEntities, updateWalkable } from "./map";
 import { createSequence } from "./sequence";
 import { getSequence } from "./sequence";
+import { ACTIONABLE } from "../components/actionable";
 import { AFFECTABLE } from "../components/affectable";
 import { Sprite, SPRITE } from "../components/sprite";
 import { FREEZABLE } from "../components/freezable";
@@ -390,6 +391,19 @@ export default function setupFreeze(world: World) {
             delay: 0,
           });
         }
+      }
+
+      if (entity[ACTIONABLE]) {
+        entity[ACTIONABLE].spellTriggered = false;
+        entity[ACTIONABLE].skillTriggered = false;
+        entity[ACTIONABLE].interactTriggered = false;
+      }
+
+      if (entity[PLAYER]?.actionTriggered) {
+        entity[PLAYER].actionTriggered = undefined;
+        entity[PLAYER].tabTriggered = undefined;
+        entity[PLAYER].contentTriggered = undefined;
+        entity[PLAYER].offsetTriggered = undefined;
       }
 
       // prevent movements

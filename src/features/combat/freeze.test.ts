@@ -1,9 +1,12 @@
 import {
+  act,
   advanceUntil,
+  countItems,
   createAreaWorld,
   giveItems,
   holdMove,
   step,
+  trigger,
   walk,
 } from "../../testing/harness";
 import { STATS } from "../../engine/components/stats";
@@ -69,6 +72,32 @@ describe("freezing", () => {
 
     advanceUntil(world, () => pot[STATS].hp < 10);
   });
+
+  it.each(["spell", "skill"] as const)(
+    "drops a queued %s when the hero freezes before using it",
+    (action) => {
+      const { world, hero } = createCombatWorld(area);
+      hero[STATS].maxMp = hero[STATS].mp = 10;
+      giveItems(world, hero, [
+        { spell: "wave", material: "wood", amount: 1 },
+        { skill: "block", material: "wood", amount: 1 },
+        { stackable: "charge", amount: 1 },
+      ]);
+      const resource = () => action === "spell"
+        ? hero[STATS].mp
+        : countItems(world, hero, { stackable: "charge" });
+      const before = resource();
+
+      trigger(world, action);
+      applyEffects(world, hero, 0, 2);
+      advanceUntil(world, () => !isFrozen(world, hero));
+      walk(world, "right");
+
+      expect(resource()).toBe(before);
+      act(world, action);
+      expect(resource()).toBeLessThan(before);
+    }
+  );
 
   it("is reduced by thaw", () => {
     const { world, hero } = createCombatWorld(area);
