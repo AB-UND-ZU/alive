@@ -1223,8 +1223,7 @@ it("keeps the arena sealed, revives in view, and destroys the igloo with three d
   advanceTicks(world, 2);
   expect(stage().step).toBe("wait");
   advanceUntil(world, () => stage().step === "quake");
-  expect(ascension.CASTABLE).toMatchObject({ knock: 1, reproc: 1, retrigger: 1, outwardKnock: true });
-  expect(basins.every(site => getExertables(world, site).length > 0)).toBe(true);
+  expect(basins.flatMap(site => getExertables(world, site))).toEqual([]);
   advanceUntil(world, () => stage().step === "settle", 8000);
   const rubbleScratches = Object.values(getSequence(world, ascension, "npc")!.particles);
   expect(rubbleScratches.length).toBeGreaterThan(0);
@@ -1245,24 +1244,37 @@ it("keeps the arena sealed, revives in view, and destroys the igloo with three d
   expect(outer.tiles).toHaveLength(giantRingCells(roomCenter, giantRingRadii[2]).length);
   advanceUntil(world, () => stage().step === "build");
   const rings = stage().memory.rings;
+  expect(ascension.CASTABLE).toMatchObject({ knock: 1, reproc: 1, retrigger: 1, outwardKnock: true });
+  const footprint = stage().memory.vents.map(id => world.assertByIdAndComponents(id, ["POSITION"]).POSITION);
   const pieces = () => world.getEntities(["HOMING"]).filter(shot => shot.HOMING.type === "giantBlock");
   for (const layer of rings) for (const id of layer.tiles) {
     const floor = tile(id);
     expect(floor.BEHAVIOUR).toBeUndefined();
     expect(floor.MOVABLE).toBeUndefined();
   }
-  advanceUntil(world, () => stage().memory.pulse === -1);
-  expect(rings.every(ring => tile(ring.tiles[0]).SPRITE.id === none.id)).toBe(true);
-  advanceUntil(world, () => stage().memory.pulse === 0);
-  expect(tile(rings[0].tiles[0]).SPRITE.id).toBe(enemySpawner.id);
+  const renderedPulses: number[] = [];
+  world.metadata.listeners[999] = () => {
+    const pulse = stage().memory.pulse;
+    if (pulse === undefined || renderedPulses.at(-1) === pulse) return;
+    for (const [index, ring] of rings.entries()) {
+      const shown = index === pulse ? enemySpawner.id : none.id;
+      expect(ring.tiles.map(id => tile(id).SPRITE.id)).toEqual(ring.tiles.map(() => shown));
+    }
+    renderedPulses.push(pulse);
+  };
   advanceUntil(world, () => stage().memory.pulse === 4);
+  expect(renderedPulses).toEqual([-1, 0, 1, 2, 3, 4]);
+  delete world.metadata.listeners[999];
   expect(pieces()).toHaveLength(0);
   const firstPulse = getSequence(world, ascension, "npc")!.elapsed;
-  const prism = createNpc(world, "diamondPrism", { x: 42, y: 48 }, "assembly_prism");
+  const prism = createNpc(world, "diamondPrism", { x: 42, y: 43 }, "assembly_prism");
   prism.BEHAVIOUR.patterns = [];
   registerEntity(world, prism);
-  advanceUntil(world, () => prism.POSITION.x < 42);
-  expect(prism.POSITION.x).toBe(41);
+  advanceTicks(world, 1);
+  expect(prism.POSITION).toEqual({ x: 42, y: 43 });
+  moveEntity(world, prism, { x: 46, y: 43 });
+  advanceUntil(world, () => prism.POSITION.y < 43);
+  expect(prism.POSITION).toEqual({ x: 46, y: 42 });
   advanceUntil(world, () => pieces().length > 0);
   expect(pieces()).toHaveLength(3);
   expect(getSequence(world, ascension, "npc")!.elapsed - firstPulse).toBeCloseTo(2 * getTick(world), -2);
@@ -1279,8 +1291,10 @@ it("keeps the arena sealed, revives in view, and destroys the igloo with three d
   expect(giant.POSITION).toEqual({ x: 47, y: 49 });
   expect(getSequence(world, giant, "npc")?.name).toBe("largeGiantFight");
   expect(giant.CASTABLE).toBeUndefined();
-  expect(getExertables(world, { x: 42, y: 48 })).toHaveLength(0);
+  expect(getExertables(world, { x: 46, y: 43 })).toHaveLength(0);
   const limbs = getLimbs(world, giant).map(limb => world.assertComponents(limb, ["POSITION", "SPRITE"]));
+  expect(footprint).toHaveLength(limbs.length);
+  expect(footprint).toEqual(expect.arrayContaining(limbs.map(limb => limb.POSITION)));
   expect(Math.max(...limbs.map(limb => limb.POSITION.x)) - Math.min(...limbs.map(limb => limb.POSITION.x))).toBe(11);
   expect(Math.max(...limbs.map(limb => limb.POSITION.y)) - Math.min(...limbs.map(limb => limb.POSITION.y))).toBe(10);
   expect(limbs.every(limb => resolveSprite(limb.SPRITE).layers[0].char === "█")).toBe(true);

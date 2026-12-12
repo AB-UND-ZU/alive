@@ -7,7 +7,6 @@ import { customSprite, spriteRef } from "../../game/assets/spriteIds";
 import { enemySpawner, none, tombstone2 } from "../../game/assets/sprites";
 import { giantFountainSites, giantRingCells, giantRingSites } from "../../game/levels/glacier/giant";
 import { giantRingRadii, giantSize } from "../../game/levels/glacier/rooms";
-import { relativeOrientations } from "../../game/math/path";
 import { add, choice, copy, range, shuffle } from "../../game/math/std";
 import { entities } from "..";
 import { getEmptyCastable } from "../components/castable";
@@ -19,7 +18,7 @@ import { TypedEntity } from "../entities";
 import { getIdentifierAndComponents, setIdentifier } from "../utils";
 import { findNearbyDroppable } from "./drop";
 import { shootHoming } from "./homing";
-import { largeGiantHeight, largeGiantWidth, startLargeGiantFight } from "./giantFinal";
+import { largeGiantWidth, startLargeGiantFight } from "./giantFinal";
 import { disposeEntity, getCellEntities, moveEntity, registerEntity } from "./map";
 import { rerenderEntity } from "./renderer";
 import { createScratchParticle, createSequence, hitScratchDuration } from "./sequence";
@@ -77,7 +76,7 @@ export type GiantAscensionSequence = {
   memory: AscensionMemory;
 };
 
-const giantBody = (center: Position): Block[] =>
+export const giantBody = (center: Position): Block[] =>
   giantOutline().map(tile => ({ ...tile, position: add(center, tile.position) }));
 const iglooFloor = (center: Position) => range(-2, 2).flatMap(x =>
   range(-1, 1).map(y => add(center, { x, y }))
@@ -147,7 +146,7 @@ export function startGiantAscension(world: World, giant: TypedEntity<"POSITION">
   registerEntity(world, anchor);
 }
 
-function startGiantQuake(world: World, anchor: TypedEntity<"CASTABLE">, memory: AscensionMemory) {
+function startGiantQuake(world: World, memory: AscensionMemory) {
   const { center } = memory;
   const clock = world.metadata.gameEntity;
   for (const view of world.getEntities(["VIEWABLE", "RENDERABLE"])) {
@@ -155,17 +154,9 @@ function startGiantQuake(world: World, anchor: TypedEntity<"CASTABLE">, memory: 
     view.VIEWABLE.quake = clock.RENDERABLE.generation + 16;
     rerenderEntity(world, view);
   }
-  Object.assign(anchor.CASTABLE, { knock: 1, retrigger: 1, reproc: 1, outwardKnock: true });
   const fountains = giantFountainSites(center).map(site => {
-    const vent = entities.createAoe(world, { POSITION: site, EXERTABLE: { castable: world.getEntityId(anchor) } });
-    registerEntity(world, vent);
-    memory.vents.push(world.getEntityId(vent));
-    const outward = orientationPoints[relativeOrientations(world, center, site)[0]];
-    const exit = add(site, outward);
     const points = range(-1, 1).flatMap(x => range(-1, 1).map(y => add(site, { x, y })));
-    // Keep an outward step clear until the basin has emptied.
-    return [...shuffle(points.filter(point => !at(point, exit))), exit]
-      .map((position): Debris => ({ position, kind: "fountain" }));
+    return shuffle(points).map((position): Debris => ({ position, kind: "fountain" }));
   });
   const stumps = world.getEntities(["POSITION", "HARVESTABLE"])
     .filter(({ POSITION, HARVESTABLE }) => HARVESTABLE.resource === "stump" &&
@@ -282,7 +273,7 @@ export const giantAscension: Sequence<GiantAscensionSequence, "POSITION" | "CAST
   }
   if (step === "wait") {
     if (age < 3 * tick) return idle;
-    startGiantQuake(world, anchor, memory);
+    startGiantQuake(world, memory);
     return advance("quake");
   }
   if (step === "quake") {
@@ -304,8 +295,6 @@ export const giantAscension: Sequence<GiantAscensionSequence, "POSITION" | "CAST
       batch.applied = index;
     }
     if (age < duration) return { finished: false, updated };
-    for (const vent of memory.vents) disposeEntity(world, world.assertById(vent));
-    memory.vents = [];
     return advance("settle");
   }
   if (step === "settle") {
@@ -322,13 +311,12 @@ export const giantAscension: Sequence<GiantAscensionSequence, "POSITION" | "CAST
       memory.ring += 1;
       memory.ringStep = 0;
       if (memory.ring >= memory.rings.length) {
-        // Prisms share the quake's faction. Assembly pushes them out too.
+        // The construction footprint pushes prisms as well as the hero.
         anchor.BELONGABLE!.faction = "hostile";
-        const width = largeGiantWidth / 2;
-        const height = Math.floor(largeGiantHeight / 2);
-        for (const x of range(-width, width - 1)) for (const y of range(-height, height)) {
+        Object.assign(anchor.CASTABLE, { knock: 1, retrigger: 1, reproc: 1, outwardKnock: true });
+        for (const { position } of giantBody(memory.center)) {
           const vent = entities.createAoe(world, {
-            POSITION: add(memory.center, { x, y }), EXERTABLE: { castable: world.getEntityId(anchor) },
+            POSITION: position, EXERTABLE: { castable: world.getEntityId(anchor) },
           });
           registerEntity(world, vent);
           memory.vents.push(world.getEntityId(vent));
@@ -354,6 +342,7 @@ export const giantAscension: Sequence<GiantAscensionSequence, "POSITION" | "CAST
       }
     });
     memory.pulse = pulse;
+    idle.updated = true;
   }
 
   memory.shots = memory.shots.filter(shot => {
