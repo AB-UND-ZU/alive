@@ -19,7 +19,7 @@ import { Sequence, SequenceState, SpellSequence, WeatherSequence } from "../comp
 import { SpriteRef } from "../components/sprite";
 import { World } from "../ecs";
 import { TypedEntity } from "../entities";
-import { bumpEntity } from "../motion";
+import { bumpEntity, setParticleMotion } from "../motion";
 import { setIdentifier } from "../utils";
 import { shootArrow } from "./ballistics";
 import { getLimbs, isDead, knockEntity } from "./damage";
@@ -99,10 +99,17 @@ function paint(world: World, cast: TypedEntity<"POSITION" | "CASTABLE">, state: 
   for (const { offset, sprite } of cells) {
     const key = offsetKey(offset);
     if (old[key]) {
-      const particle = world.getEntityByIdAndComponents(old[key].particle, ["SPRITE", "RENDERABLE"]);
-      if (particle && particle.SPRITE.id !== sprite.id) {
-        particle.SPRITE = sprite;
-        rerenderEntity(world, particle);
+      const particle = world.getEntityByIdAndComponents(old[key].particle, ["PARTICLE", "SPRITE", "RENDERABLE"]);
+      if (particle) {
+        const origin = particle.PARTICLE.animatedOrigin;
+        if (kind === "wave" && origin) {
+          // The trailing edge moves into the previous leading edge’s cell.
+          setParticleMotion(particle, origin.x, origin.y, world.metadata.elapsed, megaWaveStep);
+        }
+        if (particle.SPRITE.id !== sprite.id) {
+          particle.SPRITE = sprite;
+          rerenderEntity(world, particle);
+        }
       }
       tiles[key] = old[key];
       delete old[key];

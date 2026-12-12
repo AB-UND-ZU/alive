@@ -1,3 +1,4 @@
+import { orientationPoints } from "../../engine/components/orientable";
 import type { GiantAscensionSequence } from "../../engine/systems/giantAscension";
 import { LargeGiantFight, startLargeGiantFight } from "../../engine/systems/giantFinal";
 import { hasWater } from "../../engine/systems/immersion";
@@ -1215,6 +1216,8 @@ it("keeps the arena sealed, revives in view, and destroys the igloo with three d
   expect(ascension.CASTABLE).toMatchObject({ knock: 1, reproc: 1, retrigger: 1, outwardKnock: true });
   expect(basins.every(site => getExertables(world, site).length > 0)).toBe(true);
   advanceUntil(world, () => stage().step === "settle", 8000);
+  const rubbleScratches = Object.values(getSequence(world, ascension, "npc")!.particles);
+  expect(rubbleScratches.length).toBeGreaterThan(0);
   expect(hero.POSITION).not.toEqual(basins[0]);
   expect(getCellEntities(world, stumpSite).some(entity => entity.HARVESTABLE?.resource === "rubble")).toBe(true);
   const isCell = (x: number, y: number, sprite: string) =>
@@ -1225,6 +1228,7 @@ it("keeps the arena sealed, revives in view, and destroys the igloo with three d
   expect(isCell(46, 47, enemySpawner.id)).toBe(true);
   expect(getCellEntities(world, { x: 48, y: 49 }).some(entity => entity.HARVESTABLE?.resource === "rubble")).toBe(true);
   advanceUntil(world, () => stage().step === "rings" && stage().memory.ringStep === 1);
+  expect(rubbleScratches.every(id => !world.getEntityById(id))).toBe(true);
   const outer = stage().memory.rings[0];
   expect(outer.tiles).toHaveLength(8);
   advanceUntil(world, () => stage().step === "rings" && stage().memory.ring === 1);
@@ -1305,15 +1309,14 @@ it("keeps the arena sealed, revives in view, and destroys the igloo with three d
 });
 
 
-function finalArena() {
-  const { world, hero } = createCreatureWorld("|♀|", {}, { size: 110 });
+function finalArena(size = 110, center = { x: 48, y: 48 }) {
+  const { world, hero } = createCreatureWorld("|♀|", {}, { size });
   const { LEVEL: level } = world.metadata.gameEntity;
   level.initialized = createMatrix(level.size, level.size, true);
   level.biomes = createMatrix(level.size, level.size, "glacier");
-  const center = { x: 48, y: 48 };
-  moveEntity(world, hero, { x: 40, y: 48 });
+  moveEntity(world, hero, { x: center.x - 8, y: center.y });
   hero.STATS.hp = hero.STATS.maxHp = 1000;
-  const giant = createNpc(world, "giantBoss", { x: 47, y: 49 }, "giant_large");
+  const giant = createNpc(world, "giantBoss", { x: center.x - 1, y: center.y + 1 }, "giant_large");
   giant.BEHAVIOUR.patterns = [];
   registerEntity(world, giant);
   startLargeGiantFight(world, giant, center);
@@ -1397,10 +1400,12 @@ it("charges the ruby wave, reaches clear corners and leaves a shadow behind opaq
   expect(play.mock.calls).toContainEqual([world, wave, "wave", { range: 18, intensity: 1.25, volume: 1.25 }]);
   expect(giant.TOOLTIP?.idle).toBeUndefined();
   const state = getSequence(world, wave, "spell")!;
-  advanceUntil(world, () => state.args.progress === 1);
-  const pixel = world.assertById(state.particles["1,0"]);
-  const waveMotion = getMotion(pixel)!;
-  expect(sampleMotion(waveMotion, waveMotion.startedAt + waveMotion.config.duration! / 2).x).toBeCloseTo(0.5);
+  advanceUntil(world, () => state.args.progress === 2);
+  for (const x of [1, 2]) {
+    const motion = getMotion(world.assertById(state.particles[`${x},0`]))!;
+    expect(motion.startedAt).toBe(world.metadata.elapsed);
+    expect(sampleMotion(motion, motion.startedAt + motion.config.duration! / 2).x).toBeCloseTo(x - 0.5);
+  }
   advanceUntil(world, () => !memory.tactic);
   expect(state.args.progress).toBe(Math.floor(state.args.range / 2));
   memory.nextAttack = Infinity;
@@ -1491,6 +1496,31 @@ it("keeps the room phases independent while the Giant stomps three times", () =>
   advanceUntil(world, () => !memory.room);
   expect(getGeneration(world) - showerStart).toBe(21);
   expect(memory.nextHazard - getGeneration(world)).toBe(8);
+});
+
+it.each([
+  ["left", 19],
+  ["right", 19],
+  ["up", 11],
+  ["down", 11],
+] as const)("keeps arrows crossing Glacier at one cell per half tick from side %s", (facing, flight) => {
+  const { world, center, memory } = finalArena(glacierSize, { x: 30, y: 30 });
+  const side = orientationPoints[facing];
+  const start = getGeneration(world) + 1;
+  memory.room = { type: "arrows", start, facing, flight, lanes: [4, 5, 6, 7, 8, 9, 10] };
+  const origin = side.x
+    ? { x: center.x + side.x * flight, y: center.y + 10 }
+    : { x: center.x + 10, y: center.y + side.y * flight };
+  advanceUntil(world, () => world.getEntities(["PROJECTILE"]).length > 0);
+  const arrow = world.getEntities(["PROJECTILE", "POSITION"]).find(entity =>
+    entity.POSITION.x === origin.x && entity.POSITION.y === origin.y)!;
+  const shot = getSequence(world, arrow, "arrow")!;
+  const tick = getTick(world) / 2;
+  for (let distance = 1; distance <= 2 * flight; distance++) {
+    advanceUntil(world, () => shot.elapsed >= distance * tick, 2 * tick);
+    expect(arrow.POSITION).toEqual({ x: origin.x - side.x * distance, y: origin.y - side.y * distance });
+  }
+  expect(shot.elapsed).toBeCloseTo(flight * getTick(world), -2);
 });
 
 it("uses native snowfall and grows connected water inwards from the room walls", () => {

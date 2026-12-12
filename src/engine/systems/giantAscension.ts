@@ -273,6 +273,13 @@ export const giantAscension: Sequence<GiantAscensionSequence, "POSITION" | "CAST
     return { finished: false, updated: true };
   };
   const idle = { finished: false, updated: false };
+  for (const [name, end] of Object.entries(memory.scratches)) {
+    if (state.elapsed < end) continue;
+    disposeEntity(world, world.assertById(state.particles[name]));
+    delete state.particles[name];
+    delete memory.scratches[name];
+    idle.updated = true;
+  }
   if (step === "wait") {
     if (age < 3 * tick) return idle;
     startGiantQuake(world, anchor, memory);
@@ -280,14 +287,7 @@ export const giantAscension: Sequence<GiantAscensionSequence, "POSITION" | "CAST
   }
   if (step === "quake") {
     const duration = 16 * tick;
-    let updated = false;
-    for (const [name, end] of Object.entries(memory.scratches)) {
-      if (state.elapsed < end) continue;
-      disposeEntity(world, world.assertById(state.particles[name]));
-      delete state.particles[name];
-      delete memory.scratches[name];
-      updated = true;
-    }
+    let updated = idle.updated;
     for (const batch of memory.debris) {
       const index = Math.min(batch.tiles.length, Math.floor(age / duration * batch.tiles.length));
       for (const debris of batch.tiles.slice(batch.applied, index)) {

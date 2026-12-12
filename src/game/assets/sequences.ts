@@ -1565,11 +1565,10 @@ export const arrowShot: Sequence<ArrowSequence, "MOVABLE" | "ORIENTABLE" | "POSI
   const orientation = (entity[ORIENTABLE].facing || "up") as Orientation;
   const delta = orientationPoints[orientation];
   const targetDistance = Math.floor(state.elapsed / tick);
-  let currentDistance = getDistance(
-    state.args.origin,
-    entity[POSITION],
-    world.metadata.gameEntity[LEVEL].size,
-    1
+  let currentDistance = normalize(
+    (entity[POSITION].x - state.args.origin.x) * delta.x +
+      (entity[POSITION].y - state.args.origin.y) * delta.y,
+    world.metadata.gameEntity[LEVEL].size
   );
 
   let finished = targetDistance > state.args.range;
