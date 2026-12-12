@@ -1,7 +1,8 @@
 import { assignBuilding, createChest, createNpc } from "../../../bindings/creation";
-import type { World } from "../../../engine";
+import { entities, World } from "../../../engine";
 import { createLevel, createSystems, preloadLevel } from "../../../engine/ecs";
 import { restoreSnapshot } from "../../../engine/snapshot";
+import { giantBody, GiantAscensionSequence, startGiantAscension } from "../../../engine/systems/giantAscension";
 import { getWarpable, isUnlockable } from "../../../engine/systems/action";
 import { chargeSlash } from "../../../engine/systems/magic";
 import { initializeArea } from "../../../engine/systems/initialize";
@@ -161,4 +162,34 @@ it("keeps the Giant’s health and left bar edge when widening a 1.0.0 save’s 
   const stats = loaded.assertByIdAndComponents(world.getEntityId(giant), ["STATS"]).STATS;
   expect(stats).toMatchObject({ hp: 1234, maxHp: 2000, scale: 14, offsetX: 1.5, offsetY: 5 });
   expect(upgradeSave(upgraded, step, new Set()).snapshot).toBe(upgraded.snapshot);
+});
+
+it.each(["quake", "build"] as const)("removes old out-of-footprint knockback during a saved Giant %s", phase => {
+  const world = createAreaWorld("|♀|", { level: "LEVEL_GLACIER", size: 64 });
+  const center = { x: 32, y: 32 };
+  world.metadata.gameEntity.LEVEL.biomes = createMatrix(64, 64, "glacier");
+  placeGiantArena(world, center, { x: 32, y: 44 });
+  const boss = getIdentifierAndComponents(world, "giantBoss", ["POSITION", "BEHAVIOUR"])!;
+  boss.BEHAVIOUR.patterns[0].memory.center = center;
+  startGiantAscension(world, boss);
+  const anchor = getIdentifierAndComponents(world, "giant_ascension", ["SEQUENCABLE"])!;
+  const castable = world.getEntityId(anchor);
+  const sequence = getSequence(world, anchor, "npc")!.args as GiantAscensionSequence;
+  sequence.step = phase;
+  const positions = [giantBody(center)[0].position, { x: 37, y: 27 }];
+  const vents = positions.map(position => {
+    const vent = entities.createAoe(world, { POSITION: position, EXERTABLE: { castable } });
+    registerEntity(world, vent);
+    return world.getEntityId(vent);
+  });
+  sequence.memory.vents = vents;
+
+  const step = saveUpgrades.find(step => step.version === "1.1.0")!;
+  const upgraded = upgradeSave({ ...createSave(world), version: "1.0.0" }, step, new Set());
+  const loaded = restoreSnapshot(upgraded.snapshot);
+  const savedAnchor = loaded.assertByIdAndComponents(castable, ["SEQUENCABLE"]);
+  const saved = getSequence(loaded, savedAnchor, "npc")!.args as GiantAscensionSequence;
+  expect(saved.step).toBe(phase);
+  expect(saved.memory.vents).toEqual(phase === "build" ? [vents[0]] : []);
+  expect(loaded.getEntityById(vents[1])).toBeUndefined();
 });

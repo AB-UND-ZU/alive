@@ -1,6 +1,7 @@
 import type { World } from "../../../engine";
 import { createSnapshot, restoreSnapshot } from "../../../engine/snapshot";
-import { getCellEntities, moveEntity } from "../../../engine/systems/map";
+import { disposeEntity, getCellEntities, moveEntity } from "../../../engine/systems/map";
+import { giantBody, GiantAscensionSequence } from "../../../engine/systems/giantAscension";
 import { sealGiantIgloo } from "../../../engine/systems/giantRevival";
 import { getSequence } from "../../../engine/systems/sequence";
 import { getIdentifierAndComponents } from "../../../engine/utils";
@@ -39,6 +40,27 @@ function upgradeGiantRevival(world: World) {
   return true;
 }
 
+function upgradeGiantAssembly(world: World) {
+  const anchor = getIdentifierAndComponents(world, "giant_ascension", ["SEQUENCABLE"]);
+  const sequence = anchor && getSequence(world, anchor, "npc");
+  if (sequence?.name !== "giantAscension") return false;
+
+  const { step, memory } = sequence.args as GiantAscensionSequence;
+  if (!memory.vents.length) return false;
+  const body = step === "build" ? giantBody(memory.center) : [];
+  const remaining = memory.vents.filter(id => {
+    const vent = world.getEntityByIdAndComponents(id, ["POSITION"]);
+    if (!vent) return false;
+    const { x, y } = vent.POSITION;
+    if (body.some(tile => tile.position.x === x && tile.position.y === y)) return true;
+    disposeEntity(world, vent);
+    return false;
+  });
+  if (remaining.length === memory.vents.length) return false;
+  memory.vents = remaining;
+  return true;
+}
+
 export default function upgrade(save: SaveGame): SaveGame {
   const world = restoreSnapshot(save.snapshot);
   const active = world.metadata.gameEntity;
@@ -53,6 +75,7 @@ export default function upgrade(save: SaveGame): SaveGame {
     world.metadata.gameEntity = level;
     if (name === "LEVEL_GLACIER") {
       if (upgradeGiantRevival(world)) changed = true;
+      if (upgradeGiantAssembly(world)) changed = true;
       const midGiant = getIdentifierAndComponents(world, "giant_revived", ["BEHAVIOUR"]);
       const slashId = midGiant?.BEHAVIOUR.patterns.find(pattern => pattern.name === "giant_revived")?.memory.slash;
       const slash = world.getEntityByIdAndComponents(slashId, ["CASTABLE"]);
