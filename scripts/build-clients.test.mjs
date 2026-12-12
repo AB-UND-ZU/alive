@@ -72,7 +72,7 @@ test("normal and CI builds stop before webpack when TypeScript reports an error"
       const result = spawnSync(process.execPath, [script, ...flags, "--renderer", "html"], {
         cwd: root,
         encoding: "utf8",
-        env: { ...process.env, BUILD_PATH: path.join(root, "build") },
+        env: { ...process.env, BUILD_PATH: "build" },
       });
       assert.equal(result.status, 1, result.stderr);
       assert.equal((result.stdout.match(/Type-checking before client builds/g) || []).length, 1);
