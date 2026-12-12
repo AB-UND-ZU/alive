@@ -1,13 +1,17 @@
 import { assignBuilding, createChest } from "../../../bindings/creation";
 import type { World } from "../../../engine";
-import { createLevel } from "../../../engine/ecs";
+import { createLevel, createSystems, preloadLevel } from "../../../engine/ecs";
 import { restoreSnapshot } from "../../../engine/snapshot";
 import { getWarpable } from "../../../engine/systems/action";
 import { initializeArea } from "../../../engine/systems/initialize";
-import { getCellEntities, registerEntity } from "../../../engine/systems/map";
+import { getCellEntities, moveEntity, registerEntity } from "../../../engine/systems/map";
+import { getSequence } from "../../../engine/systems/sequence";
+import { startGiantRevival } from "../../../engine/systems/giantRevival";
 import { openDoor } from "../../../engine/systems/trigger";
 import { getIdentifierAndComponents, setIdentifier } from "../../../engine/utils";
-import { countItems, createAreaWorld, getItems } from "../../../testing/harness";
+import { advanceUntil, countItems, createAreaWorld, getItems } from "../../../testing/harness";
+import { ghost, none } from "../../assets/sprites";
+import { placeGiantArena } from "../../levels/glacier/giant";
 import { generateIgloo } from "../../levels/island/igloos";
 import { createMatrix, iterateMatrix } from "../../math/matrix";
 import { createSave } from "..";
@@ -82,4 +86,43 @@ it.each([false, true])("centers the 1.0.0 portal doors and respects an occupied 
   expect(getIdentifierAndComponents(loaded, "glacier_portal", ["POSITION"])?.POSITION)
     .toEqual({ x: 17, y: 16 });
   expect(upgradeSave(upgraded, step, new Set()).snapshot).toBe(upgraded.snapshot);
+});
+
+it("continues a 1.0.0 Giant revival at the igloo chest", () => {
+  const world = createAreaWorld("|♀|", { level: "LEVEL_GLACIER", size: 64 });
+  const center = { x: 32, y: 32 };
+  world.metadata.gameEntity.LEVEL.biomes = createMatrix(64, 64, "glacier");
+  placeGiantArena(world, center, { x: 32, y: 44 });
+  const boss = getIdentifierAndComponents(world, "giantBoss", ["POSITION"])!;
+  startGiantRevival(world, boss);
+  const actor = getIdentifierAndComponents(world, "giant_revival", ["IDENTIFIABLE", "POSITION", "MOVABLE", "SPRITE"])!;
+  const id = world.getEntityId(actor);
+  actor.IDENTIFIABLE.name = "giant_ghost";
+  actor.MOVABLE.flying = true;
+  actor.SPRITE = ghost;
+  world.removeComponentFromEntity(world.assertComponents(actor, ["LAYER"]), "LAYER", false);
+  moveEntity(world, actor, { x: 32, y: 28 });
+  const sequence = getSequence(world, actor, "npc")!;
+  sequence.args.step = "roam";
+  sequence.args.memory.roamTarget = { x: 36, y: 28 };
+
+  const step = saveUpgrades.find(step => step.version === "1.1.0")!;
+  const upgraded = upgradeSave({ ...createSave(world), version: "1.0.0" }, step, new Set());
+  const loaded = restoreSnapshot(upgraded.snapshot);
+  loaded.metadata.initial = false;
+  createSystems(loaded);
+  preloadLevel(loaded);
+  const revival = getIdentifierAndComponents(loaded, "giant_revival", ["POSITION", "SPRITE"])!;
+  expect(loaded.getEntityId(revival)).toBe(id);
+  expect(revival.POSITION).toEqual({ x: 31, y: 32 });
+  expect(revival.SPRITE.id).toBe(none.id);
+
+  const door = getIdentifierAndComponents(loaded, "giant_door", ["LOCKABLE"])!;
+  const chest = getIdentifierAndComponents(loaded, "giant_chest", ["STATS"])!;
+  expect(door.LOCKABLE.locked).toBe(true);
+  openDoor(loaded, door);
+  chest.STATS.hp = 0;
+  advanceUntil(loaded, () => getSequence(loaded, revival, "npc")?.args.step === "taunt");
+  expect(revival.POSITION).toEqual({ x: 31, y: 32 });
+  expect(revival.SPRITE.id).not.toBe(none.id);
 });

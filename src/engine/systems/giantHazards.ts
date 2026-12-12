@@ -15,7 +15,9 @@ import { createSequence, getSequence } from "./sequence";
 import { showSpawnerCountdown, spawnerCountdownTicks } from "./spawner";
 import { createTornado, disposeTornado } from "./tornado";
 
-const giantFleeDuration = 120_000;
+const giantFleeDuration = 90_000;
+const giantRetryDuration = 60_000;
+const hazardPace = 4 / 3;
 const iceRainInterval = 10_000;
 const tornadoInterval = 20_000;
 
@@ -60,14 +62,15 @@ function spawnPrisms(world: World, state: GiantHazards, tick: number) {
   state.sites = state.sites.filter(site => site !== id);
 }
 
-function addRain(world: World, boss: TypedEntity, center: Position, elapsed: number, tick: number, duration: number) {
-  const interval = duration === giantFleeDuration ? iceRainInterval : iceRainInterval / 2;
+function addRain(world: World, boss: TypedEntity, center: Position, elapsed: number, tick: number, short: boolean) {
+  const interval = short ? iceRainInterval / 2 : iceRainInterval / hazardPace;
+  const duration = short ? giantRetryDuration : giantFleeDuration;
   const step = Math.min(
     Math.floor(elapsed / interval),
     Math.ceil((duration - elapsed) / interval)
   );
   if (!step) return;
-  const count = duration === giantFleeDuration ? Math.floor((step + tick % 2) / 2) : step;
+  const count = short ? step : Math.floor((step + tick % 2) / 2);
   for (let i = 0; i < count; i++) {
     const position = add(center, {
       x: random(-(giantSize.x - 1) / 2, (giantSize.x - 1) / 2),
@@ -88,7 +91,8 @@ function addRain(world: World, boss: TypedEntity, center: Position, elapsed: num
 function spinTornadoes(world: World, center: Position, state: GiantHazards, direction: number, tick: number, elapsed: number) {
   const path = state.windPath ??= giantRingPath(center, giantRingRadii[1], -direction);
   const previous = state.tornadoes.at(-1);
-  if (state.tornadoes.length < (state.short ? 1 : 2) && elapsed >= (state.tornadoes.length + 1) * tornadoInterval) {
+  const interval = state.short ? tornadoInterval : tornadoInterval / hazardPace;
+  if (state.tornadoes.length < (state.short ? 1 : 2) && elapsed >= (state.tornadoes.length + 1) * interval) {
     let index = random(0, path.length - 1);
     if (previous) {
       const point = path[previous.index];
@@ -107,13 +111,14 @@ function spinTornadoes(world: World, center: Position, state: GiantHazards, dire
     const tornado = world.getEntityByIdAndComponents(wind.id, ["POSITION"]);
     const sequence = tornado && getSequence(world, tornado, "tornado");
     if (!tornado || !sequence) continue;
-    const remaining = (state.short ? giantFleeDuration / 2 : giantFleeDuration - (1 - index) * tornadoInterval) - elapsed;
+    const remaining = (state.short ? giantRetryDuration : giantFleeDuration - (1 - index) * interval) - elapsed;
     if (remaining <= 0) {
       disposeTornado(world, tornado);
       continue;
     }
     const age = tick - wind.started;
-    sequence.args.radius = Math.min(2, 1 + Math.floor(age / 22), Math.ceil(remaining / (tornadoInterval / 2)));
+    const growth = age * (state.short ? 1 : hazardPace);
+    sequence.args.radius = Math.min(2, 1 + Math.floor(growth / 22), Math.ceil(remaining / (interval / 2)));
     if (age > 0 && age % 6 === 0) {
       wind.index = (wind.index + 1) % path.length;
       moveEntity(world, tornado, path[wind.index]);
@@ -135,10 +140,10 @@ export function startGiantHazards(world: World, short = false): GiantHazards {
 export function updateGiantHazards(world: World, boss: TypedEntity, center: Position, state: GiantHazards, direction: number) {
   const tick = world.metadata.gameEntity.RENDERABLE.generation;
   const elapsed = (tick - state.started) * world.metadata.gameEntity.REFERENCE.tick;
-  const duration = state.short ? giantFleeDuration / 2 : giantFleeDuration;
+  const duration = state.short ? giantRetryDuration : giantFleeDuration;
   if (elapsed >= duration) return true;
   spawnPrisms(world, state, tick);
-  addRain(world, boss, center, elapsed, tick, duration);
+  addRain(world, boss, center, elapsed, tick, !!state.short);
   spinTornadoes(world, center, state, direction, tick, elapsed);
   return false;
 }

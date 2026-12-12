@@ -2,24 +2,24 @@ import { createCell, createNpc } from "../../bindings/creation";
 import { customSprite, resolveSprite, spriteRef } from "../../game/assets/spriteIds";
 import { colors } from "../../game/assets/colors";
 import { previewRows } from "../../game/assets/halfBlocks";
-import { fountain, ghost as soul, ice, none, tombstone2 } from "../../game/assets/sprites";
+import { fountain, ice, none, tombstone2 } from "../../game/assets/sprites";
 import { createShout, getFacingLayers, recolorSprite } from "../../game/assets/ui";
 import { getItemSprite } from "../../game/assets/utils";
 import { unitDefinitions } from "../../game/balancing/units";
 import { giantFountainSites } from "../../game/levels/glacier/giant";
-import { giantRingRadii, giantSize } from "../../game/levels/glacier/rooms";
+import { giantRingRadii } from "../../game/levels/glacier/rooms";
 import { relativeOrientations } from "../../game/math/path";
-import { add, choice, copy, getDistance, random, range, repeat, shuffle } from "../../game/math/std";
+import { add, choice, copy, random, range, repeat, shuffle } from "../../game/math/std";
 import { changeSoundLayer } from "../../game/sound/spatial";
 import { entities } from "..";
-import { Orientation, orientations, orientationPoints } from "../components/orientable";
+import { Orientation, orientationPoints } from "../components/orientable";
 import { getEmptyCastable } from "../components/castable";
 import { Position } from "../components/position";
 import { FlashSequence, Sequence } from "../components/sequencable";
 import { World } from "../ecs";
 import { hasComponent, TypedEntity } from "../entities";
 import { getIdentifierAndComponents, getIdentifiersAndComponents, setIdentifier } from "../utils";
-import { getLimbs, isDead } from "./damage";
+import { getLimbs } from "./damage";
 import { setGiantCharge, readyGiantTowers } from "./giantTowers";
 import { rerenderEntity } from "./renderer";
 import { disposeEntity, disposeParticles, disposeSequence, getCellEntities, invalidateOcclusion, moveEntity, registerEntity } from "./map";
@@ -27,14 +27,12 @@ import { createScratchParticle, createSequence, getSequence, hitScratchDuration,
 import { castSpell, lockDoor, removeFromInventory } from "./trigger";
 
 type Revival = {
-  step: "rise" | "roam" | "summon" | "taunt" | "approach" | "charge" | "blink";
+  step: "wait" | "summon" | "taunt" | "approach" | "charge" | "blink";
   memory: {
     phaseStarted: number;
     door: number;
     chest?: number;
     nextMove?: number;
-    nextRoam?: number;
-    roamTarget?: Position;
     zaps?: number[];
     nextZap?: number[];
     zapPause?: number;
@@ -45,41 +43,48 @@ type Revival = {
 const taunts = ["Too bad!", "Nice try!", "Not so fast!"];
 const revivals = ["RESURRECT\u0112", "REVIVE\u0112", "ARISE\u0112"];
 const triumphs = ["HAHAHA\u0112", "MORE\u0112", "THE ENERGY\u0112"];
+const fastBlinkMs = 100;
+const extraFastBlinks = 2000 / fastBlinkMs;
+const blinkRampSteps = 18;
+const fastBlinks = 4;
 const blinkIntervals = (tick: number) => [
-  ...range(0, 18).map(index => Math.round(tick + (100 - tick) * index / 18)),
-  ...repeat(100, 4),
+  ...range(0, blinkRampSteps).map(index =>
+    Math.round(tick + (fastBlinkMs - tick) * index / blinkRampSteps)
+  ),
+  ...repeat(fastBlinkMs, fastBlinks + extraFastBlinks),
 ];
 const at = (a: Position, b: Position) => a.x === b.x && a.y === b.y;
 
 export function startGiantRevival(world: World, boss: TypedEntity<"POSITION">) {
-  const door = getIdentifierAndComponents(world, "giant_door", ["LOCKABLE"]);
-  const chest = getIdentifierAndComponents(world, "giant_chest", ["STATS"]);
+  const door = getIdentifierAndComponents(world, "giant_door", ["LOCKABLE", "POSITION"]);
+  const chest = getIdentifierAndComponents(world, "giant_chest", ["STATS", "POSITION"]);
   if (!door) return;
   const grave = getCellEntities(world, boss.POSITION).find(entity => entity.SPRITE?.id === tombstone2.id);
   if (grave) setIdentifier(world, grave, "giant:grave");
   const clock = world.metadata.gameEntity;
-  const ghost = entities.createSpell(world, {
+  const actor = entities.createSpell(world, {
     BELONGABLE: { faction: boss.BELONGABLE?.faction || "wild" },
     CASTABLE: getEmptyCastable(world, boss),
     ORIENTABLE: {},
-    POSITION: copy(boss.POSITION),
+    POSITION: copy(chest?.POSITION ?? add(door.POSITION, { x: -1, y: -1 })),
     RENDERABLE: { generation: 0 },
     SEQUENCABLE: { states: {} },
-    SPRITE: soul,
+    SPRITE: none,
   });
-  ghost.CASTABLE.caster = world.getEntityId(ghost);
-  world.addComponentToEntity(ghost, "FOG", { type: "float", visibility: "visible", fixed: true });
-  world.addComponentToEntity(ghost, "TOOLTIP", { dialogs: [], enemy: true, persistent: true, nextDialog: -1, override: "hidden" });
-  world.addComponentToEntity(ghost, "MOVABLE", {
+  actor.CASTABLE.caster = world.getEntityId(actor);
+  world.addComponentToEntity(actor, "FOG", { type: "float", visibility: "visible", fixed: true });
+  world.addComponentToEntity(actor, "LAYER", { structure: door.FRAGMENT?.structure });
+  world.addComponentToEntity(actor, "TOOLTIP", { dialogs: [], enemy: true, persistent: true, nextDialog: -1, override: "hidden" });
+  world.addComponentToEntity(actor, "MOVABLE", {
     orientations: [], reference: world.getEntityId(clock),
-    spring: { duration: clock.REFERENCE.tick }, lastInteraction: 0, flying: true, swimming: false,
+    spring: { duration: clock.REFERENCE.tick }, lastInteraction: 0, flying: false, swimming: false,
   });
-  createSequence<"npc", Revival>(world, ghost, "npc", "giantRevival", {
-    step: "rise",
+  createSequence<"npc", Revival>(world, actor, "npc", "giantRevival", {
+    step: "wait",
     memory: { phaseStarted: 0, door: world.getEntityId(door), chest: chest && world.getEntityId(chest) },
   });
-  setIdentifier(world, ghost, "giant_ghost");
-  registerEntity(world, ghost);
+  setIdentifier(world, actor, "giant_revival");
+  registerEntity(world, actor);
 }
 
 function revivedGiantLayout(point: Position) {
@@ -299,7 +304,7 @@ export const giantDemolition: Sequence<Demolition, "POSITION" | "TOOLTIP"> = (wo
   return { finished: false, updated: true };
 };
 
-export const giantRevival: Sequence<Revival, "CASTABLE" | "POSITION" | "SPRITE"> = (world, ghost, state) => {
+export const giantRevival: Sequence<Revival, "CASTABLE" | "POSITION" | "SPRITE"> = (world, actor, state) => {
   const { memory, step } = state.args;
   const door = world.getEntityByIdAndComponents(memory.door, ["POSITION", "LOCKABLE"]);
   if (!door) return { finished: true, updated: false };
@@ -313,88 +318,30 @@ export const giantRevival: Sequence<Revival, "CASTABLE" | "POSITION" | "SPRITE">
     return { finished: false, updated: true };
   };
   const say = (text?: string) => {
-    const tooltip = ghost.TOOLTIP!;
+    const tooltip = actor.TOOLTIP!;
     tooltip.dialogs = text ? [createShout(text)] : [];
     tooltip.override = text ? "visible" : "hidden";
     tooltip.changed = true;
   };
   const stepToward = (target: Position) => {
     if (state.elapsed < (memory.nextMove ?? 0)) return false;
-    const facing = relativeOrientations(world, ghost.POSITION, target, 1)[0];
+    const facing = relativeOrientations(world, actor.POSITION, target, 1)[0];
     if (!facing) return false;
     memory.nextMove = state.elapsed + tick;
-    moveEntity(world, ghost, add(ghost.POSITION, orientationPoints[facing]));
+    moveEntity(world, actor, add(actor.POSITION, orientationPoints[facing]));
     return true;
   };
 
-  const roof = add(center, { x: 0, y: -4 });
-  const innerSpawner = add(center, { x: 0, y: giantRingRadii[0] });
-  const clearIgloo = (point: Position) =>
-    Math.abs(point.x - center.x) > 3 || Math.abs(point.y - center.y) > 2;
-  const aroundIgloo = (target: Position) => {
-    const { x, y } = ghost.POSITION;
-    if (clearIgloo({ x: center.x, y }) && (y - center.y) * (target.y - center.y) > 0)
-      return target;
-    const offset = x - center.x;
-    if (Math.abs(offset) < 4) return { x: center.x + (offset < 0 ? -4 : 4), y };
-    return { x, y: target.y };
-  };
-  if (step === "rise") {
-    if (!at(ghost.POSITION, roof)) return { finished: false, updated: stepToward(roof) };
-    memory.nextRoam = state.elapsed + tick * 6;
-    return advance("roam");
-  }
-
-  if (step === "roam") {
+  if (step === "wait") {
     const chest = world.getEntityByIdAndComponents(memory.chest, ["STATS"]);
-    if (!door.LOCKABLE.locked && (!chest || isDead(world, chest))) {
-      lockDoor(world, door);
-      readyGiantTowers(world);
-      return advance("summon");
-    }
-    const hero = world.getEntity(["PLAYER", "POSITION"]);
-    if (!hero || state.elapsed < (memory.nextMove ?? 0)) return { finished: false, updated: false };
-    const size = world.metadata.gameEntity.LEVEL.size;
-    const distance = (a: Position, b: Position) => getDistance(a, b, size, 1);
-    const gap = distance(ghost.POSITION, hero.POSITION);
-    const fleeing = gap < 4;
-    if (memory.roamTarget && at(ghost.POSITION, memory.roamTarget)) {
-      delete memory.roamTarget;
-      memory.nextRoam = state.elapsed + random(6, 12) * tick;
-    }
-    if (memory.roamTarget) {
-      const facing = relativeOrientations(world, ghost.POSITION, memory.roamTarget, 1)[0];
-      const next = add(ghost.POSITION, orientationPoints[facing]);
-      if (distance(next, hero.POSITION) >= Math.min(4, gap))
-        return { finished: false, updated: stepToward(memory.roamTarget) };
-      delete memory.roamTarget;
-    }
-    if (!fleeing && state.elapsed < (memory.nextRoam ?? 0))
+    if (door.LOCKABLE.locked || chest)
       return { finished: false, updated: false };
-    const waypoint = aroundIgloo(site);
-    const siteGap = distance(ghost.POSITION, site);
-    const limit = Math.max(5, siteGap + 1.5);
-    const candidates = orientations.flatMap(facing => {
-      const direction = orientationPoints[facing];
-      const line = range(1, random(3, 5)).map(step => add(ghost.POSITION, {
-        x: direction.x * step, y: direction.y * step,
-      }));
-      const blocked = line.findIndex(point => !clearIgloo(point) ||
-        Math.abs(point.x - center.x) > (giantSize.x - 1) / 2 ||
-        Math.abs(point.y - center.y) > (giantSize.y - 1) / 2 ||
-        distance(point, site) > limit || distance(point, hero.POSITION) < Math.min(4, gap));
-      const length = blocked === -1 ? line.length : blocked;
-      const end = line[length - 1];
-      return length >= 3 && (!fleeing || distance(end, hero.POSITION) > gap) ? [end] : [];
-    });
-    if (!candidates.length) return { finished: false, updated: false };
-    const closer = candidates.filter(point => distance(point, waypoint) < distance(ghost.POSITION, waypoint));
-    memory.roamTarget = choice(...(siteGap > 4 && closer.length ? closer : candidates));
-    return { finished: false, updated: stepToward(memory.roamTarget!) };
+    readyGiantTowers(world);
+    return advance("summon");
   }
   if (step === "summon") {
-    if (!at(ghost.POSITION, innerSpawner))
-      return { finished: false, updated: stepToward(aroundIgloo(innerSpawner)) };
+    if (age < tick * 2) return { finished: false, updated: false };
+    actor.SPRITE = spriteRef(customSprite({ ...unitDefinitions.giantBoss.sprite, name: "" }));
     say(choice(...taunts));
     return advance("taunt");
   }
@@ -409,7 +356,11 @@ export const giantRevival: Sequence<Revival, "CASTABLE" | "POSITION" | "SPRITE">
     return advance("approach");
   }
   if (step === "approach") {
-    if (!at(ghost.POSITION, site)) return { finished: false, updated: stepToward(aroundIgloo(site)) };
+    if (!at(actor.POSITION, site)) {
+      const target = actor.POSITION.x === center.x ? site : { x: center.x, y: actor.POSITION.y };
+      return { finished: false, updated: stepToward(target) };
+    }
+    if (!door.LOCKABLE.locked) lockDoor(world, door);
     for (const position of giantFountainSites(center)) {
       const source = getCellEntities(world, position).find(entity => entity.SPRITE?.id === fountain.id);
       if (!source) continue;
@@ -453,13 +404,15 @@ export const giantRevival: Sequence<Revival, "CASTABLE" | "POSITION" | "SPRITE">
     if (age < tick || index < 0 || index % 2 !== 0 || memory.zapPause === index)
       return { finished: false, updated: false };
     memory.zapPause = index;
-    const jumps = 1 + Math.floor(5 * index / intervals.length);
+    const jumps = Math.min(5, 1 + Math.floor(5 * index / (intervals.length - extraFastBlinks)));
     const { rows, position } = revivedGiantLayout(add(site, { x: 0, y: 1 }));
-    const body = rows.flatMap((row, y) => row.flatMap((sprite, x) =>
-      sprite.layers.some(layer => layer.color !== colors.black) ? [position(x, y)] : []
-    ));
-    replaceSequence<"flash", FlashSequence>(world, ghost, "flash", "lightningFlash", {
-      targets: shuffle(body).slice(0, jumps), color: colors.fuchsia, duration: -remaining, sound: true,
+    const body = rows.flatMap((row, y) => row.flatMap((sprite, x) => {
+      const target = position(x, y);
+      return sprite.layers.some(layer => layer.color !== colors.black) && !at(target, actor.POSITION) ? [target] : [];
+    }));
+    replaceSequence<"flash", FlashSequence>(world, actor, "flash", "lightningFlash", {
+      targets: [...shuffle(body).slice(0, jumps), copy(actor.POSITION)],
+      color: colors.fuchsia, duration: -remaining, sound: true,
     });
     return { finished: false, updated: true };
   }
@@ -470,7 +423,7 @@ export const giantRevival: Sequence<Revival, "CASTABLE" | "POSITION" | "SPRITE">
     if (!anchor) {
       const spell = entities.createSpell(world, {
         BELONGABLE: { faction: "unit" },
-        CASTABLE: getEmptyCastable(world, ghost),
+        CASTABLE: getEmptyCastable(world, actor),
         ORIENTABLE: {},
         POSITION: copy(site),
         RENDERABLE: { generation: 0 },
@@ -489,6 +442,7 @@ export const giantRevival: Sequence<Revival, "CASTABLE" | "POSITION" | "SPRITE">
   if (step === "charge") {
     if (age >= 8000) {
       say();
+      actor.SPRITE = none;
       for (const index of fountains.keys()) zap(index, tick, true);
       return advance("blink");
     }
@@ -519,7 +473,7 @@ export const giantRevival: Sequence<Revival, "CASTABLE" | "POSITION" | "SPRITE">
     },
   });
   say();
-  ghost.SPRITE = none;
-  ghost.CASTABLE.caster = -1;
+  actor.SPRITE = none;
+  actor.CASTABLE.caster = -1;
   return { finished: true, updated: true };
 };

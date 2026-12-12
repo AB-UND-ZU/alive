@@ -22,7 +22,7 @@ import { FOG } from "../components/fog";
 import { INVENTORY } from "../components/inventory";
 import { Position, POSITION } from "../components/position";
 import { Sprite, SPRITE } from "../components/sprite";
-import { none, arrow, shadow, charge, egg, eggCrack } from "../../game/assets/sprites";
+import { none, arrow, shadow, charge, egg, eggCrack, ghost } from "../../game/assets/sprites";
 import { Item, ITEM } from "../components/item";
 import { SWIMMABLE } from "../components/swimmable";
 import { rerenderEntity } from "./renderer";
@@ -113,11 +113,12 @@ export const isDroppable = (world: World, position: Position) =>
   !!world.metadata.gameEntity[LEVEL].walkable[position.x][position.y] &&
   !getBurning(world, position);
 
-export const animateEvaporate = (world: World, entity: TypedEntity<"POSITION">) => {
+export const animateEvaporate = (
+  world: World,
+  entity: TypedEntity<"POSITION">,
+  evaporate = entity[DROPPABLE]?.evaporate || entity[VANISHABLE]?.evaporate
+) => {
   // play evaporate animation with own anchor
-  const evaporate =
-    entity[DROPPABLE]?.evaporate || entity[VANISHABLE]?.evaporate;
-
   if (!evaporate) return;
 
   const castableEntity = entities.createSpell(world, {
@@ -793,7 +794,7 @@ export default function setupDrop(world: World) {
         if (giant) finishGiantFight(world, entity);
         disposeEntity(world, entity, true, false);
         if (giant) startGiantRevival(world, entity);
-        else animateEvaporate(world, entity);
+        animateEvaporate(world, entity, giant ? { sprite: ghost, fast: false } : undefined);
 
         if (heroEntity && unitKey && entity === rootEntity) {
           heroEntity[PLAYER].defeatedUnits[unitKey] =

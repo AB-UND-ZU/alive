@@ -349,7 +349,7 @@ it("beeps when tracking shots light up and turns them on actual movement", () =>
   expect(shot.ORIENTABLE.facing).toBe("down");
 });
 
-it("ramps lighter ice rain and two staggered tornadoes over two minutes while spawning one prism at a time", () => {
+it("ramps lighter ice rain and two staggered tornadoes over ninety seconds while spawning one prism at a time", () => {
   const { world, hero, boss, memory } = fleeing();
   const center = { x: 48, y: 48 };
   spawnGiantTowers(world, center, world.getEntityId(boss), 1);
@@ -363,19 +363,11 @@ it("ramps lighter ice rain and two staggered tornadoes over two minutes while sp
   const until = (ms: number) => advanceUntil(world, () => elapsed() >= ms, ms + 1000);
   const prisms = () => getIdentifiers(world, "giant:prism");
   const warnings = () => getIdentifiers(world, "giant:warning");
-  until(8000);
+  until(6500);
   expect(warnings()).toHaveLength(0);
   expect(prisms()).toHaveLength(0);
-  until(9000);
-  expect(prisms()).toHaveLength(1);
-  const prism = world.assertComponents(prisms()[0], ["EQUIPPABLE", "NPC", "POSITION"]);
-  expect(prism.POSITION).not.toEqual(insideSpawner.POSITION);
-  const weapon = world.assertByIdAndComponents(prism.EQUIPPABLE.weapon, ["ITEM"]);
-  expect(prism.NPC.type).toBe("diamondPrism");
-  expect(getEquipmentStats(weapon.ITEM, prism.NPC.type).melee).toBe(2);
-  expect(getEquipmentStats({ weapon: "sword", material: "diamond" }, "diamondPrism").melee).toBe(3);
   advanceUntil(world, () => warnings().length > 0, 3000);
-  expect(elapsed()).toBeGreaterThanOrEqual(10000);
+  expect(elapsed()).toBeGreaterThanOrEqual(7500);
   expect(memory.hazards.tornadoes).toHaveLength(0);
   const warning = world.assertComponents(warnings()[0], ["POSITION", "SPRITE"]);
   const state = getSequence(world, warning, "dispose")!;
@@ -404,8 +396,16 @@ it("ramps lighter ice rain and two staggered tornadoes over two minutes while sp
   } finally {
     play.mockRestore();
   }
+  until(9000);
+  expect(prisms()).toHaveLength(1);
+  const prism = world.assertComponents(prisms()[0], ["EQUIPPABLE", "NPC", "POSITION"]);
+  expect(prism.POSITION).not.toEqual(insideSpawner.POSITION);
+  const weapon = world.assertByIdAndComponents(prism.EQUIPPABLE.weapon, ["ITEM"]);
+  expect(prism.NPC.type).toBe("diamondPrism");
+  expect(getEquipmentStats(weapon.ITEM, prism.NPC.type).melee).toBe(2);
+  expect(getEquipmentStats({ weapon: "sword", material: "diamond" }, "diamondPrism").melee).toBe(3);
   moveEntity(world, hero, { x: 48, y: 52 });
-  until(20000);
+  until(15000);
   expect(memory.hazards.tornadoes).toHaveLength(1);
   const first = memory.hazards.tornadoes[0];
   const wind = world.assertByIdAndComponents(first.id, ["POSITION"]);
@@ -413,20 +413,20 @@ it("ramps lighter ice rain and two staggered tornadoes over two minutes while sp
   advanceTicks(world, 6);
   expect(first.index).toBe((index + 1) % memory.hazards.windPath.length);
   expect(wind.POSITION).toEqual(memory.hazards.windPath[first.index]);
-  until(40000);
+  until(30000);
   expect(memory.hazards.tornadoes).toHaveLength(2);
   const second = memory.hazards.tornadoes[1];
-  until(65000);
+  until(49000);
   const peak = warnings().length;
   expect(peak).toBeGreaterThan(10);
   expect(getSequence(world, wind, "tornado")?.args.radius).toBe(2);
-  until(100000);
+  until(75000);
   expect(world.getEntityById(first.id)).toBeUndefined();
   expect(world.getEntityById(second.id)).toBeDefined();
-  until(118000);
+  until(88500);
   expect(warnings().length).toBeLessThan(peak);
   expect(getSequence(world, world.assertById(second.id), "tornado")?.args.radius).toBe(1);
-  until(120000);
+  until(90000);
   advanceUntil(world, () => memory.phase === "maze_intro", 1500);
   expect(world.getEntityById(second.id)).toBeUndefined();
   expect(warnings()).toHaveLength(0);
@@ -768,7 +768,7 @@ it("retreats through the locked door and alternates shorter phases without heali
   expect(memory.hazards.tornadoes).toHaveLength(1);
 });
 
-it("finishes a lethal hit and spawns one Giant ghost when the hero's halo leaves the arena", () => {
+it("finishes a lethal hit and waits for one Giant revival when the hero's halo leaves the arena", () => {
   const { world, hero, boss, memory } = fleeing();
   moveEntity(world, boss, { x: 48, y: 51 });
   moveEntity(world, hero, { x: 60, y: 51 });
@@ -778,9 +778,9 @@ it("finishes a lethal hit and spawns one Giant ghost when the hero's halo leaves
   const halo = world.getEntity(["PLAYER", "POSITION"])!;
   boss.STATS.hp = 0;
   moveEntity(world, halo, { x: 48, y: 62 });
-  advanceUntil(world, () => !!getIdentifier(world, "giant_ghost"), 7000);
+  advanceUntil(world, () => !!getIdentifier(world, "giant_revival"), 7000);
   expect(getIdentifier(world, "giantBoss")).toBeUndefined();
-  expect(getIdentifiers(world, "giant_ghost")).toHaveLength(1);
+  expect(getIdentifiers(world, "giant_revival")).toHaveLength(1);
 });
 
 it("keeps the arena sealed, revives in view, and destroys the igloo with three diamond blasts", () => {
@@ -797,37 +797,29 @@ it("keeps the arena sealed, revives in view, and destroys the igloo with three d
   const liveMaze = world.getEntities(["HOMING", "EXERTABLE"]).filter(shot =>
     shot.EXERTABLE.castable === memory.maze.castable);
   boss.STATS.hp = 0;
-  advanceUntil(world, () => !!getIdentifier(world, "giant_ghost"), 7000);
+  advanceUntil(world, () => !!getIdentifier(world, "giant_revival"), 7000);
   expect(liveMaze.some(disc => isHomingActive(world, disc) && world.getEntityById(world.getEntityId(disc)) === disc)).toBe(true);
-  const ghost = assertIdentifierAndComponents(world, "giant_ghost", ["CASTABLE", "POSITION"]);
-  expect(getSequence(world, ghost, "evaporate")).toBeUndefined();
-  expect(ghost.POSITION).toEqual(boss.POSITION);
-  expect(ghost.FOG).toEqual({ type: "float", visibility: "visible", fixed: true });
-  expect(resolveSprite(ghost.SPRITE!)).toEqual(soul);
+  const actor = assertIdentifierAndComponents(world, "giant_revival", ["CASTABLE", "POSITION", "SPRITE"]);
+  const risenSoul = world.getEntities(["SEQUENCABLE", "POSITION"]).find(entity =>
+    getSequence(world, entity, "evaporate")?.args.sprite.id === soul.id &&
+    entity.POSITION.x === boss.POSITION.x && entity.POSITION.y === boss.POSITION.y
+  )!;
+  const soulPosition = getSequence(world, risenSoul, "evaporate")!;
+  expect(soulPosition.args).toEqual({ sprite: soul, fast: false });
+  expect(actor.POSITION).toEqual({ x: 47, y: 48 });
+  expect(actor.SPRITE.id).toBe(none.id);
   expect(getCellEntities(world, { x: 48, y: 60 }).some(entity => entity.BLOCKABLE)).toBe(true);
   expect(getIdentifiers(world, "giantBoss:drop").some(item => item.ITEM?.consume === "key" &&
     item.ITEM.element === "air")).toBe(true);
   expect(getCellEntities(world, boss.POSITION).some(entity => entity.REMAINABLE?.cell === "tombstone2" ||
     entity.SPRITE?.id === "tombstone2")).toBe(true);
-  const ritual = () => getSequence(world, ghost, "npc")!;
-  expect(ritual().args.step).toBe("rise");
-  advanceUntil(world, () => ghost.POSITION.y === 48);
-  expect(ghost.POSITION.x).toBe(48);
-  advanceUntil(world, () => ritual().args.step === "roam");
-  const roof = { x: 48, y: 44 };
-  expect(ghost.POSITION).toEqual(roof);
-  advanceTicks(world, 4);
-  expect(ghost.POSITION).toEqual(roof);
-  advanceUntil(world, () => !!ritual().args.memory.roamTarget);
-  const stop = { ...ritual().args.memory.roamTarget };
-  expect(Math.abs(stop.x - roof.x) + Math.abs(stop.y - roof.y)).toBeGreaterThanOrEqual(3);
-  advanceUntil(world, () => ghost.POSITION.x === stop.x && ghost.POSITION.y === stop.y);
-  advanceTicks(world, 4);
-  expect(ghost.POSITION).toEqual(stop);
-  advanceUntil(world, () => {
-    expect(Math.abs(ghost.POSITION.x - 48) > 3 || Math.abs(ghost.POSITION.y - 48) > 2).toBe(true);
-    return ghost.POSITION.y > roof.y;
-  }, 15000);
+  const ritual = () => getSequence(world, actor, "npc")!;
+  expect(ritual().args.step).toBe("wait");
+  advanceUntil(world, () => !!soulPosition.particles.evaporate);
+  const soulParticle = world.assertByIdAndComponents(soulPosition.particles.evaporate, ["PARTICLE"]);
+  expect(soulParticle.PARTICLE.offsetY).toBeLessThan(0);
+  advanceUntil(world, () => !world.getEntityById(world.getEntityId(risenSoul)), 5000);
+  expect(actor.SPRITE.id).toBe(none.id);
   expect(door.LOCKABLE.locked).toBe(true);
 
   const chest = assertIdentifierAndComponents(world, "giant_chest", ["STATS", "INVENTORY"]);
@@ -839,23 +831,28 @@ it("keeps the arena sealed, revives in view, and destroys the igloo with three d
   advanceUntil(world, () => igloo.VIEWABLE.active);
   expect(hero.LAYER?.structure).toBe(world.getEntityId(igloo));
   expect(door.LOCKABLE.locked).toBe(false);
-  expect(getSceneFrame(world, 19, 15, undefined, { instant: true }).some(entry =>
-    entry.entity === ghost && !entry.hidden && !entry.fog &&
-    entry.layers.some(layer => layer.color === colors.yellow))).toBe(true);
   spawnGiantTowers(world, { x: 48, y: 48 }, bossId, 1);
   const sources = giantFountainSites({ x: 48, y: 48 }).map(position =>
     getCellEntities(world, position).find(entity => entity.SPRITE?.id === fountain.id)!);
   expect(sources.every(source => !!getSequence(world, source, "fountain"))).toBe(true);
   chest.STATS.hp = 0;
-  advanceUntil(world, () => door.LOCKABLE.locked);
-  expect(ghost.TOOLTIP?.dialogs).toEqual([]);
+  advanceUntil(world, () => ritual().args.step === "summon");
+  expect(actor.TOOLTIP?.dialogs).toEqual([]);
+  expect(actor.SPRITE.id).toBe(none.id);
   const towers = getCreatures(world, "giantTower");
   expect(towers.every(tower => tower.BEHAVIOUR.patterns.length === 0)).toBe(true);
   for (const tower of towers) tower.STATS.hp = 0;
   advanceUntil(world, () => ritual().args.step === "taunt");
-  expect(ghost.POSITION).toEqual({ x: 48, y: 52 });
+  expect(actor.POSITION).toEqual({ x: 47, y: 48 });
+  expect(actor.SPRITE.id).not.toBe(none.id);
+  expect(door.LOCKABLE.locked).toBe(false);
   expect(igloo.VIEWABLE.fraction?.y).not.toBe(4);
-  expect(["Too bad!", "Nice try!", "Not so fast!"].map(createShout)).toContainEqual(ghost.TOOLTIP?.dialogs[0]);
+  expect(["Too bad!", "Nice try!", "Not so fast!"].map(createShout)).toContainEqual(actor.TOOLTIP?.dialogs[0]);
+  expect(getSceneFrame(world, 19, 15, undefined, { instant: true }).some(entry =>
+    entry.entity === actor && !entry.hidden && !entry.fog &&
+    entry.layers.some(layer => layer.color === colors.aqua))).toBe(true);
+  advanceUntil(world, () => actor.POSITION.x === 48 && actor.POSITION.y === 49);
+  expect(door.LOCKABLE.locked).toBe(false);
 
   advanceUntil(world, () => ritual().args.step === "charge", 16000);
   for (const source of sources) {
@@ -869,12 +866,13 @@ it("keeps the arena sealed, revives in view, and destroys the igloo with three d
       expect(getFacingLayers(sprite, tile.ORIENTABLE?.facing).slice(0, ice.layers.length)).toEqual(ice.layers);
     }
   }
-  expect(ghost.POSITION).toEqual({ x: 48, y: 55 });
+  expect(actor.POSITION).toEqual({ x: 48, y: 55 });
+  expect(door.LOCKABLE.locked).toBe(true);
   expect(igloo.VIEWABLE.fraction).toEqual({ x: 0, y: 4 });
-  expect(["RESURRECTĒ", "REVIVEĒ", "ARISEĒ"].map(createShout)).toContainEqual(ghost.TOOLTIP?.dialogs[0]);
+  expect(["RESURRECTĒ", "REVIVEĒ", "ARISEĒ"].map(createShout)).toContainEqual(actor.TOOLTIP?.dialogs[0]);
   const flashes = () => world.getEntities(["SEQUENCABLE"]).flatMap(entity => {
     const flash = getSequence(world, entity, "flash");
-    return flash && entity !== ghost ? [{ entity, flash }] : [];
+    return flash && entity !== actor ? [{ entity, flash }] : [];
   });
   const zap = jest.spyOn(sound, "play");
   try {
@@ -902,7 +900,7 @@ it("keeps the arena sealed, revives in view, and destroys the igloo with three d
     const flash = flashes()[0].flash;
     const intervals = flash.args.blink!.intervals;
     expect(intervals[0]).toBe(getTick(world));
-    expect(intervals.at(-1)).toBe(100);
+    expect(intervals.slice(-25)).toEqual(Array(25).fill(100));
     expect(intervals.every((interval, index) => index === 0 || interval <= intervals[index - 1])).toBe(true);
     const extraFlashes: { color?: string; targets: { x: number; y: number }[] }[] = [];
     let elapsed = flash.args.duration!;
@@ -914,17 +912,18 @@ it("keeps the arena sealed, revives in view, and destroys the igloo with three d
         visible ? particle : { ...particle, sprite: { id: none.id } }));
       expect(pulseCalls()).toBe((1 + Math.ceil(index / 2)) * 4);
       if (!visible) {
-        advanceUntil(world, () => !!getSequence(world, ghost, "flash"));
-        extraFlashes.push(getSequence(world, ghost, "flash")!.args);
+        advanceUntil(world, () => !!getSequence(world, actor, "flash"));
+        extraFlashes.push(getSequence(world, actor, "flash")!.args);
       }
       elapsed += interval;
     }
     expect(extraFlashes.every(({ color, targets }) => color === colors.fuchsia &&
       new Set(targets.map(point => `${point.x},${point.y}`)).size === targets.length &&
-      targets.every(point => point.y > ghost.POSITION.y - 6 && Math.abs(point.x - ghost.POSITION.x) <= 3)
+      targets.at(-1)?.x === actor.POSITION.x && targets.at(-1)?.y === actor.POSITION.y &&
+      targets.every(point => point.y > actor.POSITION.y - 6 && Math.abs(point.x - actor.POSITION.x) <= 3)
     )).toBe(true);
-    expect(extraFlashes[0].targets).toHaveLength(1);
-    expect(extraFlashes.at(-1)?.targets).toHaveLength(5);
+    expect(extraFlashes[0].targets).toHaveLength(2);
+    expect(extraFlashes.at(-1)?.targets).toHaveLength(6);
   } finally {
     zap.mockRestore();
   }
@@ -1200,7 +1199,7 @@ it("keeps the arena sealed, revives in view, and destroys the igloo with three d
   expect(revived.VANISHABLE?.color).toBe(colors.aqua);
   advanceUntil(world, () => !getIdentifier(world, "giant_revived"));
   expect(endingWarnings.every(tile => !getCellEntities(world, tile.POSITION).includes(tile))).toBe(true);
-  expect(getIdentifier(world, "giant_ghost")).toBeUndefined();
+  expect(getIdentifier(world, "giant_revival")).toBeUndefined();
   const ascension = assertIdentifierAndComponents(world, "giant_ascension", ["SEQUENCABLE", "CASTABLE"]);
   const stage = () => getSequence(world, ascension, "npc")!.args as GiantAscensionSequence;
   expect(stage().step).toBe("wait");
