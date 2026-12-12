@@ -167,18 +167,21 @@ function paint(world: World, cast: TypedEntity<"POSITION" | "CASTABLE">, state: 
       });
       registerEntity(world, area);
       tiles[key] = { area: world.getEntityId(area) };
-      if (kind === "wave") state.args.areas.push(tiles[key].area!);
     }
   }
-  for (const [key, { particle, area }] of Object.entries(old)) {
-    if (kind === "warn" && particle !== undefined) {
-      disposeEntity(world, world.assertById(particle));
-      delete state.particles[key];
-    }
-    if (area && kind !== "wave") disposeEntity(world, world.assertById(area));
+  if (kind === "warn") for (const [key, { particle }] of Object.entries(old)) {
+    if (particle === undefined) continue;
+    disposeEntity(world, world.assertById(particle));
+    delete state.particles[key];
+  }
+  const activeAreas = new Set(Object.values(tiles).flatMap(tile => tile.area ?? []));
+  for (const id of state.args.areas) {
+    if (activeAreas.has(id)) continue;
+    const area = world.getEntityById(id);
+    if (area) disposeEntity(world, area);
   }
   state.args.memory.tiles = tiles;
-  if (kind !== "wave") state.args.areas = Object.values(tiles).flatMap(tile => tile.area ?? []);
+  state.args.areas = [...activeAreas];
 }
 
 function moveMegaBlast(world: World, state: SequenceState<SpellSequence>, memory: MegaMemory) {
@@ -270,11 +273,6 @@ function clearMegaSpell(world: World, cast: TypedEntity<"POSITION" | "CASTABLE">
     disposeEntity(world, world.assertById(id));
     delete state.particles[key];
   }
-  for (const id of state.args.areas) {
-    const area = world.getEntityById(id);
-    if (area) disposeEntity(world, area);
-  }
-  state.args.areas = [];
 }
 
 function launch(

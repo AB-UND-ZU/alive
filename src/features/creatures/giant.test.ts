@@ -1449,9 +1449,9 @@ it("uses the hero’s warning position for a cardinal bolt with a bounded origin
   expect(motion.y).toBe(0);
 });
 
-it("moves all three ruby wave lanes continuously and leaves cover behind fountain mountains", () => {
+it("moves three ruby wave lanes, protects fountain cover, and only damages the visible band", () => {
   const play = jest.spyOn(sound, "play");
-  const { world, giant, memory, start, spell } = finalArena();
+  const { world, hero, giant, memory, start, spell, center } = finalArena();
   for (let x = 63; x <= 65; x++)
     for (let y = 56; y <= 58; y++)
       registerEntity(world, createCell(world, { x, y }, "granite", "visible", false).cell);
@@ -1467,6 +1467,10 @@ it("moves all three ruby wave lanes continuously and leaves cover behind fountai
   expect(giant.TOOLTIP?.idle).toBeUndefined();
   const state = getSequence(world, wave, "spell")!;
   advanceUntil(world, () => state.args.progress === 2);
+  const waveId = world.getEntityId(wave);
+  const activeAt = (position: typeof center) =>
+    getExertables(world, position).some(area => area.EXERTABLE.castable === waveId);
+  expect(activeAt(center)).toBe(true);
   const previous = { ...state.particles };
   const previousMotions = [1, 2].map(x => getMotion(world.assertById(previous[`${x},0`]))!);
   advanceUntil(world, () => state.args.progress === 3);
@@ -1480,19 +1484,25 @@ it("moves all three ruby wave lanes continuously and leaves cover behind fountai
     expect(sampleMotion(motion, motion.startedAt + motion.config.duration! / 2).x).toBeCloseTo((x + from) / 2);
   }
   expect(state.particles["0,0"]).toBeUndefined();
+  expect(activeAt(center)).toBe(false);
+  const hp = hero.STATS.hp;
+  moveEntity(world, hero, center);
+  advanceTicks(world, 2);
+  expect(hero.STATS.hp).toBe(hp);
+  expect(hero.POSITION).toEqual(center);
+  expect(Object.keys(state.particles).length).toBeGreaterThan(0);
   advanceUntil(world, () => !memory.tactic);
   expect(state.args.progress).toBe(Math.floor((state.args.range - 2) / 2));
   memory.nextAttack = Infinity;
+  advanceUntil(world, () => state.args.progress === 26);
+  expect(activeAt({ x: 66, y: 56 })).toBe(false);
+  expect(activeAt({ x: 63, y: 59 })).toBe(false);
   advanceUntil(world, () => state.args.progress === state.args.range);
-  const cells = state.args.areas.map(id => world.assertByIdAndComponents(id, ["POSITION"]).POSITION);
-  expect(cells).toContainEqual({ x: 29, y: 37 });
-  expect(cells).not.toContainEqual({ x: 67, y: 59 });
-  expect(cells).not.toContainEqual({ x: 66, y: 56 });
-  expect(cells).not.toContainEqual({ x: 63, y: 59 });
-  expect(cells).toContainEqual({ x: 48, y: 48 });
-  expect(state.args.areas.length).toBeGreaterThan(Object.keys(state.particles).length);
+  expect(activeAt({ x: 29, y: 37 })).toBe(true);
+  expect(activeAt({ x: 67, y: 59 })).toBe(false);
+  expect(state.args.areas).toHaveLength(Object.keys(state.particles).length);
   advanceUntil(world, () => !getSequence(world, wave, "spell"));
-  expect(state.args.areas).toEqual([]);
+  expect(activeAt({ x: 29, y: 37 })).toBe(false);
 });
 
 it("grows the fire tornado to the inside corners of the fountains, melts snow, and lights the middle ring", () => {

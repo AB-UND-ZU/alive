@@ -1,6 +1,6 @@
 # Large Giant Combat
 
-The Giant chooses between a ruby bolt, a ruby wave, a fire tornado, and three stomps. Shorter attacks are more likely. The ruby bolt uses the hero’s position when the warning begins to choose a cardinal direction and an origin up to three cells from the center on either axis. Its full warning stays within the room. The three-cell wave deals 2 magic damage and moves continuously, leaving cover on both outward sides of the former fountains. Its wake stays active until the wave ends.
+The Giant chooses between a ruby bolt, a ruby wave, a fire tornado, and three stomps. Shorter attacks are more likely. The ruby bolt uses the hero’s position when the warning begins to choose a cardinal direction and an origin up to three cells from the center on either axis. Its full warning stays within the room. The three-cell wave deals 2 magic damage and moves continuously, leaving cover on both outward sides of the former fountains. A cell stops dealing damage and knockback once the wave passes it.
 
 The fire tornado grows every two ticks and reaches diagonally next to the inner corners of the former fountains. It waits for its gusts before shrinking. It thaws ice and snow, pulls inward, and lights the middle ring. Surviving towers send discs that restore 10 HP to the Giant.
 
