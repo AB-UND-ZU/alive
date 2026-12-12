@@ -11,6 +11,8 @@ import { AFFECTABLE } from "../../engine/components/affectable";
 import { COVERABLE } from "../../engine/components/coverable";
 import { MOVABLE } from "../../engine/components/movable";
 import { POSITION } from "../../engine/components/position";
+import { SPRITE } from "../../engine/components/sprite";
+import { TEMPO } from "../../engine/components/tempo";
 import { SWIMMABLE } from "../../engine/components/swimmable";
 import { moveEntity } from "../../engine/systems/map";
 import { NPC } from "../../engine/components/npc";
@@ -24,6 +26,7 @@ import {
   thawTerrain,
 } from "../../engine/systems/freeze";
 import { isImmersible } from "../../engine/systems/immersion";
+import { beach, ice, sand, waterDeep, waterShallow } from "../../game/assets/sprites";
 import { sum } from "../../game/math/std";
 import { assertUnit, hold, measureSteps } from "./helpers";
 
@@ -209,6 +212,45 @@ describe("terrain", () => {
       expect(water[IMMERSIBLE]).toBeUndefined();
       expect(isSnowy(world, position)).toBe(false);
     }
+  });
+
+  it("keeps the shoreline and water depth through freezing and thawing", () => {
+    const world = createAreaWorld(
+      `
+|♀       |
+|        |
+| sb~~~  |
+| sb~≈~  |
+| sb~~~  |
+|        |
+|        |
+`,
+      { legend: { s: "sand", b: "beach" } }
+    );
+    const drySand = findEntityAt(world, { x: 1, y: 3 }, [TEMPO, SPRITE])!;
+    const shore = findEntityAt(world, { x: 2, y: 3 }, [TEMPO, SPRITE])!;
+    const shallow = findEntityAt(world, { x: 3, y: 3 }, [IMMERSIBLE, SPRITE])!;
+    const deep = findEntityAt(world, { x: 4, y: 3 }, [IMMERSIBLE, SPRITE])!;
+
+    for (const y of [2, 3, 4]) {
+      for (const x of [3, 4, 5]) {
+        if (x === 4 && y === 3) continue;
+        coverSnow(world, { x, y });
+      }
+    }
+    expect(shallow[SPRITE].id).toBe(ice.id);
+    expect(deep[SPRITE].id).toBe(waterDeep.id);
+    expect(shore[SPRITE].id).toBe(beach.id);
+    expect(drySand[SPRITE].id).toBe(sand.id);
+
+    coverSnow(world, { x: 4, y: 3 });
+    expect(deep[SPRITE].id).toBe(ice.id);
+    thawTerrain(world, deep);
+    thawTerrain(world, shallow);
+    expect(deep[SPRITE].id).toBe(waterDeep.id);
+    expect(shallow[SPRITE].id).toBe(waterShallow.id);
+    expect(shore[SPRITE].id).toBe(beach.id);
+    expect(drySand[SPRITE].id).toBe(sand.id);
   });
 
   it("walks over frozen water and swims again once it thaws", () => {

@@ -18,6 +18,7 @@ import {
   soilWet,
 } from "../../game/assets/sprites";
 import { add, combine, copy, getDistance, lerp, random, sigmoid } from "../../game/math/std";
+import { getOverlappingCell } from "../../game/math/matrix";
 import { play } from "../../game/sound";
 import { LEVEL } from "../components/level";
 import { getImmersible, hasWater, isImmersible } from "./immersion";
@@ -168,16 +169,20 @@ export const createBubble = (
   if (audible) bubbleSound(world, bubbleEntity, droppedType);
 };
 
+// Ice still belongs to the lake when choosing water and beach sprites.
+const hasLakeTerrain = (world: World, position: Position) => {
+  const { cells } = world.metadata.gameEntity[LEVEL];
+  return getOverlappingCell(cells, position.x, position.y) === "ice" ||
+    hasWater(world, position);
+};
+
 export const applyWaterCell = (world: World, position: Position) => {
   if (!hasWater(world, position)) return false;
   const { x, y } = position;
   const cells = world.metadata.gameEntity[LEVEL].cells;
-  // Frozen water still belongs to the lake. Only swimming treats it as land.
-  const size = world.metadata.gameEntity[LEVEL].size;
-  const deep = [-1, 0, 1].every(dx => [-1, 0, 1].every(dy => {
-    const neighbor = combine(size, position, { x: dx, y: dy });
-    return cells[neighbor.x][neighbor.y] === "ice" || hasWater(world, neighbor);
-  }));
+  const deep = [-1, 0, 1].every((x) =>
+    [-1, 0, 1].every((y) => hasLakeTerrain(world, add(position, { x, y })))
+  );
   if (["water", "water_shallow", "water_deep"].includes(cells[x][y])) {
     cells[x][y] = deep ? "water_deep" : "water_shallow";
   }
@@ -208,7 +213,7 @@ export const updateShoreline = (world: World, position: Position) => {
       if (kind === "jetty_vertical" || kind === "jetty_horizontal" || applyWaterCell(world, target)) continue;
 
       const nearbyWater = [-1, 0, 1].some((x) =>
-        [-1, 0, 1].some((y) => hasWater(world, add(target, { x, y })))
+        [-1, 0, 1].some((y) => hasLakeTerrain(world, add(target, { x, y })))
       );
       const ground = nearbyWater ? "beach" : "sand";
       const cells = getCellEntities(world, target);
