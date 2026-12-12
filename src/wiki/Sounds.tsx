@@ -14,7 +14,7 @@ import {
 } from "./catalog";
 import { Button, Pixels, PlainTable, Text } from "./visuals";
 
-import { disc, windSide } from "../game/assets/templates/particles";
+import { disc, homing, windSide } from "../game/assets/templates/particles";
 import * as sprites from "../game/assets/sprites";
 import { getStatSprite, quest, info, forge } from "../game/assets/ui";
 import { getItemSprite } from "../game/assets/utils";
@@ -55,6 +55,7 @@ export const soundReferences: Record<
   arrow: { sprite: itemSprite("arrow"), target: "item:arrow" },
   spear: { sprite: itemSprite("spear"), target: "item:spear" },
   disc: { sprite: disc.iron.default, target: "unit:wormBoss" },
+  homing: { sprite: homing.diamond.default, target: "unit:giantBoss" },
   bolt: { sprite: itemSprite("bolt"), target: "item:bolt" },
   blast: { sprite: itemSprite("blast"), target: "item:blast" },
   trap: { sprite: itemSprite("trap"), target: "item:trap" },

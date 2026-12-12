@@ -309,7 +309,7 @@ it("fires from an adjacent stance or gives up aiming after ten ticks", () => {
   expect(blocked.boss.POSITION).toEqual({ x: 41, y: 52 });
 });
 
-it("blinks only the marked shots that track a unit and turns them on actual movement", () => {
+it("beeps when tracking shots light up and turns them on actual movement", () => {
   const play = jest.spyOn(sound, "play");
   const { world, boss, hero } = arena();
   moveEntity(world, boss, { x: 48, y: 52 });
@@ -321,17 +321,17 @@ it("blinks only the marked shots that track a unit and turns them on actual move
   const sprites = plain.map(shot => shot.SPRITE.id);
   const before = shots.map(shot => shot.SPRITE.id);
   const blinkTones = () => play.mock.calls.filter(([originWorld, , preset]) =>
-    originWorld === world && preset === "bolt").map(([, origin]) => origin);
+    originWorld === world && preset === "homing").map(([, origin]) => origin);
   expect(blinkTones()).toEqual([]);
   advanceUntil(world, () => world.metadata.elapsed >= 200);
   expect(shots.every((shot, index) => shot.SPRITE.id !== before[index])).toBe(true);
-  expect(blinkTones()).toEqual(shots);
+  expect(blinkTones()).toEqual([]);
   expect(plain.map(shot => shot.SPRITE.id)).toEqual(sprites);
   expect(shots.every(shot => !getFacingLayers(resolveSprite(shot.SPRITE), "down")
     .some(layer => layer.char === "∙"))).toBe(true);
   advanceUntil(world, () => world.metadata.elapsed >= 400);
   expect(shots.map(shot => shot.SPRITE.id)).toEqual(before);
-  expect(blinkTones()).toEqual([...shots, ...shots]);
+  expect(blinkTones()).toEqual(shots);
   expect(plain.map(shot => shot.SPRITE.id)).toEqual(sprites);
   const shot = shots[0];
   advanceUntil(world, () => !!shot.ORIENTABLE.facing);

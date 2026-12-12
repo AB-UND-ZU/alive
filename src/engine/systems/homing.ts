@@ -171,7 +171,7 @@ export default function setupHoming(world: World) {
         if (!sprite || shot[SPRITE].id === sprite.id || !isHomingActive(world, shot)) continue;
         shot[SPRITE] = sprite;
         rerenderEntity(world, shot);
-        play(world, shot, "bolt", { volume: 0.25 });
+        if (blink === 0) play(world, shot, "homing");
       }
     }
 

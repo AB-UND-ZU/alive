@@ -590,6 +590,20 @@ class Presets extends Params {
     return this;
   }
 
+  homing() {
+    this.sound_vol = 1 / 140;
+    this.wave_type = waveforms.SQUARE;
+    this.p_env_attack = 0.02;
+    this.p_env_sustain = 0.08;
+    this.p_env_decay = 0.11;
+    this.p_base_freq = 0.51;
+    this.p_freq_ramp = 0;
+    this.p_duty = 0.35;
+    this.p_lpf_freq = 0.32;
+
+    return this;
+  }
+
   bolt(options: SoundOptions) {
     this.sound_vol = 1 / 40;
     this.wave_type = waveforms.SQUARE;
@@ -1402,6 +1416,7 @@ const soundVariants = {
   arrow: [1, 2, 3, 4],
   spear: [],
   disc: [],
+  homing: [],
   bolt: [],
   blast: [],
   trap: range(8),
