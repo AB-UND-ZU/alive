@@ -21,6 +21,7 @@ import { getAttackables, getLimbs, isFriendlyFire, knockEntity } from "../../eng
 import { dropEntity } from "../../engine/systems/drop";
 import { spawnGiantTowers } from "../../engine/systems/giantTowers";
 import { getSequence } from "../../engine/systems/sequence";
+import { giantWarningCells } from "../../engine/systems/giantCombat";
 import { getExertables, glacierWarningStep } from "../../engine/systems/magic";
 import { saveAndLoad } from "../../testing/saves";
 import { addBackground, createDialog, createShout, getFacingLayers, rage, rage2 } from "../../game/assets/ui";
@@ -29,6 +30,7 @@ import { glacierSize, giantRatio, giantRingRadii } from "../../game/levels/glaci
 import { pixelCircle } from "../../game/math/tracing";
 import { getIdentifier, getIdentifiers } from "../../engine/utils";
 import { createMatrix } from "../../game/math/matrix";
+import { createRng } from "../../game/math/rng";
 import { findPath, getWalkableMatrix } from "../../game/math/path";
 import { act, advance, advanceUntil, FRAME, giveItems, walk } from "../../testing/harness";
 import { advanceTicks, createCreatureWorld, getCreatures, getGeneration, getSpells, getTick } from "./helpers";
@@ -1373,7 +1375,7 @@ it("warns in one direction, holds the ruby bolt still briefly, and only hits the
   expect(warning.args.areas).toHaveLength(0);
   expect(Object.keys(warning.particles).length).toBeGreaterThan(10);
   expect(Object.values(warning.particles).every(id =>
-    world.assertByIdAndComponents(id, ["PARTICLE"]).PARTICLE.offsetY <= -7)).toBe(true);
+    world.assertByIdAndComponents(id, ["PARTICLE"]).PARTICLE.offsetY < 0)).toBe(true);
   const frame = warning.args.progress;
   advanceUntil(world, () => warning.args.progress !== frame);
   expect(spell("bolt")).toBeUndefined();
@@ -1409,6 +1411,25 @@ it("warns in one direction, holds the ruby bolt still briefly, and only hits the
   expect(bolt.args.areas.every(id => position(id).y < 36)).toBe(true);
 });
 
+it.each(["up", "right", "down", "left"] as const)("fits both large warning frames inside the arena when firing %s", facing => {
+  const { world, hero, start, spell, center } = finalArena();
+  const side = orientationPoints[facing];
+  moveEntity(world, hero, { x: center.x + 8 * side.x + 3 * side.y, y: center.y + 8 * side.y + 3 * side.x });
+  start(0);
+  const warning = spell("warn")!;
+  const state = getSequence(world, warning, "spell")!;
+  const markCells = giantWarningCells({ x: 0, y: 0 }).length;
+  for (const frame of [0, 1]) {
+    advanceUntil(world, () => state.args.progress === frame);
+    expect(Object.values(state.particles)).toHaveLength(markCells);
+    for (const id of Object.values(state.particles)) {
+      const { PARTICLE: mark } = world.assertByIdAndComponents(id, ["PARTICLE"]);
+      expect(Math.abs(warning.POSITION.x + mark.offsetX - center.x)).toBeLessThanOrEqual(19);
+      expect(Math.abs(warning.POSITION.y + mark.offsetY - center.y)).toBeLessThanOrEqual(11);
+    }
+  }
+});
+
 it("uses the hero’s warning position for a cardinal bolt with a bounded origin", () => {
   const { world, hero, memory, start, spell } = finalArena();
   moveEntity(world, hero, { x: 60, y: 54 });
@@ -1434,7 +1455,7 @@ it("moves all three ruby wave lanes continuously and leaves cover behind fountai
   for (let x = 63; x <= 65; x++)
     for (let y = 56; y <= 58; y++)
       registerEntity(world, createCell(world, { x, y }, "granite", "visible", false).cell);
-  start(0.17);
+  start(0.57);
   expect(memory.tactic?.type).toBe("wave");
   expect(giant.TOOLTIP?.idle?.id).toBe(rage2.id);
   advanceTicks(world, 14);
@@ -1598,7 +1619,7 @@ it("uses native snowfall and grows connected water inwards from the room walls",
       choice.mockRestore();
     }
   };
-  startRoom(0.44);
+  startRoom(0.17);
   expect(memory.room?.type).toBe("snow");
   const snow = world.assertById(memory.room?.weather);
   const snowfall = getSequence(world, snow, "weather")!;
@@ -1611,19 +1632,24 @@ it("uses native snowfall and grows connected water inwards from the room walls",
     world.getEntities(["POSITION"]).some(tile => isSnowy(world, tile.POSITION))).toBe(true);
   const rock = { x: center.x - 19, y: center.y - 11 };
   registerEntity(world, createCell(world, rock, "rock", "visible", false).cell);
-  startRoom(0.6);
+  startRoom(0.8);
   expect(memory.room?.type).toBe("rain");
-  advanceUntil(world, () => !memory.room);
+  const random = jest.spyOn(Math, "random").mockImplementation(createRng(42));
+  try {
+    advanceUntil(world, () => !memory.room);
+  } finally {
+    random.mockRestore();
+  }
   const level = world.metadata.gameEntity.LEVEL;
   const flooded = (point: { x: number; y: number }) =>
     level.cells[point.x]?.[point.y] === "ice" || hasWater(world, point);
   const lake = level.cells.flatMap((column, x) =>
     column.flatMap((_, y) => flooded({ x, y }) ? [{ x, y }] : []));
-  expect(lake.length).toBeGreaterThan(9);
-  expect(lake.length).toBeLessThanOrEqual(12);
+  expect(lake).toHaveLength(30);
   expect(lake).not.toContainEqual(rock);
   expect(lake.every(point => Math.abs(point.x - center.x) > 1 && Math.abs(point.y - center.y) > 1)).toBe(true);
   const frontier = lake.filter(point => Math.abs(point.x - center.x) === 19 || Math.abs(point.y - center.y) === 11);
+  expect(frontier.length).toBeGreaterThanOrEqual(24);
   const reached = new Set(frontier.map(point => `${point.x},${point.y}`));
   for (const { x, y } of frontier) for (const point of [
     { x: x + 1, y }, { x: x - 1, y }, { x, y: y + 1 }, { x, y: y - 1 },
@@ -1640,7 +1666,7 @@ it("uses native snowfall and grows connected water inwards from the room walls",
 it("stops the Large Giant’s phases on death and restores rain terrain and spawners when the halo leaves", () => {
   const { world, hero, giant, memory } = finalArena();
   memory.nextHazard = getGeneration(world) + 1;
-  const choice = jest.spyOn(Math, "random").mockReturnValue(0.6);
+  const choice = jest.spyOn(Math, "random").mockReturnValue(0.8);
   try {
     advanceUntil(world, () => memory.room?.type === "rain");
   } finally {

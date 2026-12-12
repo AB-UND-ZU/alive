@@ -295,7 +295,10 @@ function launch(
       x: delta.x < 0 ? -sideX - warningWidth - 1 : delta.x > 0 ? sideX + 1 : -Math.ceil(warningWidth / 2),
       y: delta.y < 0 ? -sideY - warningHeight - 1 : delta.y > 0 ? sideY + 2 : -Math.floor(warningHeight / 2),
     };
-    const cells = giantWarningCells(origin);
+    const cells = giantWarningCells({
+      x: clamp(origin.x, -edge.x - offset.x, edge.x - offset.x - warningWidth + 1),
+      y: clamp(origin.y, -edge.y - offset.y, edge.y - offset.y - warningHeight + 1),
+    });
     memory.picture = cells.map(({ offset, sprites }) => ({ offset, sprite: sprites[0] }));
     memory.other = cells.map(({ offset, sprites }) => ({ offset, sprite: sprites[1] }));
   } else if (kind === "bolt") {
@@ -317,6 +320,7 @@ function launch(
   return world.getEntityId(cast);
 }
 
+const phaseWeight = (duration: number) => Math.max(1, Math.round(1200 / duration));
 const attacks = ["bolt", "wave", "tornado", "stomp"] as const;
 const hazards = ["arrows", "snow", "quiet", "rain", "discs"] as const;
 const discFiringTicks = 20;
@@ -379,7 +383,7 @@ function advanceAttack(world: World, giant: TypedEntity<"POSITION" | "BELONGABLE
     const waveLength = waveWindup + Math.ceil(waveRelease * megaWaveStep / tick);
     const tornadoLength = tornadoMaxRadius * tornadoGrowStep + tornadoHoldTicks +
       Math.ceil((tornadoMaxRadius * 2 + 1) ** 2 * giantGustStep / tick);
-    const type = attacks[distribution(boltLength, waveLength, tornadoLength, stompLength)];
+    const type = attacks[distribution(...[boltLength, waveLength, tornadoLength, stompLength].map(phaseWeight))];
     memory.tactic = { type, start: generation };
     if (type === "bolt") {
       const target = hero?.POSITION ?? memory.center;
@@ -478,38 +482,43 @@ function startWeather(world: World, center: Position, type: "rain" | "snow", sta
 function floodEdge(world: World, memory: LargeGiantFight) {
   const center = memory.center;
   const level = world.metadata.gameEntity.LEVEL;
-  const frontier = roomTiles(center).filter(point => {
-    const offset = { x: point.x - center.x, y: point.y - center.y };
-    if (Math.abs(offset.x) <= 1 || Math.abs(offset.y) <= 1 ||
-        (Math.abs(offset.x) <= 6 && Math.abs(offset.y) <= 5)) return false;
-    if (hasWater(world, point) || getCellEntities(world, point).some(tile =>
-      tile.COLLIDABLE || tile.ATTACKABLE || tile.ENTERABLE || tile.FREEZABLE?.frozen ||
-      tile.HARVESTABLE?.resource === "rock")) return false;
-    return Math.abs(offset.x) === edge.x || Math.abs(offset.y) === edge.y ||
-      orientations.some(side => {
-        const neighbor = add(point, orientationPoints[side]);
-        return level.cells[neighbor.x][neighbor.y] === "ice" || hasWater(world, neighbor);
-      });
+  const frontier = roomTiles(center).flatMap(point => {
+    const x = Math.abs(point.x - center.x);
+    const y = Math.abs(point.y - center.y);
+    if (x <= 1 || y <= 1 || (x <= 6 && y <= 5)) return [];
+    if (level.cells[point.x][point.y] === "ice" || hasWater(world, point) ||
+        getCellEntities(world, point).some(tile =>
+          tile.COLLIDABLE || tile.ATTACKABLE || tile.ENTERABLE || tile.FREEZABLE?.frozen ||
+          tile.HARVESTABLE?.resource === "rock")) return [];
+    const wallDistance = Math.min(edge.x - x, edge.y - y);
+    if (wallDistance > 0 && !orientations.some(side => {
+      const neighbor = add(point, orientationPoints[side]);
+      return level.cells[neighbor.x][neighbor.y] === "ice" || hasWater(world, neighbor);
+    })) return [];
+    return [{ point, weight: Math.max(1, 5 - wallDistance) }];
   });
-  if (!frontier.length) return;
-  const point = choice(...frontier);
-  const flood = memory.flood ??= {};
-  for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) {
-    const target = add(point, { x: dx, y: dy });
-    flood[offsetKey(target)] ??= { point: target, cell: level.cells[target.x][target.y] };
-  }
-  let snowy = false;
-  for (const tile of getCellEntities(world, point)) {
-    if (tile.COVERABLE?.type === "snow") {
-      snowy = true;
-      disposeEntity(world, tile);
-    } else if (["beach", "sand", "rubble"].includes(tile.HARVESTABLE?.resource ?? "")) disposeEntity(world, tile);
-  }
-  placeTrenchWater(world, point);
-  if (snowy) {
-    const flooded = flood[offsetKey(point)];
-    if (flooded.cell !== "snow") flooded.snow = true;
-    applySnow(world, point);
+
+  for (let count = 0; count < 3 && frontier.length; count++) {
+    const index = distribution(...frontier.map(cell => cell.weight));
+    const [{ point }] = frontier.splice(index, 1);
+    const flood = memory.flood ??= {};
+    for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) {
+      const target = add(point, { x: dx, y: dy });
+      flood[offsetKey(target)] ??= { point: target, cell: level.cells[target.x][target.y] };
+    }
+    let snowy = false;
+    for (const tile of getCellEntities(world, point)) {
+      if (tile.COVERABLE?.type === "snow") {
+        snowy = true;
+        disposeEntity(world, tile);
+      } else if (["beach", "sand", "rubble"].includes(tile.HARVESTABLE?.resource ?? "")) disposeEntity(world, tile);
+    }
+    placeTrenchWater(world, point);
+    if (snowy) {
+      const flooded = flood[offsetKey(point)];
+      if (flooded.cell !== "snow") flooded.snow = true;
+      applySnow(world, point);
+    }
   }
 }
 
@@ -533,7 +542,7 @@ function advanceRoom(world: World, giant: TypedEntity<"POSITION" | "BELONGABLE">
   if (!memory.room) {
     if (generation < memory.nextHazard) return;
     const type = hazards[distribution(
-      averageArrowDuration, weatherDuration, quietDuration, weatherDuration, discDuration
+      ...[averageArrowDuration, weatherDuration, quietDuration, weatherDuration, discDuration].map(phaseWeight)
     )];
     memory.room = { type, start: generation };
     if (type === "arrows") {
