@@ -1,12 +1,10 @@
 import type { World } from "../../../engine";
 import { createSnapshot, restoreSnapshot } from "../../../engine/snapshot";
 import { getCellEntities, moveEntity } from "../../../engine/systems/map";
+import { sealGiantIgloo } from "../../../engine/systems/giantRevival";
 import { getSequence } from "../../../engine/systems/sequence";
-import { openDoor } from "../../../engine/systems/trigger";
 import { getIdentifierAndComponents } from "../../../engine/utils";
-import { none } from "../../assets/sprites";
-import { customSprite, spriteRef } from "../../assets/spriteIds";
-import { unitDefinitions } from "../../balancing/units";
+import { ghost, none } from "../../assets/sprites";
 import { placeGlacierChest } from "../../levels/island/giant";
 import { add } from "../../math/std";
 import type { SaveGame } from "..";
@@ -19,23 +17,24 @@ function upgradeGiantRevival(world: World) {
   const { step, memory } = sequence.args;
   const door = world.getEntityByIdAndComponents(memory.door, ["LOCKABLE", "POSITION"]);
   actor.IDENTIFIABLE.name = "giant_revival";
-  actor.MOVABLE.flying = false;
 
   if (door && ["rise", "roam", "summon"].includes(step)) {
+    actor.MOVABLE.flying = false;
     moveEntity(world, actor, add(door.POSITION, { x: -1, y: -1 }), false);
     world.addComponentToEntity(actor, "LAYER", { structure: door.FRAGMENT?.structure });
-    if (step === "summon" && door.LOCKABLE.locked) openDoor(world, door);
     actor.SPRITE = none;
     sequence.args = { step: "wait", memory: { door: memory.door, chest: memory.chest, phaseStarted: sequence.elapsed } };
-  } else if (step === "blink") {
-    actor.SPRITE = none;
-    for (const id of memory.zaps ?? []) {
-      const anchor = world.getEntityById(id);
-      const blink = anchor && getSequence(world, anchor, "flash")?.args.blink;
-      if (blink) blink.intervals.push(...Array(20).fill(100));
-    }
   } else {
-    actor.SPRITE = spriteRef(customSprite({ ...unitDefinitions.giantBoss.sprite, name: "" }));
+    if (door) sealGiantIgloo(world, door);
+    actor.MOVABLE.flying = true;
+    actor.SPRITE = ghost;
+    if (step === "blink") {
+      for (const id of memory.zaps ?? []) {
+        const anchor = world.getEntityById(id);
+        const blink = anchor && getSequence(world, anchor, "flash")?.args.blink;
+        if (blink) blink.intervals.push(...Array(20).fill(100));
+      }
+    }
   }
   return true;
 }
@@ -54,6 +53,13 @@ export default function upgrade(save: SaveGame): SaveGame {
     world.metadata.gameEntity = level;
     if (name === "LEVEL_GLACIER") {
       if (upgradeGiantRevival(world)) changed = true;
+      const midGiant = getIdentifierAndComponents(world, "giant_revived", ["BEHAVIOUR"]);
+      const slashId = midGiant?.BEHAVIOUR.patterns.find(pattern => pattern.name === "giant_revived")?.memory.slash;
+      const slash = world.getEntityByIdAndComponents(slashId, ["CASTABLE"]);
+      if (slash?.CASTABLE.melee === 5 && getSequence(world, slash, "slash")?.args.sweep) {
+        Object.assign(slash.CASTABLE, { melee: 3, knock: 2, retrigger: 3 });
+        changed = true;
+      }
       const giant = getIdentifierAndComponents(world, "giant_large", ["STATS"]);
       if (giant?.STATS.scale === 12) {
         giant.STATS.scale = 14;

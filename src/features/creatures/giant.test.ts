@@ -15,6 +15,7 @@ import { resolveSprite } from "../../game/assets/spriteIds";
 import { createCell, createNpc, populateItems } from "../../bindings/creation";
 import { getCellEntities, moveEntity, registerEntity } from "../../engine/systems/map";
 import { openDoor } from "../../engine/systems/trigger";
+import { isUnlockable } from "../../engine/systems/action";
 import { assertIdentifierAndComponents } from "../../engine/utils";
 import { getAttackables, getLimbs, isFriendlyFire, knockEntity } from "../../engine/systems/damage";
 import { dropEntity } from "../../engine/systems/drop";
@@ -838,21 +839,28 @@ it("keeps the arena sealed, revives in view, and destroys the igloo with three d
   chest.STATS.hp = 0;
   advanceUntil(world, () => ritual().args.step === "summon");
   expect(actor.TOOLTIP?.dialogs).toEqual([]);
-  expect(actor.SPRITE.id).toBe(none.id);
+  expect(actor.SPRITE).toEqual(soul);
+  expect(world.getEntityById(world.getEntityId(chest))).toBe(chest);
+  expect(door.LOCKABLE.locked).toBe(true);
+  expect(isUnlockable(world, world.assertComponents(door, ["POSITION"]))).toBe(false);
   const towers = getCreatures(world, "giantTower");
   expect(towers.every(tower => tower.BEHAVIOUR.patterns.length === 0)).toBe(true);
   for (const tower of towers) tower.STATS.hp = 0;
   advanceUntil(world, () => ritual().args.step === "taunt");
   expect(actor.POSITION).toEqual({ x: 47, y: 48 });
-  expect(actor.SPRITE.id).not.toBe(none.id);
-  expect(door.LOCKABLE.locked).toBe(false);
+  expect(actor.SPRITE).toEqual(soul);
+  expect(door.LOCKABLE.locked).toBe(true);
   expect(igloo.VIEWABLE.fraction?.y).not.toBe(4);
   expect(["Too bad!", "Nice try!", "Not so fast!"].map(createShout)).toContainEqual(actor.TOOLTIP?.dialogs[0]);
   expect(getSceneFrame(world, 19, 15, undefined, { instant: true }).some(entry =>
     entry.entity === actor && !entry.hidden && !entry.fog &&
-    entry.layers.some(layer => layer.color === colors.aqua))).toBe(true);
-  advanceUntil(world, () => actor.POSITION.x === 48 && actor.POSITION.y === 49);
-  expect(door.LOCKABLE.locked).toBe(false);
+    entry.layers.some(layer => layer.color === colors.yellow))).toBe(true);
+  for (const [x, y] of [[47, 47], [47, 46], [45, 46], [45, 50], [48, 50]]) {
+    advanceUntil(world, () => actor.POSITION.x === x && actor.POSITION.y === y);
+    expect(actor.MOVABLE?.flying).toBe(true);
+    expect(door.LOCKABLE.locked).toBe(true);
+  }
+  expect(actor.LAYER?.structure).toBeUndefined();
 
   advanceUntil(world, () => ritual().args.step === "charge", 16000);
   for (const source of sources) {
@@ -908,6 +916,8 @@ it("keeps the arena sealed, revives in view, and destroys the igloo with three d
       const boundary = elapsed;
       advanceUntil(world, () => flash.elapsed >= boundary);
       const visible = index % 2 !== 0;
+      expect(actor.SPRITE).toEqual(soul);
+      expect(door.LOCKABLE.locked).toBe(true);
       expect(paths()).toEqual(original.map(particle =>
         visible ? particle : { ...particle, sprite: { id: none.id } }));
       expect(pulseCalls()).toBe((1 + Math.ceil(index / 2)) * 4);
@@ -991,6 +1001,7 @@ it("keeps the arena sealed, revives in view, and destroys the igloo with three d
   const firstBlast = nextBlast(0);
   expect(firstBlast.args.range).toBe(3);
   expect(world.getEntityById(doorId)).toBe(door);
+  expect(door.LOCKABLE.locked).toBe(true);
   advanceUntil(world, () => !world.getEntityById(doorId), 6000);
   expect(firstBlast.args.areas.length).toBeGreaterThan(1);
   expect(scratches()).toEqual([
@@ -1096,7 +1107,7 @@ it("keeps the arena sealed, revives in view, and destroys the igloo with three d
   advanceUntil(world, () => revived.TOOLTIP?.idle?.id === rage2.id);
   const sweeping = world.assertByIdAndComponents(behavior.memory.slash, ["CASTABLE", "POSITION"]);
   const slash = getSequence(world, sweeping, "slash")!;
-  expect(sweeping.CASTABLE).toMatchObject({ melee: 5, knock: 4 });
+  expect(sweeping.CASTABLE).toMatchObject({ melee: 3, knock: 2, retrigger: 3 });
   expect(slash.args.windup).toBe(7 * getTick(world));
   expect(slash.args.tick).toBe(5 * getTick(world));
   advanceUntil(world, () => !!slash.particles["warning-0"]);

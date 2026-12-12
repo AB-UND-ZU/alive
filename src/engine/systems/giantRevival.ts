@@ -2,7 +2,7 @@ import { createCell, createNpc } from "../../bindings/creation";
 import { customSprite, resolveSprite, spriteRef } from "../../game/assets/spriteIds";
 import { colors } from "../../game/assets/colors";
 import { previewRows } from "../../game/assets/halfBlocks";
-import { fountain, ice, none, tombstone2 } from "../../game/assets/sprites";
+import { fountain, ghost, ice, none, tombstone2 } from "../../game/assets/sprites";
 import { createShout, getFacingLayers, recolorSprite } from "../../game/assets/ui";
 import { getItemSprite } from "../../game/assets/utils";
 import { unitDefinitions } from "../../game/balancing/units";
@@ -19,7 +19,7 @@ import { FlashSequence, Sequence } from "../components/sequencable";
 import { World } from "../ecs";
 import { hasComponent, TypedEntity } from "../entities";
 import { getIdentifierAndComponents, getIdentifiersAndComponents, setIdentifier } from "../utils";
-import { getLimbs } from "./damage";
+import { getLimbs, isDead } from "./damage";
 import { setGiantCharge, readyGiantTowers } from "./giantTowers";
 import { rerenderEntity } from "./renderer";
 import { disposeEntity, disposeParticles, disposeSequence, getCellEntities, invalidateOcclusion, moveEntity, registerEntity } from "./map";
@@ -33,6 +33,7 @@ type Revival = {
     door: number;
     chest?: number;
     nextMove?: number;
+    path?: Position[];
     zaps?: number[];
     nextZap?: number[];
     zapPause?: number;
@@ -54,6 +55,12 @@ const blinkIntervals = (tick: number) => [
   ...repeat(fastBlinkMs, fastBlinks + extraFastBlinks),
 ];
 const at = (a: Position, b: Position) => a.x === b.x && a.y === b.y;
+
+export function sealGiantIgloo(world: World, door: TypedEntity<"LOCKABLE" | "POSITION">) {
+  disposeSequence(world, door, "unlock");
+  if (!door.LOCKABLE.locked) lockDoor(world, door);
+  if (!door.BLOCKABLE) world.addComponentToEntity(door, "BLOCKABLE", {});
+}
 
 export function startGiantRevival(world: World, boss: TypedEntity<"POSITION">) {
   const door = getIdentifierAndComponents(world, "giant_door", ["LOCKABLE", "POSITION"]);
@@ -334,14 +341,14 @@ export const giantRevival: Sequence<Revival, "CASTABLE" | "POSITION" | "SPRITE">
 
   if (step === "wait") {
     const chest = world.getEntityByIdAndComponents(memory.chest, ["STATS"]);
-    if (door.LOCKABLE.locked || chest)
-      return { finished: false, updated: false };
+    if (chest && !isDead(world, chest)) return { finished: false, updated: false };
+    sealGiantIgloo(world, door);
+    actor.SPRITE = ghost;
     readyGiantTowers(world);
     return advance("summon");
   }
   if (step === "summon") {
     if (age < tick * 2) return { finished: false, updated: false };
-    actor.SPRITE = spriteRef(customSprite({ ...unitDefinitions.giantBoss.sprite, name: "" }));
     say(choice(...taunts));
     return advance("taunt");
   }
@@ -350,17 +357,24 @@ export const giantRevival: Sequence<Revival, "CASTABLE" | "POSITION" | "SPRITE">
     say();
     const igloo = world.getEntityByIdAndComponents(door.FRAGMENT?.structure, ["VIEWABLE", "RENDERABLE"]);
     if (igloo) {
+      if (actor.LAYER?.structure === world.getEntityId(igloo)) {
+        const north = center.y - 2;
+        const west = center.x - 3;
+        memory.path = [
+          { x: actor.POSITION.x, y: north }, { x: west, y: north },
+          { x: west, y: center.y + 2 }, { x: center.x, y: center.y + 2 },
+        ];
+      }
       igloo.VIEWABLE.fraction = { x: igloo.VIEWABLE.fraction?.x ?? 0, y: 4 };
       rerenderEntity(world, igloo);
     }
+    actor.MOVABLE!.flying = true;
     return advance("approach");
   }
   if (step === "approach") {
-    if (!at(actor.POSITION, site)) {
-      const target = actor.POSITION.x === center.x ? site : { x: center.x, y: actor.POSITION.y };
-      return { finished: false, updated: stepToward(target) };
-    }
-    if (!door.LOCKABLE.locked) lockDoor(world, door);
+    if (memory.path?.[0] && at(actor.POSITION, memory.path[0])) memory.path.shift();
+    if (!at(actor.POSITION, site))
+      return { finished: false, updated: stepToward(memory.path?.[0] ?? site) };
     for (const position of giantFountainSites(center)) {
       const source = getCellEntities(world, position).find(entity => entity.SPRITE?.id === fountain.id);
       if (!source) continue;
@@ -442,7 +456,6 @@ export const giantRevival: Sequence<Revival, "CASTABLE" | "POSITION" | "SPRITE">
   if (step === "charge") {
     if (age >= 8000) {
       say();
-      actor.SPRITE = none;
       for (const index of fountains.keys()) zap(index, tick, true);
       return advance("blink");
     }

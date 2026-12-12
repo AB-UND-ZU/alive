@@ -2,7 +2,8 @@ import { assignBuilding, createChest, createNpc } from "../../../bindings/creati
 import type { World } from "../../../engine";
 import { createLevel, createSystems, preloadLevel } from "../../../engine/ecs";
 import { restoreSnapshot } from "../../../engine/snapshot";
-import { getWarpable } from "../../../engine/systems/action";
+import { getWarpable, isUnlockable } from "../../../engine/systems/action";
+import { chargeSlash } from "../../../engine/systems/magic";
 import { initializeArea } from "../../../engine/systems/initialize";
 import { getCellEntities, moveEntity, registerEntity } from "../../../engine/systems/map";
 import { getSequence } from "../../../engine/systems/sequence";
@@ -117,14 +118,35 @@ it("continues a 1.0.0 Giant revival at the igloo chest", () => {
   expect(revival.POSITION).toEqual({ x: 31, y: 32 });
   expect(revival.SPRITE.id).toBe(none.id);
 
-  const door = getIdentifierAndComponents(loaded, "giant_door", ["LOCKABLE"])!;
+  const door = getIdentifierAndComponents(loaded, "giant_door", ["LOCKABLE", "POSITION"])!;
   const chest = getIdentifierAndComponents(loaded, "giant_chest", ["STATS"])!;
   expect(door.LOCKABLE.locked).toBe(true);
   openDoor(loaded, door);
   chest.STATS.hp = 0;
   advanceUntil(loaded, () => getSequence(loaded, revival, "npc")?.args.step === "taunt");
   expect(revival.POSITION).toEqual({ x: 31, y: 32 });
-  expect(revival.SPRITE.id).not.toBe(none.id);
+  expect(revival.SPRITE).toEqual(ghost);
+  expect(door.LOCKABLE.locked).toBe(true);
+  expect(isUnlockable(loaded, door)).toBe(false);
+});
+
+it("applies the new stats to a Mid Giant slash already in progress", () => {
+  const world = createAreaWorld("|♀|", { level: "LEVEL_GLACIER", size: 64 });
+  const giant = createNpc(world, "giantBoss", { x: 31, y: 33 }, "giant_revived");
+  registerEntity(world, giant);
+  const cast = chargeSlash(world, giant, { ITEM: {
+    skill: "slash", material: "diamond", amount: 1, carrier: world.getEntityId(giant), bound: true,
+  } }, false, { sweep: [] })!;
+  const id = world.getEntityId(cast);
+  Object.assign(cast.CASTABLE, { melee: 5, knock: 4, retrigger: 0 });
+  giant.BEHAVIOUR.patterns = [{ name: "giant_revived", memory: { slash: id } }];
+
+  const step = saveUpgrades.find(step => step.version === "1.1.0")!;
+  const upgraded = upgradeSave({ ...createSave(world), version: "1.0.0" }, step, new Set());
+  const loaded = restoreSnapshot(upgraded.snapshot);
+  const slash = loaded.assertByIdAndComponents(id, ["CASTABLE"]);
+  expect(slash.CASTABLE).toMatchObject({ melee: 3, knock: 2, retrigger: 3 });
+  expect(upgradeSave(upgraded, step, new Set()).snapshot).toBe(upgraded.snapshot);
 });
 
 it("keeps the Giant’s health and left bar edge when widening a 1.0.0 save’s health bar", () => {

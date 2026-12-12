@@ -220,7 +220,7 @@ export const chargeSlash = (
   const slashStats = {
     ...abilityStats,
     melee: abilityStats.melee + weaponStats.melee + (weaponEntity[ITEM].element3 === "air" ? weaponStats.true : 0),
-    ...(sweep ? { melee: 5, knock: 4 } : {}),
+    ...(sweep ? { melee: 3, knock: 2, retrigger: 3 } : {}),
   };
 
   const spellEntity = entities.createSpell(world, {
