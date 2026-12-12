@@ -293,7 +293,7 @@ describe("death and respawn", () => {
     const compassId = world.getEntityId(compass);
     registerEntity(world, world.assertByIdAndComponents(compass[ITEM].carrier, [POSITION]));
     Object.assign(halo.SPAWNABLE, { compassId });
-    const upgrade = saveUpgrades.find(entry => entry.version === "0.12.0")!;
+    const upgrade = saveUpgrades.find(entry => entry.version === "1.0.0")!;
     const save = { ...createSave(world), version: "0.11.0" };
     const loaded = restoreSnapshot(upgradeSave(save, upgrade, new Set()).snapshot);
     loaded.metadata.initial = false;

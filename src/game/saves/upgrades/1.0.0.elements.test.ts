@@ -1,6 +1,6 @@
 import { createAreaWorld, assertHero, giveItems, step } from "../../../testing/harness";
 import { createSave, restoreSavedWorld } from "..";
-import upgrade from "./0.12.0";
+import upgrade from "./1.0.0";
 
 it("restores a released save with the new Air amulet capacity and Bless once", () => {
   const world = createAreaWorld("|♀ |");

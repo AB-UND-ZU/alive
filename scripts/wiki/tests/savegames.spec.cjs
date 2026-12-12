@@ -22,7 +22,7 @@ const fixture = deserialize(
 const entry = `
 export {pendingUpgrades} from "./src/game/saves/upgrades";
 export {loadSaveSummaries,restoreGame,storeGame,eraseGame} from "./src/game/saves/storage";
-export {getSaveSummaries,setSaveSummaries,getSummary,isLoadable,saveVersion} from "./src/game/saves";
+export {createSave,getSaveSummaries,setSaveSummaries,getSummary,isLoadable,saveVersion} from "./src/game/saves";
 export {createSystems,preloadLevel} from "./src/engine/ecs";
 export {createAreaWorld,assertHero,walk,step,trigger,advance,advanceUntil} from "./src/testing/harness";
 export {getTab,isInPopup} from "./src/engine/systems/popup";
@@ -223,6 +223,42 @@ test("loading the save list upgrades a genuine 0.4 world before opening its nati
   });
   expect(result.trace.reads).toEqual(upgradeVersions.map(() => "saves"));
   expect(result.trace.writes).toEqual(expectedUpgradeWrites());
+});
+
+test("a 0.11 save gets the 1.0 upgrade on its first writable load", async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const world = SaveMigration.createAreaWorld("|♀ |");
+    const hero = SaveMigration.assertHero(world);
+    delete hero.STATS.bless;
+    const id = originalSave.id;
+    await saveTest.put({ ...SaveMigration.createSave(world), id, version: "0.11.0" });
+    localStorage.setItem("alive.lastGameVersion", "0.11.0");
+    const pending = SaveMigration.pendingUpgrades().map(({ version }) => version);
+    saveTest.resetTrace();
+    await SaveMigration.loadSaveSummaries();
+    const writes = structuredClone(saveTest.trace.writes);
+    const { save, summary } = await saveTest.read(id);
+    const restored = await SaveMigration.restoreGame(id);
+    saveTest.resetTrace();
+    await SaveMigration.loadSaveSummaries();
+    return {
+      pending,
+      writes,
+      version: save.version,
+      summaryVersion: summary.version,
+      blessing: SaveMigration.assertHero(restored).STATS.bless,
+      laterWrites: saveTest.trace.writes,
+    };
+  });
+  expect(result.pending[0]).toBe("1.0.0");
+  expect(result.writes.slice(0, 2)).toEqual([
+    { store: "saves", version: "1.0.0" },
+    { store: "summaries", version: "1.0.0" },
+  ]);
+  expect(result.version).toBe(result.pending.at(-1));
+  expect(result.summaryVersion).toBe(result.version);
+  expect(result.blessing).toBe(0);
+  expect(result.laterWrites).toEqual([]);
 });
 
 test("an upgraded save list reads summaries only and writes nothing", async ({

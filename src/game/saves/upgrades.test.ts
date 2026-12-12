@@ -525,7 +525,7 @@ const createLegacyGiantSave = (state: "unstarted" | "stored" | "fighting") => {
   return { save, glacierId: world.getEntityId(glacier), center, chest, door };
 };
 
-const upgradeGiantSave = saveUpgrades.find(step => step.version === "0.12.0")!.upgrade;
+const upgradeGiantSave = saveUpgrades.find(step => step.version === "1.0.0")!.upgrade;
 
 it.each(["unstarted", "stored"] as const)("upgrades a 0.11 Glacier arena when %s", (state) => {
   const { save, glacierId, center, chest, door } = createLegacyGiantSave(state);

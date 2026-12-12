@@ -7,7 +7,7 @@ import { brewingRecipes } from "../../balancing/brewing";
 import { craftingIngredients } from "../../balancing/crafting";
 import { nomadSchemaRequest } from "../../levels/island/quests";
 import { createSave } from "..";
-import upgrade from "./0.12.0";
+import upgrade from "./1.0.0";
 
 it("upgrades 0.11 workshop recipes and quest prices without losing stock or progress", () => {
   const area = "|♀BK     |";
