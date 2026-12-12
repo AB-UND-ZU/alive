@@ -125,9 +125,13 @@ it("starts inside the open return igloo and slides the camera between ordinary r
   const start = rooms[0],
     second = rooms[1];
   expect(
-    getIdentifierAndComponents(world, "glacier_start_port", ["LOCKABLE"])!
-      .LOCKABLE.locked
-  ).toBe(false);
+    getIdentifierAndComponents(world, "glacier_start_port", ["LOCKABLE", "POSITION"])
+  ).toMatchObject({
+    LOCKABLE: { locked: false },
+    POSITION: { x: hero.POSITION.x, y: hero.POSITION.y + 1 },
+  });
+  expect(getCellEntities(world, { x: hero.POSITION.x - 1, y: hero.POSITION.y })
+    .some(entity => entity.SPRITE?.id === "unit_diamond_chest")).toBe(false);
   expect(
     getIdentifierAndComponents(world, "island_portal", [
       "WARPABLE",
@@ -159,12 +163,10 @@ it("starts inside the open return igloo and slides the camera between ordinary r
   expect(courtyard.filter(cell => cell === "rubble").length).toBeGreaterThan(courtyard.length * 0.8);
   expect(view.POSITION).toEqual(start.center);
   const inside = { ...hero.POSITION };
-  walk(world, "left");
   walk(world, "down", 2);
-  expect(hero.POSITION).toEqual({ x: inside.x - 1, y: inside.y + 2 });
+  expect(hero.POSITION).toEqual({ x: inside.x, y: inside.y + 2 });
   expect(hero.LAYER.structure).toBeUndefined();
   walk(world, "up", 2);
-  walk(world, "right");
   expect(hero.POSITION).toEqual(inside);
   expect(hero.LAYER.structure).toBeDefined();
   moveEntity(world, hero, start.doors[0]);

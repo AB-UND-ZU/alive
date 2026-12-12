@@ -225,7 +225,7 @@ it("adds the glacier portal to an explored island, preserves belongings and cred
     { stackable: "gem", amount: 1 },
   ]);
   const chestId = world.getEntityId(chest);
-  const gate = { x: 31, y: 33 };
+  const gate = { x: 32, y: 33 };
   const forge = addCell(world, gate, "anvil")!;
   forge.FORGABLE!.completed = { tool: "axe", material: "iron" };
   const forgeId = world.getEntityId(forge);

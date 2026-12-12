@@ -5,6 +5,7 @@ import { unitDefinitions } from "../../balancing/units";
 import { createCell } from "../../../bindings/creation";
 import { resolveSprite } from "../../assets/spriteIds";
 import { spikes } from "../../assets/sprites";
+import { Element, elements } from "../../../engine/components/item";
 import { Orientation, orientationPoints } from "../../../engine/components/orientable";
 import { Point, add } from "../../math/std";
 import { seedRandom } from "../../../testing/env";
@@ -341,20 +342,32 @@ it("adds the room key to each container’s usual loot", () => {
   expect(seen.size).toBe(containers.length);
 });
 
-it("stocks two or three supplies in each diamond chest and opens all four workshop services", () => {
-  const { world, room } = setup("reward");
-  const chests = world
-    .getEntities(["INVENTORY", "SPRITE", "POSITION"])
-    .filter((e) => e.SPRITE.id.includes("chest"));
-  expect(chests.map(chest => chest.POSITION.x - room.center.x).sort((a, b) => a - b))
-    .toEqual(chests.length === 2 ? [-1, 1] : [0]);
-  expect(chests.length).toBeGreaterThanOrEqual(1);
-  expect(chests.length).toBeLessThanOrEqual(2);
-  for (const chest of chests) {
-    expect(chest.SPRITE.id).toBe("unit_diamond_chest");
-    expect(chest.INVENTORY.items.length).toBeGreaterThanOrEqual(2);
-    expect(chest.INVENTORY.items.length).toBeLessThanOrEqual(3);
+it("stocks two or three rewards in each diamond chest, including a chance for all four spirits", () => {
+  const spirits = new Set<Element>();
+  for (let seed = 0; seed < 24; seed++) {
+    seedRandom(seed);
+    const { world, room } = setup("reward");
+    const chests = world
+      .getEntities(["INVENTORY", "SPRITE", "POSITION"])
+      .filter((e) => e.SPRITE.id.includes("chest"));
+    expect(chests.map(chest => chest.POSITION.x - room.center.x).sort((a, b) => a - b))
+      .toEqual(chests.length === 2 ? [-1, 1] : [0]);
+    for (const chest of chests) {
+      expect(chest.SPRITE.id).toBe("unit_diamond_chest");
+      expect(chest.INVENTORY.items.length).toBeGreaterThanOrEqual(2);
+      expect(chest.INVENTORY.items.length).toBeLessThanOrEqual(3);
+      for (const id of chest.INVENTORY.items) {
+        const { ITEM } = world.assertByIdAndComponents(id, ["ITEM"]);
+        if (!ITEM.element) continue;
+        expect(ITEM).toMatchObject({ stackable: "resource", material: "wood", amount: 1 });
+        spirits.add(ITEM.element);
+      }
+    }
   }
+  expect(spirits).toEqual(new Set(elements));
+});
+
+it("opens all four workshop services", () => {
   const shop = setup("workshop");
   const tabs = shop.world.getEntities(["POPUP"]).flatMap((e) => e.POPUP.tabs);
   expect(tabs).toEqual(

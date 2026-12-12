@@ -1,6 +1,6 @@
 # Glacier
 
-Two campfires flank the island’s glacier igloo. Open its door with the [[item:key diamond]] from the [[unit:waterChief]]. In the arrival room, break a supply container for your first [[item:key iron]]. Some doors cross the edge of the map. Every Glacier has four obstacle or biome rooms and three monster rooms. You’ll encounter at least one obstacle, one biome, one simple monster room and one advanced monster room.
+Two campfires flank the island’s glacier igloo. Open its door with the [[item:key diamond]] from the [[unit:waterChief]]. The chest inside holds a [[item:water]]. In the arrival room, break a supply container for your first [[item:key iron]]. Some doors cross the edge of the map. Every Glacier has four obstacle or biome rooms and three monster rooms. You’ll encounter at least one obstacle, one biome, one simple monster room and one advanced monster room.
 
 | Room | How to pass |
 | --- | --- |
@@ -14,6 +14,6 @@ Two campfires flank the island’s glacier igloo. Open its door with the [[item:
 | Desert | Cross the dunes past cacti and an oasis. |
 | Ocean | Sail from the jetty to the chest in the middle of the lake. |
 | Jungle | Cut the hedges to reach the clearing. An axe or fire opens paths to extra supplies. |
-| Gold door | Find the optional [[item:key gold]] among trees, beyond water, behind mountain rock or on a golden golem. Cut through the hedges beyond the door. Each [[unit:diamondChest]] holds two or three rewards. |
+| Gold door | Find the optional [[item:key gold]] among trees, beyond water, behind mountain rock or on a golden golem. Cut through the hedges beyond the door. Each [[unit:diamondChest]] holds two or three rewards, which can include an elemental Spirit. |
 
 The Iron Chest in the center of each biome room holds the next key along with its usual loot. One room holds either the [Evil Pet](bosses.md#evil-pet) or the [Evil Chickens](bosses.md#evil-chickens). Earn the miniboss’s [[item:key default water]] to enter the [Giant](bosses.md#giant)’s 2×2 arena. The portal in the first room takes you back to the Island or Dungeon.

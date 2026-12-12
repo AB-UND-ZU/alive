@@ -8,7 +8,7 @@ import {
 } from "../../../bindings/creation";
 import { entities, World } from "../../../engine";
 import { getEmptyCastable } from "../../../engine/components/castable";
-import { Item } from "../../../engine/components/item";
+import { elements, Item } from "../../../engine/components/item";
 import {
   Orientation,
   orientationPoints,
@@ -122,6 +122,12 @@ const prizes: Omit<Item, "bound" | "carrier">[] = [
   { stackable: "meat", amount: 10 },
   { stackable: "cod", amount: 10 },
   { stackable: "eel", amount: 3 },
+  ...elements.map((element) => ({
+    stackable: "resource" as const,
+    material: "wood" as const,
+    element,
+    amount: 1,
+  })),
 ];
 
 function setTerrain(world: World, p: Point, cell: CellType) {

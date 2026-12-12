@@ -3,7 +3,7 @@ import { getIdentifierAndComponents, getIdentifiersAndComponents, setIdentifier 
 import { roomSize } from "../../game/levels/tutorial/areas";
 import { addCell } from "../world/helpers";
 import { receiveGeneratedWorld, saveAndLoad } from "../../testing/saves";
-import { advance, advanceUntil, assertHero, createAreaWorld, createTestWorld, walk } from "../../testing/harness";
+import { advance, advanceUntil, assertHero, countItems, createAreaWorld, createTestWorld, walk } from "../../testing/harness";
 import { LevelName } from "../../engine/components/level";
 import { levelConfig } from "../../game/levels";
 import { initiateWarp } from "../../engine/systems/trigger";
@@ -86,8 +86,14 @@ it("can leave the Island igloo when returning from a Glacier start", () => {
   advance(glacier, 3200);
   const island = arrive();
   const door = getIdentifierAndComponents(island, "glacier_port", ["LOCKABLE", "POSITION"])!;
+  const player = assertHero(island);
   expect(door.LOCKABLE.locked).toBe(false);
-  walk(island, "left");
+  expect(door.POSITION).toEqual({ x: player.POSITION.x, y: player.POSITION.y + 1 });
+  const chest = getCellEntities(island, { x: player.POSITION.x - 1, y: player.POSITION.y })
+    .find(entity => entity.SPRITE?.id === "unit_diamond_chest")!;
+  expect(countItems(island, island.assertComponents(chest, ["INVENTORY"]), {
+    stackable: "resource", material: "wood", element: "water",
+  })).toBe(1);
   walk(island, "down", 2);
   expect(assertHero(island).POSITION).toEqual({ x: door.POSITION.x, y: door.POSITION.y + 1 });
 });

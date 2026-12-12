@@ -1,4 +1,4 @@
-import { assignBuilding } from "../../../bindings/creation";
+import { assignBuilding, createChest } from "../../../bindings/creation";
 import { World } from "../../../engine";
 import { Position } from "../../../engine/components/position";
 import { LEVEL } from "../../../engine/components/level";
@@ -7,6 +7,7 @@ import {
   initializeCell,
 } from "../../../engine/systems/initialize";
 import { getWarpable } from "../../../engine/systems/action";
+import { registerEntity } from "../../../engine/systems/map";
 import { openDoor } from "../../../engine/systems/trigger";
 import { setIdentifier } from "../../../engine/utils";
 import { iterateMatrix } from "../../math/matrix";
@@ -20,13 +21,20 @@ export function glacierPortalFloor(center: Position) {
   return pixelCircle(center, glacierPortalRadius, glacierPortalRatio, true);
 }
 
+export function placeGlacierChest(world: World, position: Position) {
+  const chest = createChest(world, "diamondChest", position, [
+    { stackable: "resource", material: "wood", element: "water", amount: 1 },
+  ]);
+  registerEntity(world, chest);
+}
+
 export function placePortalIgloo(
   world: World,
   center: Position,
   island: boolean
 ) {
   const level = world.metadata.gameEntity[LEVEL];
-  iterateMatrix(generateIgloo(5, 3, 0), (x, y, cell) => {
+  iterateMatrix(generateIgloo(5, 3, 1), (x, y, cell) => {
     level.cells[center.x + x - 2][center.y + y - 1] =
       island && cell === "wood_frame" ? "diamond_frame" : cell;
   });
@@ -41,7 +49,8 @@ export function placePortalIgloo(
   );
   const { door } = assignBuilding(world, center, island ? 50 : 20);
   setIdentifier(world, door!, island ? "glacier_port" : "glacier_start_port");
-  if (!island) openDoor(world, door!);
+  if (island) placeGlacierChest(world, add(center, { x: -1, y: 0 }));
+  else openDoor(world, door!);
   setIdentifier(
     world,
     getWarpable(world, portalPos)!,
