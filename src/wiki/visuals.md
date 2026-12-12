@@ -22,7 +22,7 @@ Buttons precompose the game's idle, hover and pressed sprites. Interact actions 
 
 `Frame compact` measures its longest unbroken content line and native title, then fits the border to whole columns. Acquisition and drop frames use it. Choice tabs keep the same one-source-pixel gap as the game's dialog tabs. `Count` renders unbounded values as 9 followed by the native nine-plus sprite; text and table data share this representation.
 
-Frames reserve enough columns for the complete title. `titleBackground` recolors the native selected tab; Contents uses the frame's green. Empty catalog indexes render no frame.
+Frames reserve enough columns for the complete title. The content keeps child margins inside the frame so native side glyphs meet both edges. `titleBackground` recolors the native selected tab; Contents uses the frame's green. Empty catalog indexes render no frame.
 
 Inline code preserves source constants and can wrap at property dots, path separators and camel-case word boundaries. Source subheadings use the same boundaries. Soft breaks add no characters to copied code; displayed game amounts still use the native count format. Plain page-link labels wrap at word spaces; sprite references remain together.
 
