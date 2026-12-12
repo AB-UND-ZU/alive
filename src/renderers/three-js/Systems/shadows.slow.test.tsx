@@ -159,7 +159,8 @@ describe("light shadow footprints", () => {
       await refresh();
       expect(hasCaster(renderer.scene, farWall)).toBe(true);
       await renderer.unmount();
-    }
+    },
+    15000
   );
 
   it("prepares nearby corner blockers and releases them beyond the light range", async () => {

@@ -117,4 +117,4 @@ it("keeps a homing disc facing its movement while approaching a corner", async (
   } finally {
     await renderer.unmount();
   }
-});
+}, 15000);

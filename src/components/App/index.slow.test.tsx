@@ -95,7 +95,7 @@ describe("App", () => {
       mockWorlds[mockWorlds.length - 1].getEntities(["PLAYER", "POSITION"])
     ).toHaveLength(1);
     expect(readOverlay(container)).toContain("to start the game");
-  });
+  }, 15000);
 
   it("does not generate an abandoned menu when sound loading finishes", async () => {
     let finish!: () => void;

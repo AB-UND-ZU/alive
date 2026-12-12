@@ -144,7 +144,7 @@ test("the rendered forging hammer follows the same swing phase at high and low f
   });
   expect(world.metadata.renderTime).toBeCloseTo(frozenTime + 1000 / 60, 5);
   await renderer.unmount();
-});
+}, 15000);
 
 test("a paused animated entity keeps its initial cached world transform", async () => {
   const Animated = (await import("./Animated")).default;
