@@ -660,44 +660,27 @@ export const slashCorner = createTemplate("slash_corner", {
   sprite: slashCornerTemplate,
 });
 
-const spearLineTemplate: SpriteArtwork = {
-  name: "spear_line",
-  layers: [{ char: "┼", color: TEMPLATE_COLORS.materialSecondary }],
+const spearSegment = (name: string, color: string): SpriteArtwork => ({
+  name,
+  layers: [{ char: "┼", color }],
   facing: {
-    up: [{ char: "│", color: TEMPLATE_COLORS.materialSecondary }],
-    right: [{ char: "─", color: TEMPLATE_COLORS.materialSecondary }],
-    down: [{ char: "│", color: TEMPLATE_COLORS.materialSecondary }],
-    left: [{ char: "─", color: TEMPLATE_COLORS.materialSecondary }],
+    up: [{ char: "│", color }],
+    right: [{ char: "─", color }],
+    down: [{ char: "│", color }],
+    left: [{ char: "─", color }],
   },
-};
-const spearLineElementTemplate: SpriteArtwork = {
-  name: "spear_line_element",
-  layers: [{ char: "┼", color: TEMPLATE_COLORS.elementPrimary }],
-  facing: {
-    up: [{ char: "│", color: TEMPLATE_COLORS.elementPrimary }],
-    right: [{ char: "─", color: TEMPLATE_COLORS.elementPrimary }],
-    down: [{ char: "│", color: TEMPLATE_COLORS.elementPrimary }],
-    left: [{ char: "─", color: TEMPLATE_COLORS.elementPrimary }],
-  },
-};
+});
+const spearLineElement = spearSegment("spear_line_element", TEMPLATE_COLORS.elementPrimary);
 export const spearLine = createTemplate("spear_line", {
-  sprite: spearLineTemplate,
-  materialElementSprite: spearLineElementTemplate,
+  sprite: spearSegment("spear_line", TEMPLATE_COLORS.materialSecondary),
+  materialElementSprite: spearLineElement,
+  elementSprite: spearLineElement,
   invertWoodIron: true,
 });
 
-const spearTipTemplate: SpriteArtwork = {
-  name: "spear_tip",
-  layers: [{ char: "┼", color: TEMPLATE_COLORS.materialPrimary }],
-  facing: {
-    up: [{ char: "│", color: TEMPLATE_COLORS.materialPrimary }],
-    right: [{ char: "─", color: TEMPLATE_COLORS.materialPrimary }],
-    down: [{ char: "│", color: TEMPLATE_COLORS.materialPrimary }],
-    left: [{ char: "─", color: TEMPLATE_COLORS.materialPrimary }],
-  },
-};
 export const spearTip = createTemplate("spear_tip", {
-  sprite: spearTipTemplate,
+  sprite: spearSegment("spear_tip", TEMPLATE_COLORS.materialPrimary),
+  elementSprite: spearSegment("spear_tip_element", TEMPLATE_COLORS.elementSecondary),
   invertWoodIron: true,
 });
 

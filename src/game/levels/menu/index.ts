@@ -438,6 +438,10 @@ export function* generateMenu(world: World) {
           stat: "spike",
           amount: Infinity,
         },
+        {
+          stat: "bless",
+          amount: Infinity,
+        },
       ],
       [
         {

@@ -32,7 +32,7 @@ import {
 } from "../components/orientable";
 import { EQUIPPABLE } from "../components/equippable";
 import { isGhost } from "./fate";
-import { createSequence, getSequence } from "./sequence";
+import { artilleryImpact, createSequence, getSequence } from "./sequence";
 import {
   FlashSequence,
   MarkerSequence,
@@ -198,6 +198,7 @@ export const triggerSpear = (
       tick,
       material: weapon[ITEM].material,
       element: weapon[ITEM].element,
+      element3: weapon[ITEM].element3,
       castable: spellId,
       exertables: [],
     }
@@ -624,8 +625,13 @@ export function castFireBurst(world: World, attacker: TypedEntity, position: Pos
     [SEQUENCABLE]: { states: {} },
     [SPRITE]: none,
   });
-  createSequence<"spell", SpellSequence>(world, spell, "spell", "castFireBurst", {
-    range: 1, duration: 250, progress: 0, areas: [],
+  createSequence<"spell", SpellSequence>(world, spell, "spell", "castWave1", {
+    element: "fire",
+    range: artilleryImpact.range,
+    duration: artilleryImpact.duration,
+    progress: 0,
+    areas: [],
+    memory: { innerRadius: 0, bounds: artilleryImpact.bounds },
   });
 }
 

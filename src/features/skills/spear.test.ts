@@ -140,6 +140,42 @@ describe("spear", () => {
     }
   );
 
+  it("uses Fire primary on the elemental spear shaft and secondary at its tip", () => {
+    const { world } = setupHero(
+      area,
+      [{
+        weapon: "spear", skill: "spear", material: "gold", amount: 1,
+        element: "fire", element2: "fire", element3: "fire",
+      }],
+      { legend }
+    );
+    face(world, "right");
+    act(world, "skill");
+    const shaft = () => world.getEntities([SPRITE]).filter(
+      (entity) => resolveSprite(entity[SPRITE]).id === "spear_line_fire"
+    );
+    advanceUntil(world, () => shaft().length > 0, 1000);
+    expect(shaft()).toHaveLength(2);
+    expect(getFacingLayers(resolveSprite(shaft()[0][SPRITE]), "right")).toEqual([
+      { char: "─", color: colors.red },
+    ]);
+    const tip = world.getEntities([SPRITE]).find(
+      (entity) => resolveSprite(entity[SPRITE]).id === "spear_tip_fire"
+    );
+    expect(tip).toBeDefined();
+    expect(getFacingLayers(resolveSprite(tip![SPRITE]), "right")).toEqual([
+      { char: "─", color: colors.maroon },
+    ]);
+
+    const icon = getItemSprite({
+      weapon: "spear", material: "gold",
+      element: "fire", element2: "fire", element3: "fire",
+    });
+    const pixels = composeCharacterPixels(icon.layers);
+    expect(pixels[7 * 9 + 1]).toBe(colors.red);
+    expect(pixels[7 * 9 + 8]).toBe(colors.maroon);
+  });
+
   it("hits a moving target only once during one thrust", () => {
     const { world, units } = setup("iron");
     const target = units[0];

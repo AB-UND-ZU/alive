@@ -45,6 +45,31 @@ describe("cast command", () => {
     }
   );
 
+  it("casts a spear with all three infusions without equipping one", () => {
+    const { world, hero, dummy } = setup();
+    const hp = dummy[STATS].hp;
+    hero[STATS].maxMp = 10;
+    hero[STATS].mp = 0;
+
+    say(world, "/cast spear iron water water water");
+
+    expect(getDialog(hero)).toEqual([]);
+    advanceUntil(world, () => dummy[STATS].hp < hp, 3000);
+    expect(dummy.AFFECTABLE?.freeze).toBeGreaterThan(0);
+    expect(hero[STATS].mp).toBe(1);
+  });
+
+  it("casts a wave with two infusions", () => {
+    const { world, hero } = setup();
+
+    say(world, "/cast wave iron water water");
+
+    expect(getDialog(hero)).toEqual([]);
+    expect(world.getEntities([CASTABLE, SEQUENCABLE]).find(
+      (effect) => effect[SEQUENCABLE].states.spell?.name === "castWave1"
+    )?.[CASTABLE].freeze).toBe(10);
+  });
+
   it("refuses to place a second trap on the same cell", () => {
     const { world, hero } = setup();
     say(world, "/cast trap");
@@ -63,7 +88,7 @@ describe("cast command", () => {
     ["/cast block", 'Can\'t cast "block"!'],
     ["/cast beam paper", 'No material "paper"!'],
     ["/cast beam iron ice", 'No element "ice"!'],
-    ["/cast", "/cast <item> [mat] [ele]"],
+    ["/cast", "/cast <item> [mat] [ele] [ele2] [ele3]"],
   ])("rejects %s", (command, error) => {
     const { world, hero } = setup();
 

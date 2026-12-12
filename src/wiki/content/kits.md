@@ -21,7 +21,7 @@ Kit edits are saved in this browser and shared across your games. Built-in kits 
 
 ## Item arguments
 
-Use an item name followed by an optional amount, material and element, in that order. Gear defaults to one and supplies to ten. Stats can be set to zero. Counters respect their current maximum, so [[data:mp 99]] refills mana up to the hero’s maximum. An omitted stat amount uses the hero's class and level, as in [[data:/give]]. For potions, the last argument is the stat, as in [[data:potion 10 iron mp]].
+Use an item name followed by an optional amount, material and element. Gear can take a second element after the first. Weapons can take a third. Gear defaults to one and supplies to ten. Stats can be set to zero. Counters respect their current maximum, so [[data:mp 99]] refills mana up to the hero’s maximum. An omitted stat amount uses the hero's class and level, as in [[data:/give]]. For potions, use a stat in place of the element, as in [[data:potion 10 iron mp]].
 
 | Entry | Result |
 | --- | --- |

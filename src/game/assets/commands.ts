@@ -1,6 +1,6 @@
 import { hasTrap } from "../../engine/systems/magic";
 import { getEntityEquipmentStats } from "../../engine/systems/damage";
-import { commandItems, parseGiveItem } from "./commandItems";
+import { commandItems, extraElementOptions, itemArgumentCount, parseGiveItem } from "./commandItems";
 import { executeKit, completeKit, kitUsage } from "./kitCommand";
 import { spriteRef } from "./spriteIds";
 import { entities, World } from "../../engine";
@@ -145,11 +145,13 @@ const executeGive = (
   itemName: string,
   amountText?: string,
   material?: string,
-  element?: string
+  element?: string,
+  element2?: string,
+  element3?: string
 ) => {
   const stat = commandItems[itemName]?.stat;
   const parsed = parseGiveItem(
-    itemName, amountText, material, element,
+    itemName, amountText, material, element, element2, element3,
     amountText === undefined && stat ? classStat(entity, stat) : 1
   );
   if (typeof parsed === "string") return parsed;
@@ -269,28 +271,17 @@ const executeCast = (
   entity: TypedEntity,
   itemName: string,
   material = "wood",
-  element = ""
+  element?: string,
+  element2?: string,
+  element3?: string
 ) => {
-  if (!(itemName in commandItems)) {
-    return `No item "${itemName}"!`;
-  }
-  const item = { ...commandItems[itemName], amount: 1 };
-
-  if (!(item.spell || item.skill) || ["zap", "block"].includes(item.skill!)) {
+  const base = Object.hasOwn(commandItems, itemName) && commandItems[itemName];
+  if (!base) return `No item "${itemName}"!`;
+  if (!(base.spell || base.skill) || ["zap", "block"].includes(base.skill!))
     return `Can't cast "${itemName}"!`;
-  }
 
-  if (material && !materials.includes(material as Material)) {
-    return `No material "${material}"!`;
-  } else if (material) {
-    item.material = material as Material;
-  }
-
-  if (element && !elements.includes(element as Element)) {
-    return `No element "${element}"!`;
-  } else if (element) {
-    item.element = element as Element;
-  }
+  const item = parseGiveItem(itemName, undefined, material, element, element2, element3);
+  if (typeof item === "string") return item;
 
   const itemEntity = {
     [ITEM]: { ...item, carrier: world.getEntityId(entity), bound: true },
@@ -609,14 +600,14 @@ commandSignatures.give = {
   short: "g",
   executor: executeGive,
   minArgs: 1,
-  maxArgs: 4,
-  usage: "/give <item> [num] [mat] [ele]",
+  maxArgs: itemArgumentCount,
+  usage: "/give <item> [num] [mat] [ele] [ele2] [ele3]",
 };
 commandSignatures.kit = {
   short: "k",
   executor: (world, entity, ...args) => executeKit(world, entity, args, stat => classStat(entity, stat)),
   minArgs: 0,
-  maxArgs: 7,
+  maxArgs: 3 + itemArgumentCount,
   usage: kitUsage,
 };
 commandSignatures.stat = {
@@ -630,8 +621,8 @@ commandSignatures.cast = {
   short: "c",
   executor: executeCast,
   minArgs: 1,
-  maxArgs: 3,
-  usage: "/cast <item> [mat] [ele]",
+  maxArgs: itemArgumentCount - 1,
+  usage: "/cast <item> [mat] [ele] [ele2] [ele3]",
 };
 commandSignatures.tp = {
   short: "t",
@@ -714,6 +705,17 @@ export const completeCommand = (
         : hasSprite(variant);
     const material =
       words[3] === "default" ? undefined : (words[3] as Material);
+    const extra = (materialIndex: number, slot: "element2" | "element3") => {
+      if (words.length !== materialIndex + (slot === "element2" ? 3 : 4)) return [];
+      const parsed = parseGiveItem(
+        words[1],
+        undefined,
+        words[materialIndex],
+        words[materialIndex + 1],
+        slot === "element3" ? words[materialIndex + 2] : undefined
+      );
+      return typeof parsed === "string" ? [] : extraElementOptions(parsed, slot);
+    };
     const argumentsByCommand: Record<string, readonly (readonly string[])[]> = {
       help: [Object.keys(commandSignatures)],
       give: [
@@ -741,6 +743,8 @@ export const completeCommand = (
                 })
             )
           : [],
+        extra(3, "element2"),
+        extra(3, "element3"),
       ],
       cast: [
         Object.keys(commandItems).filter((name) => {
@@ -752,6 +756,8 @@ export const completeCommand = (
         }),
         materials,
         elements,
+        extra(2, "element2"),
+        extra(2, "element3"),
       ],
       stat: [
         [...unitStats, ...npcTypes, ...commandStats],

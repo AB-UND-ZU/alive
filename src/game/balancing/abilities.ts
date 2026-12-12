@@ -10,7 +10,7 @@ import {
 } from "../../engine/components/item";
 import { NpcType } from "../../engine/components/npc";
 
-import { addItemStats, elementalWeaponStats } from "./itemStats";
+import { addItemStats, elementalWeaponStats, keepsWeaponEnchantment } from "./itemStats";
 import { giantSize } from "../levels/glacier/rooms";
 
 const bossDashDuration = 21;
@@ -300,9 +300,12 @@ export const getAbilityStats = (
   const override = abilityStats[caster]?.[kind || "default"]?.[material || "default"]?.[element || "default"];
   if (override) return { ...stats, ...override };
   if (!kind || !rank) return stats;
-  if (element3 && skill === "wand")
-    return { ...elementalWeaponStats(stats, element3, rank), range: stats.range };
-  for (const enchantment of [element, element2])
-    if (enchantment) addItemStats(stats, abilityElements[kind]?.[enchantment](rank));
-  return stats;
+  const elemental = skill === "wand" ? element3 : undefined;
+  for (const enchantment of [element, element2]) {
+    if (keepsWeaponEnchantment(enchantment, elemental))
+      addItemStats(stats, abilityElements[kind]?.[enchantment](rank));
+  }
+  return elemental
+    ? { ...elementalWeaponStats(stats, elemental, rank), range: stats.range }
+    : stats;
 };

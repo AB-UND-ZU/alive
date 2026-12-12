@@ -164,6 +164,7 @@ export type SlashSweep = {
 export type SlashSequence = {
   material?: Material;
   element?: Element;
+  element3?: Element;
   castable: number;
   exertables: number[];
   tick: number;

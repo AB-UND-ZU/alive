@@ -143,6 +143,22 @@ it.each([
   expect(choices).toContain(getItems(world, hero).find((i) => i[slot])?.[slot]);
 });
 
+it("stores and grants gear with additional infusions", () => {
+  const { world, hero, chat } = setup();
+  expect(chat("create elemental")).toBeUndefined();
+  expect(completeCommand(world, "/kit edit elemental add sword 1 iron earth earth ea")).toBe("rth ");
+  expect(chat("edit elemental add sword 1 iron earth earth earth")).toBeUndefined();
+  expect(chat("give elemental")).toBeUndefined();
+  expect(getItems(world, hero)).toContainEqual(expect.objectContaining({
+    weapon: "sword",
+    material: "iron",
+    element: "earth",
+    element2: "earth",
+    element3: "earth",
+  }));
+  expect(chat("edit elemental remove sword 1 iron earth earth earth")).toBeUndefined();
+});
+
 it("copies recipes into independent, editable kits and protects built-ins", () => {
   const { world, chat } = setup();
   localStorage.setItem(

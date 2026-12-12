@@ -77,6 +77,20 @@ describe("give command", () => {
     });
   });
 
+  it("drops fully infused gear", () => {
+    const { world } = setup();
+
+    say(world, "/give spear 1 iron fire fire fire");
+
+    expect(getDrops(world)[0].item).toMatchObject({
+      weapon: "spear",
+      material: "iron",
+      element: "fire",
+      element2: "fire",
+      element3: "fire",
+    });
+  });
+
   it("removes the material with default", () => {
     const { world } = setup();
 
@@ -135,8 +149,9 @@ describe("give command", () => {
     ["/give sword 1 iron ice", 'No element "ice"!'],
     ["/give potion 1 wood", 'No "potion" stat!'],
     ["/give potion 1 wood luck", 'No stat "luck"!'],
-    ["/give", "/give <item> [num] [mat] [ele]"],
-    ["/give sword 1 iron fire more", "/give <item> [num] [mat] [ele]"],
+    ["/give", "/give <item> [num] [mat] [ele] [ele2] [ele3]"],
+    ["/give sword 1 iron fire more", 'No element "more"!'],
+    ["/give sword 1 iron fire fire fire more", "/give <item> [num] [mat] [ele] [ele2] [ele3]"],
   ])("rejects %s", (command, error) => {
     const { world, hero } = setup();
 

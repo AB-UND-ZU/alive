@@ -13,8 +13,10 @@ import {
 } from "../../engine/components/item";
 import { NpcType } from "../../engine/components/npc";
 import { Attributes } from "../../engine/components/stats";
-import { addItemStats, elementalWeaponStats } from "./itemStats";
+import { addItemStats, elementalWeaponStats, keepsWeaponEnchantment } from "./itemStats";
 import { getAbilityStats } from "./abilities";
+
+export const spearRange = 3;
 
 type EquipmentKey = Accessory | Weapon | Offhand | Tool;
 
@@ -152,10 +154,12 @@ export const getEquipmentStats = (
     return stats;
   }
 
-  if (element3 && item.weapon) return elementalWeaponStats(stats, element3, rank);
-  for (const enchantment of [element, element2])
-    if (enchantment) addItemStats(stats, equipmentElements[kind]?.[enchantment]);
-  return stats;
+  const elemental = item.weapon ? element3 : undefined;
+  for (const enchantment of [element, element2]) {
+    if (keepsWeaponEnchantment(enchantment, elemental))
+      addItemStats(stats, equipmentElements[kind]?.[enchantment]);
+  }
+  return elemental ? elementalWeaponStats(stats, elemental, rank) : stats;
 };
 
 export const getItemStats = (
@@ -164,9 +168,12 @@ export const getItemStats = (
 ): ItemStats => {
   if (item.spell || (item.skill && item.weapon !== "spear")) {
     const stats = getAbilityStats(item, caster);
-    return item.weapon === "wand" && item.element3 === "fire" ? { ...stats, range: 1 } : stats;
+    return item.weapon === "wand" && item.element3 === "fire" ? { ...stats, range: stats.range + 1 } : stats;
   }
-  return getEquipmentStats(item, caster);
+  const stats = getEquipmentStats(item, caster);
+  return item.weapon === "spear" && item.element3 === "fire"
+    ? { ...stats, range: spearRange + stats.range }
+    : stats;
 };
 
 export const getItemDiff = (

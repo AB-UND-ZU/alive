@@ -113,6 +113,8 @@ import {
   meleeHit,
   wisdom,
   bless,
+  healHit,
+  drain,
   magicHit,
   armor,
   resist,
@@ -204,6 +206,7 @@ import {
   palisadeDoorClosed,
 } from "./templates/units";
 import {
+  detailsHeight,
   frameWidth,
   getUnitSprite,
   createItemName,
@@ -988,9 +991,13 @@ export const entitySprites: Record<
   bless: {
     sprite: bless,
     getDescription: () => [
-      createText("Increases healing"),
-      createText("given and healing"),
-      createText("from Drain."),
+      [
+        ...createText("Increase "),
+        healHit,
+        ...createText("Heal", getStatColor("heal")),
+      ],
+      createText("from gear and"),
+      [drain, ...createText("Drain", getStatColor("drain")), ...createText(".")],
     ],
   },
   wisdom: {
@@ -1103,6 +1110,13 @@ export type SpriteTemplateDefinition = {
     stats: ItemStats,
     item: Omit<Item, "carrier" | "amount" | "bound">
   ) => Sprite[][]; // lazily initialized to avoid circular references
+};
+
+const spellProse = {
+  wave: { short: "A wave of magic.", lines: ["Use to cast a", "wave of magic."] },
+  beam: { short: "A beam of bolts.", lines: ["Shoots multiple", "bolts in a beam."] },
+  trap: { short: "Triggers effects.", lines: ["Damages enemies", "walking nearby."] },
+  dash: { short: "Pierce forward.", lines: ["Leap forward and", "pierce enemies."] },
 };
 
 export const materialSprites: Partial<
@@ -1474,8 +1488,7 @@ export const materialSprites: Partial<
   wave: {
     sprite: waveSpell,
     getDescription: (stats) => [
-      createText("Use to cast a"),
-      createText("wave of magic."),
+      ...spellProse.wave.lines.map((line) => createText(line)),
       stretch(
         [
           ...createText(stats.magic.toString(), colors.fuchsia),
@@ -1490,8 +1503,7 @@ export const materialSprites: Partial<
   beam: {
     sprite: beamSpell,
     getDescription: (stats) => [
-      createText("Shoots multiple"),
-      createText("bolts in a beam."),
+      ...spellProse.beam.lines.map((line) => createText(line)),
       stretch(
         [
           ...createText(stats.magic.toString(), colors.fuchsia),
@@ -1506,8 +1518,7 @@ export const materialSprites: Partial<
   trap: {
     sprite: trapSpell,
     getDescription: (stats) => [
-      createText("Damages enemies"),
-      createText("walking nearby."),
+      ...spellProse.trap.lines.map((line) => createText(line)),
       stretch(
         [
           ...createText(stats.magic.toString(), colors.fuchsia),
@@ -1522,8 +1533,7 @@ export const materialSprites: Partial<
   dash: {
     sprite: dashSpell,
     getDescription: (stats) => [
-      createText("Leap forward and"),
-      createText("pierce enemies."),
+      ...spellProse.dash.lines.map((line) => createText(line)),
       stretch(
         [
           ...createText(stats.magic.toString(), colors.fuchsia),
@@ -1796,24 +1806,27 @@ const infusedStats = [
   "bless", "haste", "vision", "damp", "thaw", "spike",
 ];
 
+function wrapInfusedStats(parts: Sprite[][]) {
+  const space = createText(" ")[0];
+  const rows: Sprite[][] = [[]];
+  for (const part of parts) {
+    let row = rows[rows.length - 1];
+    if (row.length && row.length + 1 + part.length > frameWidth - 2) {
+      row = [];
+      rows.push(row);
+    }
+    if (row.length) row.push(space);
+    row.push(...part);
+  }
+  return rows;
+}
+
 function describeInfusion(
   name: string,
   stats: ItemStats,
   item: Omit<Item, "carrier" | "bound" | "amount">,
-  spellDescription?: string
+  prose?: { short: string; lines: string[] }
 ) {
-  const essences = [item.element!, item.element2].filter((element): element is Element => !!element);
-  const title = spellDescription ? createText(spellDescription) : [
-    ...(essences.length === 1 || item.element3 ? createText("A ") : []),
-    ...(item.element3
-      ? [spirit.wood[item.element3], ...createText(
-        item.element3[0].toUpperCase() + item.element3.slice(1),
-        colorPalettes[item.element3].primary
-      )]
-      : [...essences.map(element => spirit.wood[element]),
-        ...createText(essences.length === 1 ? "Spirit" : "Spirits", colors.grey)]),
-    ...createText(` ${name}.`),
-  ];
   const keys = infusedStats.filter((key): key is keyof ItemStats =>
     !!stats[key as keyof ItemStats] &&
     (key !== "range" || Boolean(item.spell || (item.weapon && item.element3 === "fire")))
@@ -1823,24 +1836,45 @@ function describeInfusion(
     : item.weapon === "spear" || item.weapon === "wand"
     ? [[...createText("-1", colors.silver), getBlockedSlot(skillSlot), ...createText("Slot", colors.silver)]]
     : [];
-  const result: Sprite[][] = [title, []];
-  const append = (parts: Sprite[][]) => {
-    for (const part of parts) {
-      let line = result[result.length - 1];
-      if (line.length && line.length + part.length + 1 > frameWidth - 2) {
-        line = [];
-        result.push(line);
+  const named = keys.map(stat => createCountable(stats, stat, "display"));
+  let rows = wrapInfusedStats([...named, ...extras]);
+  if (rows.length >= detailsHeight) {
+    const parts = keys.map(stat => createCountable(stats, stat, "text"));
+    // Keep each label that fits alongside the other stats and costs.
+    named.forEach((label, index) => {
+      const compact = parts[index];
+      parts[index] = label;
+      if (wrapInfusedStats([...parts, ...extras]).length >= detailsHeight) {
+        parts[index] = compact;
       }
-      if (line.length) line.push(...createText(" "));
-      line.push(...part);
-    }
-    return result.length <= 3;
-  };
-  if (!append([...keys.map(stat => createCountable(stats, stat, "display")), ...extras])) {
-    result.splice(1, result.length - 1, []);
-    append([...keys.map(stat => createCountable(stats, stat, "text")), ...extras]);
+    });
+    rows = wrapInfusedStats([...parts, ...extras]);
   }
-  return result;
+
+  const hasRoom = rows.length + 1 < detailsHeight;
+  const essences = [item.element!, item.element2].filter((element): element is Element => !!element);
+  const title = prose ? createText(prose.short) : [
+    ...(essences.length === 1 || item.element3 ? createText("A ") : []),
+    ...(item.element3
+      ? [spirit.wood[item.element3], ...createText(
+        item.element3[0].toUpperCase() + item.element3.slice(1),
+        colorPalettes[item.element3].primary
+      )]
+      : [...essences.map(element => spirit.wood[element]),
+        ...createText(essences.length === 1 ? "Spirit" : "Spirits", colors.grey)]),
+    ...createText(` ${name}${hasRoom && item.material ? "" : "."}`),
+  ];
+  if (!hasRoom) return [title, ...rows];
+  const description = prose
+    ? prose.lines.map((line) => createText(line))
+    : item.material
+    ? [title, [
+        ...createText("made of "),
+        ...createItemName({ stackable: "resource", material: item.material }),
+        ...createText("."),
+      ]]
+    : [title];
+  return [...description, ...rows];
 }
 
 export const elementSprites: Partial<
@@ -1884,19 +1918,19 @@ export const elementSprites: Partial<
   },
   wave: {
     sprite: waveSpell,
-    getDescription: (stats, item) => describeInfusion("wave", stats, item, "A wave of magic."),
+    getDescription: (stats, item) => describeInfusion("wave", stats, item, spellProse.wave),
   },
   beam: {
     sprite: beamSpell,
-    getDescription: (stats, item) => describeInfusion("beam", stats, item, "A beam of bolts."),
+    getDescription: (stats, item) => describeInfusion("beam", stats, item, spellProse.beam),
   },
   trap: {
     sprite: trapSpell,
-    getDescription: (stats, item) => describeInfusion("trap", stats, item, "Triggers effects."),
+    getDescription: (stats, item) => describeInfusion("trap", stats, item, spellProse.trap),
   },
   dash: {
     sprite: dashSpell,
-    getDescription: (stats, item) => describeInfusion("dash", stats, item, "Pierce forward."),
+    getDescription: (stats, item) => describeInfusion("dash", stats, item, spellProse.dash),
   },
 
   resource: {

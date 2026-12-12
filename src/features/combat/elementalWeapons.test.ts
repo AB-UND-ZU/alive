@@ -1,8 +1,9 @@
-import { getEquipmentStats } from "../../game/balancing/equipment";
+import { getEquipmentStats, getItemStats } from "../../game/balancing/equipment";
 import { getAbilityStats } from "../../game/balancing/abilities";
 import { advanceUntil, giveItems, step } from "../../testing/harness";
 import { applyEffects, applyProcs } from "../../engine/systems/damage";
 import { getSequence } from "../../engine/systems/sequence";
+import { getActiveSpell } from "../../engine/systems/magic";
 import { attackUntil, createCombatWorld, getUnit } from "./helpers";
 
 const area = `
@@ -40,7 +41,7 @@ it("gives the elemental shield, ring, and amulet their equipment bonuses", () =>
   expect(getEquipmentStats({ accessory: "amulet", material: "wood", element: "air" }).maxHp).toBe(4);
 });
 
-it("bursts in the surrounding cells on a Fire weapon hit", () => {
+it("casts a short artillery wave of burn on a Fire weapon hit", () => {
   const { world, hero, enemy, neighbor } = encounter();
   giveItems(world, hero, [{
     weapon: "sword", material: "iron", element: "fire", element2: "fire", element3: "fire", amount: 1,
@@ -48,7 +49,12 @@ it("bursts in the surrounding cells on a Fire weapon hit", () => {
   const hp = enemy.STATS.hp;
   attackUntil(world, "right", () => enemy.STATS.hp < hp);
   expect(enemy.AFFECTABLE.burn).toBe(0);
+  expect(getActiveSpell(world, hero, "castWave1")?.args).toMatchObject({
+    element: "fire", range: 2, duration: 2,
+  });
+  const neighborHp = neighbor.STATS.hp;
   advanceUntil(world, () => neighbor.AFFECTABLE.burn > 0);
+  expect(neighbor.STATS.hp).toBe(neighborHp);
   expect(enemy.AFFECTABLE.burn).toBe(4);
   expect(neighbor.AFFECTABLE.burn).toBe(4);
   expect(hero.AFFECTABLE.burn).toBe(0);
@@ -68,6 +74,37 @@ it("refreshes burn without delaying the next burn tick", () => {
   expect(enemy.AFFECTABLE.burn).toBe(3);
 });
 
+it.each([
+  [{ weapon: "sword" }, 4],
+  [{ weapon: "spear", skill: "spear" }, 4],
+  [{ weapon: "wand", skill: "wand" }, 6],
+] as const)("keeps Water enchantment Freeze on an elemental %j", (weapon, freeze) => {
+  const infused = { ...weapon, material: "iron", element: "water", element2: "water" } as const;
+  expect(getItemStats(infused).freeze).toBe(freeze);
+  expect(getItemStats({ ...infused, element3: "water" })).toMatchObject({ freeze, flux: 1 });
+});
+
+it.each([
+  [{ weapon: "sword" }, "power", 4],
+  [{ weapon: "spear", skill: "spear" }, "power", 2],
+  [{ weapon: "wand", skill: "wand" }, "wisdom", 2],
+] as const)("retains the Air bonus and true damage on %j", (weapon, stat, damage) => {
+  const infused = { ...weapon, material: "iron", element: "air", element2: "air" } as const;
+  expect(getItemStats(infused)[stat]).toBe(2);
+  expect(getItemStats({ ...infused, element3: "air" })).toMatchObject({
+    [stat]: 2, true: damage, magic: 0, melee: 0,
+  });
+});
+
+it("includes the Fire wand impact radius in its displayed reach", () => {
+  const wand = {
+    weapon: "wand", skill: "wand", material: "iron", element: "fire",
+    element2: "fire", element3: "fire",
+  } as const;
+  expect(getAbilityStats(wand).range).toBe(6);
+  expect(getItemStats(wand).range).toBe(7);
+});
+
 it("restores one mana per Water weapon proc without bypassing the cooldown", () => {
   const { world, hero, enemy } = encounter();
   giveItems(world, hero, [{
@@ -78,6 +115,7 @@ it("restores one mana per Water weapon proc without bypassing the cooldown", () 
   const hp = enemy.STATS.hp;
   attackUntil(world, "right", () => enemy.STATS.hp < hp);
   expect(hero.STATS.mp).toBe(1);
+  expect(enemy.AFFECTABLE.freeze).toBe(4);
   attackUntil(world, "right", () => enemy.STATS.hp < hp - 3);
   expect(hero.STATS.mp).toBe(1);
 });

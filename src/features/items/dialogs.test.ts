@@ -13,7 +13,14 @@ import {
 import { World } from "../../engine/ecs";
 import { EQUIPPABLE } from "../../engine/components/equippable";
 import { ITEM } from "../../engine/components/item";
-import { composeCharacterPixels } from "../../components/Row/characters";
+import { characterWidth, composeCharacterPixels } from "../../components/Row/characters";
+import { projectSprite } from "../../renderers/terminal/sprites";
+import {
+  waveSpellWoodAir2,
+  woodAmuletAir2,
+  woodRingAir2,
+  woodShieldAir2,
+} from "../../game/assets/sprites/equipments";
 import { getFacingLayers } from "../../game/assets/ui";
 import { getItemSprite } from "../../game/assets/utils";
 import { equipItem } from "../../engine/systems/collect";
@@ -318,6 +325,26 @@ describe("live dialog content", () => {
     expect(text(world, menu(world), 0)).not.toContain("9");
   });
 
+  it("uses spare item detail space for prose and keeps stat labels that fit", () => {
+    const { world } = setup([
+      { weapon: "sword", material: "diamond", element: "earth", amount: 1 },
+      { spell: "wave", material: "ruby", element: "fire", element2: "water", amount: 1 },
+    ]);
+    const popup = open(world, { tabs: ["equip"] });
+    const details = () => text(world, popup).split("\n").slice(-3).join("\n");
+
+    expect(details()).toMatch(/sword *\nmade of {2}Diamond\./);
+    expect(details()).toContain("8 Melee");
+
+    act(world, "down");
+    expect(details()).toContain("A wave of magic.");
+    expect(details()).toContain("15 Magic");
+    expect(details()).toContain("2 Burn");
+    expect(details()).toContain("5 Freeze");
+    expect(details()).toContain("7");
+    expect(details()).toContain("1 MP");
+  });
+
   it("clears a longer previous description and its extra lines", () => {
     const { world } = setup();
     const popup = open(world, { tabs: ["inspect"] });
@@ -498,6 +525,126 @@ describe("background dialog updates", () => {
       composeCharacterPixels(
         getItemSprite(spear[ITEM], "display", undefined, 1).layers
       ).map((color) => color || colors.black)
+    );
+  });
+
+  it("shows the transformed weapon and both shield infusions in the Gear portrait", () => {
+    const shield = {
+      offhand: "shield", material: "diamond",
+      element: "water", element2: "earth", amount: 1,
+    } as const;
+    const { world, hero } = setup([
+      {
+        weapon: "spear", skill: "spear", material: "gold", amount: 1,
+        element: "fire", element2: "fire", element3: "fire",
+      },
+      shield,
+    ]);
+    act(world, "gear");
+    advance(world, 700);
+
+    const sequence = getSequence(world, menu(world), "popup")!;
+    const pixels = (row: number, column: number) => composeCharacterPixels(
+      getFacingLayers(resolveSprite(world.assertByIdAndComponents(
+        sequence.particles[`popup-content-${row}-${column}`], [SPRITE]
+      )[SPRITE]))
+    );
+    expect(pixels(3, 12)).toContain(colors.red);
+    expect(pixels(3, 13)).toContain(colors.yellow);
+    expect(pixels(3, 16)).toContain(colors.maroon);
+    expect(pixels(3, 10)).toContain(colors.blue);
+    expect(pixels(3, 11)).toContain(colors.blue);
+    expect(pixels(4, 10)).toContain(colors.lime);
+    expect(pixels(4, 11)).toContain(colors.lime);
+    expect(text(world)).toMatch(/4.Range/);
+
+    const icon = getItemSprite(shield);
+    expect(projectSprite(icon).char).toBe("¬");
+    const reference = composeCharacterPixels(woodShieldAir2.layers);
+    const matchingShield = getItemSprite({
+      offhand: "shield", material: "wood", element: "air", element2: "air",
+    });
+    expect(composeCharacterPixels(matchingShield.layers).map(pixel => pixel || colors.black))
+      .toEqual(reference.map(pixel => pixel || colors.black));
+    const single = getItemSprite({ ...shield, element2: undefined });
+    const singlePixels = composeCharacterPixels(single.layers);
+    const addedPixels = composeCharacterPixels(icon.layers).flatMap((color, index) =>
+      (color ?? colors.black) === (singlePixels[index] ?? colors.black)
+        ? []
+        : [{ index, color }]
+    );
+    expect(addedPixels).toEqual([
+      { index: 8 * characterWidth, color: colors.lime },
+      { index: 8 * characterWidth + 1, color: colors.lime },
+    ]);
+
+    const [wand] = giveItems(world, hero, [{
+      weapon: "wand", skill: "wand", material: "diamond", amount: 1,
+      element: "water", element2: "water", element3: "water",
+    }]);
+    equipItem(world, hero, wand);
+    rerenderEntity(world, hero);
+    step(world);
+    expect(pixels(3, 10)).toContain(colors.blue);
+    expect(pixels(4, 10)).toContain(colors.lime);
+  });
+
+  it.each([
+    [waveSpellWoodAir2, { spell: "wave" }, [[1, 7], [2, 7], [5, 7], [6, 7]]],
+    [woodRingAir2, { accessory: "ring" }, [[2, 3], [5, 3], [1, 4], [2, 4], [5, 4], [6, 4]]],
+    [woodAmuletAir2, { accessory: "amulet" }, [[0, 9], [1, 9], [5, 9], [6, 9]]],
+  ] as const)("uses the $name Air2 outline and keeps the first element pixels", (reference, kind, added) => {
+    const item = { ...kind, material: "diamond", element: "fire" } as const;
+    const single = composeCharacterPixels(getItemSprite(item).layers);
+    const dual = composeCharacterPixels(getItemSprite({ ...item, element2: "earth" }).layers);
+    const changed = dual.flatMap((color, index) =>
+      (color ?? colors.black) === (single[index] ?? colors.black)
+        ? []
+        : [{ index, color }]
+    );
+    expect(changed).toEqual(added.map(([x, y]) => ({
+      index: y * characterWidth + x,
+      color: colors.lime,
+    })));
+    const outline = (pixels: ReturnType<typeof composeCharacterPixels>) =>
+      pixels.map(pixel => !!pixel && pixel !== colors.black);
+    expect(outline(dual)).toEqual(outline(composeCharacterPixels(reference.layers)));
+  });
+
+  it("renders the two-element Dash, Beam and Trap marks in their own colors", () => {
+    const infusion = { material: "diamond", element: "fire" } as const;
+    const singleDash = composeCharacterPixels(getItemSprite({ spell: "dash", ...infusion }).layers);
+    const dualDash = composeCharacterPixels(getItemSprite({
+      spell: "dash", ...infusion, element2: "earth",
+    }).layers);
+    const dashLine = 7 * characterWidth;
+    expect(singleDash.slice(dashLine, dashLine + 7)).toEqual(Array(7).fill(colors.aqua));
+    expect(dualDash.slice(dashLine, dashLine + 7)).toEqual(Array(7).fill(colors.aqua));
+    expect(dualDash[5 * characterWidth]).toBe(colors.red);
+    expect(dualDash[3 * characterWidth + 1]).toBe(colors.lime);
+
+    const singleBeam = composeCharacterPixels(getItemSprite({ spell: "beam", ...infusion }).layers);
+    const dualBeam = composeCharacterPixels(getItemSprite({
+      spell: "beam", ...infusion, element2: "earth",
+    }).layers);
+    const beamRing = [[3, 6], [4, 6], [2, 7], [5, 7], [2, 8], [5, 8], [3, 9], [4, 9]];
+    const changes = dualBeam.flatMap((color, index) => color === singleBeam[index] ? [] : [{ index, color }]);
+    expect(changes).toEqual(beamRing.map(([x, y]) => ({
+      index: y * characterWidth + x,
+      color: colors.lime,
+    })));
+    expect(singleBeam[7 * characterWidth + 3]).toBe(colors.red);
+
+    const singleTrap = composeCharacterPixels(getItemSprite({ spell: "trap", ...infusion }).layers);
+    const dualTrap = composeCharacterPixels(getItemSprite({
+      spell: "trap", ...infusion, element2: "earth",
+    }).layers);
+    expect(dualTrap.map(pixel => pixel ?? colors.black)).toEqual(
+      singleTrap.map((pixel, index) =>
+        index === 3 * characterWidth + 3 || index === 11 * characterWidth + 3
+          ? colors.lime
+          : pixel ?? colors.black
+      )
     );
   });
 

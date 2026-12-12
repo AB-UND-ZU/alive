@@ -9,6 +9,16 @@ export function addItemStats(stats: ItemStats, modifiers?: Partial<ItemStats>) {
   }
 }
 
+export function keepsWeaponEnchantment(
+  enchantment: Element | undefined,
+  elemental: Element | undefined
+): enchantment is Element {
+  return !!enchantment && (
+    !elemental || enchantment === "water" ||
+    (elemental === "air" && enchantment === "air")
+  );
+}
+
 export function elementalWeaponStats(stats: ItemStats, element: Element, rank: number): ItemStats {
   switch (element) {
     case "fire": return { ...stats, burn: 2 * rank, range: 1 };

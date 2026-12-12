@@ -10,7 +10,12 @@ export const heart: Sprite = {
 export const bless: Sprite = {
   id: "bless",
   name: "Bless",
-  layers: [{ char: "\u0102", color: colors.white }, { char: "+", color: colors.grey }],
+  layers: [
+    { char: "\u0102", color: colors.white },
+    { char: "\u0103", color: colors.grey },
+    { char: "\u011c", color: colors.white },
+    { char: "-", color: colors.grey },
+  ],
   terminal: { layers: [{ char: "\u0102", color: colors.silver }] },
 };
 

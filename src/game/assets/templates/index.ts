@@ -30,12 +30,26 @@ export const getElementColor = (element: Element, material?: Material) =>
     ? colors.silver
     : colorPalettes[element].primary;
 
+export function getInfusionColors(
+  material: Material,
+  element: Element,
+  element2?: Element,
+  element3?: Element
+) {
+  const first = element3 ? colorPalettes[material].primary : getElementColor(element, material);
+  const second = element2
+    ? element3 ? first : getElementColor(element2, material)
+    : undefined;
+  return { first, second };
+}
+
 export const TEMPLATE_COLORS = {
   transparent: "TRANSPARENT",
   materialPrimary: "MATERIAL_PRIMARY",
   materialSecondary: "MATERIAL_SECONDARY",
   elementPrimary: "ELEMENT_PRIMARY",
   elementSecondary: "ELEMENT_SECONDARY",
+  secondElement: "SECOND_ELEMENT",
 };
 
 export type SpriteTemplate = Record<
@@ -71,12 +85,16 @@ export const createTemplate = (
     sprite,
     elementSprite,
     materialElementSprite,
+    dualElementSprite,
+    fullElementSprite,
     elementSecondary,
     invertWoodIron,
   }: {
     sprite: SpriteArtwork;
     elementSprite?: SpriteArtwork;
     materialElementSprite?: SpriteArtwork;
+    dualElementSprite?: SpriteArtwork;
+    fullElementSprite?: SpriteArtwork;
     elementSecondary?: Partial<Record<Element, string>>;
     invertWoodIron?: boolean;
   }
@@ -133,23 +151,30 @@ export const createTemplate = (
     );
   });
 
-  const artwork = materialElementSprite || sprite;
   const infuse = (
     material: Material,
     element: Element,
     second?: Element,
     third?: Element
   ) => {
+    const artwork =
+      (third && fullElementSprite) ||
+      (second && dualElementSprite) ||
+      materialElementSprite ||
+      sprite;
     const palette = colorPalettes[third ?? material];
     const elementPalette = colorPalettes[element];
     const shouldInvert = invertWoodIron && !third && ["wood", "iron"].includes(material);
-    const firstColor = third ? colorPalettes[material].primary : getElementColor(element, material);
+    const { first: firstColor, second: secondColor } = getInfusionColors(
+      material, element, second, third
+    );
     let design = artwork;
-    if (second) {
-      const secondColor = third ? firstColor : getElementColor(second, material);
+    if (secondColor) {
       const addMark = (layers: Layer[]) => {
-        if (!layers.some(({ color }) => color === TEMPLATE_COLORS.elementPrimary))
-          return layers;
+        if (
+          !layers.some(({ color }) => color === TEMPLATE_COLORS.elementPrimary) ||
+          layers.some(({ color }) => color === TEMPLATE_COLORS.secondElement)
+        ) return layers;
         return [
           ...layers.filter(
             ({ char, color }) => char !== "·" || color !== TEMPLATE_COLORS.elementPrimary
@@ -176,6 +201,7 @@ export const createTemplate = (
         [TEMPLATE_COLORS.materialSecondary]: shouldInvert ? palette.primary : palette.secondary,
         [TEMPLATE_COLORS.elementPrimary]: firstColor,
         [TEMPLATE_COLORS.elementSecondary]: elementPalette.secondary,
+        [TEMPLATE_COLORS.secondElement]: secondColor ?? palette.primary,
       },
       second ? undefined : `${id}_${material}_${element}`
     );

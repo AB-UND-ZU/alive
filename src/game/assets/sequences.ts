@@ -44,7 +44,7 @@ import {
 } from "../../engine/components/equippable";
 import { Focusable, FOCUSABLE } from "../../engine/components/focusable";
 import { Inventory, INVENTORY } from "../../engine/components/inventory";
-import { ITEM, ItemStats } from "../../engine/components/item";
+import { ITEM, Item, ItemStats } from "../../engine/components/item";
 import { LEVEL } from "../../engine/components/level";
 import { LIGHT } from "../../engine/components/light";
 import { LOOTABLE } from "../../engine/components/lootable";
@@ -438,7 +438,7 @@ import {
   chooseForgeTarget,
   performForgeHit,
 } from "../balancing/forging";
-import { getItemDiff, getItemStats } from "../balancing/equipment";
+import { getItemDiff, getItemStats, spearRange } from "../balancing/equipment";
 import { getCraftingDeal } from "../balancing/crafting";
 import {
   getFragments,
@@ -476,7 +476,7 @@ import { SHOOTABLE } from "../../engine/components/shootable";
 import { ATTACKABLE } from "../../engine/components/attackable";
 import { generateNpcData, generateUnitData } from "../balancing/units";
 import { Vanishable, VANISHABLE } from "../../engine/components/vanishable";
-import { colorPalettes, getElementColor } from "./templates";
+import { colorPalettes, getInfusionColors } from "./templates";
 import {
   addBackground,
   addForeground,
@@ -548,7 +548,7 @@ import {
 } from "../../engine/systems/harvest";
 import { requireComponent, hasComponent, TypedEntity } from "../../engine/entities";
 import { BUMPABLE } from "../../engine/components/bumpable";
-import { createScratchParticle, drawArtilleryTrail, getSequence, hitScratchDuration } from "../../engine/systems/sequence";
+import { artilleryImpact, createScratchParticle, drawArtilleryTrail, getSequence, hitScratchDuration } from "../../engine/systems/sequence";
 import { POI } from "../../engine/components/poi";
 import { isWalkable } from "../../engine/systems/movement";
 import {
@@ -2072,7 +2072,6 @@ export const chargeSlash: Sequence<SlashSequence> = (world, entity, state) => {
 };
 
 const spearTicks = 5;
-const spearRange = 3;
 
 export const chargeSpear: Sequence<SlashSequence, "CASTABLE"> = (world, entity, state) => {
   const size = world.metadata.gameEntity[LEVEL].size;
@@ -2088,16 +2087,18 @@ export const chargeSpear: Sequence<SlashSequence, "CASTABLE"> = (world, entity, 
   const spearSpeed = (state.args.tick / spearTicks) * 2;
   const material = state.args.material ?? "default";
   const element = state.args.element || "default";
+  const elemental = state.args.element3;
   const casterEntity = world.getEntityByIdAndComponents(
     entity[CASTABLE].caster,
     [EQUIPPABLE, MELEE]
   );
   const weaponEntity = world.getEntityByIdAndComponents(
     casterEntity?.[EQUIPPABLE].weapon,
-    [ORIENTABLE]
+    [ITEM, ORIENTABLE]
   );
+  const heldSpear = weaponEntity?.[ITEM].weapon === "spear" ? weaponEntity : undefined;
 
-  if (!casterEntity || !weaponEntity) {
+  if (!casterEntity) {
     return { updated: false, finished: true };
   }
 
@@ -2108,8 +2109,10 @@ export const chargeSpear: Sequence<SlashSequence, "CASTABLE"> = (world, entity, 
 
   if (state.args.exertables.length === 0 && !finished) {
     // orient weapon
-    weaponEntity[ORIENTABLE].facing = orientation;
-    rerenderEntity(world, weaponEntity);
+    if (heldSpear) {
+      heldSpear[ORIENTABLE].facing = orientation;
+      rerenderEntity(world, heldSpear);
+    }
 
     const delta = orientationPoints[orientation];
     for (let rangeIndex = 0; rangeIndex < spearRange; rangeIndex += 1) {
@@ -2125,7 +2128,7 @@ export const chargeSpear: Sequence<SlashSequence, "CASTABLE"> = (world, entity, 
       });
       state.args.exertables.push(world.getEntityId(area));
 
-      // create spear line and tip particles
+      const template = rangeIndex === spearRange - 1 ? spearTip : spearLine;
       const spearParticle = entities.createFibre(world, {
         [ORIENTABLE]: { facing: orientation },
         [PARTICLE]: {
@@ -2136,9 +2139,9 @@ export const chargeSpear: Sequence<SlashSequence, "CASTABLE"> = (world, entity, 
           animatedOrigin: { x: 0, y: 0 },
         },
         [RENDERABLE]: { generation: 1 },
-        [SPRITE]: (rangeIndex === spearRange - 1 ? spearTip : spearLine)[
-          material
-        ][rangeIndex === 0 ? element : "default"],
+        [SPRITE]: elemental
+          ? template.default[elemental]
+          : template[material][rangeIndex === 0 ? element : "default"],
       });
       state.particles[`spear-${rangeIndex}`] = world.getEntityId(spearParticle);
     }
@@ -2149,8 +2152,10 @@ export const chargeSpear: Sequence<SlashSequence, "CASTABLE"> = (world, entity, 
   if (finished) {
     // reset weapon
     casterEntity[MELEE].facing = undefined;
-    weaponEntity[ORIENTABLE].facing = undefined;
-    rerenderEntity(world, weaponEntity);
+    if (heldSpear) {
+      heldSpear[ORIENTABLE].facing = undefined;
+      rerenderEntity(world, heldSpear);
+    }
 
     // delete castable and AoE
     for (const exertableId of state.args.exertables) {
@@ -4827,6 +4832,17 @@ const classPixels: Partial<Record<ClassKey, Sprite[][]>> = {
   "???": alienPixels,
 };
 
+const gearInfusionPixels = (item: Item | undefined, pixels: Sprite[][]) => {
+  if (!item?.material || !item.element) return [];
+  const { first, second } = getInfusionColors(
+    item.material, item.element, item.element2, item.element3
+  );
+  return recolorPixels(pixels, {
+    [colors.white]: first,
+    [colors.grey]: second ?? first,
+  });
+};
+
 export const displayGear = displayPopupView((world, entity, state) => {
   const heroEntity = getIdentifierAndComponents(world, "hero", [
     EQUIPPABLE,
@@ -4859,20 +4875,11 @@ export const displayGear = displayPopupView((world, entity, state) => {
     [ITEM]
   )?.[ITEM];
 
+  const weaponColor = weaponItem?.element3 || weaponItem?.material || weaponItem?.element;
   const heroPixels = overlay(
     offhandItem?.material || offhandItem?.element
       ? recolorPixels(shieldPixels, {
-          [colors.white]:
-            colorPalettes[(offhandItem.material || offhandItem.element)!]
-              .primary,
-        })
-      : [],
-    offhandItem?.material && offhandItem?.element
-      ? recolorPixels(shieldElementPixels, {
-          [colors.white]: getElementColor(
-            offhandItem.element,
-            offhandItem.material
-          ),
+          [colors.white]: colorPalettes[offhandItem.material || offhandItem.element!].primary,
         })
       : [],
     bodyPixels,
@@ -4882,7 +4889,7 @@ export const displayGear = displayPopupView((world, entity, state) => {
         [colors.white]: heroEntity[SPAWNABLE].hairColor,
       }
     ),
-    weaponItem?.material || weaponItem?.element
+    weaponItem && weaponColor
       ? recolorPixels(
           weaponItem.weapon === "spear"
             ? spearPixels
@@ -4890,25 +4897,20 @@ export const displayGear = displayPopupView((world, entity, state) => {
             ? wandPixels
             : swordPixels,
           {
-            [colors.white]:
-              colorPalettes[(weaponItem?.material || weaponItem?.element)!]
-                .primary,
-            [colors.grey]:
-              weaponItem.material === "iron"
-                ? colors.white
-                : colorPalettes[(weaponItem?.material || weaponItem?.element)!]
-                    .secondary,
+            [colors.white]: colorPalettes[weaponColor].primary,
+            [colors.grey]: !weaponItem.element3 && weaponItem.weapon === "spear"
+              ? colorPalettes[weaponColor].primary
+              : !weaponItem.element3 && weaponItem.material === "iron"
+              ? colors.white
+              : colorPalettes[weaponColor].secondary,
           }
         )
       : [],
-    weaponItem?.material && weaponItem?.element
-      ? recolorPixels(weaponElementPixels, {
-          [colors.white]: getElementColor(
-            weaponItem.element,
-            weaponItem.material
-          ),
-        })
-      : []
+    gearInfusionPixels(weaponItem, weaponElementPixels),
+    gearInfusionPixels(
+      offhandItem,
+      offhandItem?.element2 ? shieldElementPixels : shieldElementPixels.slice(0, -1)
+    )
   );
 
   const descriptions: Sprite[][][] = [];
@@ -7532,39 +7534,6 @@ export const displayChat = displayPopupView((world, entity, state) => {
       └─┘   ╚┐ ┌╝
              └─┘    */
 
-export const castFireBurst: Sequence<SpellSequence, "POSITION"> = (world, entity, state) => {
-  if (state.elapsed >= state.args.duration) {
-    for (const area of state.args.areas) {
-      const cell = world.getEntityById(area);
-      if (cell) disposeEntity(world, cell);
-    }
-    return { finished: true, updated: true };
-  }
-  if (state.args.progress) return { finished: false, updated: false };
-
-  const caster = world.getEntityId(entity);
-  const size = world.metadata.gameEntity[LEVEL].size;
-  for (let x = -state.args.range; x <= state.args.range; x++) {
-    for (let y = -state.args.range; y <= state.args.range; y++) {
-      const area = entities.createAoe(world, {
-        EXERTABLE: { castable: caster },
-        POSITION: combine(size, entity[POSITION], { x, y }),
-      });
-      registerEntity(world, area);
-      state.args.areas.push(world.getEntityId(area));
-
-      const particle = entities.createParticle(world, {
-        PARTICLE: { offsetX: x, offsetY: y, offsetZ: particleHeight, amount: 3 },
-        RENDERABLE: { generation: 1 },
-        SPRITE: fire,
-      });
-      state.particles[`${x},${y}`] = world.getEntityId(particle);
-    }
-  }
-  state.args.progress = 1;
-  return { finished: false, updated: true };
-};
-
 const waveDissolve = 1;
 
 export const castWave1: Sequence<SpellSequence, "CASTABLE" | "POSITION"> = (world, entity, state) => {
@@ -8594,13 +8563,11 @@ export const artilleryWarning: Sequence<DisposeSequence, "SPRITE" | "POSITION"> 
       } }, undefined, { origin: marker.POSITION, silent: true });
       Object.assign(wave.CASTABLE, { magic: 1, freeze: 3, retrigger: 0 });
       const splash = getSequence(world, wave, "spell")!;
-      splash.args.range = 2;
-      splash.args.duration = 2;
+      splash.args.range = artilleryImpact.range;
+      splash.args.duration = artilleryImpact.duration;
       // Skip the long swell so the wave peaks at the impact.
       play(world, marker, "wave", { intensity: splash.args.duration / 7, offset: 440, volume: 0.8 });
-      splash.args.memory.bounds = Object.fromEntries(
-        [-1, 0, 1].flatMap(x => [-1, 0, 1].map(y => [`${x},${y}`, true]))
-      );
+      splash.args.memory.bounds = artilleryImpact.bounds;
     }
     disposeEntity(world, marker, false);
     return { finished: true, updated: true };

@@ -64,11 +64,27 @@ commandItems.key = { consume: "key", material: "iron" };
 commandItems.potion = { consume: "potion", material: "wood" };
 commandItems.bucket = { consume: "bucket", material: "iron" };
 
+export const itemArgumentCount = 6;
+
+export function extraElementOptions(
+  item: Partial<Item>,
+  slot: "element2" | "element3"
+): readonly Element[] {
+  if (!item.material || !item.element) return [];
+  if (slot === "element3") return item.weapon && item.element2 ? elements : [];
+  return item.weapon || item.spell || item.offhand ||
+    item.accessory === "ring" || item.accessory === "amulet"
+    ? elements
+    : [];
+}
+
 export function parseGiveItem(
   itemName: string,
   amountText?: string,
   material?: string,
   element?: string,
+  element2?: string,
+  element3?: string,
   defaultAmount = 1
 ): Item | string {
   if (!Object.hasOwn(commandItems, itemName)) {
@@ -107,6 +123,14 @@ export function parseGiveItem(
     return `No element "${element}"!`;
   } else if (element) {
     item.element = element as Element;
+  }
+
+  for (const [slot, value] of [["element2", element2], ["element3", element3]] as const) {
+    if (!value) continue;
+    if (!elements.includes(value as Element)) return `No element "${value}"!`;
+    if (!extraElementOptions(item, slot).length)
+      return `No ${slot === "element2" ? "second" : "third"} element for "${itemName}"!`;
+    item[slot] = value as Element;
   }
 
   return { ...item, amount };

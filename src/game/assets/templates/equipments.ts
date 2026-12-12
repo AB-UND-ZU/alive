@@ -2,6 +2,12 @@ import { namedSprite } from "../spriteIds";
 import { createTemplate, TEMPLATE_COLORS, colorPalettes } from ".";
 import { Sprite, SpriteArtwork } from "../../../engine/components/sprite";
 import { colors } from "../colors";
+import {
+  woodShieldAir2,
+  woodAmuletAir2,
+  woodRingAir2,
+  waveSpellWoodAir2,
+} from "../sprites/equipments";
 
 // weapon items
 
@@ -45,18 +51,19 @@ export const sword = createTemplate("sword", {
   materialElementSprite: swordElementTemplate,
 });
 
+const spearFacing = (color: string) => ({
+  up: [{ char: "│", color }],
+  right: [{ char: "─", color }],
+  down: [{ char: "│", color }],
+  left: [{ char: "─", color }],
+});
 const spearTemplate: SpriteArtwork = {
   name: "Spear",
   layers: [
     { char: "─", color: TEMPLATE_COLORS.materialPrimary },
     { char: "-", color: TEMPLATE_COLORS.materialSecondary },
   ],
-  facing: {
-    up: [{ char: "│", color: TEMPLATE_COLORS.materialSecondary }],
-    right: [{ char: "─", color: TEMPLATE_COLORS.materialSecondary }],
-    down: [{ char: "│", color: TEMPLATE_COLORS.materialSecondary }],
-    left: [{ char: "─", color: TEMPLATE_COLORS.materialSecondary }],
-  },
+  facing: spearFacing(TEMPLATE_COLORS.materialSecondary),
 };
 const spearElementTemplate: SpriteArtwork = {
   name: "Spear",
@@ -65,16 +72,20 @@ const spearElementTemplate: SpriteArtwork = {
     { char: "-", color: TEMPLATE_COLORS.materialSecondary },
     { char: "·", color: TEMPLATE_COLORS.elementPrimary },
   ],
-  facing: {
-    up: [{ char: "│", color: TEMPLATE_COLORS.materialSecondary }],
-    right: [{ char: "─", color: TEMPLATE_COLORS.materialSecondary }],
-    down: [{ char: "│", color: TEMPLATE_COLORS.materialSecondary }],
-    left: [{ char: "─", color: TEMPLATE_COLORS.materialSecondary }],
-  },
+  facing: spearFacing(TEMPLATE_COLORS.materialSecondary),
 };
 export const spear = createTemplate("spear", {
   sprite: spearTemplate,
   materialElementSprite: spearElementTemplate,
+  fullElementSprite: {
+    ...spearElementTemplate,
+    layers: [
+      { char: "─", color: TEMPLATE_COLORS.materialSecondary },
+      { char: "-", color: TEMPLATE_COLORS.materialPrimary },
+      { char: "·", color: TEMPLATE_COLORS.elementPrimary },
+    ],
+    facing: spearFacing(TEMPLATE_COLORS.materialPrimary),
+  },
   invertWoodIron: true,
 });
 
@@ -137,9 +148,24 @@ const shieldElementTemplate: SpriteArtwork = {
     { char: "¬", color: TEMPLATE_COLORS.materialPrimary },
   ],
 };
+const [shieldMark, ...shieldOutline] = woodShieldAir2.layers;
+const shieldDualElementTemplate: SpriteArtwork = {
+  name: woodShieldAir2.name,
+  terminal: { layers: [{ char: "¬", color: TEMPLATE_COLORS.materialPrimary }] },
+  layers: [
+    { ...shieldMark, color: TEMPLATE_COLORS.secondElement },
+    { char: "-", color: TEMPLATE_COLORS.elementPrimary },
+    { char: "\u0106", color: TEMPLATE_COLORS.transparent },
+    ...shieldOutline.map(layer => ({
+      ...layer,
+      color: layer.color === colors.maroon ? TEMPLATE_COLORS.materialPrimary : layer.color,
+    })),
+  ],
+};
 export const shield = createTemplate("shield", {
   sprite: shieldTemplate,
   materialElementSprite: shieldElementTemplate,
+  dualElementSprite: shieldDualElementTemplate,
 });
 
 // tools
@@ -453,6 +479,18 @@ const bootsTemplate: SpriteArtwork = {
 };
 export const boots = createTemplate("boots", { sprite: bootsTemplate });
 
+const air2Layers = (sprite: SpriteArtwork, firstElementChar?: string) =>
+  sprite.layers.map(layer => ({
+    ...layer,
+    color: layer.char === firstElementChar
+      ? TEMPLATE_COLORS.elementPrimary
+      : layer.color === colors.white
+      ? TEMPLATE_COLORS.secondElement
+      : layer.color === colors.maroon
+      ? TEMPLATE_COLORS.materialPrimary
+      : layer.color,
+  }));
+
 const amuletTemplate: SpriteArtwork = {
   name: "Amulet",
   layers: [
@@ -476,6 +514,10 @@ const amuletElementTemplate: SpriteArtwork = {
 export const amulet = createTemplate("amulet", {
   sprite: amuletTemplate,
   materialElementSprite: amuletElementTemplate,
+  dualElementSprite: {
+    ...amuletElementTemplate,
+    layers: air2Layers(woodAmuletAir2, "\u011e"),
+  },
 });
 
 const ringTemplate: SpriteArtwork = {
@@ -503,6 +545,10 @@ const ringElementTemplate: SpriteArtwork = {
 export const ring = createTemplate("ring", {
   sprite: ringTemplate,
   materialElementSprite: ringElementTemplate,
+  dualElementSprite: {
+    ...ringElementTemplate,
+    layers: air2Layers(woodRingAir2, "|"),
+  },
 });
 
 // spell items
@@ -532,6 +578,16 @@ const beamSpellElementTemplate: SpriteArtwork = {
 export const beamSpell = createTemplate("beam_spell", {
   sprite: beamSpellTemplate,
   materialElementSprite: beamSpellElementTemplate,
+  dualElementSprite: {
+    ...beamSpellElementTemplate,
+    layers: [
+      { char: "±", color: TEMPLATE_COLORS.materialPrimary },
+      { char: "■", color: TEMPLATE_COLORS.materialPrimary },
+      { char: "\u0108", color: TEMPLATE_COLORS.transparent },
+      { char: "\u0106", color: TEMPLATE_COLORS.secondElement },
+      { char: "∙", color: TEMPLATE_COLORS.elementPrimary },
+    ],
+  },
 });
 
 const waveSpellTemplate: SpriteArtwork = {
@@ -560,6 +616,18 @@ const waveSpellElementTemplate: SpriteArtwork = {
 export const waveSpell = createTemplate("wave_spell", {
   sprite: waveSpellTemplate,
   materialElementSprite: waveSpellElementTemplate,
+  dualElementSprite: {
+    ...waveSpellElementTemplate,
+    layers: [
+      ...air2Layers(waveSpellWoodAir2),
+      // Recover the first element’s two dots and the material pixels around them.
+      { char: ":", color: TEMPLATE_COLORS.elementPrimary },
+      { char: "°", color: TEMPLATE_COLORS.materialPrimary },
+      { char: "^", color: TEMPLATE_COLORS.transparent },
+      { char: '"', color: TEMPLATE_COLORS.transparent },
+      { char: ".", color: TEMPLATE_COLORS.materialPrimary },
+    ],
+  },
 });
 
 const trapSpellTemplate: SpriteArtwork = {
@@ -585,6 +653,16 @@ const trapSpellElementTemplate: SpriteArtwork = {
 export const trapSpell = createTemplate("trap_spell", {
   sprite: trapSpellTemplate,
   materialElementSprite: trapSpellElementTemplate,
+  dualElementSprite: {
+    ...trapSpellElementTemplate,
+    layers: [
+      { char: "|", color: TEMPLATE_COLORS.secondElement },
+      { char: "]", color: TEMPLATE_COLORS.transparent },
+      { char: ".", color: TEMPLATE_COLORS.secondElement },
+      { char: "π", color: TEMPLATE_COLORS.transparent },
+      ...trapSpellElementTemplate.layers,
+    ],
+  },
 });
 
 const dashSpellTemplate: SpriteArtwork = {
@@ -600,14 +678,22 @@ const dashSpellElementTemplate: SpriteArtwork = {
   name: "Dash",
   terminal: { layers: [{ char: "«", color: TEMPLATE_COLORS.materialPrimary }] },
   layers: [
-    { char: "-", color: TEMPLATE_COLORS.materialPrimary },
     { char: "»", color: TEMPLATE_COLORS.elementPrimary },
     { char: ">", color: TEMPLATE_COLORS.materialPrimary },
+    { char: "-", color: TEMPLATE_COLORS.materialPrimary },
   ],
 };
 export const dashSpell = createTemplate("dash_spell", {
   sprite: dashSpellTemplate,
   materialElementSprite: dashSpellElementTemplate,
+  dualElementSprite: {
+    ...dashSpellElementTemplate,
+    layers: [
+      { char: "»", color: TEMPLATE_COLORS.elementPrimary },
+      { char: ">", color: TEMPLATE_COLORS.secondElement },
+      { char: "-", color: TEMPLATE_COLORS.materialPrimary },
+    ],
+  },
 });
 
 // secondary skills

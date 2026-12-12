@@ -9,7 +9,7 @@ import { populateItems } from "../../bindings/creation";
 import { builtInKits } from "../balancing/kits";
 import { checkUnlocks } from "../unlocks";
 import { sorted } from "../math/std";
-import { commandItems } from "./commandItems";
+import { commandItems, itemArgumentCount } from "./commandItems";
 import { createText } from "./ui";
 import { disposeEntity } from "../../engine/systems/map";
 import { removeFromInventory } from "../../engine/systems/trigger";
@@ -136,7 +136,7 @@ export function executeKit(
     verb === "edit" &&
     ["add", "remove"].includes(action) &&
     itemArgs.length >= 1 &&
-    itemArgs.length <= 4
+    itemArgs.length <= itemArgumentCount
   ) {
     if (!known) return absent(name);
     const entry = itemArgs.join(" ");
@@ -224,6 +224,8 @@ export function completeKit(
           "default",
           "random",
         ]
+      : words.length <= 3 + itemArgumentCount
+      ? [...elements, "default", "random"]
       : [];
   return withPrefix(
     choices.filter((value) => {

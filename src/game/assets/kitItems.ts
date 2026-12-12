@@ -49,7 +49,7 @@ function choices(word: string | undefined, random: readonly string[] = []) {
   ];
 }
 
-export function kitVariants([name, number, material, element]: string[]):
+export function kitVariants([name, number, material, element, element2, element3]: string[]):
   | Item[]
   | string {
   const names = kitItemNames(name);
@@ -62,6 +62,8 @@ export function kitVariants([name, number, material, element]: string[]):
       return `No number "${amount}"!`;
   }
   const mats = choices(material, materials);
+  const second = choices(element2, elements);
+  const third = choices(element3, elements);
   const variants: Item[] = [];
   for (const itemName of names) {
     if (!Object.hasOwn(commandItems, itemName)) return `No item "${itemName}"!`;
@@ -70,21 +72,26 @@ export function kitVariants([name, number, material, element]: string[]):
       element,
       base.consume === "potion" ? unitStats : elements
     );
+    const infusions = effects.flatMap(effect =>
+      second.flatMap(next => third.map(last => [effect, next, last] as const))
+    );
     const variable =
       names.length > 1 ||
       Object.hasOwn(kitSlots, name) ||
       mats.length > 1 ||
-      effects.length > 1 ||
+      infusions.length > 1 ||
       material === "random" ||
       element === "random";
     for (const mat of mats) {
-      for (const effect of effects) {
-        if (mat === "" || effect === "") return "Empty kit choice!";
+      for (const [effect, next, last] of infusions) {
+        if ([mat, effect, next, last].includes("")) return "Empty kit choice!";
         const item = parseGiveItem(
           itemName,
           undefined,
           mat,
           effect === "default" ? undefined : effect,
+          next === "default" ? undefined : next,
+          last === "default" ? undefined : last,
           base.stackable || base.consume ? 10 : 1
         );
         if (typeof item === "string") return item;

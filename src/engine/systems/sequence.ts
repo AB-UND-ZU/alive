@@ -40,6 +40,14 @@ export function createScratchParticle(
   });
 }
 
+export const artilleryImpact = {
+  range: 2,
+  duration: 2,
+  bounds: Object.fromEntries(
+    [-1, 0, 1].flatMap(x => [-1, 0, 1].map(y => [`${x},${y}`, true]))
+  ),
+};
+
 export function drawArtilleryTrail(
   world: World, particles: SequenceState<unknown>["particles"], offset: Position, rising: boolean,
   color = colors.red

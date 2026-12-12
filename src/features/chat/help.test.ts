@@ -26,7 +26,7 @@ describe("help command", () => {
   it.each([
     ["/help", "/list│/help [cmd]"],
     ["/h", "/list│/help [cmd]"],
-    ["/help give", "/give <item> [num] [mat] [ele]"],
+    ["/help give", "/give <item> [num] [mat] [ele] [ele2] [ele3]"],
     ["/help n", "/new <cell> [num] [dir]"],
     ["/help fly", 'No command "fly"!'],
     ["/fly", "/list│/help [cmd]"],

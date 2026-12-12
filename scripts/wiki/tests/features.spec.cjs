@@ -575,7 +575,7 @@ test("command reference and chat preview use native game commands", async ({
   ]);
   const usages = await rows.locator('[data-column="0"]').allTextContents();
   expect(usages).toContain("/list│/help [cmd]/h");
-  expect(usages).toContain("/give <item> [num] [mat] [ele]/g");
+  expect(usages).toContain("/give <item> [num] [mat] [ele] [ele2] [ele3]/g");
   const preview = page.locator('[data-scene="chat"]');
   await preview.scrollIntoViewIfNeeded();
   const iframe = preview.locator("iframe");
