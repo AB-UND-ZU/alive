@@ -85,6 +85,7 @@ const discConfig: Record<
   ilexTulip: { sprite: summon.default.earth, magic: 1, retrigger: 2 },
   ironDisc: { sprite: disc.iron.default, magic: 1 },
   goldDisc: { sprite: disc.gold.default, magic: 2 },
+  rubyDisc: { sprite: disc.ruby.default, magic: 2, knock: 1 },
   ironOrbit: { sprite: disc.iron.default, magic: 1, orbit: true },
 };
 

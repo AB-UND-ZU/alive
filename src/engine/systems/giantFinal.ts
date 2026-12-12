@@ -24,8 +24,10 @@ import { setIdentifier } from "../utils";
 import { shootArrow } from "./ballistics";
 import { getLimbs, isDead, knockEntity } from "./damage";
 import { findNearbyDroppable } from "./drop";
+import { applySnow, isSnowy } from "./freeze";
 import { getGiantSpawners, setGiantCharge, switchGiantTowersToHealing } from "./giantTowers";
 import { placeTrenchWater } from "./harvest";
+import { shootHoming } from "./homing";
 import { hasWater, isImmersible } from "./immersion";
 import { getWarningStep } from "./magic";
 import { disposeEntity, disposeSequence, getCellEntities, moveEntity, registerEntity } from "./map";
@@ -314,12 +316,13 @@ function launch(
 }
 
 const attacks = ["bolt", "wave", "tornado", "stomp"] as const;
-const hazards = ["arrows", "snow", "rain", "quiet"] as const;
+const hazards = ["arrows", "snow", "quiet", "rain", "discs"] as const;
+const discBurstsPerSide = 10;
 
 export type LargeGiantFight = {
   center: Position;
   weather?: number[];
-  flood?: Record<string, { point: Position; cell: CellType }>;
+  flood?: Record<string, { point: Position; cell: CellType; snow?: boolean }>;
   interrupted?: boolean;
   resetFlood?: boolean;
   fires: { id: number; end: number }[];
@@ -327,7 +330,7 @@ export type LargeGiantFight = {
   nextHazard: number;
   last?: number;
   tactic?: { type: typeof attacks[number]; start: number; facing?: Orientation; aim?: Position; id?: number; radiusAt?: number; lightAt?: number };
-  room?: { type: typeof hazards[number]; start: number; facing?: Orientation; lanes?: number[]; weather?: number; flight?: number };
+  room?: { type: typeof hazards[number]; start: number; facing?: Orientation; lanes?: number[]; weather?: number; flight?: number; discSides?: Orientation[] };
 };
 
 export function startLargeGiantFight(world: World, giant: TypedEntity<"POSITION">, center: Position) {
@@ -478,7 +481,10 @@ function floodEdge(world: World, memory: LargeGiantFight) {
       tile.COLLIDABLE || tile.ATTACKABLE || tile.ENTERABLE || tile.FREEZABLE?.frozen ||
       tile.HARVESTABLE?.resource === "rock")) return false;
     return Math.abs(offset.x) === edge.x || Math.abs(offset.y) === edge.y ||
-      orientations.some(side => hasWater(world, add(point, orientationPoints[side])));
+      orientations.some(side => {
+        const neighbor = add(point, orientationPoints[side]);
+        return level.cells[neighbor.x][neighbor.y] === "ice" || hasWater(world, neighbor);
+      });
   });
   if (!frontier.length) return;
   const point = choice(...frontier);
@@ -487,13 +493,38 @@ function floodEdge(world: World, memory: LargeGiantFight) {
     const target = add(point, { x: dx, y: dy });
     flood[offsetKey(target)] ??= { point: target, cell: level.cells[target.x][target.y] };
   }
+  let snowy = false;
   for (const tile of getCellEntities(world, point)) {
-    if (["beach", "sand", "rubble"].includes(tile.HARVESTABLE?.resource ?? "")) disposeEntity(world, tile);
+    if (tile.COVERABLE?.type === "snow") {
+      snowy = true;
+      disposeEntity(world, tile);
+    } else if (["beach", "sand", "rubble"].includes(tile.HARVESTABLE?.resource ?? "")) disposeEntity(world, tile);
   }
   placeTrenchWater(world, point);
+  if (snowy) {
+    const flooded = flood[offsetKey(point)];
+    if (flooded.cell !== "snow") flooded.snow = true;
+    applySnow(world, point);
+  }
 }
 
-function advanceRoom(world: World, giant: TypedEntity<"POSITION">, memory: LargeGiantFight, generation: number) {
+function fireDiscGroup(world: World, giant: TypedEntity<"BELONGABLE">, center: Position, facing: Orientation, audible: boolean) {
+  const side = orientationPoints[facing];
+  const flight = side.x ? edge.x : edge.y;
+  const across = side.x ? edge.y : edge.x;
+  const lane = random(1 - across, across - 1);
+  for (let offset = -1; offset <= 1; offset++) {
+    const middle = add(center, side.x ? { x: 0, y: lane + offset } : { x: lane + offset, y: 0 });
+    const origin = add(middle, { x: side.x * flight, y: side.y * flight });
+    const target = add(middle, { x: -side.x * flight, y: -side.y * flight });
+    // A midpoint keeps the wide room's horizontal shots traveling through the arena.
+    const disc = shootHoming(world, giant, { type: "rubyDisc", positions: [middle, target], ttl: 2 * flight + 1 }, origin, audible && offset === 0);
+    disc.BELONGABLE.faction = giant.BELONGABLE.faction;
+    disc.ORIENTABLE.facing = invertOrientation(facing);
+  }
+}
+
+function advanceRoom(world: World, giant: TypedEntity<"POSITION" | "BELONGABLE">, memory: LargeGiantFight, generation: number) {
   if (!memory.room) {
     if (generation < memory.nextHazard) return;
     const type = choice(...hazards);
@@ -531,6 +562,15 @@ function advanceRoom(world: World, giant: TypedEntity<"POSITION">, memory: Large
         }, { range: 2 * flight!, spend: false, damage: 2 });
       }
     }
+  } else if (type === "discs") {
+    const firingTicks = discBurstsPerSide * 2;
+    duration = firingTicks + 2 * Math.max(edge.x, edge.y) + 2;
+    if (elapsed >= 0 && elapsed < firingTicks) {
+      const sides = room.discSides ??= shuffle([...orientations]);
+      const pair = elapsed % 2;
+      for (let index = 0; index < 2; index++)
+        fireDiscGroup(world, giant, memory.center, sides[pair * 2 + index], index === 0);
+    }
   } else if ((type === "snow" || type === "rain") && elapsed < duration) {
     const rain = type === "rain";
     const anchor = world.assertById(weather);
@@ -552,7 +592,7 @@ function advanceRoom(world: World, giant: TypedEntity<"POSITION">, memory: Large
 
 function restoreArenaFloor(world: World, memory: LargeGiantFight) {
   const level = world.metadata.gameEntity.LEVEL;
-  for (const { point, cell } of Object.values(memory.flood ?? {})) {
+  for (const { point, cell, snow } of Object.values(memory.flood ?? {})) {
     const { x, y } = point;
     if (level.cells[x][y] === cell) continue;
     for (const tile of getCellEntities(world, point)) {
@@ -561,6 +601,7 @@ function restoreArenaFloor(world: World, memory: LargeGiantFight) {
     }
     level.cells[x][y] = cell;
     if (cell !== "air") registerEntity(world, createCell(world, point, cell, "visible", false).cell);
+    if (snow && !isSnowy(world, point)) registerEntity(world, applySnow(world, point));
   }
   memory.flood = {};
   const spawners = getGiantSpawners(world);
@@ -596,6 +637,9 @@ function stopLargePhases(world: World, giant: TypedEntity<"POSITION">, memory: L
   }
   for (const arrow of world.getEntities(["PROJECTILE"])) {
     if (getSequence(world, arrow, "arrow")?.args.caster === owner) disposeEntity(world, arrow);
+  }
+  for (const disc of world.getEntities(["HOMING", "CASTABLE"])) {
+    if (disc.HOMING.type === "rubyDisc" && disc.CASTABLE.caster === owner) disposeEntity(world, disc);
   }
   setGiantCharge(world, giant, false);
 }

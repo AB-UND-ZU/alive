@@ -4,6 +4,6 @@ The Giant chooses between a ruby bolt, a ruby wave, a fire tornado, and three st
 
 The fire tornado grows every two ticks and reaches diagonally next to the inner corners of the former fountains. It waits for its gusts before shrinking. It thaws ice and snow, pulls inward, and lights the middle ring. Surviving towers send discs that restore 10 HP to the Giant.
 
-The room independently switches between arrows, snow, rain, and clear weather. Ruby arrows advance one cell per half tick, so volleys take longer to cross the wider horizontal span. Rain floods connected cells from the walls, leaving three clear lanes along both axes. The hero's death interrupts both sets of attacks. When the halo leaves, the flood clears and the rubble rings and spawners return.
+The room independently switches between arrows, discs, snow, rain, and clear weather. Ruby arrows advance one cell per half tick, so volleys take longer to cross the wider horizontal span. Ruby discs cross the arena in groups of three adjacent lanes. Each wall fires ten groups, two ticks apart. Discs deal 2 magic damage and knock targets back one cell. Rain floods connected cells from the walls, leaving three clear lanes along both axes. A flood cell covered in snow becomes ice. The hero's death interrupts both sets of attacks. When the halo leaves, the flood clears and the rubble rings and spawners return.
 
 Defeating the Giant removes the arena barrier and leaves a Ruby Chest containing 99 one-HP hearts and an Ingot.
