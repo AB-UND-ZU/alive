@@ -31,7 +31,7 @@ test("interaction fixtures bypass sound synthesis but keep other workers native"
   expect(replies).toEqual({ silentBuffer: true, music: null, level: { native: { level: "menu" } } });
 });
 
-nativeSoundTest("game startup synthesizes a cold catalog and restores cached samples after reload", async ({
+nativeSoundTest("game startup synthesizes effects and music and restores cached samples after reload", async ({
   page,
 }) => {
   const cacheEntry = { cacheName: "alive-sounds", key: "/__alive__/sound-catalog" };
@@ -59,6 +59,7 @@ nativeSoundTest("game startup synthesizes a cold catalog and restores cached sam
         this.catalog = { terminated: false, error: false };
         window.soundWorkers.push(this.catalog);
         this.addEventListener("message", async ({ data }) => {
+          if (data?.name === "kick") this.catalog.kick = data.channels[0][0];
           const valid =
             Array.isArray(data) &&
             data.length > 0 &&
@@ -101,6 +102,7 @@ nativeSoundTest("game startup synthesizes a cold catalog and restores cached sam
     return catalog();
   };
   const cold = await loadedCatalog();
+  await expect(page.locator("canvas")).toBeVisible();
   const stored = await page.evaluate(
     async ({ cacheName, key, soundCount }) => {
       const cache = await caches.open(cacheName);
@@ -122,7 +124,22 @@ nativeSoundTest("game startup synthesizes a cold catalog and restores cached sam
   expect(stored?.original, "cold worker samples were persisted in Cache Storage").toBe(cold.digest);
   expect(stored.marked).not.toBe(cold.digest);
 
+  const markedKick = await page.evaluate(async (cacheName) => {
+    const key = "/__alive__/music/kick";
+    const cache = await caches.open(cacheName);
+    const entry = await cache.match(key);
+    if (!entry) return null;
+    const decoded = new Response(entry.body.pipeThrough(new DecompressionStream("gzip")));
+    const samples = new Float32Array(await decoded.arrayBuffer());
+    samples[0] = 0.125;
+    const marked = new Blob([samples]).stream().pipeThrough(new CompressionStream("gzip"));
+    await cache.put(key, new Response(marked, { headers: entry.headers }));
+    return samples[0];
+  }, cacheEntry.cacheName);
+  expect(markedKick).toBe(0.125);
+
   await page.reload();
   expect((await loadedCatalog()).digest, "the worker returned the marked cached samples").toBe(stored.marked);
   await expect(page.locator("canvas")).toBeVisible();
+  expect(await page.evaluate(() => window.soundWorkers.find((worker) => worker.kick !== undefined)?.kick)).toBe(markedKick);
 });

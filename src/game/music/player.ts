@@ -13,8 +13,8 @@ import {
   musicLayers,
   MusicLayer,
   MusicSamples,
-  renderLayer,
 } from "./synthesis";
+import { musicLayerLoader } from "./catalog";
 
 export type MusicMix = Partial<Record<MusicLayer, number>> & {
   indoors?: boolean;
@@ -128,9 +128,10 @@ export function loadMusic(report?: (prepared: number) => void) {
         await new Promise<void>((resolve, reject) => {
           instance.onmessage = ({
             data,
-          }: MessageEvent<MusicSamples | null>) => {
+          }: MessageEvent<MusicSamples | null | false>) => {
             try {
-              if (data) install(data);
+              if (data === false) reject();
+              else if (data) install(data);
               else resolve();
             } catch (error) {
               reject(error);
@@ -150,9 +151,10 @@ export function loadMusic(report?: (prepared: number) => void) {
     } finally {
       worker?.terminate();
     }
+    const load = await musicLayerLoader();
     for (const name of musicLayers) {
       if (output !== bus) break;
-      if (!tracks.has(name)) install(renderLayer(name));
+      if (!tracks.has(name)) install(await load(name));
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
   })().catch((error) => {

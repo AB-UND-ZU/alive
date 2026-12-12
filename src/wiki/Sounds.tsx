@@ -94,19 +94,27 @@ export const soundReferences: Record<
 
 export function Sounds() {
   const [last, setLast] = useState("");
-  useLayoutEffect(
-    () => () => {
+  useLayoutEffect(() => {
+    const silence = () => {
       setAudioActive(false);
       muteAudio();
-    },
-    []
-  );
+    };
+    const hidden = () => {
+      if (document.hidden) silence();
+    };
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("pagehide", silence);
+    return () => {
+      document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("pagehide", silence);
+      silence();
+    };
+  }, []);
   const listen = async (name: (typeof soundPresets)[number]) => {
     setAudioActive(true);
     unmuteAudio();
     await ensureAudio();
-    play(undefined, undefined, name);
-    setLast(name);
+    if (play(undefined, undefined, name)) setLast(name);
   };
   return (
     <div data-widget="sounds" data-last-sound={last}>

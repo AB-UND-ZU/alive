@@ -4,6 +4,7 @@ export type AudioChannels = 1 | 2;
 
 let active = true;
 let muted = false;
+let restoreClock = false;
 let audioContext: AudioContext | undefined;
 let masterGain: GainNode | undefined;
 let activityGain: GainNode | undefined;
@@ -13,6 +14,7 @@ export const setAudioContext = (context?: AudioContext) => {
   masterGain?.disconnect();
   activityGain?.disconnect();
   audioContext = context;
+  restoreClock = false;
   masterGain = context?.createGain();
   activityGain = context?.createGain();
   if (context && masterGain && activityGain) {
@@ -28,6 +30,15 @@ const AudioContext =
     ? window.AudioContext || window.webkitAudioContext
     : undefined;
 if (AudioContext) setAudioContext(new AudioContext());
+
+if (typeof window !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) restoreClock = true;
+  });
+  window.addEventListener("pagehide", () => {
+    restoreClock = true;
+  });
+}
 
 export const getMusicOutput = () => activityGain;
 
@@ -47,18 +58,25 @@ export const unmuteAudio = () => {
   if (masterGain) masterGain.gain.value = 1;
 };
 
-export const suspendAudio = () => audioContext?.suspend();
+export const suspendAudio = () => audioContext?.suspend().catch(() => {});
+
+export const resumeAudioContext = (context: AudioContext, resetClock = false) => {
+  if (context.state === "closed") return;
+  if (context.state === "running") {
+    if (!resetClock) return;
+    // WebKit can report running after app switching while its audio clock is stalled.
+    void context.suspend().catch(() => {});
+  }
+  // An interrupted WebKit context may never settle suspend(). Resume inside the gesture.
+  return context.resume();
+};
 
 export const ensureAudio = () => {
   const context = audioContext;
   if (!context) return;
-  // Safari may stay interrupted after returning from another tab or lock screen.
-  if ((context.state as string) === "interrupted") {
-    return context.suspend().then(() => context.resume());
-  }
-  if (context.state !== "running") {
-    return context.resume();
-  }
+  const resetClock = restoreClock;
+  restoreClock = false;
+  return resumeAudioContext(context, resetClock)?.catch(() => {});
 };
 
 export const isPlaying = () =>

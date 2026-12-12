@@ -75,8 +75,7 @@ describe("audio recovery", () => {
       state = "suspended";
       destination = {};
       resume = jest.fn(async () => {
-        // Reproduce Safari's stuck interrupted state until explicitly suspended.
-        if (this.state !== "interrupted") this.state = "running";
+        this.state = "running";
       });
       suspend = jest.fn(async () => {
         this.state = "suspended";
@@ -113,10 +112,25 @@ describe("audio recovery", () => {
 
       await audio.ensureAudio();
 
-      expect(context.suspend).toHaveBeenCalledTimes(attempt + 1);
+      expect(context.suspend).not.toHaveBeenCalled();
       expect(context.resume).toHaveBeenCalledTimes(attempt + 1);
       expect(audio.isPlaying()).toBe(true);
     }
+  });
+
+  it("resets a falsely running audio clock on the next gesture after backgrounding", async () => {
+    context.state = "running";
+    context.suspend.mockReturnValue(new Promise(() => {}));
+    window.dispatchEvent(new Event("pagehide"));
+
+    const resumed = audio.ensureAudio();
+
+    expect(context.suspend).toHaveBeenCalledTimes(1);
+    expect(context.resume).toHaveBeenCalledTimes(1);
+    await resumed;
+    expect(audio.isPlaying()).toBe(true);
+    audio.ensureAudio();
+    expect(context.resume).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the Sound FX setting and preview activity gate during recovery", async () => {

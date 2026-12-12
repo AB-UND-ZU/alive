@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { bossLayers, itemGroups, mobGroups } from "../game/music/groups";
+import { resumeAudioContext } from "../game/sound/resumable";
 import { Button, Frame, Text } from "./visuals";
 
 const groups = {
@@ -50,6 +51,25 @@ function loopUrl(element: string): string {
   return loops("./" + slug(element) + ".flac");
 }
 
+const loopBuffers = new Map<string, Promise<AudioBuffer>>();
+
+function loadLoop(context: AudioContext, url: string) {
+  let pending = loopBuffers.get(url);
+  if (!pending) {
+    pending = fetch(url, { cache: "force-cache" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Music loop unavailable");
+        return context.decodeAudioData(await response.arrayBuffer());
+      })
+      .catch((error) => {
+        if (loopBuffers.get(url) === pending) loopBuffers.delete(url);
+        throw error;
+      });
+    loopBuffers.set(url, pending);
+  }
+  return pending;
+}
+
 function Loop({
   context,
   url,
@@ -60,17 +80,13 @@ function Loop({
   onError: (context: AudioContext) => void;
 }) {
   useLayoutEffect(() => {
-    const request = new AbortController();
+    let cancelled = false;
     let source: AudioBufferSourceNode | undefined;
     let gain: GainNode | undefined;
 
     const start = async () => {
-      const response = await fetch(url, { signal: request.signal });
-      if (!response.ok) throw new Error("Music loop unavailable");
-      const buffer = await context.decodeAudioData(
-        await response.arrayBuffer()
-      );
-      if (request.signal.aborted) return;
+      const buffer = await loadLoop(context, url);
+      if (cancelled) return;
 
       source = context.createBufferSource();
       source.buffer = buffer;
@@ -85,11 +101,11 @@ function Loop({
       source.start(when, when % buffer.duration);
     };
     void start().catch(() => {
-      if (!request.signal.aborted) onError(context);
+      if (!cancelled) onError(context);
     });
 
     return () => {
-      request.abort();
+      cancelled = true;
       if (source && gain && context.state !== "closed") {
         const now = context.currentTime;
         gain.gain.cancelScheduledValues(now);
@@ -135,6 +151,7 @@ export function Music() {
       document.removeEventListener("visibilitychange", hidden);
       window.removeEventListener("pagehide", stop);
       stop();
+      loopBuffers.clear();
     };
   }, [stop]);
 
@@ -149,7 +166,7 @@ export function Music() {
       const context = new Context();
       audio.current = context;
       setPlaying(true);
-      void context.resume().catch(() => failed(context));
+      void resumeAudioContext(context)?.catch(() => failed(context));
     } catch {
       stop();
       setError("Audio could not start. Press Play to retry.");
@@ -157,6 +174,8 @@ export function Music() {
   }
 
   function toggle(name: string) {
+    const context = audio.current;
+    if (context) void resumeAudioContext(context)?.catch(() => failed(context));
     setEnabled((previous) => {
       const next = new Set(previous);
       if (next.has(name)) next.delete(name);

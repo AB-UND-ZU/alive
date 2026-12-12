@@ -63,8 +63,18 @@ test("Music layers join the same beat and stop when leaving the mixer", async ({
   ).toBe(true);
   await button("Water").press("Space");
   await expect(button("Water")).toHaveAttribute("aria-pressed", "false");
+  const requests = audioRequests.length;
+  await button("Water").click();
+  await page.waitForFunction(() => window.loopStarts.length === 8);
+  expect(await page.evaluate(() =>
+    window.loopStarts[0].node.buffer === window.loopStarts[7].node.buffer
+  )).toBe(true);
+  await button("Stop").click();
+  await button("Play").click();
+  await page.waitForFunction(() => window.loopStarts.length === 15);
+  expect(audioRequests).toHaveLength(requests);
   await page.locator('nav a[href$="/world/sounds.html"]').click();
   await page.waitForFunction(
-    () => window.loopStarts[0].node.context.state === "closed"
+    () => window.loopStarts[14].node.context.state === "closed"
   );
 });
