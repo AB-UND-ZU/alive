@@ -4,7 +4,7 @@ import { barrierCorner, barrierSide, heart, none } from "../../game/assets/sprit
 import { bolt, waveSide } from "../../game/assets/templates/particles";
 import { addBackground, createDialog, getFacingLayers, rage } from "../../game/assets/ui";
 import { blastSpeed, getAbilityStats } from "../../game/balancing/abilities";
-import { giantRingCells, placeGiantSpawners } from "../../game/levels/glacier/giant";
+import { giantFountainSites, giantRingCells, placeGiantSpawners } from "../../game/levels/glacier/giant";
 import { giantRingRadii, giantSize } from "../../game/levels/glacier/rooms";
 import { invertOrientation } from "../../game/math/path";
 import { getObstruction } from "../../game/math/tracing";
@@ -19,7 +19,7 @@ import { Sequence, SequenceState, SpellSequence, WeatherSequence } from "../comp
 import { SpriteRef } from "../components/sprite";
 import { World } from "../ecs";
 import { TypedEntity } from "../entities";
-import { bumpEntity, setParticleMotion } from "../motion";
+import { bumpEntity, getMotion, sampleMotion, setParticleMotion } from "../motion";
 import { setIdentifier } from "../utils";
 import { shootArrow } from "./ballistics";
 import { getLimbs, isDead, knockEntity } from "./damage";
@@ -38,14 +38,17 @@ export const largeGiantWidth = 12;
 export const largeGiantHeight = 11;
 const edge = { x: (giantSize.x - 1) / 2, y: (giantSize.y - 1) / 2 };
 const waveRange = edge.x + edge.y;
+const megaWaveWidth = 3;
 const megaWaveStep = blastSpeed / 3;
 const megaBlastStep = megaWaveStep / 1.5;
 const boltHold = megaBlastStep / 2;
-const tornadoRatio = edge.y / edge.x;
-const attackPause = 7;
-const roomPause = 8;
+const fountain = giantFountainSites({ x: 0, y: 0 })[0];
+const fountainCorner = { x: Math.abs(fountain.x) - 1, y: Math.abs(fountain.y) - 1 };
+const tornadoMaxRadius = fountainCorner.x - 1;
+const tornadoRatio = (fountainCorner.y - 1) / tornadoMaxRadius;
+const attackPause = 4;
+const roomPause = 4;
 const weatherDuration = 24;
-const tornadoMaxRadius = edge.x - 1;
 const tornadoGrowStep = 2;
 const giantGustStep = 18;
 const arenaSoundRange = 18;
@@ -85,76 +88,96 @@ type MegaMemory = {
   kind: "bolt" | "wave" | "warn";
   facing: Orientation;
   center: Position;
+  aim?: Position;
   tiles?: Record<string, { area?: number; particle?: number }>;
   moving?: boolean;
   picture?: PictureCell[];
   other?: PictureCell[];
 };
 
+function moveWaveParticles(
+  world: World, state: SequenceState<SpellSequence>, cells: PictureCell[]
+) {
+  const { center } = state.args.memory as MegaMemory;
+  const previous = state.particles;
+  state.particles = {};
+  for (const { offset, sprite } of cells) {
+    const step = orientationPoints[direction(offset)];
+    const origin = { x: offset.x - (offset.x ? step.x : 0), y: offset.y - (offset.y ? step.y : 0) };
+    const key = offsetKey(origin);
+    const particle = world.getEntityByIdAndComponents(previous[key], ["PARTICLE"]);
+    if (particle) {
+      delete previous[key];
+      const motion = getMotion(particle);
+      const from = motion ? sampleMotion(motion, world.metadata.elapsed) : origin;
+      particle.PARTICLE.offsetX = offset.x;
+      particle.PARTICLE.offsetY = offset.y;
+      particle.PARTICLE.animatedOrigin = from;
+      setParticleMotion(particle, from.x, from.y, world.metadata.elapsed, megaWaveStep);
+      state.particles[offsetKey(offset)] = world.getEntityId(particle);
+    } else {
+      state.particles[offsetKey(offset)] = world.getEntityId(entities.createParticle(world, {
+        PARTICLE: {
+          offsetX: offset.x, offsetY: offset.y, offsetZ: particleHeight,
+          animatedOrigin: waveClear(world, center, origin) ? origin : offset,
+          duration: megaWaveStep,
+        },
+        RENDERABLE: { generation: 1 }, SPRITE: sprite,
+      }));
+    }
+  }
+  for (const id of Object.values(previous)) disposeEntity(world, world.assertById(id));
+}
+
 function paint(world: World, cast: TypedEntity<"POSITION" | "CASTABLE">, state: SequenceState<SpellSequence>, cells: PictureCell[]) {
   const { kind, facing } = state.args.memory as MegaMemory;
   const old = (state.args.memory as MegaMemory).tiles ?? {};
   const tiles: NonNullable<MegaMemory["tiles"]> = {};
   const id = world.getEntityId(cast);
+  if (kind === "wave") moveWaveParticles(world, state, cells);
   for (const { offset, sprite } of cells) {
     const key = offsetKey(offset);
     if (old[key]) {
-      const particle = world.getEntityByIdAndComponents(old[key].particle, ["PARTICLE", "SPRITE", "RENDERABLE"]);
-      if (particle) {
-        const origin = particle.PARTICLE.animatedOrigin;
-        if (kind === "wave" && origin) {
-          // The trailing edge moves into the previous leading edge’s cell.
-          setParticleMotion(particle, origin.x, origin.y, world.metadata.elapsed, megaWaveStep);
-        }
-        if (particle.SPRITE.id !== sprite.id) {
-          particle.SPRITE = sprite;
-          rerenderEntity(world, particle);
-        }
+      const particle = kind === "warn" &&
+        world.getEntityByIdAndComponents(old[key].particle, ["SPRITE", "RENDERABLE"]);
+      if (particle && particle.SPRITE.id !== sprite.id) {
+        particle.SPRITE = sprite;
+        rerenderEntity(world, particle);
       }
       tiles[key] = old[key];
       delete old[key];
       continue;
     }
-    let particleId: number | undefined;
-    if (kind !== "bolt") {
-      const { x, y } = offset;
-      const step = orientationPoints[direction(offset)];
+    if (kind === "warn") {
       const particle = entities.createParticle(world, {
-        PARTICLE: {
-          offsetX: x, offsetY: y, offsetZ: particleHeight,
-          ...(kind === "wave" && {
-            animatedOrigin: x || y ? { x: x - step.x, y: y - step.y } : offset,
-            duration: megaWaveStep,
-          }),
-        },
+        PARTICLE: { offsetX: offset.x, offsetY: offset.y, offsetZ: particleHeight },
         RENDERABLE: { generation: 1 }, SPRITE: sprite,
       });
-      const id = world.getEntityId(particle);
-      state.particles[key] = id;
-      particleId = id;
-    }
-    tiles[key] = { particle: particleId };
-    if (kind !== "warn") {
+      state.particles[key] = world.getEntityId(particle);
+      tiles[key] = { particle: state.particles[key] };
+    } else {
       const area = entities.createEffect(world, {
         POSITION: add(cast.POSITION, offset), EXERTABLE: { castable: id },
         ORIENTABLE: { facing: kind === "bolt" ? facing : direction(offset) },
       });
       registerEntity(world, area);
-      tiles[key].area = world.getEntityId(area);
+      tiles[key] = { area: world.getEntityId(area) };
       if (kind === "wave") state.args.areas.push(tiles[key].area!);
     }
   }
   for (const [key, { particle, area }] of Object.entries(old)) {
-    if (particle !== undefined) disposeEntity(world, world.assertById(particle));
+    if (kind === "warn" && particle !== undefined) {
+      disposeEntity(world, world.assertById(particle));
+      delete state.particles[key];
+    }
     if (area && kind !== "wave") disposeEntity(world, world.assertById(area));
-    if (kind !== "bolt") delete state.particles[key];
   }
   state.args.memory.tiles = tiles;
   if (kind !== "wave") state.args.areas = Object.values(tiles).flatMap(tile => tile.area ?? []);
 }
 
 function moveMegaBlast(world: World, state: SequenceState<SpellSequence>, memory: MegaMemory) {
-  const delta = orientationPoints[memory.facing];
+  const delta = memory.aim ?? orientationPoints[memory.facing];
   for (const { offset, sprite } of memory.picture!) {
     const key = offsetKey(offset);
     const particle = world.getEntityByIdAndComponents(state.particles[key], ["PARTICLE", "RENDERABLE"]);
@@ -176,6 +199,13 @@ function moveMegaBlast(world: World, state: SequenceState<SpellSequence>, memory
 
 // Stop a piece of the wave at the first solid cell on its path.
 function waveClear(world: World, center: Position, delta: Position) {
+  // The two outer faces of each fountain shelter the corner behind it.
+  if (Math.abs(delta.x) >= fountainCorner.x && Math.abs(delta.y) >= fountainCorner.y &&
+      getObstruction(world, add(center, {
+        x: Math.sign(delta.x) * fountainCorner.x,
+        y: Math.sign(delta.y) * fountainCorner.y,
+      })) === "full") return false;
+
   const steps = Math.max(Math.abs(delta.x), Math.abs(delta.y));
   for (let step = 1; step <= steps; step++) {
     const point = add(center, {
@@ -188,7 +218,7 @@ function waveClear(world: World, center: Position, delta: Position) {
 
 export const giantMegaSpell: Sequence<SpellSequence, "POSITION" | "CASTABLE"> = (world, cast, state) => {
   const memory = state.args.memory as MegaMemory;
-  const { kind, facing, center, picture, other } = memory;
+  const { kind, facing, center, picture, other, aim } = memory;
   const flight = state.elapsed - boltHold;
   const progress = kind === "warn" ? Math.floor(state.elapsed / getWarningStep(world))
     : kind === "bolt" ? Math.max(0, Math.round(flight / megaBlastStep))
@@ -208,15 +238,15 @@ export const giantMegaSpell: Sequence<SpellSequence, "POSITION" | "CASTABLE"> = 
   }
   if (progress === state.args.progress) return { finished: false, updated: moved };
   state.args.progress = progress;
-  const delta = orientationPoints[facing];
+  const delta = aim ?? orientationPoints[facing];
   let cells: PictureCell[];
   if (kind === "warn") cells = progress % 2 ? other! : picture!;
   else if (kind === "bolt") cells = picture!.map(({ offset, sprite }) => ({
-    offset: add(offset, { x: delta.x * progress, y: delta.y * progress }), sprite,
+    offset: add(offset, { x: Math.round(delta.x * progress), y: Math.round(delta.y * progress) }), sprite,
   }));
   else {
     const sprite = fullBlock(waveSide.ruby.default.layers[0].color);
-    cells = [progress, progress - 1].flatMap(radius => range(-edge.x, edge.x).flatMap(x => {
+    cells = range(Math.max(0, progress - megaWaveWidth + 1), progress).flatMap(radius => range(-edge.x, edge.x).flatMap(x => {
       const y = radius - Math.abs(x);
       if (y < 0 || y > edge.y) return [];
       return (y ? [-y, y] : [0]).flatMap(dy => {
@@ -242,14 +272,17 @@ function clearMegaSpell(world: World, cast: TypedEntity<"POSITION" | "CASTABLE">
   state.args.areas = [];
 }
 
-function launch(world: World, giant: TypedEntity<"POSITION" | "BELONGABLE">, center: Position, kind: MegaMemory["kind"], facing: Orientation = "up") {
-  const delta = orientationPoints[facing];
+function launch(
+  world: World, giant: TypedEntity<"POSITION" | "BELONGABLE">, center: Position,
+  kind: MegaMemory["kind"], facing: Orientation = "up", aim?: Position
+) {
+  const delta = aim ?? orientationPoints[facing];
   const cast = entities.createSpell(world, {
     BELONGABLE: { faction: giant.BELONGABLE.faction },
     CASTABLE: getEmptyCastable(world, giant), ORIENTABLE: { facing },
     POSITION: { ...center }, RENDERABLE: { generation: 0 }, SEQUENCABLE: { states: {} }, SPRITE: none,
   });
-  const memory: MegaMemory = { kind, facing, center };
+  const memory: MegaMemory = { kind, facing, center, aim };
   if (kind === "warn") {
     const sideX = largeGiantWidth / 2;
     const sideY = Math.floor(largeGiantHeight / 2);
@@ -266,8 +299,10 @@ function launch(world: World, giant: TypedEntity<"POSITION" | "BELONGABLE">, cen
   } else {
     Object.assign(cast.CASTABLE, { magic: 2, knock: 2, retrigger: 2, reproc: 2, outwardKnock: true });
   }
-  const range = kind === "wave" ? waveRange + 1 :
-    delta.x ? edge.x + boltRadius.x + 2 : edge.y + boltRadius.y + 2;
+  const range = kind === "wave" ? waveRange + megaWaveWidth - 1 : Math.ceil(Math.min(
+    (edge.x + boltRadius.x + 2) / Math.abs(delta.x),
+    (edge.y + boltRadius.y + 2) / Math.abs(delta.y)
+  ));
   createSequence<"spell", SpellSequence>(world, cast, "spell", "giantMegaSpell", {
     memory, material: "ruby", progress: -1, duration: 6 * world.metadata.gameEntity.REFERENCE.tick,
     range, areas: [],
@@ -291,7 +326,7 @@ export type LargeGiantFight = {
   nextAttack: number;
   nextHazard: number;
   last?: number;
-  tactic?: { type: typeof attacks[number]; start: number; facing?: Orientation; id?: number; radiusAt?: number; lightAt?: number };
+  tactic?: { type: typeof attacks[number]; start: number; facing?: Orientation; aim?: Position; id?: number; radiusAt?: number; lightAt?: number };
   room?: { type: typeof hazards[number]; start: number; facing?: Orientation; lanes?: number[]; weather?: number; flight?: number };
 };
 
@@ -338,8 +373,13 @@ function advanceAttack(world: World, giant: TypedEntity<"POSITION" | "BELONGABLE
       .map(length => Math.round(1200 / length)))];
     memory.tactic = { type, start: generation };
     if (type === "bolt") {
-      const facing = choice(...orientations);
-      memory.tactic.facing = facing;
+      const target = hero?.POSITION ?? memory.center;
+      const x = target.x - memory.center.x;
+      const y = target.y - memory.center.y;
+      const distance = Math.max(Math.abs(x), Math.abs(y));
+      const aim = distance ? { x: x / distance, y: y / distance } : orientationPoints.up;
+      const facing = direction(aim);
+      Object.assign(memory.tactic, { facing, aim });
       launch(world, giant, memory.center, "warn", facing);
     } else if (type === "wave") setGiantCharge(world, giant, true);
     else if (type === "tornado") {
@@ -349,8 +389,9 @@ function advanceAttack(world: World, giant: TypedEntity<"POSITION" | "BELONGABLE
       memory.tactic.id = world.getEntityId(tornado);
       memory.tactic.radiusAt = generation + 1;
       const ring = giantRingRadii[1];
-      memory.tactic.lightAt = 1 + Math.max(...giantRingCells(memory.center, ring).map(point =>
+      const ringRadius = Math.max(...giantRingCells(memory.center, ring).map(point =>
         Math.max(Math.abs(point.x - memory.center.x), Math.ceil(Math.abs(point.y - memory.center.y) / tornadoRatio))));
+      memory.tactic.lightAt = Math.min(tornadoMaxRadius, ringRadius + 1);
     }
   }
   const tactic = memory.tactic;
@@ -360,7 +401,7 @@ function advanceAttack(world: World, giant: TypedEntity<"POSITION" | "BELONGABLE
   if (type === "bolt" || type === "wave") {
     if (elapsed === (type === "bolt" ? 6 : 15)) {
       setGiantCharge(world, giant, false);
-      memory.tactic.id = launch(world, giant, memory.center, type, facing);
+      memory.tactic.id = launch(world, giant, memory.center, type, facing, tactic.aim);
     }
     return;
   } else if (type === "tornado") {

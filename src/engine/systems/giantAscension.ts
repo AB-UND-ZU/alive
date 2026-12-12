@@ -225,8 +225,8 @@ function awakenLargeGiant(world: World, memory: AscensionMemory) {
   root.SPRITE = block.body;
   root.FOG = { type: "float", visibility: "visible", fixed: true };
   Object.assign(root.STATS, {
-    hp: 2000, maxHp: 2000, armor: 0, resist: -4, scale: largeGiantWidth,
-    offsetX: memory.center.x - 0.5 - root.POSITION.x, offsetY: memory.center.y + 6 - root.POSITION.y,
+    hp: 2000, maxHp: 2000, armor: 0, resist: -4, scale: largeGiantWidth + 2,
+    offsetX: memory.center.x + 0.5 - root.POSITION.x, offsetY: memory.center.y + 6 - root.POSITION.y,
   });
   for (const id of [...root.INVENTORY.items]) {
     const item = world.assertByIdAndComponents(id, ["ITEM"]);

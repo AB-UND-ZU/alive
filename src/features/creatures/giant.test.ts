@@ -1264,7 +1264,7 @@ it("keeps the arena sealed, revives in view, and destroys the igloo with three d
   expect(getIdentifier(world, "giant_large")).toBeUndefined();
   advanceUntil(world, () => !!getIdentifier(world, "giant_large"), 45000);
   const giant = assertIdentifierAndComponents(world, "giant_large", ["POSITION", "STATS", "BEHAVIOUR"]);
-  expect(giant.STATS).toMatchObject({ hp: 2000, maxHp: 2000, armor: 0, resist: -4, scale: 12 });
+  expect(giant.STATS).toMatchObject({ hp: 2000, maxHp: 2000, armor: 0, resist: -4, scale: 14, offsetX: 1.5 });
   expect(giant.BEHAVIOUR.patterns).toEqual([]);
   expect(giant.POSITION).toEqual({ x: 47, y: 49 });
   expect(getSequence(world, giant, "npc")?.name).toBe("largeGiantFight");
@@ -1339,7 +1339,8 @@ function finalArena(size = 110, center = { x: 48, y: 48 }) {
 
 it("warns in one direction, holds the ruby bolt still briefly, and only hits the cells it draws", () => {
   const play = jest.spyOn(sound, "play");
-  const { world, memory, start, spell } = finalArena();
+  const { world, hero, memory, start, spell } = finalArena();
+  moveEntity(world, hero, { x: 48, y: 40 });
   start(0);
   expect(memory.tactic).toMatchObject({ type: "bolt", facing: "up" });
   advanceUntil(world, () => !!spell("warn"));
@@ -1378,17 +1379,34 @@ it("warns in one direction, holds the ruby bolt still briefly, and only hits the
   expect(bolt.args.areas).toHaveLength(Object.keys(bolt.particles).length);
   advanceUntil(world, () => !memory.tactic);
   expect(bolt.args.progress).toBe(5);
-  expect(memory.nextAttack - getGeneration(world)).toBe(7);
+  expect(memory.nextAttack - getGeneration(world)).toBe(4);
   memory.nextAttack = Infinity;
   advanceUntil(world, () => bolt.args.progress === bolt.args.range);
   expect(bolt.args.areas.every(id => position(id).y < 36)).toBe(true);
 });
 
-it("charges the ruby wave, reaches clear corners and leaves a shadow behind opaque granite", () => {
+it("aims the ruby bolt at the hero’s position when its warning begins", () => {
+  const { world, hero, memory, start, spell } = finalArena();
+  const target = { x: 60, y: 54 };
+  moveEntity(world, hero, target);
+  start(0);
+  expect(memory.tactic?.facing).toBe("right");
+  moveEntity(world, hero, { x: 40, y: 40 });
+  advanceUntil(world, () => !!spell("bolt"));
+  const state = getSequence(world, spell("bolt")!, "spell")!;
+  advanceUntil(world, () => state.args.progress === 12);
+  expect(state.args.areas.map(id => world.assertByIdAndComponents(id, ["POSITION"]).POSITION))
+    .toContainEqual(target);
+  const motion = getMotion(world.assertById(state.particles["0,0"]))!;
+  expect(motion.y / motion.x).toBeCloseTo(0.5);
+});
+
+it("moves all three ruby wave lanes continuously and leaves cover behind fountain mountains", () => {
   const play = jest.spyOn(sound, "play");
   const { world, giant, memory, start, spell } = finalArena();
-  const granite = createCell(world, { x: 57, y: 53 }, "granite", "visible", false).cell;
-  registerEntity(world, granite);
+  for (let x = 63; x <= 65; x++)
+    for (let y = 56; y <= 58; y++)
+      registerEntity(world, createCell(world, { x, y }, "granite", "visible", false).cell);
   start(0.55);
   expect(memory.tactic?.type).toBe("wave");
   expect(giant.TOOLTIP?.idle?.id).toBe(rage2.id);
@@ -1401,25 +1419,35 @@ it("charges the ruby wave, reaches clear corners and leaves a shadow behind opaq
   expect(giant.TOOLTIP?.idle).toBeUndefined();
   const state = getSequence(world, wave, "spell")!;
   advanceUntil(world, () => state.args.progress === 2);
-  for (const x of [1, 2]) {
-    const motion = getMotion(world.assertById(state.particles[`${x},0`]))!;
+  const previous = { ...state.particles };
+  const previousMotions = [1, 2].map(x => getMotion(world.assertById(previous[`${x},0`]))!);
+  advanceUntil(world, () => state.args.progress === 3);
+  expect([state.particles["2,0"], state.particles["3,0"]]).toEqual([previous["1,0"], previous["2,0"]]);
+  for (const x of [1, 2, 3]) {
+    const id = state.particles[`${x},0`];
+    const motion = getMotion(world.assertById(id))!;
     expect(motion.startedAt).toBe(world.metadata.elapsed);
-    expect(sampleMotion(motion, motion.startedAt + motion.config.duration! / 2).x).toBeCloseTo(x - 0.5);
+    const from = x === 1 ? 0 : sampleMotion(previousMotions[x - 2], motion.startedAt).x;
+    expect(sampleMotion(motion, motion.startedAt).x).toBeCloseTo(from);
+    expect(sampleMotion(motion, motion.startedAt + motion.config.duration! / 2).x).toBeCloseTo((x + from) / 2);
   }
+  expect(state.particles["0,0"]).toBeUndefined();
   advanceUntil(world, () => !memory.tactic);
-  expect(state.args.progress).toBe(Math.floor(state.args.range / 2));
+  expect(state.args.progress).toBe(Math.floor((state.args.range - 2) / 2));
   memory.nextAttack = Infinity;
   advanceUntil(world, () => state.args.progress === state.args.range);
   const cells = state.args.areas.map(id => world.assertByIdAndComponents(id, ["POSITION"]).POSITION);
   expect(cells).toContainEqual({ x: 29, y: 37 });
   expect(cells).not.toContainEqual({ x: 67, y: 59 });
+  expect(cells).not.toContainEqual({ x: 66, y: 56 });
+  expect(cells).not.toContainEqual({ x: 63, y: 59 });
   expect(cells).toContainEqual({ x: 48, y: 48 });
   expect(state.args.areas.length).toBeGreaterThan(Object.keys(state.particles).length);
   advanceUntil(world, () => !getSequence(world, wave, "spell"));
   expect(state.args.areas).toEqual([]);
 });
 
-it("grows the fire tornado just inside the room, thaws snow, and lights only the middle ring", () => {
+it("grows the fire tornado to the inside corners of the fountains, melts snow, and lights the middle ring", () => {
   const play = jest.spyOn(sound, "play");
   const { world, giant, memory, start, center } = finalArena();
   const ringCell = giantRingCells(center, giantRingRadii[0])[0];
@@ -1439,13 +1467,13 @@ it("grows the fire tornado just inside the room, thaws snow, and lights only the
   expect(getGeneration(world) - startTick).toBe(5);
   expect(play.mock.calls.some(([originWorld, origin, preset]) =>
     originWorld === world && origin === tornado && preset === "tornado")).toBe(true);
-  advanceUntil(world, () => state.args.radius === 18, 15000);
-  expect(getGeneration(world) - startTick).toBe(35);
+  advanceUntil(world, () => state.args.radius === 14, 15000);
+  expect(getGeneration(world) - startTick).toBe(27);
   expect(getExertables(world, { x: 29, y: 37 })).toHaveLength(0);
   expect(isSnowy(world, snowy)).toBe(false);
-  advanceUntil(world, () => getExertables(world, { x: 30, y: 38 }).some(area =>
+  advanceUntil(world, () => getExertables(world, { x: 34, y: 41 }).some(area =>
     area.EXERTABLE.castable === world.getEntityId(tornado)));
-  const corner = getExertables(world, { x: 30, y: 38 }).find(area =>
+  const corner = getExertables(world, { x: 34, y: 41 }).find(area =>
     area.EXERTABLE.castable === world.getEntityId(tornado))!;
   expect(corner.ORIENTABLE?.facing).toBe("right");
   expect(tornado.CASTABLE.knock).toBe(1);
@@ -1457,11 +1485,13 @@ it("grows the fire tornado just inside the room, thaws snow, and lights only the
     resolveSprite(world.assertByIdAndComponents(id, ["SPRITE"]).SPRITE).layers.some(layer => layer.color === colors.red)
   )).toBe(true);
   advanceTicks(world, 7);
-  expect(state.args.radius).toBe(18);
+  expect(state.args.radius).toBe(14);
+  expect(getExertables(world, { x: 34, y: 40 })).toHaveLength(0);
+  expect(getExertables(world, { x: 33, y: 41 })).toHaveLength(0);
   expect(giant.STATS.hp).toBe(hp);
-  advanceUntil(world, () => state.args.radius === 17, 4500);
-  expect(state.args.gusts.every(gust => gust.radius <= 17 ||
-    state.elapsed >= (gust.generation + (gust.radius * 2 + 1) ** 2 - 4 * 17 * 18) * 18)).toBe(true);
+  advanceUntil(world, () => state.args.radius === 13, 4500);
+  expect(state.args.gusts.every(gust => gust.radius <= 13 ||
+    state.elapsed >= (gust.generation + (gust.radius * 2 + 1) ** 2 - 4 * 13 * 14) * 18)).toBe(true);
   advanceUntil(world, () => !memory.tactic, 40000);
   expect(world.getEntityById(world.getEntityId(tornado))).toBeUndefined();
   expect(getExertables(world, { x: 29, y: 37 })).toHaveLength(0);
