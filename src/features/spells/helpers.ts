@@ -14,6 +14,7 @@ import { getSequence } from "../../engine/systems/sequence";
 import { castSpell } from "../../engine/systems/trigger";
 import {
   advanceUntil,
+  AreaWorldOptions,
   assertHero,
   createAreaWorld,
   face,
@@ -30,11 +31,7 @@ export type SpellItem = {
   element?: Element;
 };
 
-export type SpellWorldOptions = {
-  mp?: number;
-  legend?: Record<string, string>;
-  size?: number;
-};
+export type SpellWorldOptions = AreaWorldOptions & { mp?: number };
 
 /**
  * World with "D" as training dummy and a hero carrying an equipped spell and
@@ -43,11 +40,11 @@ export type SpellWorldOptions = {
 export const createSpellWorld = (
   area: string,
   item: SpellItem | undefined,
-  { mp = 5, legend = {}, size }: SpellWorldOptions = {}
+  { mp = 5, legend = {}, ...options }: SpellWorldOptions = {}
 ) => {
   const world = createAreaWorld(area, {
+    ...options,
     legend: { D: "dummy", ...legend },
-    size,
   });
   const hero = world.assertComponents(assertHero(world), [
     ACTIONABLE,

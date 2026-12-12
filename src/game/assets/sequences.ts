@@ -358,6 +358,7 @@ import {
   showStatGain,
   getTrapBurstTime,
   trapBurstDuration,
+  trapWarningStep,
   getWarningStep,
   glacierWarningStep,
   getExertables,
@@ -2475,7 +2476,7 @@ export const trapAura: Sequence<AuraSequence, "CASTABLE" | "POSITION"> = (world,
       SPRITE,
     ]);
     const sprite =
-      Math.floor(state.elapsed / getWarningStep(world)) % 2 ? warnOff : warnOn;
+      Math.floor(state.elapsed / trapWarningStep) % 2 ? warnOff : warnOn;
     if (warning[SPRITE].id !== sprite.id) {
       warning[SPRITE] = spriteRef(sprite);
       rerenderEntity(world, warning);

@@ -6,6 +6,7 @@ import { CASTABLE } from "../../engine/components/castable";
 import { EXERTABLE } from "../../engine/components/exertable";
 import { FRAGMENT } from "../../engine/components/fragment";
 import { materials } from "../../engine/components/item";
+import { LevelName } from "../../engine/components/level";
 import { ORIENTABLE } from "../../engine/components/orientable";
 import { PARTICLE } from "../../engine/components/particle";
 import { Position, POSITION } from "../../engine/components/position";
@@ -50,7 +51,7 @@ const getTrapAreas = (world: World, spell: TrapEntity) =>
     .filter((area) => area[EXERTABLE].castable === world.getEntityId(spell))
     .map((area) => area[POSITION]);
 
-const setup = (item: SpellItem = trap) => {
+const setup = (item: SpellItem = trap, level?: LevelName) => {
   const area = createArea(11, 11, {
     "♀": { x: 5, y: 5 },
     D: { x: 1, y: 1 },
@@ -60,6 +61,7 @@ const setup = (item: SpellItem = trap) => {
     A: { x: 2, y: 2 },
   });
   const { world, hero } = createSpellWorld(area, item, {
+    level,
     size: 32,
     legend: { E: "dummy", L: "dummy", N: "guide", A: "guide" },
   });
@@ -232,12 +234,13 @@ describe("trap spell", () => {
   );
 
   it.each([
-    { distance: 3, beeps: 1 },
-    { distance: 12, beeps: 0 },
-  ])(
-    "sounds each visible warning pulse once at distance $distance",
-    ({ distance, beeps }) => {
-      const { world, hero, spell, center, enemies, arm } = setup();
+    { level: "LEVEL_TUTORIAL", distance: 3, beeps: 1 },
+    { level: "LEVEL_TUTORIAL", distance: 12, beeps: 0 },
+    { level: "LEVEL_GLACIER", distance: 3, beeps: 1 },
+  ] as const)(
+    "sounds each visible warning pulse once at distance $distance in $level",
+    ({ level, distance, beeps }) => {
+      const { world, hero, spell, center, enemies, arm } = setup(trap, level);
       const warningSounds = () =>
         playedSounds.filter((sound) => sound === "prompt");
       arm();
