@@ -1,23 +1,23 @@
 {
   "files": {
-    "main.js": "/alive/html/static/js/main.5fc79a4b.js",
-    "static/css/539.fa5d8f7e.chunk.css": "/alive/html/static/css/539.fa5d8f7e.chunk.css",
-    "static/js/539.e4ae19ca.chunk.js": "/alive/html/static/js/539.e4ae19ca.chunk.js",
-    "static/js/22.4c6d8dc3.chunk.js": "/alive/html/static/js/22.4c6d8dc3.chunk.js",
-    "static/js/345.14605afe.chunk.js": "/alive/html/static/js/345.14605afe.chunk.js",
+    "main.js": "/alive/html/static/js/main.10c4f32f.js",
+    "static/css/265.fa5d8f7e.chunk.css": "/alive/html/static/css/265.fa5d8f7e.chunk.css",
+    "static/js/265.701a5d83.chunk.js": "/alive/html/static/js/265.701a5d83.chunk.js",
+    "static/js/65.c1f023df.chunk.js": "/alive/html/static/js/65.c1f023df.chunk.js",
+    "static/js/345.6313a035.chunk.js": "/alive/html/static/js/345.6313a035.chunk.js",
     "static/css/855.292be489.chunk.css": "/alive/html/static/css/855.292be489.chunk.css",
-    "static/js/855.58295a2f.chunk.js": "/alive/html/static/js/855.58295a2f.chunk.js",
-    "static/js/103.2ea432f7.chunk.js": "/alive/html/static/js/103.2ea432f7.chunk.js",
+    "static/js/855.24a322be.chunk.js": "/alive/html/static/js/855.24a322be.chunk.js",
+    "static/js/103.e085b073.chunk.js": "/alive/html/static/js/103.e085b073.chunk.js",
     "static/js/773.c981521d.chunk.js": "/alive/html/static/js/773.c981521d.chunk.js",
     "static/js/831.adf81620.chunk.js": "/alive/html/static/js/831.adf81620.chunk.js",
     "static/js/386.8ee104ca.chunk.js": "/alive/html/static/js/386.8ee104ca.chunk.js",
-    "static/js/333.bd1df5a4.chunk.js": "/alive/html/static/js/333.bd1df5a4.chunk.js",
-    "static/js/496.928da483.chunk.js": "/alive/html/static/js/496.928da483.chunk.js",
+    "static/js/973.ae00e7ec.chunk.js": "/alive/html/static/js/973.ae00e7ec.chunk.js",
+    "static/js/169.632a1592.chunk.js": "/alive/html/static/js/169.632a1592.chunk.js",
     "static/media/MostPerfectDOSVGA.woff": "/alive/html/static/media/MostPerfectDOSVGA.ff65b94f203e7b207f3c.woff",
     "index.html": "/alive/html/index.html",
     "static/media/MostPerfectDOSVGA.woff2": "/alive/html/static/media/MostPerfectDOSVGA.d0760396b796111f4b25.woff2"
   },
   "entrypoints": [
-    "static/js/main.5fc79a4b.js"
+    "static/js/main.10c4f32f.js"
   ]
 }
