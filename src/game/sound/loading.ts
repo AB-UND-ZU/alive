@@ -1,6 +1,6 @@
 import { Params } from "jsfxr";
 import { createSoundWorker } from "./createWorker";
-import { synthesizeBatch } from "./batch";
+import { loadSoundCatalog } from "./catalog";
 
 export const synthesizeSounds = async (
   pending: Params[],
@@ -30,5 +30,5 @@ export const synthesizeSounds = async (
   } finally {
     worker?.terminate();
   }
-  return synthesizeBatch(pending, report, true);
+  return loadSoundCatalog(pending, report, true);
 };

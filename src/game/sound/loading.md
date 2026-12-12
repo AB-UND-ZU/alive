@@ -4,7 +4,7 @@ The menu waits for the finite sound catalog to finish loading. The catalog inclu
 
 On a secure origin (HTTPS or HTTP on loopback, such as `http://127.0.0.1`), the worker stores the generated catalog in one Cache Storage entry. A table of sample counts precedes the original 32-bit floating-point samples. The worker checks a fingerprint of the ordered synthesis parameters and the catalog revision before reusing the entry. Bump the revision in `catalog.ts` when changing the synthesis algorithm, jsfxr version or binary format. A missing or unreadable entry is regenerated. If the browser denies storage, the generated samples still reach playback.
 
-Unsupported, blocked or failed workers fall back to the same synthesis on the main thread while the loading screen is visible. The catalog promise is shared across callers, so returning to the menu reuses the loaded buffers. Playback does not start background synthesis.
+Unsupported, blocked or failed workers load the same cached catalog on the main thread and yield between synthesis batches on a miss. The catalog promise is shared across callers, so returning to the menu reuses the loaded buffers. Playback does not start background synthesis.
 
 Sounds use the original 44,100 Hz sample rate and oversampling, retaining the high-frequency detail lost at 22,050 Hz. Waveform generation, gain and silent-tail trimming are unchanged. Sounds with additional synthesis parameters outside the catalog are cached on first use.
 

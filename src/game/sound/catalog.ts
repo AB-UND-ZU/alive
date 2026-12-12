@@ -20,7 +20,8 @@ const unpack = (buffer: ArrayBuffer, count: number) => {
 
 export const loadSoundCatalog = async (
   params: Params[],
-  report?: (current: number) => void
+  report?: (current: number) => void,
+  yieldToUI = false
 ) => {
   let cache: Cache | undefined;
   let fingerprint: string | undefined;
@@ -39,7 +40,7 @@ export const loadSoundCatalog = async (
     // Missing storage or an unreadable catalog is a cache miss.
   }
 
-  const sounds = await synthesizeBatch(params, report);
+  const sounds = await synthesizeBatch(params, report, yieldToUI);
   if (cache && fingerprint) {
     try {
       const lengths = Uint32Array.from(sounds, (sound) => sound.length);
