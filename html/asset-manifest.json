@@ -1,32 +1,23 @@
 {
   "files": {
-    "main.js": "/alive/html/static/js/main.42b26a07.js",
-    "static/css/136.6075d0ff.chunk.css": "/alive/html/static/css/136.6075d0ff.chunk.css",
-    "static/js/136.ab7e3ff4.chunk.js": "/alive/html/static/js/136.ab7e3ff4.chunk.js",
-    "static/css/655.3debab5f.chunk.css": "/alive/html/static/css/655.3debab5f.chunk.css",
-    "static/js/655.a6f6a25d.chunk.js": "/alive/html/static/js/655.a6f6a25d.chunk.js",
-    "static/css/243.fa5d8f7e.chunk.css": "/alive/html/static/css/243.fa5d8f7e.chunk.css",
-    "static/js/243.396e6f48.chunk.js": "/alive/html/static/js/243.396e6f48.chunk.js",
-    "static/css/650.dabf3243.chunk.css": "/alive/html/static/css/650.dabf3243.chunk.css",
-    "static/js/650.db99e65f.chunk.js": "/alive/html/static/js/650.db99e65f.chunk.js",
-    "static/js/22.df381e0e.chunk.js": "/alive/html/static/js/22.df381e0e.chunk.js",
+    "main.js": "/alive/html/static/js/main.5fc79a4b.js",
+    "static/css/539.fa5d8f7e.chunk.css": "/alive/html/static/css/539.fa5d8f7e.chunk.css",
+    "static/js/539.e4ae19ca.chunk.js": "/alive/html/static/js/539.e4ae19ca.chunk.js",
+    "static/js/22.4c6d8dc3.chunk.js": "/alive/html/static/js/22.4c6d8dc3.chunk.js",
     "static/js/345.14605afe.chunk.js": "/alive/html/static/js/345.14605afe.chunk.js",
-    "static/js/523.9c57e2cf.chunk.js": "/alive/html/static/js/523.9c57e2cf.chunk.js",
-    "static/css/513.292be489.chunk.css": "/alive/html/static/css/513.292be489.chunk.css",
-    "static/js/513.6315c693.chunk.js": "/alive/html/static/js/513.6315c693.chunk.js",
+    "static/css/855.292be489.chunk.css": "/alive/html/static/css/855.292be489.chunk.css",
+    "static/js/855.58295a2f.chunk.js": "/alive/html/static/js/855.58295a2f.chunk.js",
+    "static/js/103.2ea432f7.chunk.js": "/alive/html/static/js/103.2ea432f7.chunk.js",
     "static/js/773.c981521d.chunk.js": "/alive/html/static/js/773.c981521d.chunk.js",
     "static/js/831.adf81620.chunk.js": "/alive/html/static/js/831.adf81620.chunk.js",
     "static/js/386.8ee104ca.chunk.js": "/alive/html/static/js/386.8ee104ca.chunk.js",
-    "static/js/333.229ae6a0.chunk.js": "/alive/html/static/js/333.229ae6a0.chunk.js",
-    "static/js/979.dd6276b5.chunk.js": "/alive/html/static/js/979.dd6276b5.chunk.js",
-    "static/js/775.3deba340.chunk.js": "/alive/html/static/js/775.3deba340.chunk.js",
-    "static/js/763.cd9ec407.chunk.js": "/alive/html/static/js/763.cd9ec407.chunk.js",
-    "static/js/43.f8b1cfdf.chunk.js": "/alive/html/static/js/43.f8b1cfdf.chunk.js",
+    "static/js/333.bd1df5a4.chunk.js": "/alive/html/static/js/333.bd1df5a4.chunk.js",
+    "static/js/496.928da483.chunk.js": "/alive/html/static/js/496.928da483.chunk.js",
     "static/media/MostPerfectDOSVGA.woff": "/alive/html/static/media/MostPerfectDOSVGA.ff65b94f203e7b207f3c.woff",
     "index.html": "/alive/html/index.html",
     "static/media/MostPerfectDOSVGA.woff2": "/alive/html/static/media/MostPerfectDOSVGA.d0760396b796111f4b25.woff2"
   },
   "entrypoints": [
-    "static/js/main.42b26a07.js"
+    "static/js/main.5fc79a4b.js"
   ]
 }
