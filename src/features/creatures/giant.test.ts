@@ -1360,9 +1360,9 @@ it("warns in one direction, holds the ruby bolt still briefly, and only hits the
   advanceUntil(world, () => bolt.args.progress === 0);
   const position = (id: number) => world.assertByIdAndComponents(id, ["POSITION"]).POSITION;
   const startAreas = bolt.args.areas.map(position);
-  expect(cast.POSITION).toEqual({ x: 48, y: 48 });
+  expect(cast.POSITION).toEqual({ x: 48, y: 45 });
   expect(startAreas).toContainEqual(cast.POSITION);
-  expect(startAreas).not.toContainEqual({ x: 45, y: 46 });
+  expect(startAreas).not.toContainEqual({ x: 45, y: 43 });
   const particles = Object.values(bolt.particles);
   const middle = world.assertById(bolt.particles["0,0"]);
   advance(world, 40);
@@ -1384,20 +1384,23 @@ it("warns in one direction, holds the ruby bolt still briefly, and only hits the
   expect(bolt.args.areas.every(id => position(id).y < 36)).toBe(true);
 });
 
-it("aims the ruby bolt at the hero’s position when its warning begins", () => {
+it("uses the hero’s warning position for a cardinal bolt with a bounded origin", () => {
   const { world, hero, memory, start, spell } = finalArena();
-  const target = { x: 60, y: 54 };
-  moveEntity(world, hero, target);
+  moveEntity(world, hero, { x: 60, y: 54 });
   start(0);
   expect(memory.tactic?.facing).toBe("right");
+  expect(spell("warn")!.POSITION).toEqual({ x: 51, y: 51 });
   moveEntity(world, hero, { x: 40, y: 40 });
   advanceUntil(world, () => !!spell("bolt"));
-  const state = getSequence(world, spell("bolt")!, "spell")!;
-  advanceUntil(world, () => state.args.progress === 12);
+  const cast = spell("bolt")!;
+  const state = getSequence(world, cast, "spell")!;
+  expect(cast.POSITION).toEqual({ x: 51, y: 51 });
+  advanceUntil(world, () => state.args.progress === 9);
   expect(state.args.areas.map(id => world.assertByIdAndComponents(id, ["POSITION"]).POSITION))
-    .toContainEqual(target);
+    .toContainEqual({ x: 60, y: 51 });
   const motion = getMotion(world.assertById(state.particles["0,0"]))!;
-  expect(motion.y / motion.x).toBeCloseTo(0.5);
+  expect(motion.x).toBeGreaterThan(0);
+  expect(motion.y).toBe(0);
 });
 
 it("moves all three ruby wave lanes continuously and leaves cover behind fountain mountains", () => {
@@ -1406,7 +1409,7 @@ it("moves all three ruby wave lanes continuously and leaves cover behind fountai
   for (let x = 63; x <= 65; x++)
     for (let y = 56; y <= 58; y++)
       registerEntity(world, createCell(world, { x, y }, "granite", "visible", false).cell);
-  start(0.55);
+  start(0.17);
   expect(memory.tactic?.type).toBe("wave");
   expect(giant.TOOLTIP?.idle?.id).toBe(rage2.id);
   advanceTicks(world, 14);
@@ -1500,7 +1503,7 @@ it("keeps the room phases independent while the Giant stomps three times", () =>
   const { world, hero, giant, memory, start } = finalArena();
   const clock = world.metadata.gameEntity;
   memory.room = { type: "arrows", start: getGeneration(world), facing: "down", flight: 11, lanes: [-4, -3, -2, -1, 0, 1, 2] };
-  start(0.95);
+  start(0.99);
   expect(memory.tactic?.type).toBe("stomp");
   const startPosition = { ...hero.POSITION };
   const startTick = memory.tactic!.start;
@@ -1522,8 +1525,12 @@ it("keeps the room phases independent while the Giant stomps three times", () =>
   expect(memory.nextAttack - clock.RENDERABLE.generation).toBe(4);
   expect(memory.room?.type).toBe("arrows");
   const showerStart = memory.room!.start;
-  advanceUntil(world, () => !memory.room);
-  expect(getGeneration(world) - showerStart).toBe(21);
+  advanceUntil(world, () => getGeneration(world) === showerStart + 42);
+  expect(world.getEntities(["PROJECTILE"]).filter(arrow =>
+    (getSequence(world, arrow, "arrow")?.elapsed ?? Infinity) < getTick(world) / 2
+  )).toHaveLength(7);
+  advanceUntil(world, () => !memory.room, 15000);
+  expect(getGeneration(world) - showerStart).toBe(53);
   expect(memory.nextHazard - getGeneration(world)).toBe(4);
 });
 
@@ -1550,6 +1557,9 @@ it.each([
     expect(arrow.POSITION).toEqual({ x: origin.x - side.x * distance, y: origin.y - side.y * distance });
   }
   expect(shot.elapsed).toBeCloseTo(flight * getTick(world), -2);
+  const duration = side.x ? 93 : 53;
+  advanceUntil(world, () => !memory.room, duration * getTick(world));
+  expect(getGeneration(world) - start).toBe(duration);
 });
 
 it("uses native snowfall and grows connected water inwards from the room walls", () => {
@@ -1563,11 +1573,11 @@ it("uses native snowfall and grows connected water inwards from the room walls",
       choice.mockRestore();
     }
   };
-  startRoom(0.3);
+  startRoom(0.44);
   expect(memory.room?.type).toBe("snow");
   const snow = world.assertById(memory.room?.weather);
   const snowfall = getSequence(world, snow, "weather")!;
-  expect(snowfall.args.local?.targets.length).toBe(Math.floor(39 * 23 / 4));
+  expect(snowfall.args.local?.targets.length).toBe(Math.floor(39 * 23 * 3 / 16));
   expect(snowfall.args.end - snowfall.args.start).toBe(24);
   advanceUntil(world, () => !memory.room);
   memory.nextHazard = Infinity;
