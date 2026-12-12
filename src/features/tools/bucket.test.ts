@@ -36,7 +36,7 @@ describe("bucket", () => {
     expect(countItems(world, hero, onlyEmpty)).toBe(0);
   });
 
-  it("fills buckets from melted natural ice and updates the surrounding shoreline", () => {
+  it("fills buckets after natural ice thaws and keeps the surrounding beach", () => {
     const area = `
 |    ~~~ |
 | ♀I ~I~ |
@@ -55,8 +55,9 @@ describe("bucket", () => {
     const shore = findEntityAt(world, { x: position.x, y: 0 }, [HARVESTABLE])!;
     expect(shore[HARVESTABLE].resource).toBe("beach");
     freezeTerrain(world, ice);
-    expect(shore[HARVESTABLE].resource).toBe("sand");
+    expect(shore[HARVESTABLE].resource).toBe("beach");
     thawTerrain(world, ice);
+    expect(shore[HARVESTABLE].resource).toBe("beach");
     walk(world, "right");
     step(world, 10);
     expect(countItems(world, hero, waterBucket)).toBe(1);
