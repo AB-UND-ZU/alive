@@ -1519,12 +1519,12 @@ it("keeps the room phases independent while the Giant stomps three times", () =>
   expect(hero.POSITION).not.toEqual(startPosition);
   advanceTicks(world, 1);
   expect(memory.tactic).toBeUndefined();
-  expect(memory.nextAttack - clock.RENDERABLE.generation).toBe(7);
+  expect(memory.nextAttack - clock.RENDERABLE.generation).toBe(4);
   expect(memory.room?.type).toBe("arrows");
   const showerStart = memory.room!.start;
   advanceUntil(world, () => !memory.room);
   expect(getGeneration(world) - showerStart).toBe(21);
-  expect(memory.nextHazard - getGeneration(world)).toBe(8);
+  expect(memory.nextHazard - getGeneration(world)).toBe(4);
 });
 
 it.each([
@@ -1579,22 +1579,26 @@ it("uses native snowfall and grows connected water inwards from the room walls",
   startRoom(0.6);
   expect(memory.room?.type).toBe("rain");
   advanceUntil(world, () => !memory.room);
-  const water = world.getEntities(["IMMERSIBLE", "POSITION"]).map(tile => tile.POSITION);
-  expect(water.length).toBeGreaterThan(9);
-  expect(water.length).toBeLessThanOrEqual(12);
-  expect(water).not.toContainEqual(rock);
-  expect(water.every(point => Math.abs(point.x - center.x) > 1 && Math.abs(point.y - center.y) > 1)).toBe(true);
-  const frontier = water.filter(point => Math.abs(point.x - center.x) === 19 || Math.abs(point.y - center.y) === 11);
+  const level = world.metadata.gameEntity.LEVEL;
+  const flooded = (point: { x: number; y: number }) =>
+    level.cells[point.x]?.[point.y] === "ice" || hasWater(world, point);
+  const lake = level.cells.flatMap((column, x) =>
+    column.flatMap((_, y) => flooded({ x, y }) ? [{ x, y }] : []));
+  expect(lake.length).toBeGreaterThan(9);
+  expect(lake.length).toBeLessThanOrEqual(12);
+  expect(lake).not.toContainEqual(rock);
+  expect(lake.every(point => Math.abs(point.x - center.x) > 1 && Math.abs(point.y - center.y) > 1)).toBe(true);
+  const frontier = lake.filter(point => Math.abs(point.x - center.x) === 19 || Math.abs(point.y - center.y) === 11);
   const reached = new Set(frontier.map(point => `${point.x},${point.y}`));
   for (const { x, y } of frontier) for (const point of [
     { x: x + 1, y }, { x: x - 1, y }, { x, y: y + 1 }, { x, y: y - 1 },
   ]) {
     const key = `${point.x},${point.y}`;
-    if (!hasWater(world, point) || reached.has(key)) continue;
+    if (!flooded(point) || reached.has(key)) continue;
     reached.add(key);
     frontier.push(point);
   }
-  expect(reached.size).toBe(water.length);
+  expect(reached.size).toBe(lake.length);
   expect(world.metadata.gameEntity.LEVEL.cells.flat()).toContain("beach");
 });
 

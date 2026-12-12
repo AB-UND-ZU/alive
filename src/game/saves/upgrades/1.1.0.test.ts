@@ -1,4 +1,4 @@
-import { assignBuilding, createChest } from "../../../bindings/creation";
+import { assignBuilding, createChest, createNpc } from "../../../bindings/creation";
 import type { World } from "../../../engine";
 import { createLevel, createSystems, preloadLevel } from "../../../engine/ecs";
 import { restoreSnapshot } from "../../../engine/snapshot";
@@ -125,4 +125,18 @@ it("continues a 1.0.0 Giant revival at the igloo chest", () => {
   advanceUntil(loaded, () => getSequence(loaded, revival, "npc")?.args.step === "taunt");
   expect(revival.POSITION).toEqual({ x: 31, y: 32 });
   expect(revival.SPRITE.id).not.toBe(none.id);
+});
+
+it("keeps the Giant’s health and left bar edge when widening a 1.0.0 save’s health bar", () => {
+  const world = createAreaWorld("|♀|", { level: "LEVEL_GLACIER", size: 64 });
+  const giant = createNpc(world, "giantBoss", { x: 31, y: 33 }, "giant_large");
+  Object.assign(giant.STATS, { hp: 1234, maxHp: 2000, scale: 12, offsetX: 0.5, offsetY: 5 });
+  registerEntity(world, giant);
+
+  const step = saveUpgrades.find(step => step.version === "1.1.0")!;
+  const upgraded = upgradeSave({ ...createSave(world), version: "1.0.0" }, step, new Set());
+  const loaded = restoreSnapshot(upgraded.snapshot);
+  const stats = loaded.assertByIdAndComponents(world.getEntityId(giant), ["STATS"]).STATS;
+  expect(stats).toMatchObject({ hp: 1234, maxHp: 2000, scale: 14, offsetX: 1.5, offsetY: 5 });
+  expect(upgradeSave(upgraded, step, new Set()).snapshot).toBe(upgraded.snapshot);
 });

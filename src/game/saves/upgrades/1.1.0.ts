@@ -52,7 +52,15 @@ export default function upgrade(save: SaveGame): SaveGame {
     const level = world.getEntity(["LEVEL", "REFERENCE", "RENDERABLE"], name);
     if (!level) continue;
     world.metadata.gameEntity = level;
-    if (name === "LEVEL_GLACIER" && upgradeGiantRevival(world)) changed = true;
+    if (name === "LEVEL_GLACIER") {
+      if (upgradeGiantRevival(world)) changed = true;
+      const giant = getIdentifierAndComponents(world, "giant_large", ["STATS"]);
+      if (giant?.STATS.scale === 12) {
+        giant.STATS.scale = 14;
+        giant.STATS.offsetX = (giant.STATS.offsetX ?? 0) + 1;
+        changed = true;
+      }
+    }
     const portal = getIdentifierAndComponents(world, portalId, ["POSITION"]);
     const door = getIdentifierAndComponents(world, doorId, ["POSITION", "FRAGMENT"]);
     if (!portal || !door) continue;
