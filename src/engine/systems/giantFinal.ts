@@ -324,7 +324,7 @@ const phaseWeight = (duration: number) => Math.max(1, Math.round(1200 / duration
 const attacks = ["bolt", "wave", "tornado", "stomp"] as const;
 const hazards = ["arrows", "snow", "quiet", "rain", "discs"] as const;
 const discFiringTicks = 20;
-const discDuration = discFiringTicks + 2 * Math.max(edge.x, edge.y) + 2;
+const discDuration = discFiringTicks + 2 * Math.max(edge.x, edge.y) + 4;
 const quietDuration = 12;
 const arrowDuration = (flight: number) => Math.round(2.5 * (2 * Math.floor((flight - 1) / 2) + flight));
 // All four starting walls have an equal chance.
@@ -341,7 +341,7 @@ export type LargeGiantFight = {
   nextHazard: number;
   last?: number;
   tactic?: { type: typeof attacks[number]; start: number; facing?: Orientation; offset?: Position; id?: number; radiusAt?: number; lightAt?: number };
-  room?: { type: typeof hazards[number]; start: number; facing?: Orientation; lanes?: number[]; weather?: number; flight?: number; discSides?: Orientation[] };
+  room?: { type: typeof hazards[number]; start: number; facing?: Orientation; lanes?: number[]; weather?: number; flight?: number; discSides?: Orientation[]; discLines?: { facing: Orientation; lane: number; last: number }[] };
 };
 
 export function startLargeGiantFight(world: World, giant: TypedEntity<"POSITION">, center: Position) {
@@ -522,20 +522,16 @@ function floodEdge(world: World, memory: LargeGiantFight) {
   }
 }
 
-function fireDiscGroup(world: World, giant: TypedEntity<"BELONGABLE">, center: Position, facing: Orientation, audible: boolean) {
+function fireDisc(world: World, giant: TypedEntity<"BELONGABLE">, center: Position, facing: Orientation, lane: number, audible: boolean) {
   const side = orientationPoints[facing];
   const flight = side.x ? edge.x : edge.y;
-  const across = side.x ? edge.y : edge.x;
-  const lane = random(1 - across, across - 1);
-  for (let offset = -1; offset <= 1; offset++) {
-    const middle = add(center, side.x ? { x: 0, y: lane + offset } : { x: lane + offset, y: 0 });
-    const origin = add(middle, { x: side.x * flight, y: side.y * flight });
-    const target = add(middle, { x: -side.x * flight, y: -side.y * flight });
-    // A midpoint keeps the wide room's horizontal shots traveling through the arena.
-    const disc = shootHoming(world, giant, { type: "rubyDisc", positions: [middle, target], ttl: 2 * flight + 1 }, origin, audible && offset === 0);
-    disc.BELONGABLE.faction = giant.BELONGABLE.faction;
-    disc.ORIENTABLE.facing = invertOrientation(facing);
-  }
+  const middle = add(center, side.x ? { x: 0, y: lane } : { x: lane, y: 0 });
+  const origin = add(middle, { x: side.x * flight, y: side.y * flight });
+  const target = add(middle, { x: -side.x * flight, y: -side.y * flight });
+  // A midpoint keeps the wide room's horizontal shots traveling through the arena.
+  const disc = shootHoming(world, giant, { type: "rubyDisc", positions: [middle, target], ttl: 2 * flight + 1 }, origin, audible);
+  disc.BELONGABLE.faction = giant.BELONGABLE.faction;
+  disc.ORIENTABLE.facing = invertOrientation(facing);
 }
 
 function advanceRoom(world: World, giant: TypedEntity<"POSITION" | "BELONGABLE">, memory: LargeGiantFight, generation: number) {
@@ -580,11 +576,30 @@ function advanceRoom(world: World, giant: TypedEntity<"POSITION" | "BELONGABLE">
     }
   } else if (type === "discs") {
     duration = discDuration;
+    const lines = room.discLines ?? [];
+    for (const { facing, lane } of lines)
+      fireDisc(world, giant, memory.center, facing, lane, false);
+    room.discLines = lines.filter(line => elapsed < line.last);
+
     if (elapsed >= 0 && elapsed < discFiringTicks) {
       const sides = room.discSides ??= shuffle([...orientations]);
       const pair = elapsed % 2;
-      for (let index = 0; index < 2; index++)
-        fireDiscGroup(world, giant, memory.center, sides[pair * 2 + index], index === 0);
+      for (let index = 0; index < 2; index++) {
+        const facing = sides[pair * 2 + index];
+        const across = orientationPoints[facing].x ? edge.y : edge.x;
+        const parallel = random(0, 1) === 1;
+        const previous = lines.find(line => line.facing === facing);
+        const lane = choice(...range(1 - across, across - 1).filter(candidate =>
+          !previous || Math.abs(candidate - previous.lane) > Number(parallel)
+        ));
+        if (parallel) {
+          for (const offset of [-1, 0, 1])
+            fireDisc(world, giant, memory.center, facing, lane + offset, index === 0 && offset === 0);
+        } else {
+          fireDisc(world, giant, memory.center, facing, lane, index === 0);
+          room.discLines.push({ facing, lane, last: elapsed + 2 });
+        }
+      }
     }
   } else if ((type === "snow" || type === "rain") && elapsed < duration) {
     const rain = type === "rain";

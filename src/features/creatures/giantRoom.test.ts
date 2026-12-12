@@ -39,10 +39,13 @@ function arena() {
   return { world, hero, center, memory, startRoom };
 }
 
-it("fires ten connected ruby disc triples from each wall and crosses the wide arena", () => {
+afterEach(() => jest.restoreAllMocks());
+
+it("fires ten side-by-side Ruby Disc triples from each wall and crosses the wide arena", () => {
   const { world, hero, center, memory, startRoom } = arena();
-  startRoom(0.9);
+  startRoom(0.97);
   expect(memory.room?.type).toBe("discs");
+  jest.spyOn(Math, "random").mockReturnValue(0.9);
   const start = memory.room!.start;
   const shots = () => world.getEntities(["HOMING", "POSITION", "ORIENTABLE", "CASTABLE", "SPRITE"])
     .filter(entity => entity.HOMING.type === "rubyDisc");
@@ -83,9 +86,46 @@ it("fires ten connected ruby disc triples from each wall and crosses the wide ar
   expect(shots()).toHaveLength(0);
 });
 
+it("fires inline Ruby Disc triples one after another down the same lane", () => {
+  const { world, center, memory } = arena();
+  const start = getGeneration(world) + 1;
+  memory.room = { type: "discs", start, discSides: ["left", "right", "up", "down"] };
+  jest.spyOn(Math, "random").mockReturnValue(0.1);
+  const shots = () => world.getEntities(["HOMING", "POSITION", "ORIENTABLE"])
+    .filter(entity => entity.HOMING.type === "rubyDisc");
+  const launches = new Map(orientations.map(facing => [facing, [] as { tick: number; lane: number }[]]));
+  advanceTicks(world, 1);
+
+  for (let tick = 0; tick <= 22; tick++) {
+    for (const shot of shots().filter(entity => entity.HOMING.generation === start + tick)) {
+      const facing = shot.ORIENTABLE.facing!;
+      const axis = orientationPoints[facing];
+      const { x, y } = shot.POSITION;
+      launches.get(facing)!.push({ tick, lane: axis.x ? y : x });
+      expect(axis.x ? x : y).toBe(axis.x ? center.x - axis.x * edge.x : center.y - axis.y * edge.y);
+    }
+    if (tick < 22) advanceTicks(world, 1);
+  }
+  for (const [index, facing] of (["right", "left", "down", "up"] as const).entries()) {
+    const shots = launches.get(facing)!;
+    expect(shots).toHaveLength(30);
+    for (let indexInWall = 0; indexInWall < 10; indexInWall++) {
+      const tick = 2 * indexInWall + Math.floor(index / 2);
+      const group = shots.slice(indexInWall * 3, indexInWall * 3 + 3);
+      expect(group.map(shot => shot.tick)).toEqual([tick, tick + 1, tick + 2]);
+      expect(group.map(shot => shot.lane)).toEqual(Array(3).fill(group[0].lane));
+    }
+  }
+  const firstGroup = shots().filter(entity =>
+    entity.ORIENTABLE.facing === "right" && entity.HOMING.generation <= start + 2 &&
+    entity.POSITION.y === launches.get("right")![0].lane);
+  expect(firstGroup.map(shot => shot.POSITION.x).sort((a, b) => a - b))
+    .toEqual([center.x + 1, center.x + 2, center.x + 3]);
+});
+
 it("a ruby disc damages the hero and knocks them along its lane", () => {
   const { world, hero, startRoom } = arena();
-  startRoom(0.9);
+  startRoom(0.97);
   const shot = world.getEntities(["HOMING", "POSITION", "ORIENTABLE"])
     .find(entity => entity.HOMING.type === "rubyDisc" && entity.ORIENTABLE.facing === "left")!;
   const target = add(shot.POSITION, { x: -1, y: 0 });
@@ -102,7 +142,7 @@ it("floods a snow-covered edge as ice and thaws it back to shallow water", () =>
   const point = add(center, { x: -edge.x, y: -edge.y });
   registerEntity(world, applySnow(world, point));
   expect(isSnowy(world, point)).toBe(true);
-  startRoom(0.6);
+  startRoom(0.8);
   expect(memory.room?.type).toBe("rain");
   const cells = world.metadata.gameEntity.LEVEL.cells;
   const random = jest.spyOn(Math, "random").mockReturnValue(0);
