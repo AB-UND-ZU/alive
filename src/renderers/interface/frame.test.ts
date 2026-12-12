@@ -1,6 +1,6 @@
 import { gainPetXp } from "../../engine/systems/petCare";
 import { resolveSprite } from "../../game/assets/spriteIds";
-import { createCell } from "../../bindings/creation";
+import { createCell, createNpc } from "../../bindings/creation";
 import { addCell } from "../../features/world/helpers";
 import { HOMING } from "../../engine/components/homing";
 import { shootHoming } from "../../engine/systems/homing";
@@ -50,6 +50,24 @@ const area = `
 |█       █|
 |█████████|
 `;
+
+it.each([[3, 8], [9, 14], [30, 3]])("shows one shared bar for visible limbs with the root at column %i", (x, anchor) => {
+  const world = createAreaWorld("|♀   |", { size: 32 });
+  const boss = createNpc(world, "giantBoss", { x, y: 0 });
+  boss[FOG].visibility = "hidden";
+  Object.assign(boss.STATS, { hp: 75, maxHp: 100, scale: 14, offsetX: -2 });
+  registerEntity(world, boss);
+  const limbs = [1, 2].map(column => addCell(world, { x: column, y: 0 }, "rubble"));
+  for (const limb of limbs)
+    world.addComponentToEntity(limb, "FRAGMENT", { structure: world.getEntityId(boss) });
+
+  const bars = () => getSceneFrame(world, 11, 9).filter(entry => entry.entity === boss && entry.hp);
+  expect(bars()).toHaveLength(1);
+  expect(bars()[0]).toMatchObject({ x: anchor, y: 4, hidden: false, hp: { value: 75, maximum: 100, scale: 14, x: -2 } });
+
+  for (const limb of limbs) limb[FOG]!.visibility = "fog";
+  expect(bars()).toEqual([]);
+});
 
 describe("Scene frame", () => {
   it("keeps the visible player and hides the player in unexplored fog", () => {

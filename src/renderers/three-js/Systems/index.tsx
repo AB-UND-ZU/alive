@@ -168,6 +168,7 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
       rows: dimensions.renderedRows,
       viewable,
       structure,
+      fragmentHealth: true,
     },
     castableQuadrants.current
   );
@@ -175,7 +176,7 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
   return (
     <animated.group position-x={values.x} position-y={values.y}>
       {renderableEntities.map(
-        ([renderedX, renderedY, inside, entityId, entity]) => (
+        ([renderedX, renderedY, inside, entityId, entity, health]) => (
           <Entity
             key={entityId}
             entity={
@@ -198,6 +199,7 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
             outside={!inside && isOutside(ecs, entity, structure)}
             inside={inside}
             generation={getEntityGeneration(ecs, entity)}
+            health={health}
           />
         )
       )}

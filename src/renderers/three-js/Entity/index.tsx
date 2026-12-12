@@ -33,17 +33,15 @@ import { ITEM } from "../../../engine/components/item";
 import { TypedEntity } from "../../../engine/entities";
 import { getParticles } from "../../../engine/systems/sequence";
 import Dots from "./Dots";
-import { STATS } from "../../../engine/components/stats";
+import { hasHealthBar, SceneEntity } from "../../interface/scene";
 import { getOpaqueOrientation } from "../../../game/math/tracing";
 import { FOCUSABLE } from "../../../engine/components/focusable";
-import { ATTACKABLE } from "../../../engine/components/attackable";
 import { PROJECTILE } from "../../../engine/components/projectile";
 import { LAYER } from "../../../engine/components/layer";
 import FogOfWar from "./FogOfWar";
 import { LIQUID } from "../../../engine/components/liquid";
 import { BUMPABLE } from "../../../engine/components/bumpable";
 import { BREWABLE } from "../../../engine/components/brewable";
-import { BUILDABLE } from "../../../engine/components/buildable";
 
 function Entity({
   entity,
@@ -53,6 +51,7 @@ function Entity({
   inside,
   outside,
   castShadow,
+  health,
 }: {
   entity: TypedEntity<"POSITION" | "SPRITE" | "RENDERABLE">;
   generation: number;
@@ -62,6 +61,7 @@ function Entity({
   inside: boolean;
   outside: boolean;
   castShadow?: boolean;
+  health?: SceneEntity[5];
 }) {
   const dimensions = useDimensions();
   const shadows = useContext(LightingContext);
@@ -87,7 +87,6 @@ function Entity({
   const isBright = !!entity[LIGHT] && entity[LIGHT].brightness > 0 && !inside;
   const isSwimming = !!entity[SWIMMABLE]?.swimming;
   const isLiquid = !!entity[LIQUID];
-  const hasStats = !!entity[STATS] && (entity[ATTACKABLE] || entity[BUILDABLE]);
   const isFlying = !!entity[MOVABLE]?.flying;
 
   const isTransparent =
@@ -122,6 +121,18 @@ function Entity({
 
   if (!ecs) return null;
 
+  const containerProps = Container === Animated
+    ? { entity }
+    : { matrixAutoUpdate: false, onUpdate: updateLocalMatrix };
+  const bar = hasHealthBar(entity) && (
+    <Bar world={ecs} counter="hp" entity={entity} isVisible={!!health || isVisible} />
+  );
+  if (health === "only") return (
+    <Container position={[x * dimensions.aspectRatio, -y, 0]} {...containerProps}>
+      {bar}
+    </Container>
+  );
+
   const castsShadow = shadows && isOpaque && (castShadow ?? isVisible);
   const occluder = isOpaque && (isVisible || castsShadow) && (
     <Box
@@ -138,7 +149,8 @@ function Entity({
     layerProps.isTransparent &&
     !isUnit &&
     !isObject &&
-    !isFocusable
+    !isFocusable &&
+    !health
   )
     return castsShadow ? (
       <group
@@ -213,9 +225,7 @@ function Entity({
   return (
     <Container
       position={[x * dimensions.aspectRatio, -y, 0]}
-      {...(Container === Animated
-        ? { entity }
-        : { matrixAutoUpdate: false, onUpdate: updateLocalMatrix })}
+      {...containerProps}
     >
       {occluder}
       {orderedSegments.length > 0 && (
@@ -240,9 +250,7 @@ function Entity({
         />
       )}
 
-      {hasStats && (
-        <Bar world={ecs} counter="hp" entity={entity} isVisible={isVisible} />
-      )}
+      {bar}
 
       {dotsSegment && (
         <Dots segment={dotsSegment} entity={entity} isVisible={isVisible} />
@@ -270,5 +278,6 @@ export default React.memo(
     prev.inRadius === next.inRadius &&
     prev.inside === next.inside &&
     prev.castShadow === next.castShadow &&
+    prev.health === next.health &&
     prev.outside === next.outside
 );

@@ -8,20 +8,25 @@ import { CASTABLE } from "../../engine/components/castable";
 import { DISPLACABLE } from "../../engine/components/displacable";
 import { HOMING } from "../../engine/components/homing";
 import { FRAGMENT } from "../../engine/components/fragment";
+import { STATS } from "../../engine/components/stats";
+import { ATTACKABLE } from "../../engine/components/attackable";
+import { BUILDABLE } from "../../engine/components/buildable";
+import { FOG } from "../../engine/components/fog";
 import { hasComponent, TypedEntity } from "../../engine/entities";
 import { getCell } from "../../engine/systems/map";
 import { TAMEABLE } from "../../engine/components/tameable";
 import { LAYER } from "../../engine/components/layer";
-import { getEnterable } from "../../engine/systems/enter";
-import { normalize } from "../../game/math/std";
+import { getEnterable, isOutside } from "../../engine/systems/enter";
+import { normalize, signedDistance } from "../../game/math/std";
 import { getClosestQuadrant } from "../../game/math/path";
 
 export type SceneEntity = [
-  number,
-  number,
-  boolean,
-  string | number,
-  TypedEntity<"POSITION">
+  x: number,
+  y: number,
+  inside: boolean,
+  id: string | number,
+  entity: TypedEntity<"POSITION">,
+  health?: "visible" | "only"
 ];
 
 export type SceneViewport = {
@@ -32,7 +37,13 @@ export type SceneViewport = {
   rows: number;
   viewable?: { MOVABLE?: { flying?: boolean } } | null;
   structure?: number;
+  fragmentHealth?: boolean;
 };
+
+export const hasHealthBar = (
+  entity: TypedEntity
+): entity is TypedEntity<"STATS"> =>
+  !!entity[STATS] && !!(entity[ATTACKABLE] || entity[BUILDABLE]);
 
 const isAnchoredSpell = (entity: TypedEntity, id: number) =>
   !!entity[CASTABLE] &&
@@ -50,6 +61,7 @@ export const collectScene = (
     rows,
     viewable,
     structure,
+    fragmentHealth,
   }: SceneViewport,
   castableQuadrants: Record<number, Position>
 ): SceneEntity[] => {
@@ -59,6 +71,7 @@ export const collectScene = (
   const fractionY = Math.sign(fraction.y);
 
   const renderableEntities: SceneEntity[] = [];
+  const fragmentBars = fragmentHealth ? new Map<string, SceneEntity>() : undefined;
   const left = position.x - Math.floor(columns / 2) - Math.max(0, overscan.x) -
     Math.max(0, fractionX) - flyingPadding / 2;
   const top = position.y - Math.floor(rows / 2) - Math.max(0, overscan.y) -
@@ -95,6 +108,20 @@ export const collectScene = (
           entityId,
           entity,
         ]);
+
+        const rootId = entity[FRAGMENT]?.structure;
+        const fog = entity[FOG];
+        if (
+          !fragmentBars || !rootId || rootId === Number(entityId) ||
+          fog?.visibility !== "visible" || fog.type === "air" ||
+          (!inside && !fog.fixed && isOutside(world, entity, structure))
+        ) continue;
+        const root = world.getEntityByIdAndComponents(rootId, [POSITION, SPRITE, RENDERABLE]);
+        if (!root || !hasHealthBar(root)) continue;
+        // Anchor the bar to the root in the same wrapped copy as this segment.
+        const x = renderedX + signedDistance(entity[POSITION].x, root[POSITION].x, size);
+        const y = renderedY + signedDistance(entity[POSITION].y, root[POSITION].y, size);
+        fragmentBars.set(`${rootId}:${x}:${y}`, [x, y, false, String(rootId), root, "only"]);
       }
     }
   }
@@ -154,6 +181,15 @@ export const collectScene = (
       entityId,
       entity,
     ]);
+  }
+
+  if (fragmentBars?.size) {
+    for (const entry of renderableEntities) {
+      const [x, y, , id, entity] = entry;
+      if (hasHealthBar(entity) && fragmentBars.delete(`${id}:${x}:${y}`))
+        entry[5] = "visible";
+    }
+    renderableEntities.push(...fragmentBars.values());
   }
 
   return renderableEntities;

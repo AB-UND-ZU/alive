@@ -1,5 +1,5 @@
 import { customSprite, resolveSprite } from "../../game/assets/spriteIds";
-import { collectScene as collectEntities } from "./scene";
+import { collectScene as collectEntities, hasHealthBar } from "./scene";
 import { requireComponent, TypedEntity } from "../../engine/entities";
 import { World } from "../../engine";
 import { Layer, Sprite, SPRITE } from "../../engine/components/sprite";
@@ -22,7 +22,6 @@ import { SWIMMABLE } from "../../engine/components/swimmable";
 import { MOVABLE } from "../../engine/components/movable";
 import { BUMPABLE } from "../../engine/components/bumpable";
 import { STATS } from "../../engine/components/stats";
-import { ATTACKABLE } from "../../engine/components/attackable";
 import { BUILDABLE } from "../../engine/components/buildable";
 import { TAMEABLE } from "../../engine/components/tameable";
 import { BREWABLE } from "../../engine/components/brewable";
@@ -173,10 +172,11 @@ export const getSceneFrame = (
       rows: rows + 4,
       viewable,
       structure,
+      fragmentHealth: !instant,
     },
     state.castableQuadrants
   );
-  for (const [x, y, inside, , entity] of entities) {
+  for (const [x, y, inside, , entity, health] of entities) {
     const id = world.getEntityId(entity);
     const visibility = entity[FOG]?.visibility;
     const air = entity[FOG]?.type === "air";
@@ -260,6 +260,31 @@ export const getSceneFrame = (
       scene.push(entry);
       return entry;
     };
+    if ((visible || includeHidden || health) && hasHealthBar(entity)) {
+      const stats = entity[STATS];
+      const neutral = entity[BUILDABLE] || isNeutral(world, entity);
+      if (
+        stats.scale !== 0 &&
+        stats.maxHp > 0 &&
+        (!neutral || entity[TAMEABLE] || stats.hp < stats.maxHp)
+      ) {
+        const entry = add(healthSprite, "hp", particleHeight + 0.01);
+        entry.hidden = !visible && !health;
+        entry.hp = {
+          value: Math.max(0, Math.floor(stats.hp)),
+          maximum: stats.maxHp,
+          color: neutral
+            ? colors.silver
+            : isEnemy(world, entity)
+            ? colors.red
+            : colors.lime,
+          scale: stats.scale ?? 1,
+          x: stats.offsetX || 0,
+          y: stats.offsetY || 0,
+        };
+      }
+    }
+    if (health === "only") continue;
     if (!hidden || includeHidden) {
       for (const [index, segment] of getSegments(
         world,
@@ -433,34 +458,6 @@ export const getSceneFrame = (
     if (needsFog || includeHidden) {
       const overlay = getFogOverlay(needsFog ? entity[SPRITE] : undefined);
       add(overlay.sprite, "fog", overlay.offsetZ).hidden = !needsFog;
-    }
-    if (
-      (visible || includeHidden) &&
-      entity[STATS] &&
-      (entity[ATTACKABLE] || entity[BUILDABLE])
-    ) {
-      const stats = entity[STATS];
-      const neutral = entity[BUILDABLE] || isNeutral(world, entity);
-      if (
-        stats.scale !== 0 &&
-        stats.maxHp > 0 &&
-        (!neutral || entity[TAMEABLE] || stats.hp < stats.maxHp)
-      ) {
-        const entry = add(healthSprite, "hp", particleHeight + 0.01);
-        entry.hidden = !visible;
-        entry.hp = {
-          value: Math.max(0, Math.floor(stats.hp)),
-          maximum: stats.maxHp,
-          color: neutral
-            ? colors.silver
-            : isEnemy(world, entity)
-            ? colors.red
-            : colors.lime,
-          scale: stats.scale ?? 1,
-          x: stats.offsetX || 0,
-          y: stats.offsetY || 0,
-        };
-      }
     }
   }
   return scene.sort((left, right) => left.z - right.z);
