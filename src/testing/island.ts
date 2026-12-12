@@ -364,13 +364,13 @@ export const describeIslandSeeds = (seeds: number[]) =>
       moveEntity(world, hero, origin);
     });
 
-    it("places a diamond-locked Glacier portal inside the central igloo", () => {
+    it("places the Glacier portal behind the centered Diamond Key door", () => {
       const level = world.metadata.gameEntity[LEVEL];
       const center = level.size / 2;
       const door = assertIdentifierAndComponents(world, "glacier_port", [POSITION, LOCKABLE]);
       const portal = assertIdentifierAndComponents(world, "glacier_portal", [POSITION, "WARPABLE"]);
       expect(door[LOCKABLE]).toMatchObject({ type: "frame", locked: true, material: "diamond" });
-      expect(door[POSITION]).toEqual({ x: center - 1, y: center + 1 });
+      expect(door[POSITION]).toEqual({ x: center, y: center + 1 });
       expect(level.cells[center - 2][center]).toBe("igloo_house_left");
       expect(portal[POSITION]).toEqual({ x: center + 1, y: center });
       expect(getIdentifiers(world,"giantBoss")).toHaveLength(0);
