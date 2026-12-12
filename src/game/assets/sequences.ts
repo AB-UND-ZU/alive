@@ -4906,7 +4906,10 @@ export const displayGear = displayPopupView((world, entity, state) => {
           }
         )
       : [],
-    gearInfusionPixels(weaponItem, weaponElementPixels),
+    gearInfusionPixels(
+      weaponItem,
+      weaponElementPixels[weaponItem?.element2 ? "dual" : "single"]
+    ),
     gearInfusionPixels(
       offhandItem,
       offhandItem?.element2 ? shieldElementPixels : shieldElementPixels.slice(0, -1)

@@ -284,7 +284,10 @@ export const wandPixels = pixelate(
   "   \x0f█ \x0f█"
 );
 
-export const weaponElementPixels = pixelate("", "", "", "   \x0f▄ \x08▄");
+export const weaponElementPixels = {
+  single: pixelate("", "", "", "    \x0f▀"),
+  dual: pixelate("", "", "", "    \x0f▀\x08▄"),
+};
 
 export const shieldPixels = pixelate(
   "",

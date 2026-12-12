@@ -528,6 +528,29 @@ describe("background dialog updates", () => {
     );
   });
 
+  it("stacks the sword's two infusions in the same order as its item icon", () => {
+    const sword = { weapon: "sword", material: "diamond", element: "water", amount: 1 } as const;
+    const { world, hero } = setup([sword]);
+    act(world, "gear");
+    advance(world, 700);
+    const marks = () => {
+      const sequence = getSequence(world, menu(world), "popup")!;
+      const sprite = resolveSprite(world.assertByIdAndComponents(
+        sequence.particles["popup-content-3-14"], [SPRITE]
+      )[SPRITE]);
+      const pixels = composeCharacterPixels(getFacingLayers(sprite));
+      return [pixels[3], pixels[12 * characterWidth + 3]];
+    };
+    expect(marks()).toEqual([colors.blue, colors.aqua]);
+
+    const dual = { ...sword, element2: "earth" } as const;
+    const [weapon] = giveItems(world, hero, [dual]);
+    equipItem(world, hero, weapon);
+    step(world);
+    const icon = composeCharacterPixels(getItemSprite(dual).layers);
+    expect(marks()).toEqual([icon[7 * characterWidth + 3], icon[8 * characterWidth + 3]]);
+  });
+
   it("shows the transformed weapon and both shield infusions in the Gear portrait", () => {
     const shield = {
       offhand: "shield", material: "diamond",
@@ -550,7 +573,9 @@ describe("background dialog updates", () => {
       )[SPRITE]))
     );
     expect(pixels(3, 12)).toContain(colors.red);
-    expect(pixels(3, 13)).toContain(colors.yellow);
+    expect(pixels(3, 14)).toEqual(
+      composeCharacterPixels([{ char: "█", color: colors.yellow }])
+    );
     expect(pixels(3, 16)).toContain(colors.maroon);
     expect(pixels(3, 10)).toContain(colors.blue);
     expect(pixels(3, 11)).toContain(colors.blue);
