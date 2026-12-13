@@ -34,6 +34,7 @@ import {
   getStatSprite,
   mergeSprites,
   recolorSprite,
+  underline,
 } from "./ui";
 
 type Part = string | Sprite | Sprite[];
@@ -84,6 +85,23 @@ let history: Dialog[] | undefined;
 export const getUpdates = (): Dialog[] =>
   (history ||= [
     update("1x00", "20261212", [
+      ...change(["Yay! Finally\u0112 It"], ["only took me 17"], ["years..."]),
+      ...change(
+        ["At last, version"],
+        [createText("v1x00", colors.grey), ", enjoy! ", sprites.heart]
+      ),
+      ...change(
+        [createText("Fun fact:", colors.grey), " ", createText("ALIVE", colors.maroon)],
+        ["was the first"],
+        ["program I wrote,"],
+        ["and it got me"],
+        ["into coding."]
+      ),
+      ...change(
+        ["Found this super"],
+        ["cool domain:"],
+        [underline(createText("alive.game", colors.blue), colors.blue)]
+      ),
       ...change(["Complete ", unit("giantBoss")], ["boss fight"]),
       ...change(
         ["Forge ", label(itemSprite({
