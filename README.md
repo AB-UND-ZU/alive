@@ -2,7 +2,7 @@
 
 A browser adventure game made from layered DOS characters and sixteen terminal colors. Built with TypeScript, React, Three.js, and an entity component system.
 
-[Play](https://ab-und-zu.github.io/alive/) · [HTML](https://ab-und-zu.github.io/alive/html/) · [Web Terminal](https://ab-und-zu.github.io/alive/terminal/) · [Wiki](https://ab-und-zu.github.io/alive/wiki/)
+[Play](https://alive.game/) · [HTML](https://alive.game/html/) · [Web Terminal](https://alive.game/terminal/) · [Wiki](https://alive.game/wiki/)
 
 ![Alive title screen](media/game.png)
 
@@ -13,9 +13,9 @@ npm ci
 npm start
 ```
 
-The default renderer uses Three.js. Open `http://localhost:3000/alive/html/` for the HTML/SVG renderer, with the same controls and fog of war but no lighting or shadows.
+The default renderer uses Three.js. Open `http://localhost:3000/html/` for the HTML/SVG renderer, with the same controls and fog of war but no lighting or shadows.
 
-Open `http://localhost:3000/alive/terminal/` for the web Terminal client. It uses a simplified character grid and keyboard controls, with fog of war but no lighting or shadows.
+Open `http://localhost:3000/terminal/` for the web Terminal client. It uses a simplified character grid and keyboard controls, with fog of war but no lighting or shadows.
 
 ```sh
 npm run terminal
@@ -34,6 +34,16 @@ npm run wiki:dev
 Open http://127.0.0.1:4173. Edits rebuild and reload the preview automatically. `npm run wiki:build` writes a static site to `.wiki-build/`. See [wiki tools](src/wiki/index.md) for Markdown authoring, imported examples, browser checks, and GitHub Pages deployment.
 
 Wiki builds and previews reuse the committed minimap snapshot. Run `npm run wiki:minimap` only when you want to regenerate it, then review and commit `src/wiki/minimap.json`.
+
+## Static builds and downloads
+
+`npm run build` writes the three browser clients to `build/`. Use
+`npm run ci:release` to check and build the full site, including the wiki.
+Serve the resulting site with `python3 -m http.server 8000 --directory build`.
+
+Tagged builds are published as [GitHub Releases](https://github.com/AB-UND-ZU/alive/releases).
+Each release includes four web ZIPs, a standalone Node.js terminal ZIP,
+and a SHA-256 inventory.
 
 ## Development
 

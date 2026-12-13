@@ -23,7 +23,11 @@ phase wiki-tools npm run wiki:test:tools
 if [ "${1:-}" = --quick ]; then exit 0; fi
 
 phase coverage npm run test:ci
-phase site npm run build:site:ci
+if [ "${1:-}" = --throttled ]; then
+  phase site npm run build:site:ci -- --throttled
+else
+  phase site npm run build:site:ci
+fi
 unset PLAYWRIGHT_BASE_URL WIKI_TEST_DEV
 export PLAYWRIGHT_SITE_DIR=${BUILD_PATH:-build}
 export PLAYWRIGHT_SITE_PREFIX=${PUBLIC_URL:-/}

@@ -14,7 +14,7 @@ import { clientBuilds } from "./build-clients.mjs";
 import { siteTargets } from "./preview-targets.mjs";
 import { emitWikiRoutes } from "./wiki/routes.mjs";
 
-export function siteBuildPlan(mode, target, env) {
+export function siteBuildPlan(mode, target, env, throttled = false) {
   if (!["release", "preview"].includes(mode))
     throw Error("Expected release or preview");
   if (mode === "release" && target)
@@ -42,7 +42,7 @@ export function siteBuildPlan(mode, target, env) {
       output: path.join(output, "wiki"),
       url: `${base}/wiki`,
     });
-  return { output, base: base || "/", targets };
+  return { output, base: base || "/", targets, lowMemory: mode === "preview" || throttled };
 }
 
 function run(args, env = process.env) {
@@ -114,14 +114,16 @@ export function siteBuildEnvironment(mode, inherited) {
 async function compileSite(mode, target, plan) {
   for (const bundle of plan.targets) await checkPath(bundle.output);
   const env = siteBuildEnvironment(mode, process.env);
-  const flags = ["--max-old-space-size=704"];
+  const nodeFlags = plan.lowMemory ? ["--max-old-space-size=704"] : [];
+  const buildFlags = plan.lowMemory ? ["--low-memory"] : [];
+  console.log(`Site compiler: ${plan.lowMemory ? "low-memory" : "normal"}`);
   const clients = plan.targets.filter(({ name }) => name !== "wiki");
   if (clients.length) {
     run(
       [
-        ...flags,
+        ...nodeFlags,
         "scripts/build-clients.mjs",
-        "--low-memory",
+        ...buildFlags,
         "--skip-typecheck",
         ...(target ? ["--renderer", target] : []),
       ],
@@ -135,7 +137,7 @@ async function compileSite(mode, target, plan) {
   const wiki = plan.targets.find(({ name }) => name === "wiki");
   if (wiki) {
     run(["scripts/wiki/references.mjs"], env);
-    run([...flags, "scripts/build-client.cjs", "--low-memory"], {
+    run([...nodeFlags, "scripts/build-client.cjs", ...buildFlags], {
       ...env,
       REACT_APP_WIKI: "true",
       ALIVE_CHEATS: "true",
@@ -158,8 +160,10 @@ async function compileSite(mode, target, plan) {
   }
 }
 
-async function buildSite(mode, target) {
-  const plan = siteBuildPlan(mode, target, process.env);
+async function buildSite(mode, option) {
+  const throttled = mode === "release" && option === "--throttled";
+  const target = throttled ? undefined : option;
+  const plan = siteBuildPlan(mode, target, process.env, throttled);
   if (mode === "preview") {
     await stagePreview(plan.output, (fresh) =>
       compileSite(mode, target, {

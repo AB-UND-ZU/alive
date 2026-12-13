@@ -2,6 +2,7 @@ name: Release check (no deployment)
 on:
   push:
     branches:
+      - main
       - 'ci/release/**'
 permissions:
   contents: read
@@ -28,8 +29,13 @@ jobs:
         run: npm run ci:release
         timeout-minutes: 29
         env:
-          PUBLIC_URL: /alive
           ALIVE_CI_WORKERS: 2
       - name: Report coverage
         if: ${{ !cancelled() && hashFiles('coverage/coverage-summary.json') != '' }}
         run: node scripts/coverage-summary.mjs >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload coverage report
+        if: ${{ !cancelled() && hashFiles('coverage/coverage-summary.json') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/lcov-report

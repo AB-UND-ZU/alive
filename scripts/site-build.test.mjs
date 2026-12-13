@@ -84,6 +84,17 @@ test("production serves all four entries under the requested base", () => {
   );
 });
 
+test("release defaults to normal settings and root URLs, with an explicit throttled mode", () => {
+  const normal = siteBuildPlan("release", undefined, {});
+  assert.deepEqual(normal.targets.map(({ url }) => url), ["/", "/html", "/terminal", "/wiki"]);
+  assert.equal(normal.output, "build");
+  assert.equal(normal.lowMemory, false);
+  const { lowMemory, ...throttled } = siteBuildPlan("release", undefined, {}, true);
+  assert.equal(lowMemory, true);
+  const { lowMemory: _, ...normalOutputs } = normal;
+  assert.deepEqual(throttled, normalOutputs);
+});
+
 test("a partial preview builds exactly one target in an independent output", () => {
   for (const [name, suffix] of [
     ["three-js", ""],
@@ -93,6 +104,7 @@ test("a partial preview builds exactly one target in an independent output", () 
   ]) {
     const plan = siteBuildPlan("preview", name, { PUBLIC_URL: "/" });
     assert.equal(plan.output, `.preview-build/${name}`);
+    assert.equal(plan.lowMemory, true);
     assert.deepEqual(plan.targets, [
       { name, output: `${plan.output}${suffix}`, url: suffix || "/" },
     ]);

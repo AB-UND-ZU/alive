@@ -1,0 +1,88 @@
+name: Tagged release
+on:
+  push:
+    tags:
+      - 'v[0-9]*'
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Install browser
+        run: sh scripts/install-browser.sh
+      - name: Run release checks and build the site
+        run: npm run ci:release
+        timeout-minutes: 29
+        env:
+          ALIVE_CI_WORKERS: 2
+      - name: Package release files
+        run: node scripts/release-assets.mjs "$GITHUB_REF_NAME" "$GITHUB_SHA" "$RUNNER_TEMP/alive-release"
+      - name: Smoke-test the extracted terminal game
+        run: |
+          set -eu
+          terminal_dir=$(mktemp -d)
+          trap 'rm -rf "$terminal_dir"' EXIT
+          unzip -q "$RUNNER_TEMP/alive-release/alive-terminal-nodejs-${GITHUB_REF_NAME#v}.zip" -d "$terminal_dir"
+          cd "$terminal_dir"
+          npm ci --no-audit --no-fund
+          node -e 'require("jsfxr"); require("node-web-audio-api")'
+          XDG_DATA_HOME="$terminal_dir/data" npm start -- --frames 1 --plain
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}/alive-release/
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}/alive-release
+      - name: Publish the verified draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          assets="$RUNNER_TEMP/alive-release"
+          manifest="$assets/release-assets.json"
+          tagged_commit() {
+            object=$(gh api "repos/$GH_REPO/git/ref/tags/$GITHUB_REF_NAME" --jq '.object | [.type, .sha] | join(" ")')
+            while [ "${object%% *}" = tag ]; do
+              object=$(gh api "repos/$GH_REPO/git/tags/${object#* }" --jq '.object | [.type, .sha] | join(" ")')
+            done
+            test "${object%% *}" = commit || return 1
+            printf '%s\n' "${object#* }"
+          }
+          test "$(jq -r .tag "$manifest")" = "$GITHUB_REF_NAME"
+          source_commit=$(jq -r .source_commit "$manifest")
+          test "$(tagged_commit)" = "$source_commit"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes
+          gh release upload "$GITHUB_REF_NAME" "$assets"/*.zip "$manifest"
+          verified=$(mktemp -d)
+          trap 'rm -rf "$verified"' EXIT
+          gh release download "$GITHUB_REF_NAME" --pattern '*' --dir "$verified"
+          for file in "$assets"/*; do
+            cmp "$file" "$verified/${file##*/}"
+          done
+          test "$(tagged_commit)" = "$source_commit"
+          gh release edit "$GITHUB_REF_NAME" --draft=false

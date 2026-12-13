@@ -349,5 +349,5 @@
   {"source": "src/renderers/three-js/capabilities.md", "title": "ThreeJS Features", "route": "development/renderers/three-js/capabilities.html", "aliases": [], "chapter": "Development", "group": "Renderers", "navigation": true},
   {"source": "src/renderers/html/capabilities.md", "title": "HTML Features", "route": "development/renderers/html/capabilities.html", "aliases": [], "chapter": "Development", "group": "Renderers", "navigation": true},
   {"source": "src/renderers/terminal/capabilities.md", "title": "Text Features", "route": "development/renderers/terminal/capabilities.html", "aliases": [], "chapter": "Development", "group": "Renderers", "navigation": true},
-  {"source": "scripts/build-clients.md", "title": "Client Builds", "route": "development/wiki/client-builds.html", "aliases": [], "chapter": "Development", "group": "Wiki", "navigation": true}
+  {"source": "src/wiki/ClientBuilds.md", "title": "Client Builds", "route": "development/wiki/client-builds.html", "aliases": [], "chapter": "Development", "group": "Wiki", "navigation": true}
 ]

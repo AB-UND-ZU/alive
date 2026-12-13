@@ -77,3 +77,11 @@ test("wiki output rejects paths outside its build directories", () => {
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Output must be/);
 });
+
+test("wiki routes refer to Markdown inside the bundled source tree", async () => {
+  const pages = JSON.parse(await readFile("src/wiki/pages.json", "utf8"));
+  for (const { source, route } of pages) {
+    assert.match(source, /^src\/.+\.md$/, route);
+    assert.ok((await readFile(source, "utf8")).trim(), route);
+  }
+});

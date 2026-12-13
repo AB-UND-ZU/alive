@@ -1,0 +1,11 @@
+{
+  "name": "alive-terminal",
+  "private": true,
+  "scripts": {
+    "start": "node launch.cjs"
+  },
+  "dependencies": {
+    "jsfxr": "1.2.2",
+    "node-web-audio-api": "2.2.0"
+  }
+}
