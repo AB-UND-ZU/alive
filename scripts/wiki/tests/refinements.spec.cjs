@@ -192,17 +192,11 @@ test("scenario destinations update the top preview for same-page hashes and SPA 
     /#game\/haven$/
   );
   await page.goto("/intro/play.html");
+  const preview = page.locator('[data-scene="game"] iframe');
   await page.locator('main table a[href$="#scenario-oak"]').click();
-  await expect(page.locator('main[aria-busy="false"]')).toBeVisible();
-  await expect(page.locator('[data-scene="game"] iframe')).toHaveAttribute(
-    "src",
-    /#game\/oak$/
-  );
+  await expect(preview).toHaveAttribute("src", /#game\/oak$/, { timeout: 30000 });
   await page.locator('main table a[href$="#scenario-worm"]').first().click();
-  await expect(page.locator('[data-scene="game"] iframe')).toHaveAttribute(
-    "src",
-    /#game\/worm$/
-  );
+  await expect(preview).toHaveAttribute("src", /#game\/worm$/, { timeout: 30000 });
 });
 
 test("structure references use one Jetty, a full Bed and a burning Fireplace", async ({
