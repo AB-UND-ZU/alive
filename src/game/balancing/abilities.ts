@@ -278,10 +278,10 @@ const spellElements = (burn: number, freeze: number, earth: (rank: number) => Pa
 export const abilityElements: Partial<
   Record<AbilityKey, Record<Element, (rank: number) => Partial<ItemStats>>>
 > = {
-  wave: spellElements(2, 5, rank => ({ magic: -rank, drain: 1 })),
+  wave: spellElements(2, 4, rank => ({ magic: -rank, drain: 1 })),
   beam: spellElements(2, 3, rank => ({ magic: -rank, heal: 1 })),
-  trap: spellElements(2, 5, () => ({ magic: -1, heal: 3 })),
-  dash: spellElements(2, 5, () => ({ drain: 2 })),
+  trap: spellElements(2, 4, () => ({ magic: -1, heal: 3 })),
+  dash: spellElements(2, 4, () => ({ drain: 2 })),
   wand: spellElements(3, 3, () => ({ drain: 2 })),
 };
 

@@ -1113,10 +1113,10 @@ export type SpriteTemplateDefinition = {
 };
 
 const spellProse = {
-  wave: { short: "A wave of magic.", lines: ["Use to cast a", "wave of magic."] },
-  beam: { short: "A beam of bolts.", lines: ["Shoots multiple", "bolts in a beam."] },
-  trap: { short: "Triggers effects.", lines: ["Damages enemies", "walking nearby."] },
-  dash: { short: "Pierce forward.", lines: ["Leap forward and", "pierce enemies."] },
+  wave: { short: "A burst of magic.", brief: "Burst.", lines: ["Use to cast a", "burst of magic."] },
+  beam: { short: "A beam of bolts.", brief: "Bolts.", lines: ["Shoots multiple", "bolts in a beam."] },
+  trap: { short: "Triggers effects.", brief: "Trigger.", lines: ["Damages enemies", "walking nearby."] },
+  dash: { short: "Pierce forward.", brief: "Pierce.", lines: ["Leap forward and", "pierce enemies."] },
 };
 
 export const materialSprites: Partial<
@@ -1807,25 +1807,39 @@ const infusedStats = [
 ];
 
 function wrapInfusedStats(parts: Sprite[][]) {
-  const space = createText(" ")[0];
-  const rows: Sprite[][] = [[]];
+  const width = frameWidth - 2;
+  const rows: Sprite[][][] = [[]];
+  let length = 0;
   for (const part of parts) {
     let row = rows[rows.length - 1];
-    if (row.length && row.length + 1 + part.length > frameWidth - 2) {
+    if (row.length && length + 1 + part.length > width) {
       row = [];
       rows.push(row);
+      length = 0;
     }
-    if (row.length) row.push(space);
-    row.push(...part);
+    length += part.length + Number(row.length > 0);
+    row.push(part);
   }
-  return rows;
+
+  return rows.map(([first = [], ...rest]) => {
+    if (!rest.length) return first;
+    const blanks = width - first.length - rest.reduce((total, part) => total + part.length, 0);
+    const gap = Math.floor(blanks / rest.length);
+    const remainder = blanks % rest.length;
+    return rest.reduce(
+      (row, part, index) => stretch(
+        row, part, row.length + part.length + gap + Number(index < remainder)
+      ),
+      first
+    );
+  });
 }
 
 function describeInfusion(
   name: string,
   stats: ItemStats,
   item: Omit<Item, "carrier" | "bound" | "amount">,
-  prose?: { short: string; lines: string[] }
+  prose?: { short: string; brief: string; lines: string[] }
 ) {
   const keys = infusedStats.filter((key): key is keyof ItemStats =>
     !!stats[key as keyof ItemStats] &&
@@ -1837,18 +1851,17 @@ function describeInfusion(
     ? [[...createText("-1", colors.silver), getBlockedSlot(skillSlot), ...createText("Slot", colors.silver)]]
     : [];
   const named = keys.map(stat => createCountable(stats, stat, "display"));
-  let rows = wrapInfusedStats([...named, ...extras]);
-  if (rows.length >= detailsHeight) {
-    const parts = keys.map(stat => createCountable(stats, stat, "text"));
-    // Keep each label that fits alongside the other stats and costs.
-    named.forEach((label, index) => {
-      const compact = parts[index];
-      parts[index] = label;
-      if (wrapInfusedStats([...parts, ...extras]).length >= detailsHeight) {
-        parts[index] = compact;
-      }
-    });
-    rows = wrapInfusedStats([...parts, ...extras]);
+  const parts = [...named, ...extras];
+  let rows = wrapInfusedStats(parts);
+  if (prose && parts.length === 4 && rows.length >= detailsHeight) {
+    const [first, second, third, cost] = parts;
+    rows = wrapInfusedStats([first, third, second, cost]);
+  }
+  if (prose && (parts.length === 5 || rows.length >= detailsHeight)) {
+    return [
+      stretch(createText(prose.brief), extras[0], frameWidth - 2),
+      ...wrapInfusedStats(named),
+    ];
   }
 
   const hasRoom = rows.length + 1 < detailsHeight;

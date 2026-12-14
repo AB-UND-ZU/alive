@@ -44,7 +44,7 @@ import {
 } from "../../engine/components/equippable";
 import { Focusable, FOCUSABLE } from "../../engine/components/focusable";
 import { Inventory, INVENTORY } from "../../engine/components/inventory";
-import { ITEM, Item, ItemStats } from "../../engine/components/item";
+import { ITEM, ItemStats } from "../../engine/components/item";
 import { LEVEL } from "../../engine/components/level";
 import { LIGHT } from "../../engine/components/light";
 import { LOOTABLE } from "../../engine/components/lootable";
@@ -407,12 +407,6 @@ import {
   recolorLine,
   recolorPixels,
   roguePixels,
-  shieldElementPixels,
-  shieldPixels,
-  spearPixels,
-  weaponElementPixels,
-  swordPixels,
-  wandPixels,
   kettlePixels,
   brewingPixels,
   centerLayer,
@@ -446,7 +440,7 @@ import {
   isInside,
   onSameLayer,
 } from "../../engine/systems/enter";
-import { Spawnable, SPAWNABLE } from "../../engine/components/spawnable";
+import { SPAWNABLE } from "../../engine/components/spawnable";
 import { hasUnlock } from "../unlocks";
 import { ClassKey } from "../balancing/classes";
 import { levelConfig } from "../levels";
@@ -477,7 +471,7 @@ import { SHOOTABLE } from "../../engine/components/shootable";
 import { ATTACKABLE } from "../../engine/components/attackable";
 import { generateNpcData, generateUnitData } from "../balancing/units";
 import { Vanishable, VANISHABLE } from "../../engine/components/vanishable";
-import { colorPalettes, getInfusionColors } from "./templates";
+import { previewBounds, previewRows } from "./halfBlocks";
 import {
   addBackground,
   addForeground,
@@ -4832,17 +4826,6 @@ const classPixels: Partial<Record<ClassKey, Sprite[][]>> = {
   "???": alienPixels,
 };
 
-const gearInfusionPixels = (item: Item | undefined, pixels: Sprite[][]) => {
-  if (!item?.material || !item.element) return [];
-  const { first, second } = getInfusionColors(
-    item.material, item.element, item.element2, item.element3
-  );
-  return recolorPixels(pixels, {
-    [colors.white]: first,
-    [colors.grey]: second ?? first,
-  });
-};
-
 export const displayGear = displayPopupView((world, entity, state) => {
   const heroEntity = getIdentifierAndComponents(world, "hero", [
     EQUIPPABLE,
@@ -4875,46 +4858,28 @@ export const displayGear = displayPopupView((world, entity, state) => {
     [ITEM]
   )?.[ITEM];
 
-  const weaponColor = weaponItem?.element3 || weaponItem?.material || weaponItem?.element;
-  const heroPixels = overlay(
-    offhandItem?.material || offhandItem?.element
-      ? recolorPixels(shieldPixels, {
-          [colors.white]: colorPalettes[offhandItem.material || offhandItem.element!].primary,
-        })
-      : [],
-    bodyPixels,
-    recolorPixels(
-      classPixels[(heroEntity[SPAWNABLE] as Spawnable).classKey] || [],
-      {
-        [colors.white]: heroEntity[SPAWNABLE].hairColor,
-      }
-    ),
-    weaponItem && weaponColor
-      ? recolorPixels(
-          weaponItem.weapon === "spear"
-            ? spearPixels
-            : weaponItem.weapon === "wand"
-            ? wandPixels
-            : swordPixels,
-          {
-            [colors.white]: colorPalettes[weaponColor].primary,
-            [colors.grey]: !weaponItem.element3 && weaponItem.weapon === "spear"
-              ? colorPalettes[weaponColor].primary
-              : !weaponItem.element3 && weaponItem.material === "iron"
-              ? colors.white
-              : colorPalettes[weaponColor].secondary,
-          }
-        )
-      : [],
-    gearInfusionPixels(
-      weaponItem,
-      weaponElementPixels[weaponItem?.element2 ? "dual" : "single"]
-    ),
-    gearInfusionPixels(
-      offhandItem,
-      offhandItem?.element2 ? shieldElementPixels : shieldElementPixels.slice(0, -1)
-    )
+  const { classKey, hairColor } = heroEntity[SPAWNABLE];
+  const shield = offhandItem ? getItemSprite(offhandItem, "display", undefined, 1) : none;
+  const body = getClassSprite(classKey, hairColor);
+  const weapon = weaponItem ? getItemSprite(weaponItem, "display", undefined, 1) : none;
+  const bounds = previewBounds([shield, body, weapon]);
+  // Apply the hero's black masks within its sprite so they leave the shield behind it visible.
+  const bodyPixels = previewRows(body, bounds, true).map(row =>
+    row.map(pixel => customSprite({
+      layers: pixel.layers.filter(layer => layer.color !== colors.black),
+    }))
   );
+  const heroPixels = overlay(
+    previewRows(shield, bounds, true),
+    bodyPixels,
+    previewRows(weapon, bounds, true)
+  );
+  const contentWidth = frameWidth - 2;
+  const portraitColumn = contentWidth - Math.max(7, heroPixels[0]?.length ?? 0);
+  const withPortrait = (row: Sprite[], index: number) => {
+    const pixels = heroPixels[index - scrollIndex];
+    return pixels ? stretch(row.slice(0, portraitColumn), pixels, portraitColumn + pixels.length) : row;
+  };
 
   const descriptions: Sprite[][][] = [];
   const content: Sprite[][] = gearSlots.map((gear, rowIndex) => {
@@ -4938,13 +4903,11 @@ export const displayGear = displayPopupView((world, entity, state) => {
         ...createText(title, selected ? colors.white : colors.grey),
         ...repeat(none, 7 - title.length),
       ];
-      return [
+      return withPortrait([
         none,
         selected ? mergeSprites(emptySlot, gearShadows[gear]) : none,
         ...(selected ? dotted(line, colors.red) : line),
-        none,
-        ...(heroPixels[rowIndex - scrollIndex] || []),
-      ];
+      ], rowIndex);
     }
 
     if (duplicateSlot) {
@@ -4961,13 +4924,11 @@ export const displayGear = displayPopupView((world, entity, state) => {
         ...createText(title, selected ? colors.white : colors.grey),
         ...repeat(none, 7 - title.length),
       ];
-      return [
+      return withPortrait([
         none,
         selected ? getBlockedSlot(gearShadows[gear]) : blockedInactive,
         ...(selected ? dotted(line, colors.red) : line),
-        none,
-        ...(heroPixels[rowIndex - scrollIndex] || []),
-      ];
+      ], rowIndex);
     }
 
     const gearSprite = getItemSprite(item[ITEM], "display", undefined, 1);
@@ -4982,18 +4943,13 @@ export const displayGear = displayPopupView((world, entity, state) => {
 
     descriptions.push(getItemDescription(item[ITEM]));
 
-    return [
+    return withPortrait([
       none,
       gearSprite,
       ...(selected ? shaded(line, colors.grey) : line),
-      none,
-      ...(heroPixels[rowIndex - scrollIndex] || []),
-    ];
+    ], rowIndex);
   });
-  content.push([
-    ...repeat(none, frameWidth - 2 - 7),
-    ...(heroPixels[content.length - scrollIndex] || []),
-  ]);
+  content.push(withPortrait([], content.length));
   const gearSelected = heroEntity[EQUIPPABLE][gearSlots[verticalIndex]];
   const details = descriptions[verticalIndex];
   return {
@@ -7835,6 +7791,7 @@ export const castWave1: Sequence<SpellSequence, "CASTABLE" | "POSITION"> = (worl
   }
 
   if (
+    state.args.memory.dissolve !== false &&
     outerRadius + waveDissolve >= state.args.range &&
     outerRadius < state.args.duration
   ) {

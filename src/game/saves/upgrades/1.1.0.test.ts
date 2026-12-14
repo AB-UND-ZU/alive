@@ -9,10 +9,14 @@ import { initializeArea } from "../../../engine/systems/initialize";
 import { getCellEntities, moveEntity, registerEntity } from "../../../engine/systems/map";
 import { getSequence } from "../../../engine/systems/sequence";
 import { startGiantRevival } from "../../../engine/systems/giantRevival";
-import { openDoor } from "../../../engine/systems/trigger";
+import { castSpell, openDoor } from "../../../engine/systems/trigger";
 import { getIdentifierAndComponents, setIdentifier } from "../../../engine/utils";
-import { advanceUntil, countItems, createAreaWorld, getItems } from "../../../testing/harness";
+import { advanceUntil, assertHero, countItems, createAreaWorld, getItems, giveItems } from "../../../testing/harness";
 import { ghost, none } from "../../assets/sprites";
+import { colors } from "../../assets/colors";
+import { resolveSprite, spriteRef } from "../../assets/spriteIds";
+import { recolorSprite } from "../../assets/ui";
+import { getItemSprite } from "../../assets/utils";
 import { placeGiantArena } from "../../levels/glacier/giant";
 import { generateIgloo } from "../../levels/island/igloos";
 import { createMatrix, iterateMatrix } from "../../math/matrix";
@@ -192,4 +196,75 @@ it.each(["quake", "build"] as const)("removes old out-of-footprint knockback dur
   expect(saved.step).toBe(phase);
   expect(saved.memory.vents).toEqual(phase === "build" ? [vents[0]] : []);
   expect(loaded.getEntityById(vents[1])).toBeUndefined();
+});
+
+it("updates the burnability of existing desert plants and awakened plant mobs", () => {
+  const world = createAreaWorld("|♀ C T R V|", {
+    legend: { C: "cactus", T: "tumbleweed", R: "rose", V: "violet" },
+  });
+  const cactus = world.getEntities(["BURNABLE", "SPIKABLE", "HARVESTABLE"])[0];
+  const tumbleweed = world.getEntities(["BURNABLE", "MOVABLE"])[0];
+  const [rose, violet] = world.getEntities(["BURNABLE", "NPC", "BELONGABLE"]);
+  const ids = [cactus, tumbleweed, rose, violet].map(entity => world.getEntityId(entity));
+  for (const plant of [cactus, tumbleweed])
+    world.removeComponentFromEntity(plant, "BURNABLE", false);
+  rose.BELONGABLE.faction = "wild";
+  rose.BURNABLE.burning = true;
+
+  const step = saveUpgrades.find(step => step.version === "1.1.0")!;
+  const migrated = upgradeSave({ ...createSave(world), version: "1.0.0" }, step, new Set());
+  const loaded = restoreSnapshot(migrated.snapshot);
+  expect(ids.map(id => !!loaded.assertById(id).BURNABLE)).toEqual([true, true, false, true]);
+  expect(loaded.assertById(ids[2]).AFFECTABLE?.burn).toBe(2);
+  expect(loaded.assertById(ids[3]).AFFECTABLE).toBeUndefined();
+});
+
+it("updates saved two-spirit iron wand artwork without changing the item or equipment slot", () => {
+  const world = createAreaWorld("|♀|");
+  const hero = assertHero(world);
+  const [wand] = giveItems(world, hero, [{
+    weapon: "wand", skill: "wand", material: "iron",
+    element: "water", element2: "earth", amount: 1,
+  }]);
+  const wandId = world.getEntityId(wand);
+  const item = { ...wand.ITEM };
+  const correct = getItemSprite(item);
+  wand.SPRITE = spriteRef(recolorSprite(correct, { [colors.white]: colors.silver }));
+
+  const step = saveUpgrades.find(step => step.version === "1.1.0")!;
+  const upgraded = upgradeSave({ ...createSave(world), version: "1.0.0" }, step, new Set());
+  const loaded = restoreSnapshot(upgraded.snapshot);
+  const restored = loaded.assertByIdAndComponents(wandId, ["ITEM", "SPRITE"]);
+  expect(restored.ITEM).toEqual(item);
+  const restoredHero = loaded.assertByIdAndComponents(world.getEntityId(hero), ["EQUIPPABLE"]);
+  expect(restoredHero.EQUIPPABLE.weapon).toBe(wandId);
+  expect(resolveSprite(restored.SPRITE).layers).toEqual(correct.layers);
+  expect(upgradeSave(upgraded, step, new Set()).snapshot).toBe(upgraded.snapshot);
+});
+
+it("applies the new Freeze values to saved Water traps and keeps the Bandit Mage's trap", () => {
+  const world = createAreaWorld("|♀|");
+  const player = assertHero(world);
+  const mage = createNpc(world, "banditMage", { x: 3, y: 1 });
+  registerEntity(world, mage);
+  const [single, double, bandit] = [player, player, mage].map((caster, index) =>
+    castSpell(world, caster, { ITEM: {
+      spell: "trap", material: "iron", element: "water",
+      ...(index === 1 ? { element2: "water" as const } : {}),
+      amount: 1, carrier: world.getEntityId(caster), bound: false,
+    } }, "up", { origin: { x: index + 1, y: 1 } })
+  );
+  single.CASTABLE.freeze = 5;
+  double.CASTABLE.freeze = 10;
+  const aura = getSequence(world, double, "aura")!;
+  aura.args.memory = { triggered: true };
+  const ids = [single, double, bandit].map(trap => world.getEntityId(trap));
+
+  const step = saveUpgrades.find(step => step.version === "1.1.0")!;
+  const upgraded = upgradeSave({ ...createSave(world), version: "1.0.0" }, step, new Set());
+  const loaded = restoreSnapshot(upgraded.snapshot);
+  const traps = ids.map(id => loaded.assertByIdAndComponents(id, ["CASTABLE", "SEQUENCABLE"]));
+  expect(traps.map(trap => trap.CASTABLE.freeze)).toEqual([4, 8, 3]);
+  expect(getSequence(loaded, traps[1], "aura")?.args.memory?.triggered).toBe(true);
+  expect(upgradeSave(upgraded, step, new Set()).snapshot).toBe(upgraded.snapshot);
 });

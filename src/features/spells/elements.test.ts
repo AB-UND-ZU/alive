@@ -73,6 +73,17 @@ describe("fire spells", () => {
     expect(tree[BURNABLE].burning).toBe(true);
   });
 
+  it.each(["cactus", "tumbleweed"] as const)("ignites %s with a fire wave", cell => {
+    const area = "| ♀ C  |";
+    const { world } = createSpellWorld(area, { spell: "wave", material: "wood", element: "fire" }, {
+      legend: { C: cell },
+    });
+    const unit = world.getEntities([BURNABLE, STATS])[0];
+    if (unit.BEHAVIOUR) unit.BEHAVIOUR.patterns = [];
+    cast(world, "right");
+    advanceUntil(world, () => unit.BURNABLE.burning || unit.BURNABLE.combusted);
+  });
+
   it("clear snow and thaw the ice underneath in one cast", () => {
     const item = { spell: "beam", material: "wood", element: "fire" } as const;
     const { world } = createSpellWorld(line, item, { size: 30 });
@@ -102,6 +113,14 @@ describe("fire spells", () => {
 });
 
 describe("water spells", () => {
+  it.each([
+    ["wave", 4], ["beam", 3], ["trap", 4], ["dash", 4],
+  ] as const)("adds Freeze to %s at %i per Water Spirit", (spell, freeze) => {
+    const base = { spell, material: "iron", element: "water" } as const;
+    expect(getAbilityStats(base).freeze).toBe(freeze);
+    expect(getAbilityStats({ ...base, element2: "water" }).freeze).toBe(2 * freeze);
+  });
+
   it("freeze hostile units", () => {
     const item = { spell: "wave", material: "wood", element: "water" } as const;
     const { world } = createSpellWorld(line, item, { size: 30 });

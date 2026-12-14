@@ -1,6 +1,9 @@
 import { BEHAVIOUR } from "../../engine/components/behaviour";
 import { createChest } from "../../bindings/creation";
 import { applyEffects } from "../../engine/systems/damage";
+import { getSequence } from "../../engine/systems/sequence";
+import { castSpell } from "../../engine/systems/trigger";
+import { AFFECTABLE } from "../../engine/components/affectable";
 import { moveEntity, registerEntity } from "../../engine/systems/map";
 import { BURNABLE } from "../../engine/components/burnable";
 import { INVENTORY } from "../../engine/components/inventory";
@@ -62,17 +65,53 @@ describe("dormant plants", () => {
   );
 
   it.each(["rose", "violet", "clover"] as NpcType[])(
-    "destroys a burning %s and its inventory even on a lethal hit",
+    "burns an awakened %s as a unit and preserves its drops",
     (type) => {
       const { world, plant } = setup(type);
       const id = world.getEntityId(plant);
       const items = [...plant[INVENTORY].items];
       awaken(world, plant);
+      expect(plant[BURNABLE]).toBeUndefined();
+      const hp = plant.STATS.hp;
       applyEffects(world, plant, 3, 0);
-      expect(plant[BURNABLE]?.burning).toBe(true);
-      plant[STATS].hp = 0;
+      expect(plant.AFFECTABLE?.burn).toBe(3);
+      advanceUntil(world, () => plant.STATS.hp < hp);
+      expect(world.getEntityById(id)).toBe(plant);
+      plant.STATS.hp = 0;
       advanceUntil(world, () => !world.getEntityById(id), 15000);
-      expect(items.every((item) => !world.getEntityById(item))).toBe(true);
+      expect(items.every((item) => !!world.getEntityById(item))).toBe(true);
+    }
+  );
+
+  it.each(["rose", "violet", "clover"] as NpcType[])(
+    "converts a burning %s to 2 Burn when it wakes up",
+    (type) => {
+      const { world, hero, plant } = setup(type);
+      const id = world.getEntityId(plant);
+      const items = [...plant[INVENTORY].items];
+      expect(plant[AFFECTABLE]).toBeUndefined();
+      castSpell(world, hero, { ITEM: {
+        spell: "wave", material: "wood", element: "fire",
+        amount: 1, carrier: world.getEntityId(hero), bound: false,
+      } }, "right");
+      advanceUntil(world, () => !!getSequence(world, plant, "burn")?.particles.fire);
+      expect(plant[BURNABLE]?.burning).toBe(true);
+      expect(plant[AFFECTABLE]).toBeUndefined();
+
+      const fire = getSequence(world, plant, "burn")?.particles.fire;
+      holdMove(world, ["right"]);
+      advanceUntil(world, () => plant[BELONGABLE].faction === "wild", 2000);
+      holdMove(world, []);
+
+      expect(plant[BURNABLE]).toBeUndefined();
+      expect(plant[AFFECTABLE]?.burn).toBe(2);
+      expect(getSequence(world, plant, "burn")?.particles.fire).toBe(fire);
+      advanceUntil(world, () => ATTACKABLE in plant, 5000);
+      expect(plant[AFFECTABLE]?.burn).toBeGreaterThan(0);
+      plant[STATS].hp = 1;
+      advanceUntil(world, () => plant[STATS].hp === 0, 5000);
+      advanceUntil(world, () => !world.getEntityById(id), 15000);
+      expect(items.every(item => !!world.getEntityById(item))).toBe(true);
     }
   );
 

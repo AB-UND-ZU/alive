@@ -12,7 +12,7 @@ import {
 } from "../../testing/harness";
 import { World } from "../../engine/ecs";
 import { EQUIPPABLE } from "../../engine/components/equippable";
-import { ITEM } from "../../engine/components/item";
+import { Element, ITEM } from "../../engine/components/item";
 import { characterWidth, composeCharacterPixels } from "../../components/Row/characters";
 import { projectSprite } from "../../renderers/terminal/sprites";
 import {
@@ -21,8 +21,9 @@ import {
   woodRingAir2,
   woodShieldAir2,
 } from "../../game/assets/sprites/equipments";
-import { getFacingLayers } from "../../game/assets/ui";
-import { getItemSprite } from "../../game/assets/utils";
+import { getFacingLayers, mergeSprites } from "../../game/assets/ui";
+import { getClassSprite, getItemSprite } from "../../game/assets/utils";
+import { previewBounds } from "../../game/assets/halfBlocks";
 import { equipItem } from "../../engine/systems/collect";
 import { INVENTORY } from "../../engine/components/inventory";
 import { POPUP, Popup } from "../../engine/components/popup";
@@ -45,7 +46,7 @@ import { spendItem } from "../../engine/systems/trigger";
 import { colors } from "../../game/assets/colors";
 import { createText } from "../../game/assets/ui";
 import { displayPopup } from "../../game/assets/sequences";
-import { frameHeight, frameWidth, renderPopup } from "../../game/assets/utils";
+import { detailsHeight, frameHeight, frameWidth, renderPopup } from "../../game/assets/utils";
 import { displayedClasses, hairColors } from "../../game/assets/pixels";
 import { credits } from "../../game/assets/credits";
 import { brewingRecipes } from "../../game/balancing/brewing";
@@ -337,12 +338,11 @@ describe("live dialog content", () => {
     expect(details()).toContain("8 Melee");
 
     act(world, "down");
-    expect(details()).toContain("A wave of magic.");
+    expect(details().split("\n")[0]).toMatch(/^Burst\. +1 MP$/);
     expect(details()).toContain("15 Magic");
     expect(details()).toContain("2 Burn");
-    expect(details()).toContain("5 Freeze");
-    expect(details()).toContain("7");
-    expect(details()).toContain("1 MP");
+    expect(details()).toContain("4 Freeze");
+    expect(details()).toContain("7.Range");
   });
 
   it("clears a longer previous description and its extra lines", () => {
@@ -528,61 +528,83 @@ describe("background dialog updates", () => {
     );
   });
 
-  it("stacks the sword's two infusions in the same order as its item icon", () => {
-    const sword = { weapon: "sword", material: "diamond", element: "water", amount: 1 } as const;
-    const { world, hero } = setup([sword]);
-    act(world, "gear");
-    advance(world, 700);
-    const marks = () => {
-      const sequence = getSequence(world, menu(world), "popup")!;
-      const sprite = resolveSprite(world.assertByIdAndComponents(
-        sequence.particles["popup-content-3-14"], [SPRITE]
-      )[SPRITE]);
-      const pixels = composeCharacterPixels(getFacingLayers(sprite));
-      return [pixels[3], pixels[12 * characterWidth + 3]];
-    };
-    expect(marks()).toEqual([colors.blue, colors.aqua]);
+  it.each([
+    { weapon: "sword" },
+    { weapon: "spear", skill: "spear" },
+    { weapon: "wand", skill: "wand" },
+    { offhand: "shield" },
+  ] as const)("enlarges the exact pixels of %j with zero, one, and two infusions", (gear) => {
+    const variants: Partial<Record<"element" | "element2", Element>>[] = [
+      {}, { element: "water" }, { element: "water", element2: "earth" },
+    ];
+    for (const infusion of variants) {
+      const item = { ...gear, ...infusion, material: "iron", amount: 1 } as const;
+      const { world, hero } = setup([item]);
+      const offhand = "offhand" in gear;
+      if (offhand) hero.SPAWNABLE!.classKey = "rogue";
+      act(world, "gear");
+      advance(world, 700);
+      if (offhand) for (let row = 0; row < 3; row++) act(world, "down");
+      advance(world, 700);
+      expect(getVerticalIndex(world, menu(world))).toBe(offhand ? 3 : 0);
 
-    const dual = { ...sword, element2: "earth" } as const;
-    const [weapon] = giveItems(world, hero, [dual]);
-    equipItem(world, hero, weapon);
-    step(world);
-    const icon = composeCharacterPixels(getItemSprite(dual).layers);
-    expect(marks()).toEqual([icon[7 * characterWidth + 3], icon[8 * characterWidth + 3]]);
+      const sequence = getSequence(world, menu(world), "popup")!;
+      const pixels = (row: number, column: number) => composeCharacterPixels(
+        getFacingLayers(resolveSprite(world.assertByIdAndComponents(
+          sequence.particles[`popup-content-${row}-${column}`], [SPRITE]
+        )[SPRITE]))
+      );
+      const icon = getItemSprite(item, "display");
+      expect(pixels(offhand ? 2 : 0, 1)).toEqual(
+        composeCharacterPixels(icon.layers).map(color => color || colors.black)
+      );
+
+      const body = getClassSprite(hero.SPAWNABLE!.classKey, hero.SPAWNABLE!.hairColor);
+      const portrait = offhand ? body : mergeSprites(body, icon);
+      const source = composeCharacterPixels(portrait.layers);
+      if (offhand) {
+        composeCharacterPixels(icon.layers).forEach((color, position) => {
+          if (!source[position] || source[position] === colors.black) source[position] = color;
+        });
+      }
+      const { left, right, top, bottom } = previewBounds([portrait, icon])!;
+      const column = frameWidth - 2 - Math.max(7, right - left + 1);
+      const visibleBottom = Math.min(bottom, top + 2 * (frameHeight - detailsHeight - 3));
+      for (let y = top; y <= visibleBottom; y += 2) {
+        for (let x = left; x <= right; x++) {
+          const cell = pixels((y - top) / 2, column + x - left);
+          expect({
+            x, y, colors: [cell[4 * characterWidth + 4], cell[12 * characterWidth + 4]],
+          }).toEqual({
+            x, y, colors: [
+              source[y * characterWidth + x] || colors.black,
+              (y < visibleBottom ? source[(y + 1) * characterWidth + x] : undefined) || colors.black,
+            ],
+          });
+        }
+      }
+    }
   });
 
-  it("shows the transformed weapon and both shield infusions in the Gear portrait", () => {
+  it("uses the plain iron wand's white rim and grey handle with either number of spirits", () => {
+    const wand = { weapon: "wand", material: "iron" } as const;
+    const plain = composeCharacterPixels(getItemSprite(wand).layers);
+    for (const element2 of [undefined, "earth"] as const) {
+      const infused = composeCharacterPixels(getItemSprite({ ...wand, element: "water", element2 }).layers);
+      const expected = [...plain];
+      for (const x of [3, 4]) {
+        expected[7 * characterWidth + x] = colors.blue;
+        if (element2) expected[8 * characterWidth + x] = colors.lime;
+      }
+      expect(infused).toEqual(expected);
+    }
+  });
+
+  it("keeps the shield's two infusions in the native Air2 template", () => {
     const shield = {
       offhand: "shield", material: "diamond",
       element: "water", element2: "earth", amount: 1,
     } as const;
-    const { world, hero } = setup([
-      {
-        weapon: "spear", skill: "spear", material: "gold", amount: 1,
-        element: "fire", element2: "fire", element3: "fire",
-      },
-      shield,
-    ]);
-    act(world, "gear");
-    advance(world, 700);
-
-    const sequence = getSequence(world, menu(world), "popup")!;
-    const pixels = (row: number, column: number) => composeCharacterPixels(
-      getFacingLayers(resolveSprite(world.assertByIdAndComponents(
-        sequence.particles[`popup-content-${row}-${column}`], [SPRITE]
-      )[SPRITE]))
-    );
-    expect(pixels(3, 12)).toContain(colors.red);
-    expect(pixels(3, 14)).toEqual(
-      composeCharacterPixels([{ char: "█", color: colors.yellow }])
-    );
-    expect(pixels(3, 16)).toContain(colors.maroon);
-    expect(pixels(3, 10)).toContain(colors.blue);
-    expect(pixels(3, 11)).toContain(colors.blue);
-    expect(pixels(4, 10)).toContain(colors.lime);
-    expect(pixels(4, 11)).toContain(colors.lime);
-    expect(text(world)).toMatch(/4.Range/);
-
     const icon = getItemSprite(shield);
     expect(projectSprite(icon).char).toBe("¬");
     const reference = composeCharacterPixels(woodShieldAir2.layers);
@@ -602,16 +624,6 @@ describe("background dialog updates", () => {
       { index: 8 * characterWidth, color: colors.lime },
       { index: 8 * characterWidth + 1, color: colors.lime },
     ]);
-
-    const [wand] = giveItems(world, hero, [{
-      weapon: "wand", skill: "wand", material: "diamond", amount: 1,
-      element: "water", element2: "water", element3: "water",
-    }]);
-    equipItem(world, hero, wand);
-    rerenderEntity(world, hero);
-    step(world);
-    expect(pixels(3, 10)).toContain(colors.blue);
-    expect(pixels(4, 10)).toContain(colors.lime);
   });
 
   it.each([

@@ -259,47 +259,6 @@ export const alienPixels = pixelate(
   "     \x0f▀"
 );
 
-export const swordPixels = pixelate(
-  "",
-  "",
-  "     \x0f▄ \x0f\u0107\u0106",
-  "   \x0f▄ \x0f█ \x0f▀",
-  " \x0f▄ \x0f█ \x0f▀",
-  "\x0f█ \x0f▀"
-);
-
-export const spearPixels = pixelate(
-  "",
-  "",
-  "",
-  "\x0f▄ \x0f▄ \x0f▄ \x0f▄ \x0f▄ \x0f▄ \x08▄"
-);
-
-export const wandPixels = pixelate(
-  "",
-  "",
-  "",
-  "  \x08▄ \x0f▄\x08▀ \x0f▄\x08▀ \x08▄",
-  "  \x08▀ \x0f▀\x08▄ \x0f▀\x08▄ \x08▀",
-  "   \x0f█ \x0f█"
-);
-
-export const weaponElementPixels = {
-  single: pixelate("", "", "", "    \x0f▀"),
-  dual: pixelate("", "", "", "    \x0f▀\x08▄"),
-};
-
-export const shieldPixels = pixelate(
-  "",
-  "",
-  "",
-  "\x0f▀ \x0f▀ \x0f▀ \x0f▀ \x0f▀ \x0f█ \x0f█",
-  "     \x0f█ \x0f█",
-  "     \x0f▀ \x0f▀"
-);
-
-export const shieldElementPixels = pixelate("", "", "", "\x0f▄ \x0f▄", "\x08▀ \x08▀");
-
 export const displayedClasses = [
   "rogue",
   "knight",

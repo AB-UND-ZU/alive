@@ -148,7 +148,7 @@ import {
   SlashSequence,
   SEQUENCABLE,
 } from "../components/sequencable";
-import { generateNpcData, henEgg, rawDrumstick, UnitDefinition, unitDefinitions } from "../../game/balancing/units";
+import { generateNpcData, henEgg, rawDrumstick, unitDefinitions } from "../../game/balancing/units";
 import { entities } from "..";
 import { FRAGMENT } from "../components/fragment";
 import { LAYER } from "../components/layer";
@@ -186,7 +186,7 @@ import { getFarmable, getHarvestable, getRefillElement, harvestResource } from "
 import { wormRadius, wormSize } from "../../game/levels/island/areas";
 import { REFERENCE } from "../components/reference";
 import { BURNABLE } from "../components/burnable";
-import { getBurning } from "./burn";
+import { convertPlantBurn, getBurning, isBurnable } from "./burn";
 import { getAbilityStats } from "../../game/balancing/abilities";
 import { evaporate } from "../../game/assets/templates/particles";
 import { FARMABLE } from "../components/farmable";
@@ -679,7 +679,10 @@ export default function setupAi(world: World) {
             continue;
           }
 
-          if (pattern.memory.awake || entity[CLICKABLE]?.clicked) {
+          if (
+            !entity[BURNABLE]?.combusted &&
+            (pattern.memory.awake || entity[CLICKABLE]?.clicked)
+          ) {
             entity[BELONGABLE].faction = "wild";
             entity[SPRITE] = spriteRef(
               customSprite({ ...resolveSprite(entity[SPRITE]), name: "" })
@@ -699,6 +702,8 @@ export default function setupAi(world: World) {
                 "HARVESTABLE"
               );
             }
+
+            if (isBurnable(world, entity)) convertPlantBurn(world, entity);
 
             const textSequence = getSequence(world, entity, "dialog");
             if (textSequence) {
@@ -2523,11 +2528,10 @@ export default function setupAi(world: World) {
           }
 
           const mobType = entity[NPC]?.type;
-          const mobUnit = mobType
-            ? generateNpcData(mobType)
-            : ({} as Partial<UnitDefinition>);
-          addAttackable(world, entity, { scratchColor: mobUnit.scratch });
-          addAffectable(world, entity, getEmptyAffectable());
+          const mobUnit = mobType && generateNpcData(mobType);
+          addAttackable(world, entity, { scratchColor: mobUnit?.scratch });
+          if (!entity[AFFECTABLE] || mobUnit?.harvestable.resource !== "plant")
+            addAffectable(world, entity, getEmptyAffectable());
           world.removeComponentFromEntity(
             entity as TypedEntity<"COLLIDABLE">,
             "COLLIDABLE"

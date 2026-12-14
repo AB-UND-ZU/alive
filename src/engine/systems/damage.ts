@@ -618,7 +618,7 @@ export const applyEffects = (
 export function castFireBurst(world: World, attacker: TypedEntity, position: Position, burn: number) {
   const spell = entities.createSpell(world, {
     [BELONGABLE]: { faction: requireComponent(attacker, BELONGABLE).faction },
-    [CASTABLE]: { ...getEmptyCastable(world, attacker), burn, silent: true },
+    [CASTABLE]: { ...getEmptyCastable(world, attacker), true: 1, burn, silent: true },
     [ORIENTABLE]: {},
     [POSITION]: copy(position),
     [RENDERABLE]: { generation: 0 },
@@ -631,7 +631,7 @@ export function castFireBurst(world: World, attacker: TypedEntity, position: Pos
     duration: artilleryImpact.duration,
     progress: 0,
     areas: [],
-    memory: { innerRadius: 0, bounds: artilleryImpact.bounds },
+    memory: { innerRadius: 0, bounds: artilleryImpact.bounds, dissolve: false },
   });
 }
 

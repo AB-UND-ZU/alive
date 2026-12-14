@@ -3504,7 +3504,7 @@ export const oakRoom: Sequence<NpcSequence, "POSITION"> = (world, entity, state)
         });
         setIdentifier(world, barrierEntity, "oak:barrier");
       }
-      bringPetsToHero(world);
+      bringPetsToHero(world, { x: 0, y: 0 }, oakBarriers);
       return true;
     },
   });
@@ -3947,7 +3947,7 @@ export const wormRoom: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
         registerEntity(world, barrierEntity);
         setIdentifier(world, barrierEntity, "worm:barrier");
       }
-      bringPetsToHero(world);
+      bringPetsToHero(world, center, wormBarriers.map(barrier => combine(size, center, barrier)));
       return true;
     },
     isCompleted: () =>

@@ -1,9 +1,11 @@
 import { getEquipmentStats, getItemStats } from "../../game/balancing/equipment";
-import { getAbilityStats } from "../../game/balancing/abilities";
+import { getAbilityStats, waveSpeed } from "../../game/balancing/abilities";
 import { advanceUntil, giveItems, step } from "../../testing/harness";
-import { applyEffects, applyProcs } from "../../engine/systems/damage";
+import { applyEffects, applyProcs, castFireBurst } from "../../engine/systems/damage";
 import { getSequence } from "../../engine/systems/sequence";
 import { getActiveSpell } from "../../engine/systems/magic";
+import { castWave1 } from "../../game/assets/sequences";
+import { none } from "../../game/assets/sprites";
 import { attackUntil, createCombatWorld, getUnit } from "./helpers";
 
 const area = `
@@ -24,7 +26,7 @@ it("adds ordinary enchantments in either order and preserves existing mob overri
   const wave = { spell: "wave", material: "iron" } as const;
   const airWater = getAbilityStats({ ...wave, element: "air", element2: "water" });
   expect(airWater).toEqual(getAbilityStats({ ...wave, element: "water", element2: "air" }));
-  expect(airWater).toMatchObject({ magic: 6, wisdom: 1, freeze: 5 });
+  expect(airWater).toMatchObject({ magic: 6, wisdom: 1, freeze: 4 });
   expect(getAbilityStats({ ...wave, element: "earth", element2: "earth" }))
     .toMatchObject({ magic: 2, drain: 2 });
   expect(getAbilityStats({ spell: "trap", material: "iron", element: "water" }, "banditMage"))
@@ -52,12 +54,31 @@ it("casts a short artillery wave of burn on a Fire weapon hit", () => {
   expect(getActiveSpell(world, hero, "castWave1")?.args).toMatchObject({
     element: "fire", range: 2, duration: 2,
   });
+  neighbor.STATS.resist = 20;
   const neighborHp = neighbor.STATS.hp;
   advanceUntil(world, () => neighbor.AFFECTABLE.burn > 0);
-  expect(neighbor.STATS.hp).toBe(neighborHp);
+  expect(neighbor.STATS.hp).toBe(neighborHp - 1);
   expect(enemy.AFFECTABLE.burn).toBe(4);
   expect(neighbor.AFFECTABLE.burn).toBe(4);
   expect(hero.AFFECTABLE.burn).toBe(0);
+});
+
+it("keeps the entire Fire burst visible until the wave ends", () => {
+  const { world, hero, enemy } = encounter();
+  castFireBurst(world, hero, enemy.POSITION, 4);
+  const spell = world.getEntities(["CASTABLE", "POSITION", "RENDERABLE", "SEQUENCABLE"])[0];
+  const wave = getSequence(world, spell, "spell")!;
+  wave.elapsed = waveSpeed / 2;
+  castWave1(world, spell, wave);
+  const visible = () => Object.values(wave.particles).filter(id => world.getEntityById(id)?.SPRITE?.id !== none.id);
+  const outline = visible();
+  expect(outline.length).toBeGreaterThan(4);
+  wave.elapsed = waveSpeed;
+  expect(castWave1(world, spell, wave).finished).toBe(false);
+  expect(visible()).toEqual(outline);
+  wave.elapsed += 1;
+  expect(castWave1(world, spell, wave).finished).toBe(true);
+  expect(Object.keys(wave.particles)).toHaveLength(0);
 });
 
 it("refreshes burn without delaying the next burn tick", () => {

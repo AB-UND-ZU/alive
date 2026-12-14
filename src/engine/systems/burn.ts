@@ -15,7 +15,7 @@ import { BURNABLE } from "../components/burnable";
 import { disposeEntity, getCellEntities, registerEntity } from "./map";
 import { createSequence } from "./sequence";
 import { getSequence } from "./sequence";
-import { AFFECTABLE } from "../components/affectable";
+import addAffectable, { AFFECTABLE, getEmptyAffectable } from "../components/affectable";
 import { SWIMMABLE } from "../components/swimmable";
 import { copy } from "../../game/math/std";
 import { BELONGABLE } from "../components/belongable";
@@ -43,6 +43,13 @@ export const getBurnables = (world: World, position: Position) =>
 
 export const isBurning = (world: World, entity: TypedEntity) =>
   entity[BURNABLE]?.burning;
+
+export const convertPlantBurn = (world: World, entity: TypedEntity<"BURNABLE">) => {
+  const affectable = entity[AFFECTABLE] ?? getEmptyAffectable();
+  if (entity[BURNABLE].burning) affectable.burn = Math.max(affectable.burn, 2);
+  if (!entity[AFFECTABLE]) addAffectable(world, entity, affectable);
+  world.removeComponentFromEntity(entity, BURNABLE, false);
+};
 
 export const getBurning = (world: World, position: Position) =>
   getCellEntities(world, position).find((entity) =>

@@ -1,3 +1,4 @@
+import { createRoomBarrier } from "../../game/levels/tutorial/barrier";
 import { feedPet } from "../../engine/systems/petCare";
 import { entities } from "../../engine";
 import { WeatherSequence } from "../../engine/components/sequencable";
@@ -20,6 +21,23 @@ import { receiveGeneratedWorld, saveAndLoad } from "../../testing/saves";
 import { advanceTicks, countDrops, createCreatureWorld, distanceBetween } from "./helpers";
 
 const room = "|███████|\n|█ ♀P P█|\n|███████|";
+
+it("brings only pets outside a room barrier to the hero, including across the map seam", () => {
+  const { world, hero } = createCreatureWorld(room, { P: "pet" });
+  const [inside, outside] = world.getEntities([TAMEABLE, POSITION]);
+  for (const pet of [inside, outside]) pet.TAMEABLE.owner = world.getEntityId(hero);
+  const lastColumn = world.metadata.gameEntity.LEVEL.size - 1;
+  moveEntity(world, inside, { x: lastColumn, y: 1 });
+  moveEntity(world, outside, { x: lastColumn - 2, y: 1 });
+  const position = { ...inside.POSITION };
+  const center = { x: 0, y: 1 };
+  moveEntity(world, hero, center);
+
+  createRoomBarrier(world, center, { x: 4, y: 4 });
+
+  expect(inside.POSITION).toEqual(position);
+  expect(outside.POSITION).toEqual(hero.POSITION);
+});
 
 it("shows a full silver health bar on a wild pet", () => {
   const { world } = createCreatureWorld(room, { P: "pet" });

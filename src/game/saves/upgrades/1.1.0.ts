@@ -1,11 +1,16 @@
 import type { World } from "../../../engine";
+import type { TypedEntity } from "../../../engine/entities";
+import addBurnable from "../../../engine/components/burnable";
 import { createSnapshot, restoreSnapshot } from "../../../engine/snapshot";
+import { convertPlantBurn, isBurnable } from "../../../engine/systems/burn";
 import { disposeEntity, getCellEntities, moveEntity } from "../../../engine/systems/map";
 import { giantBody, GiantAscensionSequence } from "../../../engine/systems/giantAscension";
 import { sealGiantIgloo } from "../../../engine/systems/giantRevival";
 import { getSequence } from "../../../engine/systems/sequence";
 import { getIdentifierAndComponents } from "../../../engine/utils";
 import { ghost, none } from "../../assets/sprites";
+import { spriteRef } from "../../assets/spriteIds";
+import { getItemSprite } from "../../assets/utils";
 import { placeGlacierChest } from "../../levels/island/giant";
 import { add } from "../../math/std";
 import type { SaveGame } from "..";
@@ -65,6 +70,40 @@ export default function upgrade(save: SaveGame): SaveGame {
   const world = restoreSnapshot(save.snapshot);
   const active = world.metadata.gameEntity;
   let changed = false;
+
+  for (const rawEntity of world.metadata.ecs.entities) {
+    const entity = rawEntity as TypedEntity;
+    const trap = entity.CASTABLE;
+    if (
+      (trap?.freeze === 5 || trap?.freeze === 10) &&
+      getSequence(world, entity, "aura")?.name === "trapAura"
+    ) {
+      trap.freeze = (trap.freeze / 5) * 4;
+      changed = true;
+    }
+
+    const sprite = entity.SPRITE?.id;
+    if (!entity.BURNABLE && (sprite === "unit_cactus1" || sprite === "unit_cactus2" || sprite === "tumbleweed")) {
+      addBurnable(world, entity);
+      changed = true;
+    } else if (
+      isBurnable(world, entity) && !entity.BURNABLE.combusted && entity.BELONGABLE?.faction === "wild" &&
+      ["rose", "violet", "clover"].includes(entity.NPC?.type ?? "")
+    ) {
+      convertPlantBurn(world, entity);
+      changed = true;
+    }
+
+    const item = entity.ITEM;
+    if (item?.weapon === "wand" && item.material === "iron" &&
+        item.element && item.element2 && !item.element3 && entity.SPRITE) {
+      const sprite = getItemSprite(item);
+      if (entity.SPRITE.id !== sprite.id) {
+        entity.SPRITE = spriteRef(sprite);
+        changed = true;
+      }
+    }
+  }
 
   for (const [name, portalId, doorId] of [
     ["LEVEL_ISLAND", "glacier_portal", "glacier_port"],

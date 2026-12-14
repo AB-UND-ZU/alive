@@ -67,7 +67,7 @@ describe("cast command", () => {
     expect(getDialog(hero)).toEqual([]);
     expect(world.getEntities([CASTABLE, SEQUENCABLE]).find(
       (effect) => effect[SEQUENCABLE].states.spell?.name === "castWave1"
-    )?.[CASTABLE].freeze).toBe(10);
+    )?.[CASTABLE].freeze).toBe(8);
   });
 
   it("refuses to place a second trap on the same cell", () => {

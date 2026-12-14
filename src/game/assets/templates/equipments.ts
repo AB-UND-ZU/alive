@@ -98,15 +98,7 @@ const wandTemplate: SpriteArtwork = {
     { char: ".", color: TEMPLATE_COLORS.materialSecondary },
   ],
 };
-const wandIron: Sprite = namedSprite("wand_iron", {
-  name: "Wand",
-  terminal: { layers: [{ char: ";", color: colors.grey }] },
-  layers: [
-    { char: "\u0106", color: colors.white },
-    { char: "∙", color: colors.grey },
-    { char: ".", color: colors.grey },
-  ],
-});
+const wandIronPalette = { primary: colors.white, secondary: colors.grey };
 const wandElementTemplate: SpriteArtwork = {
   name: "Wand",
   terminal: { layers: [{ char: ";", color: TEMPLATE_COLORS.materialPrimary }] },
@@ -121,8 +113,12 @@ export const wand = createTemplate("wand", {
   sprite: wandTemplate,
   materialElementSprite: wandElementTemplate,
   invertWoodIron: true,
+  materialPalettes: { iron: wandIronPalette },
 });
-wand.iron.default = wandIron;
+wand.iron.default = namedSprite("wand_iron", {
+  ...wand.iron.default,
+  terminal: { layers: [{ char: ";", color: wandIronPalette.secondary }] },
+});
 
 const staffTemplate: SpriteArtwork = {
   name: "Staff",

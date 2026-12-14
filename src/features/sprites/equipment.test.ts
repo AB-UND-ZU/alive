@@ -8,10 +8,11 @@ import {
 } from "../../testing/harness";
 import { materials, elements, weapons } from "../../engine/components/item";
 import { orientations } from "../../engine/components/orientable";
-import { getItemSprite } from "../../game/assets/utils";
+import { frameWidth, getClassSprite, getItemSprite } from "../../game/assets/utils";
+import { previewBounds } from "../../game/assets/halfBlocks";
 import { colorPalettes } from "../../game/assets/templates";
 import { colors } from "../../game/assets/colors";
-import { composeCharacterPixels } from "../../components/Row/characters";
+import { characterWidth, composeCharacterPixels } from "../../components/Row/characters";
 import { getSegments } from "../../renderers/interface/segments";
 import { getSequence } from "../../engine/systems/sequence";
 import { SPRITE } from "../../engine/components/sprite";
@@ -105,19 +106,31 @@ it.each([
     "INVENTORY",
     "POSITION",
     "PLAYER",
+    "SPAWNABLE",
   ]);
-  giveItems(world, hero, [
-    { ...gear, material: "gold", element: "air", amount: 1 },
-  ]);
+  const item = { ...gear, material: "gold", element: "air", amount: 1 } as const;
+  giveItems(world, hero, [item]);
   act(world, "gear");
   advance(world, 1000);
+
+  const { classKey, hairColor } = hero.SPAWNABLE;
+  const icon = getItemSprite(item, "display");
+  const bounds = previewBounds([getClassSprite(classKey, hairColor), icon])!;
+  const pixel = composeCharacterPixels(icon.layers).indexOf(colors.silver);
+  expect(pixel).toBeGreaterThanOrEqual(0);
+  const x = pixel % characterWidth;
+  const y = Math.floor(pixel / characterWidth) - bounds.top;
+  const row = Math.floor(y / 2);
+  const portraitColumn = frameWidth - 2 - Math.max(7, bounds.right - bounds.left + 1);
+  const column = portraitColumn + x - bounds.left;
+
   const menu = world.assertById(hero.PLAYER.popup!);
   const particles = getSequence(world, menu, "popup")!.particles;
   const marker = world.assertByIdAndComponents(
-    particles[`popup-content-3-${"offhand" in gear ? 10 : 14}`],
+    particles[`popup-content-${row}-${column}`],
     [SPRITE]
   );
-  expect(composeCharacterPixels(resolveSprite(marker[SPRITE]).layers)).toContain(
-    colors.silver
-  );
+  const rendered = composeCharacterPixels(resolveSprite(marker[SPRITE]).layers);
+  const half = y % 2 === 0 ? 4 : 12;
+  expect(rendered[half * characterWidth + 4]).toBe(colors.silver);
 });

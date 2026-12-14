@@ -1,3 +1,5 @@
+import { getItemDescription } from "../../game/assets/descriptions";
+import { none } from "../../game/assets/sprites";
 import { createAreaWorld, giveItems, GivenItem } from "../../testing/harness";
 import { elements, stackables } from "../../engine/components/item";
 import { act, readDetails, setupHero } from "./helpers";
@@ -96,7 +98,7 @@ describe("equipment descriptions", () => {
     [{ weapon: "spear" }, "A long spear made out of a", /1.Melee/],
     [{ weapon: "wand" }, "A short wand made out of a", /0.Magic/],
     [{ offhand: "shield" }, "Simple shield made of", /1.Armor/],
-    [{ spell: "wave" }, "Use to cast a wave of magic.", /3.Magic/],
+    [{ spell: "wave" }, "Use to cast a burst of magic.", /3.Magic/],
     [{ spell: "beam" }, "Shoots multiple bolts in a beam.", /-1.MP/],
     [{ spell: "trap" }, "Damages enemies walking nearby.", /4.Magic/],
     [{ spell: "dash" }, "Leap forward and pierce enemies.", /3.Magic/],
@@ -155,11 +157,34 @@ describe("equipment descriptions", () => {
     expect(details).toMatch(effect);
   });
 
+  it("stretches elemental stat groups across the full detail row", () => {
+    const statLine = (row: ReturnType<typeof getItemDescription>[number]) =>
+      row.map(sprite => sprite.id === none.id ? " " : sprite.layers[0]?.char ?? " ").join("");
+    const sword = getItemDescription({ weapon: "sword", material: "iron", element: "water" });
+    expect(statLine(sword.at(-1)!)).toMatch(/^4.Melee {2}2.Freeze$/);
+  });
+
+  it.each([
+    ["wave", "iron", "earth", /^Burst\. +-1.MP$/, /^4.Magic +4.Freeze$/, /^1.Drain +7.Range$/],
+    ["beam", "iron", "earth", /^Bolts\. +-1.MP$/, /^2.Magic +3.Freeze$/, /^1.Heal +12.Range$/],
+    ["trap", "iron", "earth", /^Trigger\. +-1.MP$/, /^7.Magic +4.Freeze$/, /^3.Heal +1.Range$/],
+    ["dash", "iron", "earth", /^Pierce\. +-1.MP$/, /^6.Magic +4.Freeze$/, /^2.Drain +6.Range$/],
+    ["trap", "iron", "water", /^Triggers effects\.$/, /^8.Magic +8.Freeze$/, /^1.Range +-1.MP$/],
+    ["trap", "gold", "water", /^Triggers effects\.$/, /^12.Magic +8.Freeze$/, /^1.Range +-1.MP$/],
+  ] as const)("keeps full labels on the %s (%s, Water + %s)", (spell, material, element2, ...expected) => {
+    const rows = getItemDescription({ spell, material, element: "water", element2 });
+    expect(rows).toHaveLength(3);
+    rows.forEach((row, index) => {
+      const text = row.map(sprite => sprite.id === none.id ? " " : sprite.layers[0]?.char ?? " ").join("");
+      expect(text).toMatch(expected[index]);
+    });
+  });
+
   it.each([
     [{ weapon: "spear" }, "Spirit spear.", /3.Burn/],
     [{ weapon: "wand" }, /Spirit wand made of .Iron\./, /1.True/],
     [{ offhand: "shield" }, /Spirit shield made of .Iron\./, /2.Damp/],
-    [{ spell: "wave" }, "A wave of magic.", /2.Burn/],
+    [{ spell: "wave" }, "A burst of magic.", /2.Burn/],
     [{ spell: "beam" }, "A beam of bolts.", /2.Burn/],
     [{ spell: "trap" }, "Triggers effects.", /2.Burn/],
     [{ spell: "dash" }, "Pierce forward.", /2.Burn/],

@@ -89,6 +89,7 @@ export const createTemplate = (
     fullElementSprite,
     elementSecondary,
     invertWoodIron,
+    materialPalettes,
   }: {
     sprite: SpriteArtwork;
     elementSprite?: SpriteArtwork;
@@ -97,27 +98,29 @@ export const createTemplate = (
     fullElementSprite?: SpriteArtwork;
     elementSecondary?: Partial<Record<Element, string>>;
     invertWoodIron?: boolean;
+    materialPalettes?: Partial<Record<Material, (typeof colorPalettes)[Material]>>;
   }
 ) => {
   const sprites: SpriteTemplate = {} as any;
 
+  const materialColors = (material: Material) => {
+    const { primary, secondary } = colorPalettes[material];
+    return materialPalettes?.[material] ??
+      (invertWoodIron && (material === "wood" || material === "iron")
+        ? { primary: secondary, secondary: primary }
+        : { primary, secondary });
+  };
+
   // material sprites
   materials.forEach((material) => {
-    const materialPalette = colorPalettes[material];
-    const shouldInvert = invertWoodIron && ["wood", "iron"].includes(material);
-    const materialPrimary = shouldInvert
-      ? materialPalette.secondary
-      : materialPalette.primary;
-    const materialSecondary = shouldInvert
-      ? materialPalette.primary
-      : materialPalette.secondary;
+    const { primary, secondary } = materialColors(material);
     sprites[material] = {
       default: recolorSprite(
         sprite,
         {
           [TEMPLATE_COLORS.transparent]: colors.black,
-          [TEMPLATE_COLORS.materialPrimary]: materialPrimary,
-          [TEMPLATE_COLORS.materialSecondary]: materialSecondary,
+          [TEMPLATE_COLORS.materialPrimary]: primary,
+          [TEMPLATE_COLORS.materialSecondary]: secondary,
           [TEMPLATE_COLORS.elementPrimary]: colors.black,
           [TEMPLATE_COLORS.elementSecondary]: colors.black,
         },
@@ -164,7 +167,7 @@ export const createTemplate = (
       sprite;
     const palette = colorPalettes[third ?? material];
     const elementPalette = colorPalettes[element];
-    const shouldInvert = invertWoodIron && !third && ["wood", "iron"].includes(material);
+    const { primary, secondary } = third ? palette : materialColors(material);
     const { first: firstColor, second: secondColor } = getInfusionColors(
       material, element, second, third
     );
@@ -197,8 +200,8 @@ export const createTemplate = (
       design,
       {
         [TEMPLATE_COLORS.transparent]: colors.black,
-        [TEMPLATE_COLORS.materialPrimary]: shouldInvert ? palette.secondary : palette.primary,
-        [TEMPLATE_COLORS.materialSecondary]: shouldInvert ? palette.primary : palette.secondary,
+        [TEMPLATE_COLORS.materialPrimary]: primary,
+        [TEMPLATE_COLORS.materialSecondary]: secondary,
         [TEMPLATE_COLORS.elementPrimary]: firstColor,
         [TEMPLATE_COLORS.elementSecondary]: elementPalette.secondary,
         [TEMPLATE_COLORS.secondElement]: secondColor ?? palette.primary,
