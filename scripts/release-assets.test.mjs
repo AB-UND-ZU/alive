@@ -14,7 +14,9 @@ test("a tagged release packages all five targets and hashes their actual ZIP byt
     execFileSync("git", ["-c", "user.name=Release Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "-c", "tag.gpgSign=false", ...args], { cwd, encoding: "utf8" }).trim();
 
   git("init", "-q");
-  git("commit", "-qm", "Release fixture", "--allow-empty");
+  await writeFile(path.join(cwd, "package.json"), JSON.stringify({ version: "1.2.3" }));
+  git("add", "package.json");
+  git("commit", "-qm", "Release fixture");
   const tag = "v1.2.3";
   git("tag", "-am", "Release fixture", tag);
   const source = git("rev-parse", "HEAD");
@@ -32,6 +34,8 @@ test("a tagged release packages all five targets and hashes their actual ZIP byt
     await writeFile(path.join(cwd, "build", directory, "preview.html"), "wiki preview");
 
   assert.throws(() => packageRelease({ ...options, tag: "../wrong" }), /version tag/);
+  git("tag", "v1.2.4");
+  assert.throws(() => packageRelease({ ...options, tag: "v1.2.4" }), /must match package version/);
   assert.throws(() => packageRelease({ ...options, output: "build/assets" }), /outside/);
   const manifest = packageRelease(options);
   assert.equal(manifest.schema_version, 1);

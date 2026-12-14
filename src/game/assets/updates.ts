@@ -4,6 +4,9 @@ import type { Dialog } from "../../engine/components/popup";
 import type { Sprite } from "../../engine/components/sprite";
 import type { UnitStats } from "../../engine/components/stats";
 import { colors } from "./colors";
+import { buildVersion } from "./version";
+import packageJson from "../../../package.json";
+import { clientRenderer } from "../../renderers/interface/platform";
 import * as sprites from "./sprites";
 import { spirit } from "./templates/items";
 import { doorClosed, frameClosed, graveChest, portClosed } from "./templates/units";
@@ -14,6 +17,7 @@ import {
   getItemSprite as itemSprite,
   getUnitSprite as unitSprite,
   getClassSprite,
+  frameWidth,
 } from "./utils";
 import {
   brew,
@@ -78,6 +82,18 @@ const originalChest = mergeSprites(
 const originalIce = glyph("█", colors.teal);
 const tornado = glyph("╬", colors.white);
 const note = glyph("\u010d", colors.lime);
+
+const clientNames = { "three-js": "ThreeJS", html: "HTML", terminal: "Terminal" };
+
+export const getUpdateDetails = () =>
+  [
+    ["Current:", buildVersion],
+    ["Release:", packageJson.releaseDate],
+    ["Client:", clientNames[clientRenderer()]],
+  ].map(([label, value]) => [
+    ...createText(label, colors.grey),
+    ...createText(value.padStart(frameWidth - 2 - label.length), colors.white),
+  ]);
 
 let history: Dialog[] | undefined;
 

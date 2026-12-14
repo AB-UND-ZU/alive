@@ -22,6 +22,7 @@ function buildTerminal(outdir, cheats = false) {
     external: ["jsfxr", "node-web-audio-api"],
     define: {
       "process.env.NODE_ENV": '"production"',
+      "process.env.REACT_APP_RENDERER": '"terminal"',
       "process.env.REACT_APP_ALIVE_CHEATS": JSON.stringify(String(cheats)),
     },
     logLevel: "error",

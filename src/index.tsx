@@ -1,6 +1,7 @@
 import o9n from "o9n";
 import React from "react";
 import ReactDOM from "react-dom/client";
+import { clientRenderer } from "./renderers/interface/platform";
 
 __webpack_public_path__ =
   (process.env.PUBLIC_URL || "").replace(/\/$/, "") + "/";
@@ -52,8 +53,7 @@ if (
     void import("./renderers/terminal/App").then(mount);
   } else if (
     process.env.NODE_ENV === "development" &&
-    (path.split("/").includes("terminal") ||
-      query.get("renderer") === "terminal")
+    clientRenderer() === "terminal"
   ) {
     void import("./renderers/terminal/App").then(mount);
   } else if (

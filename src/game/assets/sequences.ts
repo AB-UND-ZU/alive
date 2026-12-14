@@ -16,6 +16,8 @@ import { displaySpriteBuilder } from "./spriteBuilder";
 import { getCheatCommands } from "./cheatCommands";
 import { NPC } from "../../engine/components/npc";
 import { getWarpMap, portalDuration, warpBlink } from "./warp";
+import { getUpdateDetails } from "./updates";
+import { IDENTIFIABLE } from "../../engine/components/identifiable";
 import {
   decayHeight,
   dialogHeight,
@@ -5789,6 +5791,9 @@ export const displayDialog = displayPopupView((world, entity) => {
 
   return {
     icon: popupIdles.dialog,
+    details: !reading && entity[IDENTIFIABLE]?.name === "updates_sign"
+      ? getUpdateDetails()
+      : undefined,
     content: reading
       ? selected?.content || []
       : dialogs.map((dialog, index) => {

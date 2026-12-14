@@ -43,7 +43,9 @@ Serve the resulting site with `python3 -m http.server 8000 --directory build`.
 
 Tagged builds are published as [GitHub Releases](https://github.com/AB-UND-ZU/alive/releases).
 Each release includes four web ZIPs, a standalone Node.js terminal ZIP,
-and a SHA-256 inventory.
+and a SHA-256 inventory. Patch releases share the save format and Updates
+history entry of their major/minor release. The Updates list shows the full
+build version, release date, and active client.
 
 ## Development
 
@@ -53,6 +55,6 @@ Verify the affected behavior in your worktree. Follow the [merge checks](AGENTS.
 
 ## Version bumps
 
-After changing the package version, run `npm run media:titles` to regenerate the transparent `media/title-*.png` images. Requires ImageMagick 7 (`magick`). The script uses the bundled DOS font, game colors, and cell proportions.
+Update `version` and `releaseDate` in `package.json`, then run `npm run media:titles` to regenerate the transparent `media/title-*.png` images. Requires ImageMagick 7 (`magick`). The script uses the bundled DOS font, game colors, and cell proportions.
 
 Also capture a fresh [in-game title screen](media/game.png) with the new version visible. Wait until the opening visibility animation finishes and the movement hint is fully drawn. Capture a frame with no snow particle covering the hero. Save it as `media/game.png` alongside the other media assets, and inspect both the screenshot and regenerated title images.

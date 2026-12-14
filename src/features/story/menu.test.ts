@@ -13,6 +13,8 @@ import {
   isInPopup,
 } from "../../engine/systems/popup";
 import { getUpdates } from "../../game/assets/updates";
+import { buildVersion } from "../../game/assets/version";
+import packageJson from "../../../package.json";
 import { POSITION } from "../../engine/components/position";
 import { SEQUENCABLE } from "../../engine/components/sequencable";
 import { SPRITE } from "../../engine/components/sprite";
@@ -167,11 +169,12 @@ describe("main menu", () => {
     expect(hero[PLAYER].popup).toBe(world.getEntityId(sign));
 
     const updates = getUpdates();
+    const footer = [buildVersion, packageJson.releaseDate, "ThreeJS"];
     for (let index = 0; index < updates.length; index += 1) {
       expect(getVerticalIndex(world, sign)).toBe(index);
       step(world, 10);
       const list = getSequence(world, sign, "popup")!;
-      expect(list.args.detailsPadding).toBe(0);
+      expect(list.args.detailsPadding).toBe(3);
       const row = index - (list.args.scrollIndex || 0);
       const cell = (column: number, rowIndex = row) =>
         resolveSprite(
@@ -180,6 +183,18 @@ describe("main menu", () => {
             [SPRITE]
           )[SPRITE]
         );
+      for (const [offset, label] of ["Current:", "Release:", "Client:"].entries()) {
+        const cells = Array.from({ length: 17 }, (_, column) =>
+          cell(column, 6 + offset).layers.at(-1)!
+        );
+        const value = footer[offset];
+        expect(cells.slice(0, label.length)).toEqual(
+          [...label].map((char) => ({ char, color: palette.grey }))
+        );
+        expect(cells.slice(-value.length)).toEqual(
+          [...value].map((char) => ({ char, color: palette.white }))
+        );
+      }
       expect(cell(1).layers.some((layer) => layer.char === "V")).toBe(true);
       const clockColumn = 17 - updates[index].description!.length;
       expect(cell(clockColumn).layers.some((layer) => layer.char === "└")).toBe(
@@ -205,9 +220,9 @@ describe("main menu", () => {
       expect(getTabSelections(world, sign)).toEqual([index]);
       expect(getVerticalIndex(world, sign)).toBe(0);
       step(world, 30);
-      expect(getSequence(world, sign, "popup")?.args.contentHeight).toBe(
-        updates[index].content.length
-      );
+      const detail = getSequence(world, sign, "popup")!;
+      expect(detail.args.contentHeight).toBe(updates[index].content.length);
+      expect(detail.args.detailsPadding).toBe(0);
       trigger(world, "left");
       advanceUntil(world, () => getTabSelections(world, sign).length === 0);
       expect(getVerticalIndex(world, sign)).toBe(index);

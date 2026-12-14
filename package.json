@@ -1,6 +1,7 @@
 {
   "name": "alive",
-  "version": "1.0.0",
+  "version": "1.0.1",
+  "releaseDate": "20261214",
   "private": true,
   "homepage": "https://alive.game/",
   "dependencies": {

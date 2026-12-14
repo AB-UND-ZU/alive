@@ -1,6 +1,6 @@
 import { customSprite, spriteRef } from "../game/assets/spriteIds";
 import { isTouch } from "../renderers/interface/platform";
-import { gameVersion } from "../game/assets/version";
+import { menuVersion } from "../game/assets/version";
 import { getUpdates } from "../game/assets/updates";
 import { entities, World } from "../engine";
 import { ACTIONABLE } from "../engine/components/actionable";
@@ -4997,7 +4997,7 @@ export const createCell = (
     return { cell: tableEntity, all };
   } else if (cell === "1") {
     const patterns = [
-      [...gameVersion.padStart(17)],
+      [...menuVersion.padStart(17)],
       [],
       [],
       [],

@@ -15,7 +15,9 @@ import { ClassKey } from "../balancing/classes";
 import { restoreLegacySpriteWorld } from "./upgradeSprites";
 import packageJson from "../../../package.json";
 
-export const saveVersion = packageJson.version;
+// Patch releases share the save format of their major/minor release.
+const [major, minor] = packageJson.version.split(".");
+export const saveVersion = `${major}.${minor}.0`;
 
 export const pauseSaveDelay = 150;
 

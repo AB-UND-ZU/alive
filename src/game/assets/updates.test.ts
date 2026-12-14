@@ -5,6 +5,12 @@ import { bandit, hostileBar, listBullet, none } from "./sprites";
 import { getUpdates } from "./updates";
 import { createUnitName, getUnitSprite, getClassSprite, getItemSprite } from "./utils";
 import { createText } from "./ui";
+import { formatGameVersion } from "./version";
+
+it("formats patch numbers without padding and can hide them in the menu", () => {
+  expect(formatGameVersion("1.0.12")).toBe("V1x00.12");
+  expect(formatGameVersion("1.0.12", false)).toBe("V1x00");
+});
 
 it("offers every release newest first with readable 17-cell rows", () => {
   const updates = getUpdates();

@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { deserialize } = require("node:v8");
 const { gunzipSync } = require("node:zlib");
-const currentVersion = require("../../../package.json").version;
+const currentVersion = require("../../../package.json").version.replace(/\.\d+$/, ".0");
 const futureVersion = `${Number(currentVersion.split(".")[0]) + 1}.0.0`;
 
 let bundle, upgradeVersions;

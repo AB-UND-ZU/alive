@@ -36,6 +36,9 @@ export function packageRelease({ tag, sourceRef, output, build = "build", cwd = 
   if (sourceCommit !== commit("HEAD") || sourceCommit !== commit(sourceRef))
     throw Error(`Checkout, source commit and tag ${tag} must match`);
 
+  const { version } = JSON.parse(readFileSync(path.resolve(cwd, "package.json"), "utf8"));
+  if (tag !== `v${version}`) throw Error(`Release tag ${tag} must match package version ${version}`);
+
   const buildDirectory = path.resolve(cwd, build);
   const outputDirectory = path.resolve(cwd, output);
   if (outputDirectory === buildDirectory || outputDirectory.startsWith(buildDirectory + path.sep))

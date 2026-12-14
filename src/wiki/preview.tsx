@@ -11,6 +11,7 @@ import { createRoot } from "react-dom/client";
 import { CSSProperties, lazy, Suspense, useEffect, useState } from "react";
 import World from "../components/World";
 import { useWorld } from "../renderers/interface/hooks";
+import { clientRenderer } from "../renderers/interface/platform";
 import Dimensions from "../components/Dimensions";
 import {
   createPreviewWorld,
@@ -35,8 +36,7 @@ if (process.env.REACT_APP_RENDERER === "terminal") {
 } else if (
   (process.env.NODE_ENV === "development" ||
     process.env.REACT_APP_WIKI === "true") &&
-  (window.location.pathname.split("/").includes("terminal") ||
-    new URLSearchParams(window.location.search).get("renderer") === "terminal")
+  clientRenderer() === "terminal"
 ) {
   PreviewClient = lazy(() => import("../renderers/terminal/FeaturePreview"));
 } else {
