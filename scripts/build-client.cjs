@@ -58,6 +58,8 @@ const configureClientWebpack = (config, { renderer, lowMemory, preview, cheats }
       });
     },
   });
+  // Share modules even when the page and its workers use different exports.
+  config.optimization.splitChunks = { usedExports: false };
   if (!lowMemory) return config;
   config.parallelism = 1;
   config.devtool = false;

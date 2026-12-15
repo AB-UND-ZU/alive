@@ -2,6 +2,8 @@
 
 A browser adventure game made from layered DOS characters and sixteen terminal colors. Built with TypeScript, React, Three.js, and an entity component system.
 
+Available here: [https://alive.game/](https://alive.game/)
+
 [![PLAY](media/play.png)](https://alive.game/) [![WIKI](media/wiki.png)](https://alive.game/wiki/)
 
 Alternative renderers: [`<HTML/>`](https://alive.game/html/), [`C:\>TERMINAL`](https://alive.game/terminal/)
