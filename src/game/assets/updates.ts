@@ -100,11 +100,16 @@ let history: Dialog[] | undefined;
 // Build once after game modules initialize; the history uses the normal popup labels.
 export const getUpdates = (): Dialog[] =>
   (history ||= [
-    update("1x01", "20261215", [
+    update("1x01", "20261216", [
+      ...change(
+        ["Now on ", accent("npm"), ", run:"],
+        [glyph("$", colors.green), createText("npx alive.game", colors.lime)]
+      ),
       ...change(
         ["Move from ", accent("GitHub")],
-        ["to ", underline(createText("alive.game", colors.blue), colors.blue)]
+        [accent("Pages"), " to website"]
       ),
+      underline(createText("http://alive.game", colors.blue), colors.blue),
       ...change(
         ["Five new ", label(sprites.soundNotes, "Songs")],
         ["for boss areas"]
@@ -115,6 +120,7 @@ export const getUpdates = (): Dialog[] =>
       ),
       ...change(["Many bug fixes"]),
       ...change(["Improve game"], ["performance"]),
+      ...change(["Reduce bundle"], ["size"]),
     ]),
     update("1x00", "20261212", [
       ...change(["Yay! Finally\u0112 It"], ["only took me 17"], ["years..."]),
