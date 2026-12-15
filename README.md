@@ -2,11 +2,34 @@
 
 A browser adventure game made from layered DOS characters and sixteen terminal colors. Built with TypeScript, React, Three.js, and an entity component system.
 
-[Play](https://alive.game/) · [HTML](https://alive.game/html/) · [Web Terminal](https://alive.game/terminal/) · [Wiki](https://alive.game/wiki/)
+[![PLAY](media/play.png)](https://alive.game/) [![WIKI](media/wiki.png)](https://alive.game/wiki/)
+
+Alternative renderers: [`<HTML/>`](https://alive.game/html/), [`C:\>TERMINAL`](https://alive.game/terminal/)
 
 ![Alive title screen](media/game.png)
 
-## Run locally
+## Play with Node.js
+
+Use Node.js 24 or later. Run `npx alive.game` or `npx alive.game terminal` to play in your terminal.
+
+```sh
+npx alive.game
+npx alive.game terminal
+
+npx alive.game browser
+npx alive.game browser --renderer=threejs
+
+npx alive.game browser --renderer=html
+
+npx alive.game browser --renderer=terminal
+
+npx alive.game wiki
+```
+
+The browser defaults to `--renderer=threejs`. It serves the game locally at
+`http://127.0.0.1:4183`. Press Ctrl-C to stop the server. The wiki opens online.
+
+## Run from source
 
 ```sh
 npm ci
@@ -43,7 +66,9 @@ Serve the resulting site with `python3 -m http.server 8000 --directory build`.
 
 Tagged builds are published as [GitHub Releases](https://github.com/AB-UND-ZU/alive/releases).
 Each release includes four web ZIPs, a standalone Node.js terminal ZIP,
-and a SHA-256 inventory. Patch releases share the save format and Updates
+and a SHA-256 inventory. The release workflow also packs the terminal and
+three browser clients into `alive.game` and publishes stable versions to npm
+after the GitHub release succeeds. Patch releases share the save format and Updates
 history entry of their major/minor release. The Updates list shows the full
 build version, release date, and active client.
 
@@ -55,6 +80,8 @@ Verify the affected behavior in your worktree. Follow the [merge checks](AGENTS.
 
 ## Version bumps
 
-Update `version` and `releaseDate` in `package.json`, then run `npm run media:titles` to regenerate the transparent `media/title-*.png` images. Requires ImageMagick 7 (`magick`). The script uses the bundled DOS font, game colors, and cell proportions.
+Update `version` and `releaseDate` in `package.json` for every release. Patch releases reuse the existing title images and screenshot.
 
-Also capture a fresh [in-game title screen](media/game.png) with the new version visible. Wait until the opening visibility animation finishes and the movement hint is fully drawn. Capture a frame with no snow particle covering the hero. Save it as `media/game.png` alongside the other media assets, and inspect both the screenshot and regenerated title images.
+For major and minor releases only, run `npm run media:titles` to regenerate the transparent `media/title-*.png` images. Requires ImageMagick 7 (`magick`). The script uses the bundled DOS font, game colors, and cell proportions.
+
+For those releases, also capture a fresh [in-game title screen](media/game.png) with the new version visible. Wait until the opening visibility animation finishes and the movement hint is fully drawn. Capture a frame with no snow particle covering the hero. Save it as `media/game.png` alongside the other media assets, and inspect both the screenshot and regenerated title images.

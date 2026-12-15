@@ -67,11 +67,14 @@ test("version tags and release checks use the same gate, and Pages only publishe
   const { check } = candidate.jobs;
   const tagged = load(await readFile(".github/workflows/release.yml", "utf8"));
   assert.deepEqual(tagged.on.push.tags, ["v[0-9]*"]);
-  const { build, publish } = tagged.jobs;
+  const { build, publish, npm } = tagged.jobs;
   assert.equal(check["runs-on"], build["runs-on"]);
   assert.equal(publish.needs, "build");
   assert.deepEqual(tagged.permissions, { contents: "read" });
   assert.deepEqual(publish.permissions, { contents: "write" });
+  assert.equal(npm.needs, "publish");
+  assert.deepEqual(npm.permissions, { contents: "read", "id-token": "write" });
+  assert.match(npm.steps.at(-1).run, /npm publish .*\.tgz/);
   const upload = publish.steps.at(-1).run;
   assert.match(upload, /--verify-tag --draft/);
   assert.ok(upload.indexOf("gh release upload") < upload.indexOf("cmp "));

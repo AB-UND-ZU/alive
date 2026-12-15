@@ -41,6 +41,18 @@ jobs:
           npm ci --no-audit --no-fund
           node -e 'require("jsfxr"); require("node-web-audio-api")'
           XDG_DATA_HOME="$terminal_dir/data" npm start -- --frames 1 --plain
+      - name: Pack and smoke-test the npm game
+        run: |
+          set -eu
+          node scripts/npm/pack.mjs "$RUNNER_TEMP/alive-release" "$RUNNER_TEMP"
+          cd "$(mktemp -d)"
+          npm install --no-audit --no-fund "$RUNNER_TEMP/alive.game-${GITHUB_REF_NAME#v}.tgz"
+          XDG_DATA_HOME="$PWD/data" npx --offline alive.game --frames 1 --plain
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/alive.game-*.tgz
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: release-assets
@@ -86,3 +98,19 @@ jobs:
           done
           test "$(tagged_commit)" = "$source_commit"
           gh release edit "$GITHUB_REF_NAME" --draft=false
+  npm:
+    needs: publish
+    if: github.repository == 'AB-UND-ZU/alive' && !contains(github.ref_name, '-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-package
+      - run: npm publish "./alive.game-${GITHUB_REF_NAME#v}.tgz" --access public

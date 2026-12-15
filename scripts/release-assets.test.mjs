@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { packGame } from "./npm/pack.mjs";
 import { packageRelease } from "./release-assets.mjs";
 
 test("a tagged release packages all five targets and hashes their actual ZIP bytes", async (t) => {
@@ -14,10 +15,11 @@ test("a tagged release packages all five targets and hashes their actual ZIP byt
     execFileSync("git", ["-c", "user.name=Release Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "-c", "tag.gpgSign=false", ...args], { cwd, encoding: "utf8" }).trim();
 
   git("init", "-q");
-  await writeFile(path.join(cwd, "package.json"), JSON.stringify({ version: "1.2.3" }));
+  const { version } = JSON.parse(await readFile("package.json", "utf8"));
+  await writeFile(path.join(cwd, "package.json"), JSON.stringify({ version }));
   git("add", "package.json");
   git("commit", "-qm", "Release fixture");
-  const tag = "v1.2.3";
+  const tag = "v" + version;
   git("tag", "-am", "Release fixture", tag);
   const source = git("rev-parse", "HEAD");
   const options = { cwd, tag, sourceRef: git("rev-parse", tag), output: "assets" };
@@ -34,8 +36,8 @@ test("a tagged release packages all five targets and hashes their actual ZIP byt
     await writeFile(path.join(cwd, "build", directory, "preview.html"), "wiki preview");
 
   assert.throws(() => packageRelease({ ...options, tag: "../wrong" }), /version tag/);
-  git("tag", "v1.2.4");
-  assert.throws(() => packageRelease({ ...options, tag: "v1.2.4" }), /must match package version/);
+  git("tag", "v0.0.0");
+  assert.throws(() => packageRelease({ ...options, tag: "v0.0.0" }), /must match package version/);
   assert.throws(() => packageRelease({ ...options, output: "build/assets" }), /outside/);
   const manifest = packageRelease(options);
   assert.equal(manifest.schema_version, 1);
@@ -47,7 +49,7 @@ test("a tagged release packages all five targets and hashes their actual ZIP byt
   assert.deepEqual(Object.keys(manifest.assets).sort(), ["html", "terminal-nodejs", "terminal-web", "threejs", "wiki"]);
 
   for (const [id, asset] of Object.entries(manifest.assets)) {
-    assert.equal(asset.path, `alive-${id}-1.2.3.zip`);
+    assert.equal(asset.path, `alive-${id}-${version}.zip`);
     const zip = path.join(folder, asset.path);
     assert.equal(asset.sha256, createHash("sha256").update(await readFile(zip)).digest("hex"));
     const list = execFileSync("unzip", ["-Z1", zip], { encoding: "utf8" }).trim().split("\n");
@@ -61,6 +63,29 @@ test("a tagged release packages all five targets and hashes their actual ZIP byt
       if (id === "threejs") assert.ok(list.includes("static/html/chunk.js"));
     }
   }
+
+  packGame(folder, cwd);
+  const tarball = path.join(cwd, `alive.game-${version}.tgz`);
+  const unpack = (file) =>
+    execFileSync("tar", ["-xOf", tarball, "package/" + file], { encoding: "utf8" });
+  const pkg = JSON.parse(unpack("package.json"));
+  assert.equal(pkg.name, "alive.game");
+  assert.equal(pkg.version, version);
+  const readme = unpack("README.md");
+  assert.ok(readme.includes(`https://raw.githubusercontent.com/AB-UND-ZU/alive/${tag}/media/play.png`));
+  assert.ok(readme.includes(`https://github.com/AB-UND-ZU/alive/blob/${tag}/AGENTS.md`));
+  assert.ok(readme.includes("## Version bumps"));
+  assert.equal(pkg.license, "MIT");
+  assert.equal(unpack("LICENSE"), await readFile("LICENSE", "utf8"));
+  assert.deepEqual(pkg.bin, { alive: "cli.mjs" });
+  assert.match(unpack(pkg.bin.alive), /^#!\/usr\/bin\/env node/);
+  assert.equal(unpack("site/index.html"), "threejs");
+  assert.equal(unpack("site/html/index.html"), "html");
+  assert.equal(unpack("site/terminal/index.html"), "terminal");
+  const files = execFileSync("tar", ["-tzf", tarball], { encoding: "utf8" });
+  assert.doesNotMatch(files, /site\/wiki\/|package-lock.json|node_modules/);
+  await writeFile(path.join(folder, manifest.assets.html.path), "corrupted");
+  assert.throws(() => packGame(folder, cwd), /Invalid checksum for html/);
 
   git("commit", "-qm", "A later commit", "--allow-empty");
   assert.throws(() => packageRelease({ ...options, output: "later" }), /must match/);

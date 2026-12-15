@@ -60,8 +60,8 @@ Prose-only merges use the text and link checks above. Main CI runs all non-gener
 
 ## Version bumps
 
-- When making a new version, update the package version and regenerate the title media with `npm run media:titles`.
-- Also capture a fresh in-game title-screen screenshot with the new version visible and save it as `media/game.png`. Wait until the opening visibility animation finishes and the movement hint is fully drawn. Capture a frame with no snow particle covering the hero. Keep it alongside the other media assets and preserve the README image link to it. Inspect the regenerated images and screenshot before finishing.
+- Update `version` and `releaseDate` in `package.json` for every release. Keep the existing title images and screenshot for patch releases.
+- For major and minor releases only, regenerate the title images with `npm run media:titles` and capture a fresh in-game title-screen screenshot with the new version visible and save it as `media/game.png`. Wait until the opening visibility animation finishes and the movement hint is fully drawn. Capture a frame with no snow particle covering the hero. Keep it alongside the other media assets and preserve the README image link to it. Inspect the regenerated images and screenshot before finishing.
 
 ## Keep wiki current
 

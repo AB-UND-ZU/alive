@@ -1,5 +1,6 @@
 {
   "name": "alive",
+  "license": "MIT",
   "version": "1.0.1",
   "releaseDate": "20261214",
   "private": true,
