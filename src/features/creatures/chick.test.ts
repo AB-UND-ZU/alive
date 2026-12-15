@@ -14,6 +14,7 @@ import { resolveSprite } from "../../game/assets/spriteIds";
 import { chickFemale, eggCrack, heart } from "../../game/assets/sprites";
 import { unitDefinitions } from "../../game/balancing/units";
 import { createDialog, foodHeart, getFacingLayers, growthAlert, rage } from "../../game/assets/ui";
+import { getSceneFrame } from "../../renderers/interface/frame";
 import { saveAndLoad } from "../../testing/saves";
 import { advanceUntil, countItems, findEntityAt, giveItems } from "../../testing/harness";
 import {
@@ -379,13 +380,13 @@ describe("ground eggs", () => {
     decide(world, 0.001);
     expect(egg.SPRITE.id).toBe(getItemSprite(egg.ITEM).id);
     decide(world, 0.0009);
-    expect(resolveSprite(egg.SPRITE).layers).toEqual(getFacingLayers(eggCrack, undefined, 1));
+    expect(getFacingLayers(resolveSprite(egg.SPRITE), undefined, egg.SPRITE.amount)).toEqual(getFacingLayers(eggCrack, undefined, 1));
     const id = world.getEntityId(egg);
     const loaded = saveAndLoad(world);
     const savedEgg = loaded.assertByIdAndComponents(id, [SPRITE]);
     for (const stage of [2, 3]) {
       decide(loaded);
-      expect(resolveSprite(savedEgg.SPRITE).layers).toEqual(getFacingLayers(eggCrack, undefined, stage));
+      expect(getFacingLayers(resolveSprite(savedEgg.SPRITE), undefined, savedEgg.SPRITE.amount)).toEqual(getFacingLayers(eggCrack, undefined, stage));
     }
     decide(loaded);
     expect(countDrops(loaded, { stackable: "egg" })).toBe(0);
@@ -410,6 +411,8 @@ describe("ground eggs", () => {
   it("leaves the rest of a ground stack intact when one egg hatches", () => {
     const { world, egg } = setupEgg(2);
     decide(world, 0);
+    const dotsKey = `loot${world.getEntityId(egg)}:dots`;
+    expect(getSceneFrame(world, 21, 13).find(entry => entry.key.endsWith(dotsKey))?.dots).toBe(2);
     for (let tick = 0; tick < 3; tick++) decide(world);
     expect(getCreature(world, "chick")).toBeDefined();
     expect(egg.ITEM.amount).toBe(1);
@@ -419,7 +422,7 @@ describe("ground eggs", () => {
   it.each([0, 1, 2, 3])("collecting at crack stage %i prevents hatching", (stage) => {
     const { world, hero, carrier, egg } = setupEgg();
     for (let n = 1; n <= stage; n++) decide(world, 0);
-    expect(resolveSprite(egg.SPRITE).layers).toEqual(getFacingLayers(eggCrack, undefined, stage));
+    expect(getFacingLayers(resolveSprite(egg.SPRITE), undefined, egg.SPRITE.amount)).toEqual(getFacingLayers(eggCrack, undefined, stage));
     expect(collectItem(world, hero, carrier)).toBe(true);
     advanceTicks(world, 8);
     expect(world.getEntities(["NPC"]).filter((e) => e.NPC.type === "chick")).toHaveLength(0);

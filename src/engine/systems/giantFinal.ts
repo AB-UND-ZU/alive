@@ -3,7 +3,7 @@ import { customSprite, spriteRef } from "../../game/assets/spriteIds";
 import { barrierCorner, barrierSide, heart, none } from "../../game/assets/sprites";
 import { bolt, waveSide } from "../../game/assets/templates/particles";
 import { addBackground, createDialog, getFacingLayers, rage } from "../../game/assets/ui";
-import { blastSpeed, getAbilityStats } from "../../game/balancing/abilities";
+import { blastSpeed } from "../../game/balancing/abilities";
 import { giantFountainSites, giantRingCells, placeGiantSpawners } from "../../game/levels/glacier/giant";
 import { giantRingRadii, giantSize } from "../../game/levels/glacier/rooms";
 import { invertOrientation } from "../../game/math/path";
@@ -43,7 +43,7 @@ const waveRange = edge.x + edge.y;
 const megaWaveWidth = 3;
 const megaWaveStep = blastSpeed / 3;
 const megaBlastStep = megaWaveStep / 1.5;
-const boltHold = megaBlastStep / 2;
+const boltHoldTicks = 2;
 const boltWindup = 6;
 const waveWindup = 15;
 const boltRelease = 5;
@@ -96,6 +96,7 @@ type MegaMemory = {
   center: Position;
   tiles?: Record<string, { area?: number; particle?: number }>;
   moving?: boolean;
+  hold?: number;
   picture?: PictureCell[];
   other?: PictureCell[];
 };
@@ -227,7 +228,7 @@ function waveClear(world: World, center: Position, delta: Position) {
 export const giantMegaSpell: Sequence<SpellSequence, "POSITION" | "CASTABLE"> = (world, cast, state) => {
   const memory = state.args.memory as MegaMemory;
   const { kind, facing, center, picture, other } = memory;
-  const flight = state.elapsed - boltHold;
+  const flight = state.elapsed - (memory.hold ?? megaBlastStep / 2);
   const progress = kind === "warn" ? Math.floor(state.elapsed / getWarningStep(world))
     : kind === "bolt" ? Math.max(0, Math.round(flight / megaBlastStep))
     : Math.floor(state.elapsed / megaWaveStep);
@@ -238,14 +239,16 @@ export const giantMegaSpell: Sequence<SpellSequence, "POSITION" | "CASTABLE"> = 
     clearMegaSpell(world, cast, state);
     return { finished: true, updated: true };
   }
-  let moved = false;
-  if (kind === "bolt" && (state.args.progress === -1 || (!memory.moving && flight >= 0))) {
+  const releasing = kind === "bolt" && !memory.moving && flight >= 0;
+  const moved = kind === "bolt" && (state.args.progress === -1 || releasing);
+  if (moved) {
     moveMegaBlast(world, state, memory);
-    memory.moving = state.args.progress !== -1;
-    moved = true;
+    memory.moving = releasing;
   }
-  if (progress === state.args.progress) return { finished: false, updated: moved };
+  if (!releasing && progress === state.args.progress) return { finished: false, updated: moved };
   state.args.progress = progress;
+  if (kind === "bolt" && memory.hold !== undefined && flight < 0)
+    return { finished: false, updated: moved };
   const delta = orientationPoints[facing];
   let cells: PictureCell[];
   if (kind === "warn") cells = progress % 2 ? other! : picture!;
@@ -301,7 +304,8 @@ function launch(
     memory.other = cells.map(({ offset, sprites }) => ({ offset, sprite: sprites[1] }));
   } else if (kind === "bolt") {
     memory.picture = boltPicture();
-    Object.assign(cast.CASTABLE, getAbilityStats({ spell: "blast", material: "diamond" }, "giantBoss"));
+    memory.hold = boltHoldTicks * world.metadata.gameEntity.REFERENCE.tick;
+    Object.assign(cast.CASTABLE, { true: 3, knock: 2, retrigger: 1, reproc: 1 });
   } else {
     Object.assign(cast.CASTABLE, { magic: 2, knock: 2, retrigger: 2, reproc: 2, outwardKnock: true });
   }
@@ -377,7 +381,7 @@ function advanceAttack(world: World, giant: TypedEntity<"POSITION" | "BELONGABLE
   const stompLength = 16;
   if (!memory.tactic) {
     if (generation < memory.nextAttack) return;
-    const boltLength = boltWindup + Math.ceil((boltHold + (boltRelease - 0.5) * megaBlastStep) / tick);
+    const boltLength = boltWindup + boltHoldTicks + Math.ceil((boltRelease - 0.5) * megaBlastStep / tick);
     const waveLength = waveWindup + Math.ceil(waveRelease * megaWaveStep / tick);
     const tornadoLength = tornadoMaxRadius * tornadoGrowStep + tornadoHoldTicks +
       Math.ceil((tornadoMaxRadius * 2 + 1) ** 2 * giantGustStep / tick);

@@ -25,7 +25,7 @@ import { SPRITE } from "../components/sprite";
 import { none } from "../../game/assets/sprites";
 import { FRAGMENT } from "../components/fragment";
 import { STRUCTURABLE } from "../components/structurable";
-import { getItemSprite, queueMessage } from "../../game/assets/utils";
+import { getItemBaseSprite, queueMessage } from "../../game/assets/utils";
 import { colors } from "../../game/assets/colors";
 import { getLootable } from "./collect";
 import { INVENTORY } from "../components/inventory";
@@ -285,7 +285,7 @@ export default function setupBurn(world: World) {
           entities.createItem,
           {
             [ITEM]: itemEntity[ITEM],
-            [SPRITE]: getItemSprite(itemEntity[ITEM]),
+            [SPRITE]: getItemBaseSprite(itemEntity[ITEM]),
           }
         );
         const carrierEntity = world.assertById(dropEntity[ITEM].carrier);

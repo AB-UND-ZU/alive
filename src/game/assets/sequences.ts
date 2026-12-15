@@ -137,7 +137,6 @@ import {
   shoutRight,
   shoutDown,
   shoutLeft,
-  shadow,
   smokeLight,
   smokeThick,
   levelProgress,
@@ -311,6 +310,7 @@ import {
   isBouncable,
 } from "../../engine/systems/ballistics";
 import { PROJECTILE } from "../../engine/components/projectile";
+import { groundShadow, SHADOWABLE } from "../../engine/components/shadowable";
 import { STATS } from "../../engine/components/stats";
 import {
   findPath,
@@ -334,6 +334,7 @@ import {
   frameHeight,
   frameWidth,
   getItemSprite,
+  getItemBaseSprite,
   getLootDelay,
   scrolledVerticalIndex,
   createUnitName,
@@ -346,7 +347,6 @@ import {
 import { getItemDescription } from "./descriptions";
 import { getEntityDescription } from "./descriptions";
 import { entitySprites } from "./descriptions";
-import { isImmersible } from "../../engine/systems/immersion";
 import { PLAYER } from "../../engine/components/player";
 import { BELONGABLE } from "../../engine/components/belongable";
 import {
@@ -6396,21 +6396,24 @@ export const displayForge: Sequence<PopupSequence, "FORGABLE" | "POPUP"> = (worl
     if (isCompleted && entity[FORGABLE].completed) {
       const reward = [createItemName(entity[FORGABLE].completed)];
       if (xp.length) reward.push(xp);
-      content = centerLayer(
-        [
-          [],
-          ...pixelFrame(
-            rewardWidth,
-            reward.length + 2,
-            colors.lime,
-            "solid",
-            centerLayer(reward, rewardWidth - 2),
-            createText("Result", colors.lime)
-          ),
-        ],
-        frameWidth - 2
-      );
-      details = getItemDescription(entity[FORGABLE].completed);
+      return {
+        icon: forge,
+        content: centerLayer(
+          [
+            [],
+            ...pixelFrame(
+              rewardWidth,
+              reward.length + 2,
+              colors.lime,
+              "solid",
+              centerLayer(reward, rewardWidth - 2),
+              createText("Result", colors.lime)
+            ),
+          ],
+          frameWidth - 2
+        ),
+        details: getItemDescription(entity[FORGABLE].completed),
+      };
     } else if (isHitting && addItem && entity[FORGABLE]) {
       const feedback =
         lastAction === "hit"
@@ -8085,7 +8088,10 @@ export const fireBurn: Sequence<BurnSequence, "AFFECTABLE" | "BURNABLE" | "POSIT
   return { finished, updated };
 };
 
-export const unitFreeze: Sequence<FreezeSequence, "AFFECTABLE"> = (world, entity, state) => {
+export const unitFreeze: Sequence<FreezeSequence> = (world, entity, state) => {
+  const affectable = entity[AFFECTABLE];
+  if (!affectable) return { finished: true, updated: false };
+
   const freezeTick = world.metadata.gameEntity[REFERENCE].tick;
   const freezeGeneration = Math.floor(state.elapsed / freezeTick);
   const freezeFactor = Math.ceil(
@@ -8096,10 +8102,10 @@ export const unitFreeze: Sequence<FreezeSequence, "AFFECTABLE"> = (world, entity
   );
 
   // reduce freeze counter
-  if (entity[AFFECTABLE].freeze > freezeFactor) {
-    entity[AFFECTABLE].freeze = freezeFactor;
+  if (affectable.freeze > freezeFactor) {
+    affectable.freeze = freezeFactor;
   }
-  const isFrozen = entity[AFFECTABLE].freeze > 0;
+  const isFrozen = affectable.freeze > 0;
 
   let updated = false;
   let finished = !isFrozen;
@@ -8399,7 +8405,7 @@ export const doorUnlock: Sequence<UnlockSequence, "POSITION"> = (world, entity, 
         animatedOrigin: delta,
       },
       [RENDERABLE]: { generation: 1 },
-      [SPRITE]: getItemSprite(state.args.item),
+      [SPRITE]: getItemBaseSprite(state.args.item),
     });
     state.particles.key = world.getEntityId(keyParticle);
     updated = true;
@@ -8612,10 +8618,7 @@ export const itemCollect: Sequence<CollectSequence, "INVENTORY" | "LOOTABLE" | "
       itemEntity[ITEM].carrier = entityId;
       entity[INVENTORY].items.push(itemId);
 
-      // set background
-      if (!isImmersible(world, entity[POSITION])) {
-        entity[SPRITE] = spriteRef(shadow);
-      }
+      world.addComponentToEntity(entity, SHADOWABLE, groundShadow);
       rerenderEntity(world, entity);
     } else if (!carriesLoot(entity)) {
       addToInventory(world, entity, itemEntity, state.args.amount);
@@ -8641,7 +8644,7 @@ export const itemCollect: Sequence<CollectSequence, "INVENTORY" | "LOOTABLE" | "
         amount: state.args.amount,
       },
       [RENDERABLE]: { generation: 1 },
-      [SPRITE]: getItemSprite(carriesLoot(entity) ? { ...itemEntity[ITEM], amount: state.args.amount } : itemEntity[ITEM]),
+      [SPRITE]: getItemBaseSprite(itemEntity[ITEM]),
     });
     state.particles.loot = world.getEntityId(lootParticle);
     updated = true;
@@ -10283,6 +10286,11 @@ const limbConfig: Record<
   ],
 };
 
+const goldFist = limbConfig.golemFist.map(part => ({
+  ...part,
+  sprite: recolorSprite(part.sprite, goldGolemColors, `gold_${part.sprite.id}`),
+}));
+
 export const unitLimbs: Sequence<LimbSequence, "ORIENTABLE" | "POSITION"> = (world, entity, state) => {
   const finished = !state.args.type || isDead(world, entity);
   let updated = false;
@@ -10352,7 +10360,8 @@ export const unitLimbs: Sequence<LimbSequence, "ORIENTABLE" | "POSITION"> = (wor
   if (!state.particles.limb) {
     const golden = state.args.type === "golemFist" && entity[FRAGMENT] &&
       world.getEntityById(entity[FRAGMENT].structure)?.[NPC]?.type === "goldGolem";
-    limbConfig[state.args.type].forEach((limbConfig) => {
+    const limbs = golden ? goldFist : limbConfig[state.args.type];
+    limbs.forEach((limbConfig) => {
       const limbParticle = entities.createFibre(world, {
         [ORIENTABLE]: { facing: orientation },
         [PARTICLE]: {
@@ -10361,7 +10370,7 @@ export const unitLimbs: Sequence<LimbSequence, "ORIENTABLE" | "POSITION"> = (wor
           offsetZ: entity[FOG]?.fixed ? fixedHeight + 0.1 : floatHeight,
         },
         [RENDERABLE]: { generation: 1 },
-        [SPRITE]: golden ? recolorSprite(limbConfig.sprite, goldGolemColors) : limbConfig.sprite,
+        [SPRITE]: limbConfig.sprite,
       });
       state.particles[limbConfig.name] = world.getEntityId(limbParticle);
 

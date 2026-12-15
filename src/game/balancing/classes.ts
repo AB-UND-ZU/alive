@@ -17,6 +17,7 @@ import { UnitStats } from "../../engine/components/stats";
 import { getInitialXp } from "../../engine/systems/leveling";
 import { colors } from "../assets/colors";
 import { recolorSprite } from "../assets/ui";
+import { hairColors } from "../assets/pixels";
 
 export const classes = ["scout", "rogue", "knight", "mage", "???"] as const;
 
@@ -180,6 +181,18 @@ export const classDefinitions: Record<ClassKey, ClassDefinition> = {
   },
 };
 
+const classArtwork = Object.fromEntries(classes.map(key => {
+  const { sprite, swimming } = classDefinitions[key];
+  return [key, Object.fromEntries(hairColors.map(({ name, color }) => {
+    const variant = name.toLowerCase();
+    const palette = { [colors.white]: color };
+    return [color, {
+      sprite: recolorSprite(sprite, palette, `${sprite.id}_hair_${variant}`),
+      swimming: swimming && recolorSprite(swimming, palette, `${swimming.id}_hair_${variant}`),
+    }];
+  }))];
+})) as Record<ClassKey, Record<string, { sprite: Sprite; swimming?: Sprite }>>;
+
 export const getClassData = (
   classKey: ClassKey,
   hairColor: string = colors.white
@@ -188,14 +201,10 @@ export const getClassData = (
 
   const classData = {
     ...definition,
-    sprite: recolorSprite(sprite, {
-      [colors.white]: hairColor,
+    ...(classArtwork[classKey][hairColor] ?? {
+      sprite: recolorSprite(sprite, { [colors.white]: hairColor }),
+      swimming: swimming && recolorSprite(swimming, { [colors.white]: hairColor }),
     }),
-    swimming:
-      swimming &&
-      recolorSprite(swimming, {
-        [colors.white]: hairColor,
-      }),
     stats: { ...stats },
   };
 

@@ -563,34 +563,24 @@ export const tumbleweed: Sprite = {
     },
   },
   layers: [
-    { char: "\u0100", color: colors.black },
-    { char: "\u0101", color: colors.black },
     { char: "\u0108", color: colors.olive },
     { char: "/", color: colors.olive },
   ],
   facing: {
     up: [
-      { char: "\u0100", color: colors.black },
-      { char: "\u0101", color: colors.black },
       { char: "\u0108", color: colors.olive },
       { char: "|", color: colors.olive },
       { char: "~", color: colors.black },
     ],
     right: [
-      { char: "\u0100", color: colors.black },
-      { char: "\u0101", color: colors.black },
       { char: "\u0108", color: colors.olive },
       { char: "/", color: colors.olive },
     ],
     down: [
-      { char: "\u0100", color: colors.black },
-      { char: "\u0101", color: colors.black },
       { char: "\u0108", color: colors.olive },
       { char: "-", color: colors.olive },
     ],
     left: [
-      { char: "\u0100", color: colors.black },
-      { char: "\u0101", color: colors.black },
       { char: "\u0108", color: colors.olive },
       { char: "\\", color: colors.olive },
     ],

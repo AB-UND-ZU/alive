@@ -3,9 +3,10 @@ import { swimmingFish } from "../../game/balancing/fishing";
 import { getEmptyAffectable } from "../components/affectable";
 import { emptyUnitStats } from "../components/stats";
 import { spriteRef } from "../../game/assets/spriteIds";
-import { shadow, warnOn } from "../../game/assets/sprites";
-import { mergeSprites, rage, sleep1, sleep2 } from "../../game/assets/ui";
-import { getItemSprite } from "../../game/assets/utils";
+import { warnOn } from "../../game/assets/sprites";
+import { groundShadow, SHADOWABLE } from "../components/shadowable";
+import { rage, sleep1, sleep2 } from "../../game/assets/ui";
+import { getItemBaseSprite } from "../../game/assets/utils";
 import { getAbilityStats } from "../../game/balancing/abilities";
 import { roomSize } from "../../game/levels/tutorial/areas";
 import { findPath, relativeOrientations } from "../../game/math/path";
@@ -83,7 +84,8 @@ export function makePondFish(world: World, pet: number, fish: TypedEntity<"ITEM"
   const drop = world.getEntityByIdAndComponents(fish.ITEM.carrier, ["POSITION", "LOOTABLE"]);
   if (!drop || drop.ATTACKABLE) return;
   fish.ITEM.bound = true;
-  drop.SPRITE = spriteRef(mergeSprites(shadow, getItemSprite(fish.ITEM)));
+  drop.SPRITE = spriteRef(getItemBaseSprite(fish.ITEM));
+  if (!drop.SHADOWABLE) world.addComponentToEntity(drop, SHADOWABLE, groundShadow);
   drop.LOOTABLE.offering = { pet, owner: pet };
   if (drop.HOOKABLE)
     world.removeComponentFromEntity(world.assertComponents(drop, ["HOOKABLE"]), "HOOKABLE");
@@ -131,7 +133,7 @@ function fishAttack(world: World, pet: CombatPet, hero: Position, center: Positi
       wave.args.duration = 2;
       const item = { stackable: choice(...swimmingFish), amount: 1, bound: true };
       const fish = createItemAsDrop(world, position, entities.createItem, {
-        ITEM: item, SPRITE: getItemSprite(item),
+        ITEM: item, SPRITE: getItemBaseSprite(item),
       });
       makePondFish(world, world.getEntityId(pet), fish);
       return world.getEntityId(fish);

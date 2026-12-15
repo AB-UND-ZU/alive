@@ -1308,17 +1308,18 @@ export const getItemConfig = (
   }
 };
 
-export const getItemSprite = (
-  item: Omit<Item, "amount" | "carrier" | "bound"> & {
-    materialized?: Materialized;
-    amount?: number;
-  },
+type SpriteItem = Omit<Item, "amount" | "carrier" | "bound"> & {
+  materialized?: Materialized;
+  amount?: number;
+};
+
+export const getItemBaseSprite = (
+  item: SpriteItem,
   variant?: "resource" | "display",
-  orientation?: Orientation,
-  amount?: number
+  amount = item.amount
 ) => {
   // allow hiding claws of mobs
-  if (item.weapon && (amount ?? item.amount) === 0) return none;
+  if (item.weapon && amount === 0) return none;
 
   if (item.stat && !item.material) return getStatSprite(item.stat, variant);
 
@@ -1326,9 +1327,17 @@ export const getItemSprite = (
 
   if (!itemConfig) return missing;
 
-  const sprite = (variant && itemConfig[variant]) || itemConfig.sprite;
+  return (variant && itemConfig[variant]) || itemConfig.sprite || missing;
+};
 
-  if (!sprite) return missing;
+export const getItemSprite = (
+  item: SpriteItem,
+  variant?: "resource" | "display",
+  orientation?: Orientation,
+  amount?: number
+) => {
+  const sprite = getItemBaseSprite(item, variant, amount);
+  if (item.stat && !item.material) return sprite;
 
   const layers = getFacingLayers(sprite, orientation, amount);
   const terminal = sprite.terminal;

@@ -1,3 +1,4 @@
+import { groundShadow } from "../components/shadowable";
 import { checkUnlocks, hasUnlock } from "../../game/unlocks";
 import { resolveSprite, spriteRef } from "../../game/assets/spriteIds";
 import type { Destination } from "../../game/levels/generation";
@@ -35,6 +36,7 @@ import {
   frameHeight,
   frameWidth,
   getItemSprite,
+  getItemBaseSprite,
   hookSpeed,
   queueMessage,
   rewardWidth,
@@ -291,6 +293,7 @@ export const openDoor = (world: World, entity: TypedEntity) => {
   lock.locked = false;
   if (entity[IDENTIFIABLE]?.name === "glacier_port") checkUnlocks(world);
   entity[SPRITE] = spriteRef(lock.sprite || none);
+  if (lock.type === "gate" && entity.SHADOWABLE) entity.SHADOWABLE = groundShadow;
 
   if (entity[LIGHT]) {
     if (requireComponent(entity, LOCKABLE).sprite) {
@@ -427,7 +430,7 @@ export const performTrade = (
   const itemData = {
     [ITEM]: { ...deal.item, bound: false, carrier: world.getEntityId(entity) },
     [RENDERABLE]: { generation: 1 },
-    [SPRITE]: getItemSprite(deal.item),
+    [SPRITE]: getItemBaseSprite(deal.item),
   };
   const itemEntity = deal.item.weapon
     ? entities.createSword(world, {

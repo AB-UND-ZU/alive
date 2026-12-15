@@ -43,7 +43,6 @@ import {
   rock2,
   cactus1,
   cactus2,
-  shadow,
   emptySlot,
   chick,
   chickFemale,
@@ -69,7 +68,8 @@ import { colors, goldGolemColors } from "../assets/colors";
 import { Harvestable, Resource } from "../../engine/components/harvestable";
 import { Droppable } from "../../engine/components/droppable";
 import { Vanishable } from "../../engine/components/vanishable";
-import { mergeSprites, recolorSprite, slotShadow } from "../assets/ui";
+import { mergeSprites, recolorSprite } from "../assets/ui";
+import { groundShadow, objectShadow, Shadowable, unitSlotShadow } from "../../engine/components/shadowable";
 import {
   beamTower,
   eye,
@@ -135,6 +135,7 @@ export type UnitDefinition = {
   backdrop?: Sprite;
   swimming?: Sprite;
   swimmingBackdrop?: Sprite;
+  shadow?: Shadowable;
   remains?: CellType;
   vanish?: Omit<Vanishable, "decayed">;
   spring?: SpringConfig;
@@ -155,6 +156,7 @@ export type UnitData = {
   backdrop?: Sprite;
   swimming?: Sprite;
   swimmingBackdrop?: Sprite;
+  shadow?: Shadowable;
   remains?: CellType;
   vanish?: Omit<Vanishable, "decayed">;
   spring?: SpringConfig;
@@ -363,7 +365,14 @@ const glacierFlower = (
     ],
   }],
   evaporate: { sprite: plantEvaporate, fast: true },
-  sprite: recolorSprite(sprite, { [colors.green]: colors.grey }, `glacier_${sprite.id}`),
+  sprite: recolorSprite(sprite, { [colors.green]: colors.silver }, `glacier_${sprite.id}`),
+});
+
+// Keep the fallback views used when units are initialized and previewed.
+const unitArtwork = (id: string, sprite: Sprite) => namedSprite(id, {
+  ...sprite,
+  facing: sprite.facing ?? {},
+  amounts: sprite.amounts ?? {},
 });
 
 export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
@@ -825,7 +834,8 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
       },
     ],
     patternNames: [],
-    sprite: namedSprite("unit_wood_chest", mergeSprites(slotShadow, woodChest)),
+    sprite: unitArtwork("unit_wood_chest", woodChest),
+    shadow: objectShadow,
   },
   ironChest: {
     faction: "unit",
@@ -862,7 +872,8 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
       },
     ],
     patternNames: [],
-    sprite: namedSprite("unit_iron_chest", mergeSprites(slotShadow, ironChest)),
+    sprite: unitArtwork("unit_iron_chest", ironChest),
+    shadow: objectShadow,
   },
   goldChest: {
     faction: "unit",
@@ -896,7 +907,8 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
       },
     ],
     patternNames: [],
-    sprite: namedSprite("unit_gold_chest", mergeSprites(slotShadow, goldChest)),
+    sprite: unitArtwork("unit_gold_chest", goldChest),
+    shadow: objectShadow,
   },
   diamondChest: {
     faction: "unit",
@@ -908,10 +920,8 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
     equipments: [],
     drops: [],
     patternNames: [],
-    sprite: namedSprite(
-      "unit_diamond_chest",
-      mergeSprites(slotShadow, diamondChest)
-    ),
+    sprite: unitArtwork("unit_diamond_chest", diamondChest),
+    shadow: objectShadow,
   },
   rubyChest: {
     faction: "unit",
@@ -923,7 +933,8 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
     equipments: [],
     drops: [],
     patternNames: [],
-    sprite: namedSprite("unit_ruby_chest", mergeSprites(slotShadow, rubyChest)),
+    sprite: unitArtwork("unit_ruby_chest", rubyChest),
+    shadow: objectShadow,
   },
   pot: {
     faction: "unit",
@@ -972,7 +983,8 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
       { chance: 5, items: [{ stat: "mp", amount: 1 }] },
     ],
     patternNames: [],
-    sprite: namedSprite("unit_pot", mergeSprites(slotShadow, pot)),
+    sprite: unitArtwork("unit_pot", pot),
+    shadow: objectShadow,
   },
   box: {
     faction: "unit",
@@ -1021,7 +1033,8 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
       },
     ],
     patternNames: [],
-    sprite: namedSprite("unit_box", mergeSprites(slotShadow, box)),
+    sprite: unitArtwork("unit_box", box),
+    shadow: objectShadow,
   },
   woodTotem: {
     faction: "settler",
@@ -1086,7 +1099,8 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
       },
     ],
     patternNames: ["dummy"],
-    sprite: namedSprite("unit_dummy", mergeSprites(slotShadow, dummy)),
+    sprite: unitArtwork("unit_dummy", dummy),
+    shadow: unitSlotShadow,
     remains: "stump",
   },
   sign: {
@@ -1108,7 +1122,8 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
       },
     ],
     patternNames: [],
-    sprite: namedSprite("unit_sign", mergeSprites(slotShadow, sign)),
+    sprite: unitArtwork("unit_sign", sign),
+    shadow: objectShadow,
     remains: "stump",
   },
   fence: {
@@ -1127,8 +1142,9 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
       },
     ],
     patternNames: [],
-    swimming: mergeSprites(recolorSprite(emptySlot, colors.navy), fence),
-    sprite: namedSprite("unit_fence", mergeSprites(slotShadow, fence)),
+    swimming: namedSprite("unit_fence_swimming", mergeSprites(recolorSprite(emptySlot, colors.navy), fence)),
+    sprite: unitArtwork("unit_fence", fence),
+    shadow: objectShadow,
     remains: "post",
   },
   fenceDoor: {
@@ -1150,10 +1166,8 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
       },
     ],
     patternNames: [],
-    sprite: namedSprite(
-      "unit_fence_door",
-      mergeSprites(shadow, fenceDoorClosed.wood.default)
-    ),
+    sprite: unitArtwork("unit_fence_door", fenceDoorClosed.wood.default),
+    shadow: groundShadow,
     remains: "fence_hinge",
   },
   palisade: {
@@ -1172,8 +1186,9 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
       },
     ],
     patternNames: [],
-    swimming: mergeSprites(recolorSprite(emptySlot, colors.navy), palisade),
-    sprite: namedSprite("unit_palisade", mergeSprites(slotShadow, palisade)),
+    swimming: namedSprite("unit_palisade_swimming", mergeSprites(recolorSprite(emptySlot, colors.navy), palisade)),
+    sprite: unitArtwork("unit_palisade", palisade),
+    shadow: objectShadow,
     remains: "footing",
   },
   palisadeDoor: {
@@ -1195,10 +1210,8 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
       },
     ],
     patternNames: [],
-    sprite: namedSprite(
-      "unit_palisade_door",
-      mergeSprites(shadow, palisadeDoorClosed.wood.default)
-    ),
+    sprite: unitArtwork("unit_palisade_door", palisadeDoorClosed.wood.default),
+    shadow: groundShadow,
     remains: "palisade_hinge",
   },
   barrier: {
@@ -1221,8 +1234,9 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
       },
     ],
     patternNames: [],
-    swimming: mergeSprites(recolorSprite(emptySlot, colors.navy), barrier),
-    sprite: namedSprite("unit_barrier", mergeSprites(slotShadow, barrier)),
+    swimming: namedSprite("unit_barrier_swimming", mergeSprites(recolorSprite(emptySlot, colors.navy), barrier)),
+    sprite: unitArtwork("unit_barrier", barrier),
+    shadow: objectShadow,
     remains: "footing",
   },
   barrierDoor: {
@@ -1249,10 +1263,8 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
       recolorSprite(emptySlot, colors.navy),
       barrierDoorClosed.default.fire
     ),
-    sprite: namedSprite(
-      "unit_barrier_door",
-      mergeSprites(slotShadow, barrierDoorClosed.default.fire)
-    ),
+    sprite: unitArtwork("unit_barrier_door", barrierDoorClosed.default.fire),
+    shadow: objectShadow,
     remains: "footing",
   },
   cactus1: {
@@ -1267,7 +1279,8 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
     harvestable: "cactus",
     drops: [{ chance: 100, items: [{ stackable: "thorn", amount: 3 }] }],
     patternNames: [],
-    sprite: namedSprite("unit_cactus1", mergeSprites(shadow, cactus1)),
+    sprite: unitArtwork("unit_cactus1", cactus1),
+    shadow: groundShadow,
   },
   cactus2: {
     faction: "unit",
@@ -1280,7 +1293,8 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
     harvestable: "cactus",
     drops: [{ chance: 100, items: [{ stackable: "thorn", amount: 3 }] }],
     patternNames: [],
-    sprite: namedSprite("unit_cactus2", mergeSprites(shadow, cactus2)),
+    sprite: unitArtwork("unit_cactus2", cactus2),
+    shadow: groundShadow,
   },
   rock1: {
     faction: "unit",
@@ -1297,7 +1311,8 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
       { chance: 10, items: [{ stackable: "mineral", amount: 1 }] },
     ],
     patternNames: [],
-    sprite: namedSprite("unit_rock1", mergeSprites(shadow, rock1)),
+    sprite: unitArtwork("unit_rock1", rock1),
+    shadow: groundShadow,
   },
   rock2: {
     faction: "unit",
@@ -1314,7 +1329,8 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
       { chance: 10, items: [{ stackable: "crystal", amount: 1 }] },
     ],
     patternNames: [],
-    sprite: namedSprite("unit_rock2", mergeSprites(shadow, rock2)),
+    sprite: unitArtwork("unit_rock2", rock2),
+    shadow: groundShadow,
   },
   tumbleweed: {
     faction: "unit",
@@ -1326,6 +1342,7 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
     drops: [{ chance: 100, items: [{ stackable: "stick", amount: 3 }] }],
     patternNames: ["tumbleweed"],
     sprite: tumbleweed,
+    shadow: groundShadow,
   },
   hedge1: {
     faction: "unit",
@@ -1340,7 +1357,8 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
       { chance: 10, items: [{ stackable: "coin", amount: 1 }] },
     ],
     patternNames: [],
-    sprite: namedSprite("unit_hedge1", mergeSprites(slotShadow, hedge1)),
+    sprite: unitArtwork("unit_hedge1", hedge1),
+    shadow: objectShadow,
   },
   hedge2: {
     faction: "unit",
@@ -1356,7 +1374,8 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
       { chance: 10, items: [{ stackable: "coin", amount: 1 }] },
     ],
     patternNames: [],
-    sprite: namedSprite("unit_hedge2", mergeSprites(slotShadow, hedge2)),
+    sprite: unitArtwork("unit_hedge2", hedge2),
+    shadow: objectShadow,
   },
   rotten: {
     faction: "unit",
@@ -1988,7 +2007,8 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
       },
     ],
     patternNames: [],
-    sprite: namedSprite("unit_ilex_chest", mergeSprites(slotShadow, ironChest)),
+    sprite: unitArtwork("unit_ilex_chest", ironChest),
+    shadow: objectShadow,
   },
   giantBoss: {
     faction: "wild",
@@ -2127,6 +2147,7 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
     drops: [],
     patternNames: [],
     sprite: hedgeDry1,
+    shadow: groundShadow,
   },
   oakHedge2: {
     faction: "unit",
@@ -2139,6 +2160,7 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
     drops: [],
     patternNames: [],
     sprite: hedgeDry2,
+    shadow: groundShadow,
   },
   oakChest: {
     faction: "unit",
@@ -2176,7 +2198,8 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
       },
     ],
     patternNames: [],
-    sprite: namedSprite("unit_oak_chest", mergeSprites(slotShadow, goldChest)),
+    sprite: unitArtwork("unit_oak_chest", goldChest),
+    shadow: objectShadow,
   },
   nomadChest: {
     faction: "unit",
@@ -2206,14 +2229,12 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
       },
     ],
     patternNames: [],
-    sprite: namedSprite(
-      "unit_nomad_chest",
-      mergeSprites(slotShadow, goldChest)
-    ),
+    sprite: unitArtwork("unit_nomad_chest", goldChest),
+    shadow: objectShadow,
   },
   golem: ironGolem,
   goldGolem: {
-    ...ironGolem, sprite: recolorSprite(golemUnit, goldGolemColors),
+    ...ironGolem, sprite: recolorSprite(golemUnit, goldGolemColors, "unit_gold_golem"),
     stats: { ...ironGolem.stats, hp: 300, armor: 4 },
     drops: [{
       chance: 100,
@@ -2307,7 +2328,8 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
       },
     ],
     patternNames: [],
-    sprite: namedSprite("unit_worm_chest", mergeSprites(slotShadow, goldChest)),
+    sprite: unitArtwork("unit_worm_chest", goldChest),
+    shadow: objectShadow,
   },
   chestBoss: {
     faction: "unit",

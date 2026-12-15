@@ -8,9 +8,17 @@ import { giantBody, GiantAscensionSequence } from "../../../engine/systems/giant
 import { sealGiantIgloo } from "../../../engine/systems/giantRevival";
 import { getSequence } from "../../../engine/systems/sequence";
 import { getIdentifierAndComponents } from "../../../engine/utils";
-import { ghost, none } from "../../assets/sprites";
-import { spriteRef } from "../../assets/spriteIds";
-import { getItemSprite } from "../../assets/utils";
+import { eggCrack, ghost, none, shadow, spikes } from "../../assets/sprites";
+import { customSprite, namedSprites, resolveSprite, spriteDefinition, spriteRef } from "../../assets/spriteIds";
+import { slotShadow } from "../../assets/ui";
+import { shot } from "../../assets/templates/particles";
+import { graveChest } from "../../assets/templates/units";
+import { getUnitShadow, groundShadow, objectShadow, SHADOWABLE } from "../../../engine/components/shadowable";
+import type { Shadowable } from "../../../engine/components/shadowable";
+import type { Layer, Sprite, SpriteLayers } from "../../../engine/components/sprite";
+import { unitDefinitions } from "../../balancing/units";
+import { getClassData } from "../../balancing/classes";
+import { getItemBaseSprite, getItemSprite } from "../../assets/utils";
 import { placeGlacierChest } from "../../levels/island/giant";
 import { add } from "../../math/std";
 import type { SaveGame } from "..";
@@ -66,10 +74,141 @@ function upgradeGiantAssembly(world: World) {
   return true;
 }
 
+const startsWithLayers = (layers: Layer[], prefix: Layer[]) =>
+  prefix.every((layer, i) => layer.char === layers[i]?.char && layer.color === layers[i]?.color);
+
+// Older sprite composition materialized fallback views that the base sprite omits.
+function canonicalDefinition(sprite: Sprite) {
+  const normalize = (view: SpriteLayers) => {
+    const distinct = <Key extends string>(variants?: Partial<Record<Key, Layer[]>>) => {
+      const entries = Object.entries<Layer[] | undefined>(variants ?? {}).filter(
+        ([, layers]) => layers && (layers.length !== view.layers.length || !startsWithLayers(layers, view.layers))
+      );
+      return entries.length ? Object.fromEntries(entries) : undefined;
+    };
+    return { layers: view.layers, facing: distinct(view.facing), amounts: distinct(view.amounts) };
+  };
+  return spriteDefinition({
+    ...normalize(sprite),
+    name: sprite.name || undefined,
+    terminal: sprite.terminal && normalize(sprite.terminal),
+  });
+}
+
+const legacySpikeFrames = (["single", "double", "multiple"] as const).map(
+  amount => customSprite({ layers: spikes.amounts![amount]! }).id
+);
+
+function upgradeSprite(world: World, entity: TypedEntity, canonical: Map<string, Sprite>, footprints: Map<string, Shadowable>) {
+  const ref = entity.SPRITE;
+  if (!ref) return false;
+
+  let changed = false;
+  const set = (sprite: Sprite) => {
+    if (entity.SPRITE?.id === sprite.id) return;
+    entity.SPRITE = spriteRef(sprite);
+    changed = true;
+  };
+
+  if (ref.custom) {
+    const spikeFrame = legacySpikeFrames.indexOf(ref.id);
+    if (spikeFrame >= 0) {
+      entity.SPRITE = { id: spikes.id, amount: spikeFrame + 1 };
+      return true;
+    }
+  }
+
+  if (entity.ITEM?.element2) {
+    set(getItemBaseSprite(entity.ITEM));
+  } else if (ref.custom && entity.ITEM?.stackable) {
+    const crack = entity.ITEM.stackable === "egg" && world.getEntityById(entity.ITEM.carrier)?.LOOTABLE?.crack;
+    if (crack) {
+      entity.SPRITE = { id: eggCrack.id, amount: crack };
+      return true;
+    }
+    for (const variant of [undefined, "resource"] as const) {
+      if (getItemSprite(entity.ITEM, variant).id === ref.id) {
+        set(getItemBaseSprite(entity.ITEM, variant));
+        break;
+      }
+    }
+  }
+
+  if (ref.custom && entity.PLAYER && !entity.PLAYER.ghost && entity.SPAWNABLE) {
+    const { classKey, hairColor } = entity.SPAWNABLE;
+    const { sprite, swimming } = getClassData(classKey, hairColor);
+    set(entity.SWIMMABLE?.swimming && swimming ? swimming : sprite);
+    if (entity.SWIMMABLE && swimming)
+      entity.SWIMMABLE.sprite = entity.SWIMMABLE.swimming ? sprite : swimming;
+  }
+
+  let footprint = footprints.get(ref.id) ??
+    (entity.SWIMMABLE?.sprite && footprints.get(entity.SWIMMABLE.sprite.id));
+  const stripShadow = (sprite: Sprite) => {
+    const stripLayers = (source: Layer[]) => {
+      let layers = source;
+      for (const [mask, shape] of [[shadow, groundShadow], [slotShadow, objectShadow]] as const) {
+        while (startsWithLayers(layers, mask.layers)) {
+          layers = layers.slice(mask.layers.length);
+          if (!footprint || footprint === groundShadow) footprint = shape;
+        }
+      }
+      return layers;
+    };
+    const layers = stripLayers(sprite.layers);
+    if (layers === sprite.layers) return sprite;
+
+    const stripView = (view: SpriteLayers): SpriteLayers => {
+      const stripVariants = <Key extends string>(variants?: Partial<Record<Key, Layer[]>>) =>
+        variants && Object.fromEntries(Object.entries<Layer[] | undefined>(variants).map(
+          ([key, value]) => [key, value && stripLayers(value)]
+        ));
+      return { layers: stripLayers(view.layers), facing: stripVariants(view.facing), amounts: stripVariants(view.amounts) };
+    };
+    const artwork = { ...sprite, ...stripView(sprite), terminal: sprite.terminal && stripView(sprite.terminal) };
+    return canonical.get(canonicalDefinition(artwork)) ?? customSprite(artwork);
+  };
+
+  if (entity.PROJECTILE) {
+    set(shot[entity.PROJECTILE.material].default);
+    footprint = groundShadow;
+  } else if (ref.id === shadow.id && entity.LOOTABLE) {
+    set(none);
+    footprint = groundShadow;
+  } else if (ref.custom && entity.FOG && entity.POSITION && !entity.ITEM) {
+    const body = stripShadow(resolveSprite(entity.SPRITE!));
+    const named = canonical.get(canonicalDefinition(body));
+    if (body.id !== ref.id) set(body);
+    else if (named && /^(glacier_tree|gold_golem_|golem_awake|worm_mouth_body|unit_.*_swimming|giant_frozen_fountain)/.test(named.id))
+      set(named);
+  }
+
+  if (entity.LOCKABLE?.type === "gate" && entity.LOCKABLE.sprite) {
+    const sprite = stripShadow(entity.LOCKABLE.sprite);
+    if (sprite !== entity.LOCKABLE.sprite) {
+      entity.LOCKABLE.sprite = sprite;
+      changed = true;
+    }
+    if (!entity.LOCKABLE.locked) footprint = groundShadow;
+  }
+
+  const shadowable = footprint ?? getUnitShadow(entity);
+  if (shadowable && !entity[SHADOWABLE]) {
+    world.addComponentToEntity(entity, SHADOWABLE, shadowable);
+    changed = true;
+  }
+  return changed;
+}
+
 export default function upgrade(save: SaveGame): SaveGame {
   const world = restoreSnapshot(save.snapshot);
   const active = world.metadata.gameEntity;
   let changed = false;
+  const canonical = new Map([...namedSprites.values()].map(sprite => [canonicalDefinition(sprite), sprite]));
+  const footprints = new Map(Object.values(unitDefinitions).flatMap(({ sprite, shadow }) =>
+    shadow ? [[sprite.id, shadow] as const] : []
+  ));
+  footprints.set(graveChest.id, objectShadow);
 
   for (const rawEntity of world.metadata.ecs.entities) {
     const entity = rawEntity as TypedEntity;
@@ -94,15 +233,7 @@ export default function upgrade(save: SaveGame): SaveGame {
       changed = true;
     }
 
-    const item = entity.ITEM;
-    if (item?.weapon === "wand" && item.material === "iron" &&
-        item.element && item.element2 && !item.element3 && entity.SPRITE) {
-      const sprite = getItemSprite(item);
-      if (entity.SPRITE.id !== sprite.id) {
-        entity.SPRITE = spriteRef(sprite);
-        changed = true;
-      }
-    }
+    if (upgradeSprite(world, entity, canonical, footprints)) changed = true;
   }
 
   for (const [name, portalId, doorId] of [

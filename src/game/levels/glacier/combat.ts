@@ -2,7 +2,7 @@ import { createCell } from "../../../bindings/creation";
 import { entities, World } from "../../../engine";
 import { Position } from "../../../engine/components/position";
 import { createItemAsDrop, findAdjacentDroppable } from "../../../engine/systems/drop";
-import { getItemSprite } from "../../assets/utils";
+import { getItemBaseSprite } from "../../assets/utils";
 import { isDead } from "../../../engine/systems/damage";
 import { shootHoming } from "../../../engine/systems/homing";
 import {
@@ -47,8 +47,8 @@ export function combatSites(room: GlacierRoom): Position[] {
   switch (room.kind) {
     case "flowers":
       return room.goldObjective === "lake"
-        ? [...corners(6, 1), ...corners(4, 4)]
-        : [...corners(6, 3), ...corners(2, 3)];
+        ? [...corners(6, 1), { x: -6, y: 0 }, { x: 6, y: 0 }]
+        : [...corners(6, 3), { x: -2, y: 0 }, { x: 2, y: 0 }];
     case "diamonds":
       return corners(5, 3);
     case "knock":
@@ -115,7 +115,7 @@ export function placeGlacierCombat(world: World, room: GlacierRoom) {
         "glacierClover",
         "glacierLily",
       ];
-      shuffle([...colors, ...shuffle([...colors, ...colors]).slice(0, 4)]).forEach(
+      shuffle([...colors, ...shuffle(colors).slice(0, 2)]).forEach(
         (type, i) => {
           const plant = spawn(sites[i], type);
           // The room's countdown wakes these plants instead of a player bump.
@@ -220,7 +220,7 @@ export function updateGlacierCombat(
       if (!chickens.rewarded) {
         const key = { consume: "key", element: "water", amount: 1 } as const;
         const spot = findAdjacentDroppable(world, hero.POSITION, 2, false);
-        createItemAsDrop(world, spot, entities.createItem, { ITEM: key, SPRITE: getItemSprite(key) });
+        createItemAsDrop(world, spot, entities.createItem, { ITEM: key, SPRITE: getItemBaseSprite(key) });
         chickens.rewarded = true;
       }
       if (state.blockers.length) unblock(world, state);

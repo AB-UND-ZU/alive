@@ -1,5 +1,6 @@
 import { namedSprite } from "../spriteIds";
-import { createTemplate, TEMPLATE_COLORS, colorPalettes } from ".";
+import { createTemplate, getElementalVariant, TEMPLATE_COLORS, colorPalettes } from ".";
+import { elements, materials } from "../../../engine/components/item";
 import { Sprite, SpriteArtwork } from "../../../engine/components/sprite";
 import { colors } from "../colors";
 import {
@@ -10,6 +11,8 @@ import {
 } from "../sprites/equipments";
 
 // weapon items
+
+const weaponElementColors = { gold: { air: colors.olive } };
 
 const swordTemplate: SpriteArtwork = {
   name: "Sword",
@@ -49,6 +52,7 @@ const swordElementTemplate: SpriteArtwork = {
 export const sword = createTemplate("sword", {
   sprite: swordTemplate,
   materialElementSprite: swordElementTemplate,
+  materialElementColors: weaponElementColors,
 });
 
 const spearFacing = (color: string) => ({
@@ -77,6 +81,7 @@ const spearElementTemplate: SpriteArtwork = {
 export const spear = createTemplate("spear", {
   sprite: spearTemplate,
   materialElementSprite: spearElementTemplate,
+  materialElementColors: weaponElementColors,
   fullElementSprite: {
     ...spearElementTemplate,
     layers: [
@@ -112,6 +117,7 @@ const wandElementTemplate: SpriteArtwork = {
 export const wand = createTemplate("wand", {
   sprite: wandTemplate,
   materialElementSprite: wandElementTemplate,
+  materialElementColors: weaponElementColors,
   invertWoodIron: true,
   materialPalettes: { iron: wandIronPalette },
 });
@@ -877,3 +883,17 @@ for (const [template, char] of [
       sprite.terminal = {
         layers: [{ char, color: colorPalettes[material].primary }],
       };
+
+// Register all combinations that can appear in a save or worker snapshot.
+for (const template of [sword, spear, wand, shield, ring, amulet, waveSpell, beamSpell, trapSpell, dashSpell]) {
+  for (const material of materials) {
+    for (const first of elements) {
+      for (const second of elements) {
+        getElementalVariant(template, material, first, second);
+        if (template === sword || template === spear || template === wand) {
+          for (const third of elements) getElementalVariant(template, material, first, second, third);
+        }
+      }
+    }
+  }
+}

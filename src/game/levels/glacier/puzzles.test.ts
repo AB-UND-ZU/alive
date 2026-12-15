@@ -4,6 +4,7 @@ import { npcSequence } from "../../assets/utils";
 import { unitDefinitions } from "../../balancing/units";
 import { createCell } from "../../../bindings/creation";
 import { resolveSprite } from "../../assets/spriteIds";
+import { getFacingLayers } from "../../assets/ui";
 import { spikes } from "../../assets/sprites";
 import { Element, elements } from "../../../engine/components/item";
 import { Orientation, orientationPoints } from "../../../engine/components/orientable";
@@ -127,7 +128,7 @@ it("renders every spike pose to the player and restarts the pulse on room entry"
     spikes.amounts!.multiple, spikes.amounts!.double, spikes.amounts!.single, spikes.layers, []];
   const seen: typeof expected = [];
   world.metadata.listeners[999] = () => {
-    const layers = resolveSprite(tile.SPRITE).layers;
+    const layers = getFacingLayers(resolveSprite(tile.SPRITE), undefined, tile.SPRITE.amount);
     if (layers !== seen[seen.length - 1]) seen.push(layers);
   };
   moveEntity(world, hero, room.center);
@@ -374,6 +375,6 @@ it("opens all four workshop services", () => {
     expect.arrayContaining(["buy", "sell", "craft", "forge", "brew"])
   );
   expect(
-    getCellEntities(shop.world, shop.room.center).some((e) => e.BURNABLE?.burning)
+    getCellEntities(shop.world, { x: shop.room.center.x, y: shop.room.center.y + 3 }).some((e) => e.BURNABLE?.burning)
   ).toBe(true);
 });

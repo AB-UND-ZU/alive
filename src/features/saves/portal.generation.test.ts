@@ -99,12 +99,12 @@ it("can leave the Island igloo when returning from a Glacier start", () => {
 });
 
 
-it("resumes every flower's countdown and wakes the same eight plants after loading", () => {
+it("resumes every flower's countdown and wakes the same six plants after loading", () => {
   jest.spyOn(Math, "random").mockImplementation(createRng(1));
   const world = createTestWorld({ level: "LEVEL_GLACIER" });
   const flowers = getIdentifiersAndComponents(world, "glacier:flowers:mob", ["BELONGABLE", "POSITION"]);
   const spawners = getIdentifiersAndComponents(world, "glacier:flowers:spawner", ["POSITION", "BEHAVIOUR"]);
-  expect(spawners).toHaveLength(8);
+  expect(spawners).toHaveLength(6);
   expect(flowers.map(f => f.POSITION)).toEqual(expect.arrayContaining(spawners.map(s => s.POSITION)));
   const hero = assertHero(world);
   hero.STATS.hp = hero.STATS.maxHp = 99;
@@ -117,5 +117,5 @@ it("resumes every flower's countdown and wakes the same eight plants after loadi
   const samePlants = flowers.map(plant => restored.assertByIdAndComponents(world.getEntityId(plant), ["BELONGABLE"]));
   expect(samePlants.every(plant => plant.BELONGABLE.faction === "unit")).toBe(true);
   advanceUntil(restored, () => samePlants.every(plant => plant.BELONGABLE.faction === "wild"), 10000);
-  expect(getIdentifiersAndComponents(restored, "glacier:flowers:mob", ["NPC"])).toHaveLength(8);
+  expect(getIdentifiersAndComponents(restored, "glacier:flowers:mob", ["NPC"])).toHaveLength(6);
 });

@@ -1,5 +1,5 @@
 import { requireComponent, hasComponent, TypedEntity } from "../entities";
-import { resolveSprite, spriteRef } from "../../game/assets/spriteIds";
+import { spriteRef } from "../../game/assets/spriteIds";
 import { World } from "../ecs";
 import { Position, POSITION } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
@@ -10,7 +10,6 @@ import { FOG } from "../components/fog";
 import { SPRITE } from "../components/sprite";
 import {
   bubble,
-  shadow,
   waterShallow,
   waterDeep,
   sand,
@@ -32,7 +31,7 @@ import { LOCKABLE } from "../components/lockable";
 import { TEMPO } from "../components/tempo";
 import { REFILLABLE } from "../components/refillable";
 import { MOVABLE } from "../components/movable";
-import { mergeSprites } from "../../game/assets/ui";
+import { groundShadow, SHADOWABLE } from "../components/shadowable";
 import { COLLIDABLE } from "../components/collidable";
 import { trenchResources } from "../../game/balancing/harvesting";
 import { HARVESTABLE } from "../components/harvestable";
@@ -262,9 +261,7 @@ export const updateShoreline = (world: World, position: Position) => {
             !hasComponent(cell, MOVABLE) &&
             cell[SPRITE]
           ) {
-            cell[SPRITE] = spriteRef(
-              mergeSprites(shadow, resolveSprite(cell[SPRITE]))
-            );
+            if (!cell[SHADOWABLE]) world.addComponentToEntity(cell, SHADOWABLE, groundShadow);
             rerenderEntity(world, cell);
           }
         }

@@ -7,11 +7,7 @@ import { AFFECTABLE } from "../components/affectable";
 import { PLAYER } from "../components/player";
 import { getItemSprite } from "../../game/assets/utils";
 import { blocked, heart } from "../../game/assets/sprites";
-import {
-  createText,
-  sleep1,
-  sleep2,
-} from "../../game/assets/ui";
+import { createText, sleep1, sleep2 } from "../../game/assets/ui";
 import { BEHAVIOUR } from "../components/behaviour";
 import {
   findPath,
@@ -137,7 +133,8 @@ export function updatePet(
     const interior = getEnterable(world, p);
     if (!interior) return true;
     const structure = interior[FRAGMENT]?.structure;
-    return !!structure && (structure === pet[LAYER]?.structure || (!!shelter && structure === inside));
+    // A standalone room frame does not belong to a building.
+    return !structure || structure === pet[LAYER]?.structure || (!!shelter && structure === inside);
   };
   const dry = (p: Position) => getRefillElement(world, p) !== "water";
   const harmful = (spell: TypedEntity<"CASTABLE">) => {
@@ -678,7 +675,7 @@ export function updatePet(
   }
 
   // A pet will occasionally scratch a chick beside it, even before taming.
-  if (random(1, 1000) === 1) {
+  if (random(1, 750) === 1) {
     const chick = inSight.find(unit => unit[NPC]?.type === "chick" &&
       unit[LAYER]?.structure === pet[LAYER]?.structure &&
       stepsBetween(position, unit[POSITION]) === 1 && canFocus(unit) && isFightable(world, unit));
@@ -721,21 +718,27 @@ export function updatePet(
         (!quiet && random(1, 5) === 1))) {
         const thirst = tame.attributes.thirst === true ? 2 : tame.attributes.thirst === false ? 9 : 5;
         tame.thirsty = random(1, thirst) === 1;
-        if (!tame.thirsty) setPetDialog(world, pet, getItemSprite(choice(...tame.favourites).item), 9);
+        if (!tame.thirsty) {
+          const { item } = choice(...tame.favourites);
+          setPetDialog(world, pet, getItemSprite(item), 9);
+          tame.requestedFood = item;
+        }
       } else if (random(1, 8) === 1) {
         memory.playSince = tick;
       } else if (!quiet && random(1, chatty ? 2 : 5) === 1) {
         const skills = tame.skills.map(petSkillSprite);
-        const owner = hero[SPRITE] && createSprite(world, world.getEntityId(hero));
-        setPetDialog(world, pet, choice<string | Sprite | Sprite[]>(
-          heart, ...(owner ? [owner] : []),
+        const portrait = hero[SPRITE] && createSprite(world, world.getEntityId(hero));
+        const message = choice<string | Sprite | Sprite[]>(
+          heart, ...(portrait ? [portrait] : []),
           "...", "!", "?", ...(skills.length ? [skills] : [])
-        ), 8);
+        );
+        setPetDialog(world, pet, message, 8, message === portrait);
       } else {
         setPetDialog(world, pet);
       }
     }
     if (tame.thirsty || memory.playSince !== undefined) {
+      delete tame.requestedFood;
       if (memory.asks === 3) {
         const duration = Math.ceil(5000 / world.metadata.gameEntity[REFERENCE].tick);
         memory.stubbornUntil = tick + duration;

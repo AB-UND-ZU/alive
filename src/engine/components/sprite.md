@@ -1,6 +1,6 @@
 # Sprite
 
-The ECS component stores `{ id }` for named game artwork. Compare the IDs to identify sprites. The optional name labels artwork. Sprites in the same family can share a name, which the terminal can also use when choosing a glyph.
+The ECS component stores an ID for named game artwork. An optional amount selects a view of the same sprite, such as the stage of a raised floor spike. Compare the IDs to identify sprites. The optional name labels artwork. Sprites in the same family can share a name, which the terminal can also use when choosing a glyph.
 
 Generated artwork has a stable snake_case ID based on its layers, label and alternate views. A custom component stores the drawing instructions in a separate `definition` field. `spriteDefinition` writes the explicit DOS colors and characters, and `parseSprite` reads them back. The same artwork keeps its ID across save loads and worker handoffs.
 
@@ -60,7 +60,8 @@ export type Sprite = SpriteArtwork & {
 ## SpriteRef
 
 ```ts src/engine/components/sprite.ts
-export type SpriteRef =
-  | { id: string; custom?: false }
-  | { id: string; custom: true; definition: string };
+export type SpriteRef = { id: string; amount?: number } & (
+  | { custom?: false }
+  | { custom: true; definition: string }
+);
 ```

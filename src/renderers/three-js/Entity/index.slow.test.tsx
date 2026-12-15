@@ -14,7 +14,7 @@ import { POSITION } from "../../../engine/components/position";
 import { SPRITE } from "../../../engine/components/sprite";
 import { RENDERABLE } from "../../../engine/components/renderable";
 import { ORIENTABLE } from "../../../engine/components/orientable";
-import { getFacingLayers } from "../../../game/assets/ui";
+import { getFacingLayers, slotShadow } from "../../../game/assets/ui";
 import {
   getEntityGeneration,
   rerenderEntity,
@@ -36,6 +36,8 @@ import { LightingContext } from "./CoveredLight";
 import { createCell } from "../../../bindings/creation";
 import { LIGHT } from "../../../engine/components/light";
 import { createSequence } from "../../../engine/systems/sequence";
+import { thawTerrain, freezeTerrain } from "../../../engine/systems/freeze";
+import { getImmersible } from "../../../engine/systems/immersion";
 import { moveEntity, registerEntity } from "../../../engine/systems/map";
 import { saveAndLoad } from "../../../testing/saves";
 
@@ -116,6 +118,32 @@ describe("Entity", () => {
 
     expect(expected.length).toBeGreaterThan(0);
     expect(glyphs).toEqual(expect.arrayContaining(expected));
+  });
+
+  it("updates a stationary object's shadow when the water below freezes and thaws", async () => {
+    const world = createAreaWorld("|♀~ |");
+    const position = { x: 1, y: 0 };
+    const water = getImmersible(world, position)!;
+    const crate = world.assertComponents(
+      createCell(world, position, "box", "visible", false).cell,
+      [POSITION, SPRITE, RENDERABLE]
+    );
+    registerEntity(world, crate);
+    const context = createWorldContext(world);
+    const draw = (inWater: boolean) => (
+      <Entity entity={crate} x={1} y={0} generation={0} inRadius
+        inside={false} outside={false} inWater={inWater} />
+    );
+    const { renderer } = await renderScene(world, draw(true));
+    const footprint = slotShadow.layers[0].char;
+    expect(getGlyphs(renderer.scene)).not.toContain(footprint);
+    freezeTerrain(world, water);
+    await renderer.update(<WorldProvider value={context}>{draw(false)}</WorldProvider>);
+    expect(getGlyphs(renderer.scene)).toContain(footprint);
+    thawTerrain(world, water);
+    await renderer.update(<WorldProvider value={context}>{draw(true)}</WorldProvider>);
+    expect(getGlyphs(renderer.scene)).not.toContain(footprint);
+    await renderer.unmount();
   });
 
   it("places the entity at its grid position", async () => {

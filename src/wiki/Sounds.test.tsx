@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { Sounds } from "./Sounds";
 import { soundPresets } from "../game/sound";
 import { playedSounds } from "../testing/env";
@@ -23,9 +23,11 @@ test("every native sound preset has a play control and calls native playback", a
     expect.arrayContaining(["move", "pickup", "fish", "level"])
   );
 
-  for (const [index, button] of buttons.entries()) {
-    fireEvent.click(button);
-    await waitFor(() => expect(playedSounds).toHaveLength(index + 1));
-  }
+  const [first, ...remaining] = buttons;
+  fireEvent.click(first);
+  await waitFor(() => expect(playedSounds).toEqual([soundPresets[0]]));
+  await act(async () => {
+    for (const button of remaining) button.click();
+  });
   expect(playedSounds).toEqual(soundPresets);
 });

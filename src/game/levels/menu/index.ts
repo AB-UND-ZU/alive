@@ -7,7 +7,7 @@ import { createMatrix, matrixFactory, setMatrix } from "../../math/matrix";
 import { centerArea, menuSpawn } from "./areas";
 import { VIEWABLE } from "../../../engine/components/viewable";
 import { CellType, createNpc, insertArea } from "./../../../bindings/creation";
-import { getItemSprite, npcSequence, questSequence } from "../../assets/utils";
+import { getItemBaseSprite, npcSequence, questSequence } from "../../assets/utils";
 import { RENDERABLE } from "../../../engine/components/renderable";
 import {
   SEQUENCABLE,
@@ -660,7 +660,7 @@ export function* generateMenu(world: World) {
             : entities.createItem,
           {
             [ITEM]: { ...item, bound: false },
-            [SPRITE]: getItemSprite(item),
+            [SPRITE]: getItemBaseSprite(item),
             ...(item.weapon
               ? {
                   [SEQUENCABLE]: { states: [] },

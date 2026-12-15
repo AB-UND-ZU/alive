@@ -3,7 +3,8 @@ import { FRAGMENT } from "../../engine/components/fragment";
 import { INVENTORY } from "../../engine/components/inventory";
 import { NPC } from "../../engine/components/npc";
 import { POSITION } from "../../engine/components/position";
-import { PROJECTILE } from "../../engine/components/projectile";
+import { getSegments } from "../../renderers/interface/segments";
+import { shadow } from "../../game/assets/sprites";
 import { SHOOTABLE } from "../../engine/components/shootable";
 import { STATS } from "../../engine/components/stats";
 import { TypedEntity } from "../../engine/entities";
@@ -64,7 +65,8 @@ describe("arrows", () => {
     const [arrow] = getProjectiles(world);
     advanceUntil(world, () => arrow[POSITION].x === 4, 1000);
 
-    expect(arrow[PROJECTILE].shadow).toBe(false);
+    expect(getSegments(world, arrow, { isTransparent: false, receiveShadow: false })
+      .some(segment => segment.sprite.id === shadow.id)).toBe(false);
 
     advance(world, 2000);
     const drop = getLootable(world, { x: 9, y: 0 });

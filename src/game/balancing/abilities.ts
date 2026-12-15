@@ -100,7 +100,7 @@ export const abilityStats: Partial<
 
   giantBoss: {
     blast: { diamond: { default: { magic: 5, knock: 2, reproc: 1 } } },
-    beam: { diamond: { default: { magic: 3, retrigger: 1 } } },
+    beam: { diamond: { default: { magic: 3, freeze: 3, retrigger: 1 } } },
     bolt: { diamond: { default: { magic: 4, knock: 2 } } },
     slash: { iron: { default: { melee: 3 } } },
     wave: {

@@ -216,17 +216,23 @@ export const collectTerminalSprites = (
     const key = titleBlock
       ? `block:${entry.x}:${entry.y}:${entry.z}`
       : entry.key.replace(/body\d+$/, "body");
+    const bodyArtwork =
+      entry.sprite.id === entry.entity[SPRITE]?.id ||
+      entry.sprite.id === entry.entity[ENTERABLE]?.sprite?.id;
+    const resource = entry.entity[HARVESTABLE]?.resource;
+    const terminalLayers = bodyArtwork
+      ? resource && ["husk", "desert_husk", "post", "root", "footing", "hinge", "rubble"].includes(resource)
+        ? [{ char: ",", color: resource === "rubble" ? colors.grey : colors.maroon }]
+        : entry.terminalLayers
+      : undefined;
     const body = bodies.get(key);
     if (body) {
       body.layers.push(...entry.layers);
       body.z = Math.max(body.z, entry.z);
       body.fog = body.fog || entry.fog;
-      if (
-        entry.sprite.id === entry.entity[SPRITE]?.id ||
-        entry.sprite.id === entry.entity[ENTERABLE]?.sprite?.id
-      ) {
+      if (bodyArtwork) {
         body.sprite = entry.sprite;
-        body.terminalLayers = entry.terminalLayers;
+        body.terminalLayers = terminalLayers;
       }
     } else {
       const effects = entry.entity[AFFECTABLE];
@@ -255,34 +261,12 @@ export const collectTerminalSprites = (
         floating:
           entry.entity[FOG]?.type === "float" ||
           (entry.entity[LIGHT]?.darkness || 0) > 0,
-        terminalLayers:
-          entry.sprite.id === entry.entity[SPRITE]?.id ||
-          entry.sprite.id === entry.entity[ENTERABLE]?.sprite?.id
-            ? entry.terminalLayers
-            : undefined,
+        terminalLayers,
         sprite:
           entry.sprite.id === entry.entity[ENTERABLE]?.sprite?.id
             ? entry.sprite
             : resolveSprite(entry.entity[SPRITE]) || entry.sprite,
       };
-      const resource = entry.entity[HARVESTABLE]?.resource;
-      if (
-        [
-          "husk",
-          "desert_husk",
-          "post",
-          "root",
-          "footing",
-          "hinge",
-          "rubble",
-        ].some((ground) => ground === resource)
-      )
-        sprite.terminalLayers = [
-          {
-            char: ",",
-            color: resource === "rubble" ? colors.grey : colors.maroon,
-          },
-        ];
       bodies.set(key, sprite);
       result.push(sprite);
     }

@@ -25,7 +25,7 @@ it.each(materials)(
       for (const element of elements) {
         const expected =
           material === "gold" && element === "air"
-            ? colors.silver
+            ? colors.olive
             : colorPalettes[element].primary;
         const facings =
           weapon === "spear" ? [undefined] : [undefined, ...orientations];
@@ -59,12 +59,12 @@ it.each(materials)(
   }
 );
 
-it.each(["spear", "wand"] as const)(
-  "keeps gold air %s markings bright in inventory and on the hero",
+it.each(weapons)(
+  "uses olive Air marks on gold %s icons and on the hero",
   (weapon) => {
     const item = {
       weapon,
-      skill: weapon,
+      skill: weapon === "sword" ? undefined : weapon,
       material: "gold",
       element: "air",
       amount: 1,
@@ -76,22 +76,25 @@ it.each(["spear", "wand"] as const)(
       "PLAYER",
     ]);
     giveItems(world, hero, [item]);
+    const mark = { char: "·", color: colors.olive };
     for (const variant of [undefined, "display", "resource"] as const) {
-      expect(
-        composeCharacterPixels(getItemSprite(item, variant).layers)
-      ).toContain(colors.silver);
+      expect(getItemSprite(item, variant).layers).toContainEqual(mark);
+      expect(getItemSprite({ ...item, element2: "water" }, variant).layers.slice(-2)).toEqual([
+        { char: "∙", color: colors.blue },
+        mark,
+      ]);
+      expect(getItemSprite({ ...item, element: "water", element2: "air" }, variant).layers.slice(-2)).toEqual([
+        { char: "∙", color: colors.olive },
+        { char: "·", color: colors.blue },
+      ]);
     }
     const equipped = getSegments(world, hero, {
       isTransparent: false,
       receiveShadow: false,
     });
-    const segment = equipped.find(
-      (part) => part.sprite.name === (weapon === "spear" ? "Spear" : "Wand")
-    );
+    const segment = equipped.find(part => part.sprite.name === getItemSprite(item).name);
     expect(segment).toBeDefined();
-    expect(
-      composeCharacterPixels(getFacingLayers(segment!.sprite, segment!.facing))
-    ).toContain(colors.silver);
+    expect(getFacingLayers(segment!.sprite, segment!.facing)).toContainEqual(mark);
   }
 );
 
@@ -100,7 +103,7 @@ it.each([
   { weapon: "spear", skill: "spear" },
   { weapon: "wand", skill: "wand" },
   { offhand: "shield" },
-] as const)("uses silver air in the equipment portrait for %j", (gear) => {
+] as const)("renders the gold Air mark in the equipment portrait for %j", (gear) => {
   const world = createAreaWorld("| ♀ |");
   const hero = world.assertComponents(assertHero(world), [
     "INVENTORY",
@@ -116,7 +119,13 @@ it.each([
   const { classKey, hairColor } = hero.SPAWNABLE;
   const icon = getItemSprite(item, "display");
   const bounds = previewBounds([getClassSprite(classKey, hairColor), icon])!;
-  const pixel = composeCharacterPixels(icon.layers).indexOf(colors.silver);
+  const shield = "offhand" in gear;
+  const ink = shield ? colors.silver : colors.olive;
+  const mark = icon.layers.find(layer => layer.char === (shield ? "-" : "·"))!;
+  const mask = composeCharacterPixels([mark]);
+  const pixel = composeCharacterPixels(icon.layers).findIndex(
+    (color, index) => color === ink && mask[index] === ink
+  );
   expect(pixel).toBeGreaterThanOrEqual(0);
   const x = pixel % characterWidth;
   const y = Math.floor(pixel / characterWidth) - bounds.top;
@@ -132,5 +141,5 @@ it.each([
   );
   const rendered = composeCharacterPixels(resolveSprite(marker[SPRITE]).layers);
   const half = y % 2 === 0 ? 4 : 12;
-  expect(rendered[half * characterWidth + 4]).toBe(colors.silver);
+  expect(rendered[half * characterWidth + 4]).toBe(ink);
 });

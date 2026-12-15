@@ -314,7 +314,7 @@ it("wakes neutral flowers after the countdown and has Lilies retreat until an al
   const flowers = world
     .getEntities(["NPC", "STATS", "POSITION", "BELONGABLE"])
     .filter((e) => e.NPC.type.startsWith("glacier"));
-  expect(flowers).toHaveLength(8);
+  expect(flowers).toHaveLength(6);
   expect(new Set(flowers.map((f) => f.STATS.maxHp))).toEqual(new Set([56]));
   for (const flower of flowers)
     expect(
@@ -466,7 +466,7 @@ it("varies flower colors between chambers while keeping all four kinds", () => {
       .filter((type) => type.startsWith("glacier"));
   });
   for (const flowers of arrangements) {
-    expect(flowers).toHaveLength(8);
+    expect(flowers).toHaveLength(6);
     expect(new Set(flowers).size).toBe(4);
     for (const kind of new Set(flowers))
       expect(flowers.filter(f => f === kind).length).toBeLessThanOrEqual(3);

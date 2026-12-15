@@ -11,7 +11,7 @@ import { colors } from "../../game/assets/colors";
 import { petHeartColor } from "../../game/assets/pets";
 import { disc } from "../../game/assets/templates/particles";
 import { shovel, totem } from "../../game/assets/templates/equipments";
-import { halo, heart, mana, none, woodChest } from "../../game/assets/sprites";
+import { halo, heart, mana, none, shadow, woodChest } from "../../game/assets/sprites";
 import { customSprite, resolveSprite, spriteRef } from "../../game/assets/spriteIds";
 import {
   addBackground,
@@ -77,7 +77,11 @@ export function petSkillSprite(skill: PetSkill): Sprite {
 }
 
 export function setPetDialog(
-  world: World, pet: TypedEntity, message?: string | Sprite | Sprite[], ticks?: number
+  world: World,
+  pet: TypedEntity,
+  message?: string | Sprite | Sprite[],
+  ticks?: number,
+  portrait = false
 ) {
   const tooltip = requireComponent(pet, TOOLTIP);
   const state = requireComponent(pet, TAMEABLE);
@@ -89,11 +93,13 @@ export function setPetDialog(
   if (message) delete tooltip.lastTooltip;
   tooltip.dialogs = message
     ? [createDialog(typeof message === "string" ? message : addBackground(
-        (Array.isArray(message) ? message : [message]).map(sprite => recolorSprite(sprite, {
-          [colors.black]: colors.white,
-          [colors.white]: colors.black,
-          [colors.yellow]: colors.olive,
-        }))
+        (Array.isArray(message) ? message : [message]).map(sprite =>
+          portrait ? mergeSprites(shadow, sprite) : recolorSprite(sprite, {
+            [colors.black]: colors.white,
+            [colors.white]: colors.black,
+            [colors.yellow]: colors.olive,
+          })
+        )
       ))]
     : [];
   tooltip.changed = true;
@@ -223,6 +229,7 @@ function learnPetLevel(
 export function petKnockout(world: World, pet: TypedEntity) {
   const state = requireComponent(pet, TAMEABLE);
   if (state.ghost) return;
+  delete state.requestedFood;
   state.ghost = requireComponent(pet, SPRITE);
   const sprite = resolveSprite(state.ghost);
   pet[SPRITE] = spriteRef(customSprite({
@@ -350,6 +357,8 @@ export function feedPet(
   )
     return false;
 
+  const requested = !self && state.requestedFood && matchesItem(world, state.requestedFood, item);
+  if (requested || state.ghost) delete state.requestedFood;
   const stat = !state.ghost && consumption?.countable === "xp" ? "xp" : "hp";
   const before = stats[stat];
   spendItem(world, pet, { ...item, amount: 1 }, food);
@@ -381,9 +390,10 @@ export function feedPet(
       ? Math.round((max * consumption.amount) / 100)
       : consumption.amount;
     stats[stat] = Math.min(max, stats[stat] + amount * (favourite ? 2 : 1));
-    if (favourite && (!self || state.owner !== undefined)) {
-      dropPetXp(world, pet, state.owner ?? world.getEntityId(giver), favourite.xp);
-    }
+    const xp = item.consume === "potion" && item.material === "gold"
+      ? 1 : (favourite?.xp ?? 0) + Number(!!requested);
+    if (xp && (!self || state.owner !== undefined))
+      dropPetXp(world, pet, state.owner ?? world.getEntityId(giver), xp);
   }
   showStatGain(world, pet, stat, Math.ceil(stats[stat] - before));
   showPetHeart(world, pet);

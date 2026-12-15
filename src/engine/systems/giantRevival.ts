@@ -1,10 +1,10 @@
 import { createCell, createNpc } from "../../bindings/creation";
-import { customSprite, resolveSprite, spriteRef } from "../../game/assets/spriteIds";
+import { namedSprite, customSprite, resolveSprite, spriteRef } from "../../game/assets/spriteIds";
 import { colors } from "../../game/assets/colors";
 import { previewRows } from "../../game/assets/halfBlocks";
 import { fountain, ghost, ice, none, tombstone2 } from "../../game/assets/sprites";
 import { createShout, getFacingLayers, recolorSprite } from "../../game/assets/ui";
-import { getItemSprite } from "../../game/assets/utils";
+import { getItemBaseSprite } from "../../game/assets/utils";
 import { unitDefinitions } from "../../game/balancing/units";
 import { giantFountainSites } from "../../game/levels/glacier/giant";
 import { giantRingRadii } from "../../game/levels/glacier/rooms";
@@ -110,7 +110,7 @@ function createRevivedGiant(world: World, point: Position) {
   root.BEHAVIOUR.patterns = [];
   const weapon = world.assertByIdAndComponents(root.EQUIPPABLE.weapon, ["ITEM", "SPRITE"]);
   weapon.ITEM.material = "diamond";
-  weapon.SPRITE = spriteRef(getItemSprite(weapon.ITEM));
+  weapon.SPRITE = spriteRef(getItemBaseSprite(weapon.ITEM));
   root.SPRITE = spriteRef(customSprite({ ...rows[rootY][rootX], name: "" }));
   root.BELONGABLE.faction = "wild";
   root.FOG = { type: "float", visibility: "visible", fixed: true };
@@ -155,6 +155,15 @@ function createRevivedGiant(world: World, point: Position) {
   return root;
 }
 
+const frozenFountainArt = recolorSprite(fountain, {
+  [colors.lime]: colors.red,
+  [colors.green]: colors.maroon,
+});
+const frozenFountain = namedSprite("giant_frozen_fountain", {
+  ...frozenFountainArt,
+  terminal: { layers: frozenFountainArt.terminal!.layers.slice(1) },
+});
+
 function awakenGiantFountains(world: World) {
   return getIdentifiersAndComponents(world, "giant:frozenFountain", ["POSITION", "SPRITE", "STRUCTURABLE"])
     .map(source => {
@@ -166,6 +175,7 @@ function awakenGiantFountains(world: World) {
       fountain.FOG = { type: "float", visibility: "visible", fixed: true };
       fountain.BEHAVIOUR.patterns = [];
       if (hasComponent(fountain, "NPC")) world.removeComponentFromEntity(fountain, "NPC", false);
+      if (hasComponent(fountain, "SHADOWABLE")) world.removeComponentFromEntity(fountain, "SHADOWABLE", false);
       if (hasComponent(fountain, "MOVABLE")) world.removeComponentFromEntity(fountain, "MOVABLE", false);
       for (const tile of getLimbs(world, source))
         if (tile !== source && hasComponent(tile, "FRAGMENT"))
@@ -379,10 +389,7 @@ export const giantRevival: Sequence<Revival, "CASTABLE" | "POSITION" | "SPRITE">
       const source = getCellEntities(world, position).find(entity => entity.SPRITE?.id === fountain.id);
       if (!source) continue;
       disposeSequence(world, source, "fountain");
-      const frozen = recolorSprite(fountain, { [colors.lime]: colors.red, [colors.green]: colors.maroon });
-      source.SPRITE = spriteRef(customSprite({
-        ...frozen, terminal: { layers: frozen.terminal!.layers.slice(1) },
-      }));
+      source.SPRITE = spriteRef(frozenFountain);
       source.FOG = { type: "float", visibility: "visible", fixed: true };
       setIdentifier(world, source, "giant:frozenFountain");
       for (const tile of getLimbs(world, source)) {

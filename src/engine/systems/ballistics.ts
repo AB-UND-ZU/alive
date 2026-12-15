@@ -1,5 +1,5 @@
 import { recordPetOpponent } from "./petSkills";
-import { spriteRef } from "../../game/assets/spriteIds";
+import { groundShadow, SHADOWABLE } from "../components/shadowable";
 import { World } from "../ecs";
 import { Position, POSITION } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
@@ -39,7 +39,7 @@ import { getAbilityStats } from "../../game/balancing/abilities";
 import { getFragment } from "./enter";
 import { FRAGMENT } from "../components/fragment";
 import { SHOOTABLE } from "../components/shootable";
-import { shot, shotShadow } from "../../game/assets/templates/particles";
+import { shot } from "../../game/assets/templates/particles";
 import { attemptBubbleAbsorb } from "./magic";
 import { NPC } from "../components/npc";
 import { spendItem } from "./trigger";
@@ -130,10 +130,9 @@ export const shootArrow = (
       [RENDERABLE]: { generation: 0 },
     })
   );
-  const hasShadow = !isImmersible(world, entity[POSITION]);
   const item = requireComponent(bow, ITEM);
   const material = item.material as Material;
-  const sprite = (hasShadow ? shotShadow : shot)[material].default;
+  const sprite = shot[material].default;
   const bowStats = getAbilityStats(item, entity[NPC]?.type);
   const impact = damage ?? calculateDamage(world, bowStats, entity, emptyUnitStats).damage;
   const shotEntity = entities.createShot(world, {
@@ -152,11 +151,11 @@ export const shootArrow = (
       damage: impact,
       moved: false,
       material,
-      shadow: hasShadow,
     },
     [RENDERABLE]: { generation: 0 },
     [SEQUENCABLE]: { states: {} },
     [SPRITE]: sprite,
+    [SHADOWABLE]: groundShadow,
   });
   registerEntity(world, shotEntity);
   play(world, shotEntity, "arrow", { actor: origin, variant: 1 });
@@ -205,16 +204,6 @@ export default function setupBallistics(world: World) {
       const hitBoxes = [];
       const orientation = entity[ORIENTABLE].facing || "up";
       const oppositeOrientation = invertOrientation(orientation);
-
-      // update shadow
-      const hasShadow = !isImmersible(world, entity[POSITION]);
-      if (entity[PROJECTILE].shadow !== hasShadow) {
-        entity[PROJECTILE].shadow = hasShadow;
-        const material = entity[PROJECTILE].material;
-        const sprite = (hasShadow ? shotShadow : shot)[material].default;
-        entity[SPRITE] = spriteRef(sprite);
-        rerenderEntity(world, entity);
-      }
 
       if (!isFlying) {
         hitBoxes.push(entity[POSITION]);

@@ -13,7 +13,10 @@ import { NpcSequence, Sequence } from "../../../engine/components/sequencable";
 import { Position } from "../../../engine/components/position";
 import { getLockable } from "../../../engine/systems/action";
 import { initializeArea } from "../../../engine/systems/initialize";
+import { isEmpty } from "../../../engine/systems/collect";
+import { spendItem } from "../../../engine/systems/trigger";
 import {
+  disposeEntity,
   getCellEntities,
   moveEntity,
   registerEntity,
@@ -43,6 +46,7 @@ import {
   combatKinds,
   doorChest,
   generateGlacierRooms,
+  isInsideGlacierRoom,
   GlacierRoom,
 } from "./rooms";
 export { glacierSize } from "./rooms";
@@ -195,6 +199,9 @@ export function* generateGlacier(world: World) {
   }
   level.cells = smoothenBeaches(smoothenWater(level.cells), true);
   const giant = rooms.find(room => room.kind === "giant")!;
+  const entry = giant.doors[0];
+  const approach = rooms.find(room => room !== giant &&
+    room.doors.some(door => door.x === entry.x && door.y === entry.y))!;
   placeGiantArena(world, giant.center, giant.doors[0]);
   for (const room of rooms) {
     if (room === giant) continue;
@@ -220,6 +227,14 @@ export function* generateGlacier(world: World) {
   npcSequence(world, view, "glacierRoomsNpc", { rooms, fights: {} });
   // Drops create carriers, and structures have non-cell children.
   world.getEntities(["POSITION"]).forEach((e) => registerEntity(world, e));
+  // The arena door takes a Water Key. The approach has no iron-key exit.
+  for (const item of world.getEntities(["ITEM"])) {
+    if (item.ITEM.consume !== "key" || item.ITEM.material !== "iron") continue;
+    const carrier = world.getEntityByIdAndComponents(item.ITEM.carrier, ["POSITION", "INVENTORY"]);
+    if (!carrier || !isInsideGlacierRoom(approach, carrier.POSITION)) continue;
+    spendItem(world, carrier, item.ITEM, item);
+    if (carrier.LOOTABLE?.disposable && isEmpty(world, carrier)) disposeEntity(world, carrier, false);
+  }
 }
 
 export const glacierRoomsNpc: Sequence<NpcSequence, "POSITION" | "VIEWABLE"> = (
@@ -231,13 +246,7 @@ export const glacierRoomsNpc: Sequence<NpcSequence, "POSITION" | "VIEWABLE"> = (
   const rooms: GlacierRoom[] = memory.rooms;
   const hero = world.getEntity(["PLAYER", "POSITION"]);
   if (!hero) return { finished: false, updated: false };
-  const here = rooms.find(
-    room => {
-      const bounds = room.kind === "giant" ? roomSize : half;
-      return Math.abs(hero.POSITION.x - room.center.x) < bounds.x &&
-        Math.abs(hero.POSITION.y - room.center.y) < bounds.y;
-    }
-  );
+  const here = rooms.find(room => isInsideGlacierRoom(room, hero.POSITION));
   const last = rooms.find((room) => room.kind === memory.current);
   if (last && last !== here) {
     leaveGlacierPuzzle(world, last);

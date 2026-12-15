@@ -422,7 +422,7 @@ describe("forging at an anvil", () => {
     }
   });
 
-  it("keeps the silver air marking on a forged gold spear", () => {
+  it("uses an olive air marking on a forged gold spear", () => {
     const spear: GivenItem = {
       weapon: "spear",
       skill: "spear",
@@ -446,8 +446,8 @@ describe("forging at an anvil", () => {
       );
     expect(forged).toBeDefined();
     expect(
-      composeCharacterPixels(resolveSprite(forged![SPRITE]).layers)
-    ).toContain(colors.silver);
+      resolveSprite(forged![SPRITE]).layers
+    ).toContainEqual({ char: "·", color: colors.olive });
   });
 
   it("opens the anvil and lists the carried items", () => {
@@ -490,6 +490,9 @@ describe("forging at an anvil", () => {
     ]);
     expect(weapon[ITEM]).toMatchObject(materialUpgrade.result);
     expect(anvil[FORGABLE].completed).toEqual(materialUpgrade.result);
+    const particles = Object.keys(getSequence(world, anvil, "popup")!.particles);
+    expect(particles.some(key => key.startsWith("popup-close-"))).toBe(true);
+    expect(particles.filter(key => /^popup-(prev|next)-/.test(key))).toEqual([]);
   });
 
   it("adds an element with a single resource", () => {

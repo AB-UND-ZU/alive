@@ -16,19 +16,21 @@ export default function Dots({
   entity,
   isVisible,
   segment,
+  amountOverride,
 }: {
   entity: TypedEntity;
   isVisible: boolean;
   segment: Segment;
+  amountOverride?: number;
 }) {
-  const amount = segment.amount || 0;
+  const amount = amountOverride ?? segment.amount ?? 0;
   const isBrewable = !!entity[BREWABLE];
 
   if (
     !isBrewable &&
     (amount <= 1 ||
       !isVisible ||
-      (amount <= 3 && segment.sprite.amounts?.multiple))
+      (amountOverride === undefined && amount <= 3 && segment.sprite.amounts?.multiple))
   )
     return null;
 

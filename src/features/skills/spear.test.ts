@@ -4,7 +4,7 @@ import { orientations, ORIENTABLE } from "../../engine/components/orientable";
 import { SPRITE } from "../../engine/components/sprite";
 import { getItemSprite } from "../../game/assets/utils";
 import { getFacingLayers } from "../../game/assets/ui";
-import { composeCharacterPixels } from "../../components/Row/characters";
+import { characterWidth, composeCharacterPixels } from "../../components/Row/characters";
 import { colors } from "../../game/assets/colors";
 import { moveEntity } from "../../engine/systems/map";
 import { STATS } from "../../engine/components/stats";
@@ -71,7 +71,7 @@ describe("spear", () => {
   );
 
   it.each(orientations)(
-    "places silver air on the first extended segment during a %s gold spear attack",
+    "draws the material bar inside the Air segment of a gold spear thrust facing %s",
     (orientation) => {
       const { world, hero } = setup("gold", "air");
       face(world, orientation);
@@ -105,11 +105,11 @@ describe("spear", () => {
           ).layers
         )
       );
-      expect(
-        composeCharacterPixels(
-          getFacingLayers(resolveSprite(trail()![SPRITE]), orientation)
-        )
-      ).toContain(colors.silver);
+      const elementalSegment = composeCharacterPixels(
+        getFacingLayers(resolveSprite(trail()![SPRITE]), orientation)
+      );
+      expect(elementalSegment).toContain(colors.silver);
+      expect(elementalSegment[7 * characterWidth + 4]).toBe(colors.olive);
       const shaft = world
         .getEntities([SPRITE])
         .find((entity) => resolveSprite(entity[SPRITE]).name === "spear_line")!;
@@ -129,14 +129,10 @@ describe("spear", () => {
       advance(world, 1000);
       expect(trail()).toBeUndefined();
       expect(weapon[ORIENTABLE].facing).toBeUndefined();
-      expect(
-        composeCharacterPixels(
-          getFacingLayers(
-            resolveSprite(weapon[SPRITE]),
-            weapon[ORIENTABLE].facing
-          )
-        )
-      ).toContain(colors.silver);
+      expect(resolveSprite(weapon[SPRITE]).layers).toContainEqual({
+        char: "·",
+        color: colors.olive,
+      });
     }
   );
 

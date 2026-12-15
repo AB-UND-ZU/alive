@@ -639,8 +639,6 @@ export const hedgeDry1: Sprite = {
   id: "hedge_dry1",
   name: "hedge_one_dry",
   layers: [
-    { char: "\u0100", color: colors.black },
-    { char: "\u0101", color: colors.black },
     { char: "\u0104", color: colors.green },
   ],
 };
@@ -649,8 +647,6 @@ export const hedgeDry2: Sprite = {
   id: "hedge_dry2",
   name: "hedge_two_dry",
   layers: [
-    { char: "\u0100", color: colors.black },
-    { char: "\u0101", color: colors.black },
     { char: "ß", color: colors.green },
     { char: "!", color: colors.green },
   ],
@@ -660,8 +656,6 @@ export const flowerStem: Sprite = {
   id: "flower_stem",
   name: "flower_stem",
   layers: [
-    { char: "\u0100", color: colors.black },
-    { char: "\u0101", color: colors.black },
     { char: "┐", color: colors.green },
     { char: "╖", color: colors.black },
     { char: "∙", color: colors.maroon },
@@ -928,8 +922,6 @@ export const desertCactus2: Sprite = {
     { char: "\u0107", color: colors.olive },
     { char: "\u0109", color: colors.olive },
     { char: "▓", color: colors.black },
-    { char: "\u0100", color: colors.black },
-    { char: "\u0101", color: colors.black },
 
     { char: "¥", color: colors.green },
   ],

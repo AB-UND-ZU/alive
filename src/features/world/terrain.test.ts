@@ -27,8 +27,10 @@ import {
 } from "../../engine/systems/freeze";
 import { isImmersible } from "../../engine/systems/immersion";
 import { beach, ice, sand, waterDeep, waterShallow } from "../../game/assets/sprites";
+import { getSegments } from "../../renderers/interface/segments";
+import { slotShadow } from "../../game/assets/ui";
 import { sum } from "../../game/math/std";
-import { assertUnit, hold, measureSteps } from "./helpers";
+import { addCell, assertUnit, hold, measureSteps } from "./helpers";
 
 const terrainArea = (terrain: string) => `
 |                |
@@ -50,6 +52,23 @@ describe("terrain", () => {
     const average = (sum(steps) * FRAME) / steps.length;
 
     expect(Math.abs(average - interval)).toBeLessThan(FRAME);
+  });
+
+  it("removes an object's ground shadow over water and restores it on land", () => {
+    const world = createAreaWorld("|♀ ~ |");
+    const crate = addCell(world, { x: 1, y: 0 }, "box");
+    const id = crate.SPRITE!.id;
+    const visibleShadow = () => getSegments(world, crate, {
+      isTransparent: false,
+      receiveShadow: false,
+    }).some(segment => segment.sprite.id === slotShadow.id);
+
+    expect(visibleShadow()).toBe(true);
+    moveEntity(world, crate, { x: 2, y: 0 });
+    expect(visibleShadow()).toBe(false);
+    moveEntity(world, crate, { x: 1, y: 0 });
+    expect(visibleShadow()).toBe(true);
+    expect(crate.SPRITE!.id).toBe(id);
   });
 
   it("can only step towards shore when thawing water surrounds it", () => {

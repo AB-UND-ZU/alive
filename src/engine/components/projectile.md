@@ -12,6 +12,5 @@ export type Projectile = {
   damage: number;
   material: Material;
   moved: boolean;
-  shadow: boolean;
 };
 ```

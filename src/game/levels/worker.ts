@@ -2,6 +2,7 @@ import { createLevelWorker } from "./createWorker";
 import type { Sprite } from "../../engine/components/sprite";
 import type { WorldSnapshot } from "../../engine/snapshot";
 import { TEST_MODE } from "../../engine/utils";
+import { clientRenderer, isTouch } from "../../renderers/interface/platform";
 import { getSaveSummaries } from "../saves";
 import type { GenerationMessage, GenerationRequest } from "./generation";
 
@@ -42,6 +43,7 @@ export const loadLevel = (
       worker.postMessage({
         request,
         testMode: TEST_MODE,
+        touch: isTouch && clientRenderer() !== "terminal",
         saves: request.level === "LEVEL_MENU" ? getSaveSummaries() : [],
       });
     } catch (error) {

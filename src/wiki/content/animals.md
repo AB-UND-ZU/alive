@@ -29,7 +29,7 @@ A wild pet walks the streets of Earth Town. Stand nearby to see which fish it wa
 
 These are base stats before personality bonuses. A scratch deals 1 base damage. A tamed pet fights within five cells of you and ignores targets that spells cannot affect. A pet with Aura grants its owner two Totem bonuses within two cells, chosen from Power, Wisdom, Armor and Resist.
 
-Levels 1–3 each add one skill and one favourite. Level 1 adds either Tuna or Cod. Level 2 adds a prepared food or gold flask from the table. Level 3 adds another favourite it has yet to learn. Every favourite gives double its usual stats.
+Levels 1–3 each add one skill and one favourite. Level 1 adds either Tuna or Cod. Level 2 adds a prepared food or gold flask from the table. Level 3 adds another favourite it has yet to learn. Every favourite gives double its usual healing. Give a tamed pet the food it asks for to earn 1 additional XP. Gold flasks give 1 XP per charge.
 
 | Favourite | XP |
 | --- | --- |

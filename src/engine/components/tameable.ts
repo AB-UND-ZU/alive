@@ -37,6 +37,7 @@ export type Tameable = {
   heartColor?: string;
   expressionUntil?: number;
   thirsty?: boolean;
+  requestedFood?: PetFood;
   kills?: number;
   healingHits?: number;
   ghost?: SpriteRef;

@@ -15,6 +15,7 @@ import { createCell, createNpc, populateInventory } from "../bindings/creation";
 import { assertHero, createAreaWorld } from "../testing/harness";
 import { createPreviewWorld, SceneName } from "./scenes";
 import { npcSequence } from "../game/assets/utils";
+import { getForgeStatus } from "../game/balancing/forging";
 import { earthChiefNpc } from "../game/assets/npcs";
 import { Pixels, Text } from "./visuals";
 import { worldRows } from "./WorldDiagram";
@@ -181,8 +182,9 @@ export function dialogSnapshot(screen: string) {
     popupOwner.POPUP.selections[selectedTab] = [0];
     popupOwner.POPUP.verticalIndezes[selectedTab] = 1;
   } else if (tab === "forge" && category === "result") {
-    popupOwner.POPUP.selections[selectedTab] = [0, 1];
-    popupOwner.POPUP.verticalIndezes[selectedTab] = 1;
+    const anvil = world.assertComponents(popupOwner, ["FORGABLE"]);
+    anvil.FORGABLE.completed = getForgeStatus(world, hero, 0, 1).resultItem;
+    popupOwner.POPUP.selections[selectedTab] = [0, 1, 0, 0];
   } else if (tab === "brew" && category === "recipe") {
     popupOwner.POPUP.selections[selectedTab] = [0];
   } else if (tab === "brew" && category === "ingredients") {

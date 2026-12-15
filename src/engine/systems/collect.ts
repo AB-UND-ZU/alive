@@ -36,6 +36,7 @@ import { isControllable } from "./freeze";
 import {
   createItemName,
   getItemSprite,
+  getItemBaseSprite,
   getLootDelay,
   queueMessage,
 } from "../../game/assets/utils";
@@ -167,7 +168,7 @@ export const collectItem = (
           collectedId = world.getEntityId(stack);
           disposeEntity(world, itemEntity);
         } else {
-          if (stackable && itemEntity[SPRITE]) itemEntity[SPRITE] = spriteRef(getItemSprite(itemEntity[ITEM]));
+          if (stackable && itemEntity[SPRITE]) itemEntity[SPRITE] = spriteRef(getItemBaseSprite(itemEntity[ITEM]));
           requireComponent(entity, INVENTORY).items.push(itemId);
         }
       }
@@ -420,7 +421,7 @@ export const addToInventory = (
       [ORIENTABLE]: {},
       [RENDERABLE]: { generation: 0 },
       [SEQUENCABLE]: { states: {} },
-      [SPRITE]: getItemSprite(itemData),
+      [SPRITE]: getItemBaseSprite(itemData),
     });
 
     addToInventory(world, entity, woodSword, 1);
@@ -488,7 +489,7 @@ export const addToInventory = (
     if (!mergeStack(world, entity, itemEntity, amount)) {
       const stack = entities.createItem(world, {
         [ITEM]: { ...itemEntity[ITEM], amount, carrier: entityId },
-        [SPRITE]: getItemSprite(itemEntity[ITEM]),
+        [SPRITE]: getItemBaseSprite(itemEntity[ITEM]),
         [RENDERABLE]: { generation: 0 },
       });
       requireComponent(entity, INVENTORY).items.push(world.getEntityId(stack));

@@ -39,6 +39,7 @@ import { Soul, SOUL } from "./components/soul";
 import { Spawnable, SPAWNABLE } from "./components/spawnable";
 import { Spikable, SPIKABLE } from "./components/spikable";
 import { SpriteRef, SPRITE } from "./components/sprite";
+import { getUnitShadow, Shadowable, SHADOWABLE } from "./components/shadowable";
 import { Stats, STATS } from "./components/stats";
 import { Swimmable, SWIMMABLE } from "./components/swimmable";
 import { Tameable, TAMEABLE } from "./components/tameable";
@@ -143,6 +144,7 @@ export type Entity = Record<LevelName, {}> & {
   [REVIVABLE]: Revivable;
   [SEQUENCABLE]: Sequencable;
   [SHOOTABLE]: Shootable;
+  [SHADOWABLE]: Shadowable;
   [SOUL]: Soul;
   [SPAWNABLE]: Spawnable;
   [SPIKABLE]: Spikable;
@@ -185,15 +187,18 @@ const entityFactory = <T extends keyof Entity>(
   components: T[],
   { attachLevel } = { attachLevel: true }
 ) => {
-  type EntityData = { [K in T]: Entity[K] };
+  type EntityData = { [K in T]: Entity[K] } & { [SHADOWABLE]?: Shadowable };
 
   return (world: World, data: EntityData): TypedEntity<T> => {
     const entity = world.createEntity();
 
     components.forEach((component) => {
-      const componentData = data[component];
+      const componentData = (data as Pick<Entity, T>)[component];
       world.addComponentToEntity(entity, component, componentData);
     });
+
+    const shadow = data[SHADOWABLE] ?? getUnitShadow(entity);
+    if (shadow) world.addComponentToEntity(entity, SHADOWABLE, shadow);
 
     if (attachLevel && world.metadata.gameEntity[LEVEL].name) {
       world.addComponentToEntity(

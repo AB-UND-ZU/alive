@@ -7,6 +7,7 @@ import {
 import { Layer, Sprite, SpriteArtwork } from "../../../engine/components/sprite";
 import { colors } from "../colors";
 import { missing } from "../sprites";
+import { namedSprites } from "../spriteIds";
 import { recolorSprite } from "../ui";
 
 export const colorPalettes: Record<
@@ -29,19 +30,6 @@ export const getElementColor = (element: Element, material?: Material) =>
   material === "gold" && element === "air"
     ? colors.silver
     : colorPalettes[element].primary;
-
-export function getInfusionColors(
-  material: Material,
-  element: Element,
-  element2?: Element,
-  element3?: Element
-) {
-  const first = element3 ? colorPalettes[material].primary : getElementColor(element, material);
-  const second = element2
-    ? element3 ? first : getElementColor(element2, material)
-    : undefined;
-  return { first, second };
-}
 
 export const TEMPLATE_COLORS = {
   transparent: "TRANSPARENT",
@@ -90,6 +78,7 @@ export const createTemplate = (
     elementSecondary,
     invertWoodIron,
     materialPalettes,
+    materialElementColors,
   }: {
     sprite: SpriteArtwork;
     elementSprite?: SpriteArtwork;
@@ -99,6 +88,7 @@ export const createTemplate = (
     elementSecondary?: Partial<Record<Element, string>>;
     invertWoodIron?: boolean;
     materialPalettes?: Partial<Record<Material, (typeof colorPalettes)[Material]>>;
+    materialElementColors?: Partial<Record<Material, Partial<Record<Element, string>>>>;
   }
 ) => {
   const sprites: SpriteTemplate = {} as any;
@@ -160,6 +150,10 @@ export const createTemplate = (
     second?: Element,
     third?: Element
   ) => {
+    const variantId = [id, material, element, second, third].filter(Boolean).join("_");
+    const existing = namedSprites.get(variantId);
+    if (existing) return existing;
+
     const artwork =
       (third && fullElementSprite) ||
       (second && dualElementSprite) ||
@@ -168,9 +162,11 @@ export const createTemplate = (
     const palette = colorPalettes[third ?? material];
     const elementPalette = colorPalettes[element];
     const { primary, secondary } = third ? palette : materialColors(material);
-    const { first: firstColor, second: secondColor } = getInfusionColors(
-      material, element, second, third
-    );
+    const infusionColor = (infusion: Element) =>
+      materialElementColors?.[material]?.[infusion] ??
+      (third ? colorPalettes[material].primary : getElementColor(infusion, material));
+    const firstColor = infusionColor(element);
+    const secondColor = second && infusionColor(second);
     let design = artwork;
     if (secondColor) {
       const addMark = (layers: Layer[]) => {
@@ -206,7 +202,7 @@ export const createTemplate = (
         [TEMPLATE_COLORS.elementSecondary]: elementPalette.secondary,
         [TEMPLATE_COLORS.secondElement]: secondColor ?? palette.primary,
       },
-      second ? undefined : `${id}_${material}_${element}`
+      variantId
     );
   };
 
@@ -214,15 +210,7 @@ export const createTemplate = (
     for (const element of elements)
       sprites[material][element] = infuse(material, element);
 
-  const variants = new Map<string, Sprite>();
-  infusedVariants.set(sprites, (material, element, second, third) => {
-    const key = [material, element, second, third].join("/");
-    const existing = variants.get(key);
-    if (existing) return existing;
-    const result = infuse(material, element, second, third);
-    variants.set(key, result);
-    return result;
-  });
+  infusedVariants.set(sprites, infuse);
 
   return sprites;
 };

@@ -465,10 +465,6 @@ export function updateGiant(
         carrier: world.getEntityId(boss), bound: true, amount: 1, spell: "wave", element: "water",
       } });
       const spell = getSequence(world, wave, "spell")!;
-      const bounds: Record<string, boolean> = {};
-      for (let x = -halfX; x <= halfX; x++)
-        for (let y = -halfY; y <= halfY; y++) bounds[`${x},${y}`] = true;
-      spell.args.memory.bounds = bounds;
       spell.args.memory.double = true;
       queue.unshift(wait(3));
       memory.phase = "leave";

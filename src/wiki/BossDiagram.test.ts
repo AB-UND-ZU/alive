@@ -1,5 +1,5 @@
 import { requireComponent } from "../engine/entities";
-import { customSprite, resolveSprite } from "../game/assets/spriteIds";
+import { resolveSprite } from "../game/assets/spriteIds";
 import { getIdentifierAndComponents } from "../engine/utils";
 import { wormSide } from "../game/assets/sprites";
 import { getParticles } from "../engine/systems/sequence";
@@ -87,9 +87,12 @@ test("Golem unfolds its factory stones into native body and arm fragments after 
     .getEntities(["NPC", "STATS", "SPRITE", "POSITION"])
     .find((entity) => entity.NPC.type === "golem")!;
   expect(unfolded.STATS.hp).toBe(unfolded.STATS.maxHp - 1);
-  expect(resolveSprite(unfolded.SPRITE)).toEqual(
-    customSprite({ ...golem, name: "" })
-  );
+  expect(unfolded.SPRITE).toEqual({ id: "golem_awake" });
+  expect(resolveSprite(unfolded.SPRITE)).toMatchObject({
+    name: "",
+    layers: golem.layers,
+    facing: golem.facing,
+  });
   const limbs = getLimbs(active, unfolded).filter((limb) => limb !== unfolded);
   expect(limbs).toHaveLength(4);
   for (const limb of limbs) {

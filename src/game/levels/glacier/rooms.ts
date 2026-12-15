@@ -50,6 +50,12 @@ export type GlacierRoom = {
     lastTick?: number;
   };
 };
+export const isInsideGlacierRoom = (room: GlacierRoom, point: Position) => {
+  const scale = room.kind === "giant" ? 1 : 0.5;
+  return Math.abs(point.x - room.center.x) < roomSize.x * scale &&
+    Math.abs(point.y - room.center.y) < roomSize.y * scale;
+};
+
 const columns = 3;
 const rows = 5;
 export const glacierSize = columns * roomSize.x;

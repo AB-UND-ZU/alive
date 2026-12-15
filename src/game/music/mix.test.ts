@@ -466,7 +466,7 @@ it("plays the fort piano throughout the worm cave before, during and after the f
   expect(sceneMusic(world).buildings).toBeUndefined();
 });
 
-it("uses Giant throughout the encounter and only the earth piano after a restored victory", () => {
+it("silences the Giant assembly, resumes with the boss piano, and plays the earth piano after victory", () => {
   const { world, hero } = arena("LEVEL_GLACIER");
   const view = entities.createWorld(world, {
     POSITION: { x: 0, y: 0 },
@@ -494,9 +494,17 @@ it("uses Giant throughout the encounter and only the earth piano after a restore
   registerEntity(world, ghost);
   npcSequence(world, ghost, "giantRevival", {});
   expect(sceneMusic(world).backing).toBe("giant");
+  ghost.IDENTIFIABLE!.name = "giant_ascension";
+  const ascension = ghost.SEQUENCABLE.states.npc!;
+  ascension.args.step = "rings";
+  expect(sceneMusic(world)).toEqual({ backing: "silent", immediateBacking: true, indoors: false });
+  ascension.args.step = "build";
+  expect(sceneMusic(world)).toEqual({ backing: "silent", immediateBacking: true, indoors: false });
+  ascension.args.step = "done";
   const giant = createNpc(world, "giantBoss", { x: 1, y: 0 }, "giant_large");
+  giant.BELONGABLE.faction = "hostile";
   registerEntity(world, giant);
-  expect(sceneMusic(world).backing).toBe("giant");
+  expect(sceneMusic(world)).toMatchObject({ backing: "giant", bossD3: 1 });
   disposeEntity(world, ghost, false, false);
   giant.STATS.hp = 0;
   expect(sceneMusic(world)).toEqual({ backing: "silent", houses: 1, indoors: false });

@@ -1,5 +1,6 @@
 import {
   customSprite,
+  namedSprite,
   resolveSprite,
   spriteRef,
 } from "../../game/assets/spriteIds";
@@ -83,7 +84,7 @@ import {
   shadow,
   waveTowerCharged,
   wormCorner,
-  wormMouth,
+  wormMouthBody,
   warnOn,
   wormSide,
 } from "../../game/assets/sprites";
@@ -130,7 +131,7 @@ import { RECHARGABLE } from "../components/rechargable";
 import { addAffectable, addCollidable, addShootable } from "../components";
 import { COLLIDABLE } from "../components/collidable";
 import { NPC } from "../components/npc";
-import { getItemSprite } from "../../game/assets/utils";
+import { getItemBaseSprite } from "../../game/assets/utils";
 import { pickupOptions, play } from "../../game/sound";
 import { iterateMatrixFromCenter } from "../../game/math/matrix";
 import { getImmersible, isImmersible, isSubmerged, isSwimming } from "./immersion";
@@ -270,6 +271,13 @@ function playRage(world: World, entity: TypedEntity<"POSITION">, charged = false
     intensity: charged || type.toLowerCase().includes("boss") ? 2 : 1,
   });
 }
+
+const awakenedGolem = namedSprite("golem_awake", { ...golem, name: "" });
+const goldGolemParts = new Map([
+  awakenedGolem, rock1, golemBody, golemArm, golemFist, golemLimb, golemShoulderRight, golemShoulderLeft,
+].map(sprite =>
+  [sprite, recolorSprite(sprite, goldGolemColors, `gold_${sprite.id}`)]
+));
 
 export const chickenEmote = (bird: TypedEntity, memory: Pattern["memory"], until: number, sprite: typeof heart) => {
   memory.noise = until;
@@ -2661,15 +2669,6 @@ export default function setupAi(world: World) {
             fishEntity[MOVABLE].orientations = [];
           }
 
-          const fishShadow =
-            fishEntity && isImmersible(world, fishEntity[POSITION])
-              ? none
-              : shadow;
-          if (fishEntity && fishEntity[SPRITE]?.id !== fishShadow.id) {
-            fishEntity[SPRITE] = spriteRef(fishShadow);
-            rerenderEntity(world, fishEntity);
-          }
-
           if (
             !pattern.memory.escaping &&
             baitEntity &&
@@ -2713,7 +2712,7 @@ export default function setupAi(world: World) {
                 entities.createItem,
                 {
                   [ITEM]: fishItem,
-                  [SPRITE]: getItemSprite(fishItem, "resource"),
+                  [SPRITE]: getItemBaseSprite(fishItem, "resource"),
                 },
                 false
               );
@@ -2722,6 +2721,7 @@ export default function setupAi(world: World) {
                 [POSITION]
               );
               registerEntity(world, carrierEntity);
+              world.addComponentToEntity(carrierEntity, "SHADOWABLE", { shape: "ground" });
               world.addComponentToEntity(carrierEntity, MOVABLE, {
                 orientations: [],
                 reference: world.getEntityId(world.metadata.gameEntity),
@@ -4025,7 +4025,7 @@ export default function setupAi(world: World) {
           const golden = entity[NPC]?.type === "goldGolem";
           const material = golden ? "diamond" : "gold";
           const stone = (sprite: Sprite) => golden
-            ? recolorSprite(sprite, goldGolemColors) : sprite;
+            ? goldGolemParts.get(sprite)! : sprite;
 
           if (pattern.memory.phase === undefined) {
             // set initial phase
@@ -4093,7 +4093,7 @@ export default function setupAi(world: World) {
             });
             break;
           } else if (pattern.memory.phase === 1) {
-            entity[SPRITE] = spriteRef(stone(customSprite({ ...golem, name: "" })));
+            entity[SPRITE] = spriteRef(stone(awakenedGolem));
             rerenderEntity(world, entity);
 
             patterns.splice(patterns.indexOf(pattern), 1, {
@@ -4108,6 +4108,7 @@ export default function setupAi(world: World) {
 
               moveEntity(world, limb, entity[POSITION]);
               limb[SPRITE] = spriteRef(stone(rock1));
+              if (limb.SHADOWABLE) world.removeComponentFromEntity(world.assertComponents(limb, ["SHADOWABLE"]), "SHADOWABLE", false);
               rerenderEntity(world, limb);
             });
             entity[STATS].offsetY = 0;
@@ -5105,9 +5106,7 @@ export default function setupAi(world: World) {
             entity[MOVABLE].spring = { duration: 350 };
             syncMovementSpring(world, entity);
             if (!intro) entity[MOVABLE].orientations = ["up"];
-            entity[SPRITE] = spriteRef(
-              customSprite({ ...wormMouth, name: "" })
-            );
+            entity[SPRITE] = spriteRef(wormMouthBody);
             if (entity[FOG]) entity[FOG].type = "float";
             setExposed(true);
             nextPhase("flight");
@@ -5147,7 +5146,7 @@ export default function setupAi(world: World) {
             large: boolean,
             position = large ? center : entity[POSITION]
           ) => {
-            const wave = castSpell(
+            castSpell(
               world,
               { ...entity, [POSITION]: position },
               {
@@ -5161,41 +5160,6 @@ export default function setupAi(world: World) {
                 },
               }
             );
-            if (!large && wave) {
-              const sequence = getSequence(world, wave, "spell");
-              if (sequence) {
-                const reach = sequence.args.range - 1;
-                const bounds: Record<string, boolean> = {};
-                for (let x = -reach; x <= reach; x += 1)
-                  for (let y = -reach; y <= reach; y += 1)
-                    if (Math.abs(x) + Math.abs(y) <= sequence.args.range)
-                      bounds[`${x},${y}`] = true;
-                sequence.args.memory.bounds = bounds;
-              }
-            }
-            if (large && wave) {
-              const sequence = getSequence(world, wave, "spell");
-              if (sequence) {
-                const circle = pixelCircle(
-                  { x: 0, y: 0 },
-                  wormRadius,
-                  undefined,
-                  true
-                );
-                const cells = new Set(circle.map(({ x, y }) => `${x},${y}`));
-                sequence.args.memory.bounds = Object.fromEntries(
-                  circle
-                    .filter(
-                      ({ x, y }) =>
-                        Math.abs(x) + Math.abs(y) < sequence.args.range &&
-                        Object.values(orientationPoints).every((delta) =>
-                          cells.has(`${x + delta.x},${y + delta.y}`)
-                        )
-                    )
-                    .map(({ x, y }) => [`${x},${y}`, true])
-                );
-              }
-            }
           };
           const addSegment = (
             position: Position,
@@ -5432,9 +5396,7 @@ export default function setupAi(world: World) {
               setExposed(true);
               entity[MOVABLE].spring = { duration: 350 };
               syncMovementSpring(world, entity);
-              entity[SPRITE] = spriteRef(
-                customSprite({ ...wormMouth, name: "" })
-              );
+              entity[SPRITE] = spriteRef(wormMouthBody);
               if (entity[FOG]) entity[FOG].type = "float";
               entity[ORIENTABLE].facing = "up";
             }

@@ -15,7 +15,12 @@ export const clientRenderer = (): RendererName => {
   return process.env.REACT_APP_RENDERER === "html" ? "html" : "three-js";
 };
 
-export const isTouch =
+export let isTouch =
   typeof window !== "undefined" &&
   typeof window.matchMedia === "function" &&
   window.matchMedia("(pointer: coarse)").matches;
+
+// A generation worker has no window. Use the browser's control mode for its signs.
+export const setGenerationTouchMode = (touch: boolean) => {
+  isTouch = touch;
+};

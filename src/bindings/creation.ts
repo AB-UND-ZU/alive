@@ -1,4 +1,4 @@
-import { customSprite, spriteRef } from "../game/assets/spriteIds";
+import { customSprite, namedSprite, spriteRef } from "../game/assets/spriteIds";
 import { isTouch } from "../renderers/interface/platform";
 import { menuVersion } from "../game/assets/version";
 import { getUpdates } from "../game/assets/updates";
@@ -143,7 +143,7 @@ import {
   oakStem,
   oakLeaves,
   oakMouth,
-  wormMouth,
+  wormMouthBody,
   ilex,
   interactBar,
   times,
@@ -167,7 +167,6 @@ import {
   tombstone2,
   soilWet,
   soil,
-  shadow,
   chickFemale,
 } from "../game/assets/sprites";
 import {
@@ -252,8 +251,10 @@ import {
   createUnitName,
   frameWidth,
   getItemSprite,
+  getItemBaseSprite,
   npcSequence,
 } from "../game/assets/utils";
+import { groundShadow, objectShadow, SHADOWABLE } from "../engine/components/shadowable";
 import { getOrientedSprite, sleep1 } from "../game/assets/ui";
 import {
   generateNpcData,
@@ -310,7 +311,6 @@ import {
   minCountable,
   parseSprite,
   recolorSprite,
-  slotShadow,
 } from "../game/assets/ui";
 import {
   barrierDoorOpen,
@@ -478,12 +478,17 @@ export const cellNames = [
 ] as const;
 export type CellType = (typeof cellNames)[number];
 
-const goldRock = recolorSprite(rock2, goldGolemColors);
-const goldLimbRock = recolorSprite(rock1, goldGolemColors);
+const rottenTiles = new Map([
+  stemRottenLeft, branchRottenLeft, leavesRottenLeft,
+  stemRottenRight, branchRottenRight, leavesRottenRight,
+].map(sprite => [sprite, namedSprite(`unit_${sprite.id}`, { ...sprite, name: "" })]));
+
+const goldRock = recolorSprite(rock2, goldGolemColors, "gold_golem_rock");
+const goldLimbRock = recolorSprite(rock1, goldGolemColors, "gold_golem_limb_rock");
 const glacierBark = { [colors.maroon]: colors.silver };
 const trees = [tree1, tree2];
 export const glacierTrees = trees.map((tree) =>
-  recolorSprite(tree, glacierBark)
+  recolorSprite(tree, glacierBark, `glacier_${tree.id}`)
 );
 
 const fossilTrees = trees.map((tree) => recolorSprite(
@@ -494,7 +499,7 @@ const fossilTrees = trees.map((tree) => recolorSprite(
 
 const stumps = [treeBurnt1, treeBurnt2];
 export const glacierStumps = stumps.map((stump) =>
-  recolorSprite(stump, glacierBark)
+  recolorSprite(stump, glacierBark, `glacier_${stump.id}`)
 );
 
 const fossilStumps = stumps.map(stump => recolorSprite(
@@ -534,7 +539,7 @@ export const populateItems = (
             [ITEM]: item,
             [ORIENTABLE]: {},
             [SEQUENCABLE]: { states: {} },
-            [SPRITE]: getItemSprite(item),
+            [SPRITE]: getItemBaseSprite(item),
           },
           equip
         )
@@ -550,7 +555,7 @@ export const populateItems = (
             [ORIENTABLE]: {},
             [TRACKABLE]: {},
             [SEQUENCABLE]: { states: {} },
-            [SPRITE]: getItemSprite(item),
+            [SPRITE]: getItemBaseSprite(item),
           },
           equip
         )
@@ -563,7 +568,7 @@ export const populateItems = (
           entities.createItem,
           {
             [ITEM]: item,
-            [SPRITE]: getItemSprite(item, equip ? "resource" : undefined),
+            [SPRITE]: getItemBaseSprite(item, equip ? "resource" : undefined),
           },
           equip
         )
@@ -811,6 +816,7 @@ export const createNpc = (
     [SEQUENCABLE]: { states: {} },
     [SHOOTABLE]: { shots: 0 },
     [SPRITE]: npcUnit.sprite,
+    [SHADOWABLE]: npcUnit.shadow,
     [STATS]: npcUnit.stats,
     [SWIMMABLE]: { swimming: false },
     [TOOLTIP]: {
@@ -844,6 +850,7 @@ export const createChest = (
     [SEQUENCABLE]: { states: {} },
     [SHOOTABLE]: { shots: 0 },
     [SPRITE]: chestData.sprite,
+    [SHADOWABLE]: chestData.shadow,
     [STATS]: chestData.stats,
     [TOOLTIP]: { dialogs: [], persistent: false, nextDialog: -1 },
   });
@@ -889,6 +896,7 @@ export const createSign = (
     [SEQUENCABLE]: { states: {} },
     [SHOOTABLE]: { shots: 0 },
     [SPRITE]: signData.sprite,
+    [SHADOWABLE]: signData.shadow,
     [STATS]: signData.stats,
     [TOOLTIP]: {
       dialogs: [],
@@ -1077,7 +1085,7 @@ export const createWormBait = (
     .cell as TypedEntity<
     "STATS" | "SPRITE" | "BEHAVIOUR" | "BELONGABLE" | "POSITION"
   >;
-  wormEntity[SPRITE] = spriteRef(getItemSprite({ stackable: "worm" }));
+  wormEntity[SPRITE] = spriteRef(getItemBaseSprite({ stackable: "worm" }));
   wormEntity[STATS].hp = 1;
   wormEntity[STATS].maxHp = 1;
   wormEntity[STATS].armor = 0;
@@ -1455,6 +1463,7 @@ export const createCell = (
       [RENDERABLE]: { generation: 0 },
       [SEQUENCABLE]: { states: {} },
       [SPRITE]: sprite,
+      [SHADOWABLE]: groundShadow,
       [STATS]: stats,
     });
     all.push(rockEntity);
@@ -1529,7 +1538,7 @@ export const createCell = (
         amount: 1,
         bound: false,
       },
-      [SPRITE]: getItemSprite({ stackable: "ore" }),
+      [SPRITE]: getItemBaseSprite({ stackable: "ore" }),
     });
     all.push(stoneEntity);
     return { cell: stoneEntity, all };
@@ -1656,7 +1665,7 @@ export const createCell = (
         amount: cell === "wood_one" ? 1 : distribution(80, 15, 5) + 1,
         bound: false,
       },
-      [SPRITE]: getItemSprite({ stackable: "stick" }, "resource"),
+      [SPRITE]: getItemBaseSprite({ stackable: "stick" }, "resource"),
     });
     all.push(woodEntity);
     if (cell === "wood_one")
@@ -1723,7 +1732,7 @@ export const createCell = (
           stackable: "shroom",
           bound: false,
         },
-        [SPRITE]: getItemSprite({ stackable: "shroom" }),
+        [SPRITE]: getItemBaseSprite({ stackable: "shroom" }),
       },
       false
     );
@@ -1740,7 +1749,7 @@ export const createCell = (
           amount: 1,
           bound: false,
         },
-        [SPRITE]: getItemSprite({ stackable: "shroom" }, "resource"),
+        [SPRITE]: getItemBaseSprite({ stackable: "shroom" }, "resource"),
       }
     );
     all.push(mushroomEntity);
@@ -1831,7 +1840,7 @@ export const createCell = (
         x: normalize(x + offsetX + rottenX, size),
         y,
       });
-      rottenEntity[SPRITE] = spriteRef(customSprite({ ...sprite, name: "" }));
+      rottenEntity[SPRITE] = spriteRef(rottenTiles.get(sprite)!);
       all.push(rottenEntity);
     });
     return { cell: all[0], all };
@@ -1945,6 +1954,7 @@ export const createCell = (
       [SEQUENCABLE]: { states: {} },
       [SHOOTABLE]: { shots: 0 },
       [SPRITE]: sprite,
+      [SHADOWABLE]: objectShadow,
       [STATS]: stats,
     });
     all.push(hedgeEntity);
@@ -2016,6 +2026,7 @@ export const createCell = (
       [SEQUENCABLE]: { states: {} },
       [SHOOTABLE]: { shots: 0 },
       [SPRITE]: sprite,
+      [SHADOWABLE]: groundShadow,
       [STATS]: stats,
     });
     all.push(tumbleweedEntity);
@@ -2061,7 +2072,7 @@ export const createCell = (
             amount: cell === "berry" ? distribution(80, 15, 5) + 1 : 1,
             bound: false,
           },
-          [SPRITE]: getItemSprite({ stackable: "berry" }, "resource"),
+          [SPRITE]: getItemBaseSprite({ stackable: "berry" }, "resource"),
         },
         false
       );
@@ -2099,7 +2110,7 @@ export const createCell = (
             amount: cell === "flower" ? distribution(80, 15, 5) + 1 : 1,
             bound: false,
           },
-          [SPRITE]: getItemSprite({ stackable: "flower" }, "resource"),
+          [SPRITE]: getItemBaseSprite({ stackable: "flower" }, "resource"),
         },
         false
       );
@@ -2153,7 +2164,8 @@ export const createCell = (
       [FOG]: { visibility, type: cell === "rubble" ? "terrain" : "object" },
       [HARVESTABLE]: harvestable,
       [POSITION]: { x, y },
-      [SPRITE]: mergeSprites(slotShadow, remainsSprite[kind]),
+      [SPRITE]: remainsSprite[kind],
+      [SHADOWABLE]: objectShadow,
       [RENDERABLE]: { generation: 0 },
       [SEQUENCABLE]: { states: {} },
     });
@@ -2166,7 +2178,7 @@ export const createCell = (
         amount: distribution(80, 15, 5) + 1,
         bound: false,
       },
-      [SPRITE]: getItemSprite({ stackable: "leaf" }, "resource"),
+      [SPRITE]: getItemBaseSprite({ stackable: "leaf" }, "resource"),
     });
     all.push(leafItem);
     return { cell: world.assertById(leafItem[ITEM].carrier), all };
@@ -2177,7 +2189,7 @@ export const createCell = (
         amount: 1,
         bound: false,
       },
-      [SPRITE]: getItemSprite({ stackable: "coin" }, "resource"),
+      [SPRITE]: getItemBaseSprite({ stackable: "coin" }, "resource"),
     });
     all.push(coinItem);
     setIdentifier(world, world.assertById(coinItem[ITEM].carrier), "coin");
@@ -2223,6 +2235,7 @@ export const createCell = (
       [SHOOTABLE]: { shots: 0 },
       [SPIKABLE]: { damage: stats.power },
       [SPRITE]: sprite,
+      [SHADOWABLE]: groundShadow,
       [STATS]: stats,
     });
     all.push(cactusEntity);
@@ -2867,7 +2880,7 @@ export const createCell = (
             amount: 1,
             bound: false,
           },
-          [SPRITE]: getItemSprite({ stackable: habitatCell }),
+          [SPRITE]: getItemBaseSprite({ stackable: habitatCell }),
         },
         false
       );
@@ -3034,6 +3047,7 @@ export const createCell = (
       [SEQUENCABLE]: { states: {} },
       [SHOOTABLE]: { shots: 0 },
       [SPRITE]: sprite,
+      [SHADOWABLE]: objectShadow,
       [STATS]: stats,
       [SWIMMABLE]: { swimming: false, sprite: swimming },
     });
@@ -3068,6 +3082,7 @@ export const createCell = (
       [SEQUENCABLE]: { states: {} },
       [SWIMMABLE]: { swimming: false, sprite: swimming },
       [SPRITE]: sprite,
+      [SHADOWABLE]: objectShadow,
       [STATS]: stats,
     });
     all.push(palisadeEntity);
@@ -3102,7 +3117,7 @@ export const createCell = (
       [LOCKABLE]: {
         material: "wood",
         locked: true,
-        sprite: mergeSprites(shadow, palisadeDoorOpen.wood.default),
+        sprite: palisadeDoorOpen.wood.default,
         type: "gate",
       },
       [POSITION]: { x, y },
@@ -3111,6 +3126,7 @@ export const createCell = (
       [SEQUENCABLE]: { states: {} },
       [STATS]: stats,
       [SPRITE]: sprite,
+      [SHADOWABLE]: groundShadow,
     });
     all.push(gateEntity);
     populateInventory(world, gateEntity, items, equipments);
@@ -3132,10 +3148,7 @@ export const createCell = (
         material,
         element,
         locked: true,
-        sprite: mergeSprites(
-          shadow,
-          barrierDoorOpen[material || "default"][element || "default"]
-        ),
+        sprite: barrierDoorOpen[material || "default"][element || "default"],
         type: "gate",
       },
       [POSITION]: { x, y },
@@ -3144,6 +3157,7 @@ export const createCell = (
       [SEQUENCABLE]: { states: {} },
       [STATS]: stats,
       [SPRITE]: sprite,
+      [SHADOWABLE]: objectShadow,
     });
     all.push(gateEntity);
     populateInventory(world, gateEntity, items, equipments);
@@ -3184,7 +3198,7 @@ export const createCell = (
       [LOCKABLE]: {
         material: "wood",
         locked: true,
-        sprite: mergeSprites(shadow, fenceDoorOpen.wood.default),
+        sprite: fenceDoorOpen.wood.default,
         type: "gate",
       },
       [POSITION]: { x, y },
@@ -3193,6 +3207,7 @@ export const createCell = (
       [SEQUENCABLE]: { states: {} },
       [STATS]: stats,
       [SPRITE]: sprite,
+      [SHADOWABLE]: groundShadow,
       [TOOLTIP]: {
         dialogs: [],
         persistent: false,
@@ -3244,6 +3259,7 @@ export const createCell = (
       [SEQUENCABLE]: { states: {} },
       [SHOOTABLE]: { shots: 0 },
       [SPRITE]: sprite,
+      [SHADOWABLE]: objectShadow,
       [SWIMMABLE]: { swimming: false },
       [TOOLTIP]: { dialogs: [], persistent: false, nextDialog: -1 },
       [STATS]: stats,
@@ -3495,7 +3511,7 @@ export const createCell = (
     eliteEntity[EXERTABLE].castable = eliteId;
 
     // create stem and leaves
-    const limbRock = mergeSprites(shadow, cell === "goldGolem" ? goldLimbRock : rock1);
+    const limbRock = cell === "goldGolem" ? goldLimbRock : rock1;
     const golemLimbs: {
       offset: Position;
       sprite: Sprite;
@@ -3551,6 +3567,7 @@ export const createCell = (
         [SHOOTABLE]: { shots: 0 },
         [STATS]: limbUnit.stats,
         [SPRITE]: sprite,
+        [SHADOWABLE]: groundShadow,
       });
       all.push(limbEntity);
     }
@@ -3610,6 +3627,7 @@ export const createCell = (
         [RENDERABLE]: { generation: 0 },
         [SEQUENCABLE]: { states: {} },
         [SPRITE]: mobUnit.sprite,
+        [SHADOWABLE]: mobUnit.shadow,
         [STATS]: mobUnit.stats,
         [SWIMMABLE]: { swimming: false, sprite: mobUnit.swimming },
         [TOOLTIP]: { dialogs: [], persistent: true, nextDialog: -1 },
@@ -3663,6 +3681,7 @@ export const createCell = (
         [SEQUENCABLE]: { states: {} },
         [SHOOTABLE]: { shots: 0 },
         [SPRITE]: mobUnit.sprite,
+        [SHADOWABLE]: mobUnit.shadow,
         [STATS]: mobUnit.stats,
         [SWIMMABLE]: { swimming: false, sprite: mobUnit.swimming },
         [TOOLTIP]: { dialogs: [], persistent: true, nextDialog: -1 },
@@ -4202,6 +4221,7 @@ export const createCell = (
       [SEQUENCABLE]: { states: {} },
       [SHOOTABLE]: { shots: 0 },
       [SPRITE]: towerUnit.sprite,
+      [SHADOWABLE]: towerUnit.shadow,
       [STATS]: towerUnit.stats,
       [SWIMMABLE]: { swimming: false },
       [TOOLTIP]: {
@@ -4261,6 +4281,7 @@ export const createCell = (
       [RENDERABLE]: { generation: 0 },
       [SEQUENCABLE]: { states: {} },
       [SPRITE]: eliteUnit.sprite,
+      [SHADOWABLE]: eliteUnit.shadow,
       [STATS]: eliteUnit.stats,
       [STRUCTURABLE]: {},
       [SWIMMABLE]: { swimming: false },
@@ -4516,7 +4537,7 @@ export const createCell = (
       [RENDERABLE]: { generation: 0 },
       [SEQUENCABLE]: { states: {} },
       [SHOOTABLE]: { shots: 0 },
-      [SPRITE]: customSprite({ ...wormMouth, name: "" }),
+      [SPRITE]: wormMouthBody,
       [STATS]: bossUnit.stats,
       [STRUCTURABLE]: {},
       [SWIMMABLE]: { swimming: false },
@@ -4626,6 +4647,7 @@ export const createCell = (
       [SEQUENCABLE]: { states: {} },
       [SHOOTABLE]: { shots: 0 },
       [SPRITE]: bossUnit.sprite,
+      [SHADOWABLE]: bossUnit.shadow,
       [STATS]: bossUnit.stats,
       [SWIMMABLE]: { swimming: false },
       [TOOLTIP]: { dialogs: [], persistent: false, nextDialog: -1 },
@@ -4680,6 +4702,7 @@ export const createCell = (
       [SEQUENCABLE]: { states: {} },
       [SHOOTABLE]: { shots: 0 },
       [SPRITE]: mobUnit.sprite,
+      [SHADOWABLE]: mobUnit.shadow,
       [STATS]: mobUnit.stats,
       [SWIMMABLE]: { swimming: false },
       [TOOLTIP]: {

@@ -21,12 +21,12 @@ import { dropBagItem } from "../../engine/systems/drop";
 import { moveEntity } from "../../engine/systems/map";
 import { LEVEL } from "../../engine/components/level";
 import { signedDistance } from "../../game/math/std";
-import { sleep1, sleep2 } from "../../game/assets/ui";
+import { shadow } from "../../game/assets/sprites";
+import { getFacingLayers, sleep1, sleep2 } from "../../game/assets/ui";
 import { getMessages, advance, advanceUntil, findEntityAt, giveItems, walk } from "../../testing/harness";
 import { advanceTicks, createCreatureWorld, distanceBetween, getCreatures } from "./helpers";
 import { getClassData } from "../../game/balancing/classes";
 import { getItemSprite } from "../../game/assets/utils";
-import { recolorSprite, getFacingLayers } from "../../game/assets/ui";
 import { spriteRef } from "../../game/assets/spriteIds";
 
 const room =
@@ -524,13 +524,13 @@ it("shows its owner's equipped portrait in a speech bubble", () => {
     advanceUntil(world, () => pet[TOOLTIP].dialogs[0]?.[1]?.name === "Mage", 20000);
     expect(pet[TOOLTIP].override).toBe("visible");
     const portrait = pet[TOOLTIP].dialogs[0][1];
+    expect(portrait.layers.slice(0, 3)).toEqual([
+      { char: "█", color: colors.white },
+      ...shadow.layers,
+    ]);
     expect(portrait.layers).toContainEqual(expect.objectContaining({ color: colors.aqua }));
     for (const equipment of [sword, shield]) {
-      const layers = getFacingLayers(recolorSprite(getItemSprite(equipment), {
-        [colors.black]: colors.white,
-        [colors.white]: colors.black,
-        [colors.yellow]: colors.olive,
-      }));
+      const layers = getFacingLayers(getItemSprite(equipment));
       expect(portrait.layers).toEqual(expect.arrayContaining(layers));
     }
   } finally {

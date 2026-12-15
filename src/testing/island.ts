@@ -139,6 +139,15 @@ export const describeIslandSeeds = (seeds: number[]) =>
       expect(level.cells[pet[POSITION].x][pet[POSITION].y]).toBe("path");
     });
 
+    it("places fishing habitats off jungle, desert and glacier shores", () => {
+      const { biomes, objects } = world.metadata.gameEntity[LEVEL];
+      const coasts = new Set<string>();
+      iterateMatrix(objects, (x, y, cells) => {
+        if (cells?.includes("habitat")) coasts.add(biomes[x][y]);
+      });
+      expect([...coasts]).toEqual(expect.arrayContaining(["jungle", "desert", "glacier"]));
+    });
+
     it("generates within the allowed attempts", () => {
       expect(failedAttempts).toBeLessThan(islandTries);
     });

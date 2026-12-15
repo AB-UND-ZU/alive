@@ -1,5 +1,6 @@
 import { customSprite, resolveSprite } from "../../game/assets/spriteIds";
 import { ORIENTABLE } from "../../engine/components/orientable";
+import { POSITION } from "../../engine/components/position";
 import { Layer, Sprite, SPRITE } from "../../engine/components/sprite";
 import { World } from "../../engine";
 import { requireComponent, TypedEntity } from "../../engine/entities";
@@ -12,10 +13,10 @@ import { ENTERABLE } from "../../engine/components/enterable";
 import { PLAYER } from "../../engine/components/player";
 import { PROJECTILE } from "../../engine/components/projectile";
 import { ITEM } from "../../engine/components/item";
-import { isSwimming } from "../../engine/systems/immersion";
+import { isImmersible, isSwimming } from "../../engine/systems/immersion";
+import { SHADOWABLE } from "../../engine/components/shadowable";
 import { fogOfWar, none, shadow, snowCover, snowFogOfWar } from "../../game/assets/sprites";
 import { LIQUID } from "../../engine/components/liquid";
-import { LOOTABLE } from "../../engine/components/lootable";
 import {
   unitBackdrops,
   unitSwimmingBackdrops,
@@ -23,10 +24,10 @@ import {
 import { NPC, NpcType } from "../../engine/components/npc";
 import { SPAWNABLE } from "../../engine/components/spawnable";
 import { ClassKey } from "../../game/balancing/classes";
-import { isDead, isNpc } from "../../engine/systems/damage";
+import { isDead } from "../../engine/systems/damage";
 import { colors } from "../../game/assets/colors";
 import { HARVESTABLE } from "../../engine/components/harvestable";
-import { getFacingLayers } from "../../game/assets/ui";
+import { getFacingLayers, slotShadow } from "../../game/assets/ui";
 
 export const textSize = 18 / 25 + 0.001;
 
@@ -101,7 +102,8 @@ export const getSegments = <Props extends RenderLayerProps>(
   world: World,
   entity: TypedEntity,
   layerProps: Props,
-  inside?: boolean
+  inside?: boolean,
+  inWater?: boolean
 ) => {
   const isPlayer = !!entity[PLAYER];
   const isAir = entity[FOG]?.type === "air";
@@ -110,7 +112,6 @@ export const getSegments = <Props extends RenderLayerProps>(
   const isObject = entity[FOG]?.type === "object";
   const isLiquid = !!entity[LIQUID];
   const isHarvestable = !!entity[HARVESTABLE];
-  const isLootable = !!entity[LOOTABLE];
   const isOpaque = !!entity[LIGHT] && entity[LIGHT].darkness > 0;
   const isFixed = isFloat && requireComponent(entity, FOG).fixed;
   const swimming = isSwimming(world, entity);
@@ -140,26 +141,23 @@ export const getSegments = <Props extends RenderLayerProps>(
   // from back to front: shadow, backdrop, offhand, body, weapon
   const orderedSegments: Segment<Props>[] = [];
 
-  // 1. shadow
-  if (
-    (isUnit || isNpc(world, entity)) &&
+  const footprint = entity[SHADOWABLE];
+  const showFootprint =
+    footprint &&
     !swimming &&
-    !isLiquid &&
-    !isLootable &&
-    !(entity[NPC]?.type === "wormBoss" && entity[SPRITE]?.id === none.id)
-  ) {
-    orderedSegments.push({
-      id: -2,
-      sprite: shadow,
-      offsetX: 0,
-      offsetY: 0,
-      offsetZ,
-      layerProps: {
-        ...visibleProps,
-        isTransparent: false,
-      },
-    });
-  }
+    !(entity[NPC]?.type === "wormBoss" && entity[SPRITE]?.id === none.id) &&
+    !(inWater ?? (entity[POSITION] && isImmersible(world, entity[POSITION])));
+  const addFootprint = (id: number, sprite: Sprite) => orderedSegments.push({
+    id,
+    sprite,
+    offsetX: 0,
+    offsetY: 0,
+    offsetZ,
+    layerProps: { ...visibleProps, isTransparent: false },
+  });
+
+  // 1. Ground shadow sits under the unit and any equipment.
+  if (showFootprint && footprint.shape !== "slot") addFootprint(-2, shadow);
 
   // 2. backdrop
   const unitKey = (entity[NPC]?.type || entity[SPAWNABLE]?.classKey) as
@@ -199,7 +197,8 @@ export const getSegments = <Props extends RenderLayerProps>(
     });
   }
 
-  // 4. body
+  // 4. The slot silhouette sits directly behind the body.
+  if (showFootprint && footprint.shape !== "ground") addFootprint(-3, slotShadow);
   const sprite =
     (inside && entity[ENTERABLE]?.sprite) || resolveSprite(requireComponent(entity, SPRITE));
   orderedSegments.push({
@@ -215,7 +214,7 @@ export const getSegments = <Props extends RenderLayerProps>(
         Math.floor(
           (requireComponent(entity, HARVESTABLE).amount / (requireComponent(entity, HARVESTABLE).maximum || 1)) * 3
         )
-      : undefined,
+      : entity[SPRITE]?.amount,
     offsetX: 0,
     offsetY: 0,
     offsetZ,

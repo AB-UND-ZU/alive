@@ -1,6 +1,7 @@
+import { getUnitShadow } from "../../engine/components/shadowable";
 import { customSprite, resolveSprite } from "../../game/assets/spriteIds";
 import { collectScene as collectEntities, hasHealthBar } from "./scene";
-import { requireComponent, TypedEntity } from "../../engine/entities";
+import { TypedEntity } from "../../engine/entities";
 import { World } from "../../engine";
 import { Layer, Sprite, SPRITE } from "../../engine/components/sprite";
 import { Position, POSITION } from "../../engine/components/position";
@@ -286,12 +287,20 @@ export const getSceneFrame = (
     }
     if (health === "only") continue;
     if (!hidden || includeHidden) {
-      for (const [index, segment] of getSegments(
+      const segments = getSegments(
         world,
         entity,
         { isTransparent: false, receiveShadow: false },
         inside
-      ).entries()) {
+      );
+      // Compose silhouettes with the next layer so their pixel edges stay aligned.
+      let footprint: Sprite | undefined;
+      let index = 0;
+      for (const segment of segments) {
+        if (segment.id === -3 || (segment.id === -2 && !getUnitShadow(entity))) {
+          footprint = segment.sprite;
+          continue;
+        }
         const entry = add(
           segment.sprite,
           `body${index}`,
@@ -303,6 +312,11 @@ export const getSceneFrame = (
             ? movingFacing || segment.facing
             : segment.facing
         );
+        if (footprint) {
+          entry.layers = [...footprint.layers, ...entry.layers];
+          footprint = undefined;
+        }
+        index += 1;
         entry.hidden = hidden;
         entry.fog = fog;
       }
@@ -320,29 +334,35 @@ export const getSceneFrame = (
     const lootVisible =
       hasLoot && !hidden && (opaque ? inRadius : visible) && !outside;
     if (hasLoot && (lootVisible || includeHidden)) {
-      const items: TypedEntity[] = (entity[INVENTORY]?.items || [])
+      const items = (entity[INVENTORY]?.items || [])
         .map((itemId: number) =>
           world.getEntityByIdAndComponents(itemId, [ITEM, SPRITE])
         )
         .flatMap((item) => (item ? [item] : []));
       items.forEach((item, index) => {
         const entry = add(
-          resolveSprite(requireComponent(item!, SPRITE)),
+          resolveSprite(item[SPRITE]),
           `loot${world.getEntityId(item)}`,
           (opaque ? oreHeight : lootHeight) + index / 1000,
           0,
           0,
-          requireComponent(item!, ITEM).amount,
-          item![ORIENTABLE]?.facing
+          item[SPRITE].amount ?? item[ITEM].amount,
+          item[ORIENTABLE]?.facing
         );
         entry.fog = fog;
         entry.loot = true;
         entry.hidden = !lootVisible;
         if (index === 0) {
-          const amount = entity[BREWABLE] ? items.length : requireComponent(item!, ITEM).amount;
+          const amount = entity[BREWABLE]
+            ? items.length
+            : item[ITEM].amount;
+          const spriteShowsCount =
+            item[SPRITE].amount === undefined &&
+            amount <= 3 &&
+            entry.sprite.amounts?.multiple;
           if (
             entity[BREWABLE] ||
-            (amount > 1 && !(amount <= 3 && entry.sprite.amounts?.multiple))
+            (amount > 1 && !spriteShowsCount)
           ) {
             const dots = add(
               stackDots,

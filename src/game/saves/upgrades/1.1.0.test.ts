@@ -1,4 +1,4 @@
-import { assignBuilding, createChest, createNpc } from "../../../bindings/creation";
+import { assignBuilding, createCell, createChest, createNpc } from "../../../bindings/creation";
 import { entities, World } from "../../../engine";
 import { createLevel, createSystems, preloadLevel } from "../../../engine/ecs";
 import { restoreSnapshot } from "../../../engine/snapshot";
@@ -12,10 +12,10 @@ import { startGiantRevival } from "../../../engine/systems/giantRevival";
 import { castSpell, openDoor } from "../../../engine/systems/trigger";
 import { getIdentifierAndComponents, setIdentifier } from "../../../engine/utils";
 import { advanceUntil, assertHero, countItems, createAreaWorld, getItems, giveItems } from "../../../testing/harness";
-import { ghost, none } from "../../assets/sprites";
+import { ghost, none, shadow } from "../../assets/sprites";
 import { colors } from "../../assets/colors";
 import { resolveSprite, spriteRef } from "../../assets/spriteIds";
-import { recolorSprite } from "../../assets/ui";
+import { mergeSprites, recolorSprite } from "../../assets/ui";
 import { getItemSprite } from "../../assets/utils";
 import { placeGiantArena } from "../../levels/glacier/giant";
 import { generateIgloo } from "../../levels/island/igloos";
@@ -198,6 +198,22 @@ it.each(["quake", "build"] as const)("removes old out-of-footprint knockback dur
   expect(loaded.getEntityById(vents[1])).toBeUndefined();
 });
 
+it("moves a released dry-world sprite’s baked shadow to the entity", () => {
+  const world = createAreaWorld("|♀  |");
+  const box = world.assertComponents(createCell(world, { x: 2, y: 0 }, "box", "visible").cell, ["SPRITE", "SHADOWABLE"]);
+  const id = world.getEntityId(box);
+  const body = resolveSprite(box.SPRITE);
+  box.SPRITE = spriteRef(mergeSprites(shadow, body));
+  world.removeComponentFromEntity(box, "SHADOWABLE", false);
+
+  const upgrade = saveUpgrades.find(step => step.version === "1.1.0")!;
+  const old = { ...createSave(world), version: "1.0.0" };
+  const loaded = restoreSnapshot(upgradeSave(old, upgrade, new Set()).snapshot);
+  const restored = loaded.assertByIdAndComponents(id, ["SPRITE", "SHADOWABLE"]);
+  expect(restored.SPRITE).toEqual({ id: body.id });
+  expect(restored.SHADOWABLE.shape).toBe("ground");
+});
+
 it("updates the burnability of existing desert plants and awakened plant mobs", () => {
   const world = createAreaWorld("|♀ C T R V|", {
     legend: { C: "cactus", T: "tumbleweed", R: "rose", V: "violet" },
@@ -219,17 +235,19 @@ it("updates the burnability of existing desert plants and awakened plant mobs", 
   expect(loaded.assertById(ids[3]).AFFECTABLE).toBeUndefined();
 });
 
-it("updates saved two-spirit iron wand artwork without changing the item or equipment slot", () => {
+it.each([
+  ["wand", "iron", "water", "earth", colors.white],
+  ["spear", "gold", "air", "water", colors.olive],
+] as const)("updates saved two-spirit %s artwork without changing the item or equipment slot", (weapon, material, element, element2, replaced) => {
   const world = createAreaWorld("|♀|");
   const hero = assertHero(world);
   const [wand] = giveItems(world, hero, [{
-    weapon: "wand", skill: "wand", material: "iron",
-    element: "water", element2: "earth", amount: 1,
+    weapon, skill: weapon, material, element, element2, amount: 1,
   }]);
   const wandId = world.getEntityId(wand);
   const item = { ...wand.ITEM };
   const correct = getItemSprite(item);
-  wand.SPRITE = spriteRef(recolorSprite(correct, { [colors.white]: colors.silver }));
+  wand.SPRITE = spriteRef(recolorSprite(correct, { [replaced]: colors.silver }));
 
   const step = saveUpgrades.find(step => step.version === "1.1.0")!;
   const upgraded = upgradeSave({ ...createSave(world), version: "1.0.0" }, step, new Set());
@@ -238,6 +256,7 @@ it("updates saved two-spirit iron wand artwork without changing the item or equi
   expect(restored.ITEM).toEqual(item);
   const restoredHero = loaded.assertByIdAndComponents(world.getEntityId(hero), ["EQUIPPABLE"]);
   expect(restoredHero.EQUIPPABLE.weapon).toBe(wandId);
+  expect(restored.SPRITE).toEqual({ id: correct.id });
   expect(resolveSprite(restored.SPRITE).layers).toEqual(correct.layers);
   expect(upgradeSave(upgraded, step, new Set()).snapshot).toBe(upgraded.snapshot);
 });

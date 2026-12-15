@@ -211,7 +211,7 @@ it.each([[29, 37], [29, 59], [67, 37], [67, 59]])("taunts and strikes a cornered
   expect(hero.AFFECTABLE!.freeze).toBeGreaterThan(0);
 });
 
-it("resumes the Giant’s warning from a save and freezes all four corners without spilling past the walls", () => {
+it("resumes the Giant’s warning from a save and casts a full wave after loading", () => {
   const start = arena();
   moveEntity(start.world, start.hero, { x: 44, y: 47 });
   advanceUntil(start.world, () => start.boss.TOOLTIP.dialogs.length > 0);
@@ -224,7 +224,7 @@ it("resumes the Giant’s warning from a save and freezes all four corners witho
   advanceUntil(world, () => atCorner(29, 37), 25000);
   for (const x of [29, 67]) for (const y of [37, 59]) expect(atCorner(x, y)).toBe(true);
   expect(atCorner(28, 37)).toBe(false);
-  expect(atCorner(48, 36)).toBe(false);
+  expect(atCorner(48, 36)).toBe(true);
   expect(getSpells(world, boss)).toHaveLength(1);
 });
 
@@ -621,7 +621,7 @@ it("shouts, starts moving gold discs during the iron waves, and leads a distant 
   let beam: ReturnType<typeof getSpells>[number] | undefined;
   advanceUntil(world, () => !!(beam = getSpells(world, boss)
     .find(spell => getSequence(world, spell, "spell")?.name === "castBeam1")));
-  expect(beam!.CASTABLE).toMatchObject({ magic: 3, retrigger: 1 });
+  expect(beam!.CASTABLE).toMatchObject({ magic: 3, freeze: 3, retrigger: 1 });
   expect(getSequence(world, beam!, "spell")?.args).toMatchObject({ material: "diamond", range: 15 });
   expect(boss.POSITION).toEqual({ x: 48, y: 51 });
 
@@ -1363,7 +1363,7 @@ function finalArena(size = 110, center = { x: 48, y: 48 }) {
   return { world, hero, giant, memory, start, spell, center };
 }
 
-it("warns in one direction, holds the ruby bolt still briefly, and only hits the cells it draws", () => {
+it("warns in one direction, holds the ruby bolt for two ticks, and only hits the cells it draws", () => {
   const play = jest.spyOn(sound, "play");
   const { world, hero, memory, start, spell } = finalArena();
   moveEntity(world, hero, { x: 48, y: 40 });
@@ -1381,21 +1381,24 @@ it("warns in one direction, holds the ruby bolt still briefly, and only hits the
   expect(spell("bolt")).toBeUndefined();
   advanceUntil(world, () => !!spell("bolt"));
   const cast = spell("bolt")!;
-  expect(cast.CASTABLE).toMatchObject({ magic: 5, knock: 2, reproc: 1 });
+  expect(cast.CASTABLE).toMatchObject({ true: 3, magic: 0, knock: 2, retrigger: 1, reproc: 1 });
   expect(play.mock.calls).toContainEqual([world, cast, "blast", { range: 18, volume: 1.4 }]);
   const bolt = getSequence(world, cast, "spell")!;
   advanceUntil(world, () => bolt.args.progress === 0);
   const position = (id: number) => world.assertByIdAndComponents(id, ["POSITION"]).POSITION;
-  const startAreas = bolt.args.areas.map(position);
   expect(cast.POSITION).toEqual({ x: 48, y: 45 });
-  expect(startAreas).toContainEqual(cast.POSITION);
-  expect(startAreas).not.toContainEqual({ x: 45, y: 43 });
+  expect(bolt.args.areas).toHaveLength(0);
   const particles = Object.values(bolt.particles);
   const middle = world.assertById(bolt.particles["0,0"]);
-  advance(world, 40);
+  advance(world, 2 * getTick(world) - bolt.elapsed - 50);
   expect(sampleMotion(getMotion(middle)!, world.metadata.elapsed)).toMatchObject({ x: 0, y: 0 });
   expect(bolt.args.progress).toBe(0);
-  expect(bolt.args.areas.map(position)).toEqual(startAreas);
+  expect(bolt.args.areas).toHaveLength(0);
+  advanceUntil(world, () => bolt.args.areas.length > 0);
+  expect(bolt.elapsed).toBeGreaterThanOrEqual(2 * getTick(world));
+  const startAreas = bolt.args.areas.map(position);
+  expect(startAreas).toContainEqual(cast.POSITION);
+  expect(startAreas).not.toContainEqual({ x: 45, y: 43 });
   advanceUntil(world, () => bolt.args.progress === 1);
   expect(Object.values(bolt.particles)).toEqual(particles);
   const motion = getMotion(middle)!;
@@ -1514,7 +1517,7 @@ it("grows the fire tornado to the inside corners of the fountains, melts snow, a
   const snowy = { x: 60, y: 52 };
   registerEntity(world, applySnow(world, snowy));
   expect(isSnowy(world, snowy)).toBe(true);
-  start(0.7);
+  start(0.65);
   expect(memory.tactic?.type).toBe("tornado");
   const tornado = world.assertByIdAndComponents(memory.tactic?.id, ["CASTABLE"]);
   const state = getSequence(world, tornado, "tornado")!;

@@ -1,6 +1,6 @@
 # Entity segments
 
-`getSegments` composes existing character sprites into the ordered parts of an entity: shadow, backdrop, offhand, body and weapon. It reads equipment, facing, swimming and life state from the engine. Draw heights and segment offsets are shared data, independent of a React host.
+`getSegments` composes existing character sprites into the ordered parts of an entity: shadow, backdrop, offhand, body and weapon. It reads equipment, facing, swimming and life state from the engine. The [Shadowable](../../engine/components/shadowable.md) component supplies footprint shapes. Draw heights and segment offsets are shared data, independent of a React host.
 
 `getLayerCount` counts resolved sprite layers. Rendering options are carried as generic layer props so each renderer can supply its own representation without putting host objects in engine components.
 <!-- source-types -->

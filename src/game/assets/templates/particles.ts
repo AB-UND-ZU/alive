@@ -587,46 +587,8 @@ export const shot = createTemplate("shot", {
   invertWoodIron: true,
 });
 
-const shotShadowTemplate: SpriteArtwork = {
-  name: "shot_shadow",
-  layers: [
-    { char: "\u0100", color: TEMPLATE_COLORS.transparent },
-    { char: "\u0101", color: TEMPLATE_COLORS.transparent },
-    { char: "\u011c", color: TEMPLATE_COLORS.materialPrimary },
-    { char: "\u011a", color: TEMPLATE_COLORS.transparent },
-    { char: "-", color: TEMPLATE_COLORS.materialSecondary },
-  ],
-  facing: {
-    up: [
-      { char: "\u0100", color: TEMPLATE_COLORS.transparent },
-      { char: "\u0101", color: TEMPLATE_COLORS.transparent },
-      { char: "\u0117", color: TEMPLATE_COLORS.materialPrimary },
-      { char: "|", color: TEMPLATE_COLORS.materialSecondary },
-    ],
-    right: [
-      { char: "\u0100", color: TEMPLATE_COLORS.transparent },
-      { char: "\u0101", color: TEMPLATE_COLORS.transparent },
-      { char: "\u011c", color: TEMPLATE_COLORS.materialPrimary },
-      { char: "\u011a", color: TEMPLATE_COLORS.transparent },
-      { char: "-", color: TEMPLATE_COLORS.materialSecondary },
-    ],
-    down: [
-      { char: "\u0100", color: TEMPLATE_COLORS.transparent },
-      { char: "\u0101", color: TEMPLATE_COLORS.transparent },
-      { char: "\u0118", color: TEMPLATE_COLORS.materialPrimary },
-      { char: "|", color: TEMPLATE_COLORS.materialSecondary },
-    ],
-    left: [
-      { char: "\u0100", color: TEMPLATE_COLORS.transparent },
-      { char: "\u0101", color: TEMPLATE_COLORS.transparent },
-      { char: "\u011c", color: TEMPLATE_COLORS.materialPrimary },
-      { char: "\u0119", color: TEMPLATE_COLORS.transparent },
-      { char: "-", color: TEMPLATE_COLORS.materialSecondary },
-    ],
-  },
-};
 export const shotShadow = createTemplate("shot_shadow", {
-  sprite: shotShadowTemplate,
+  sprite: shotTemplate,
   invertWoodIron: true,
 });
 
@@ -660,21 +622,27 @@ export const slashCorner = createTemplate("slash_corner", {
   sprite: slashCornerTemplate,
 });
 
-const spearSegment = (name: string, color: string): SpriteArtwork => ({
-  name,
-  layers: [{ char: "┼", color }],
-  facing: {
-    up: [{ char: "│", color }],
-    right: [{ char: "─", color }],
-    down: [{ char: "│", color }],
-    left: [{ char: "─", color }],
-  },
-});
-const spearLineElement = spearSegment("spear_line_element", TEMPLATE_COLORS.elementPrimary);
+const spearSegment = (name: string, color: string, centerColor?: string): SpriteArtwork => {
+  const line = (char: string, center: string) => [
+    { char, color },
+    ...(centerColor ? [{ char: center, color: centerColor }] : []),
+  ];
+  const vertical = line("│", "|");
+  const horizontal = line("─", "-");
+  return {
+    name,
+    layers: line("┼", "-"),
+    facing: { up: vertical, right: horizontal, down: vertical, left: horizontal },
+  };
+};
 export const spearLine = createTemplate("spear_line", {
   sprite: spearSegment("spear_line", TEMPLATE_COLORS.materialSecondary),
-  materialElementSprite: spearLineElement,
-  elementSprite: spearLineElement,
+  materialElementSprite: spearSegment(
+    "spear_line_element",
+    TEMPLATE_COLORS.elementPrimary,
+    TEMPLATE_COLORS.materialSecondary
+  ),
+  elementSprite: spearSegment("spear_line_element", TEMPLATE_COLORS.elementPrimary),
   invertWoodIron: true,
 });
 

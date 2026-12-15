@@ -27,6 +27,7 @@ import {
   createItemName,
   createUnitName,
   getItemSprite,
+  getItemBaseSprite,
   queueMessage,
 } from "./utils";
 import { SEQUENCABLE } from "../../engine/components/sequencable";
@@ -169,7 +170,7 @@ const executeGive = (
       : entities.createItem,
     {
       [ITEM]: { ...item, bound: false, amount },
-      [SPRITE]: getItemSprite(item),
+      [SPRITE]: getItemBaseSprite(item),
       ...(item.weapon
         ? {
             [SEQUENCABLE]: { states: [] },

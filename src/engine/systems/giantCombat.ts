@@ -1,3 +1,4 @@
+import type { SpriteRef } from "../components/sprite";
 import { previewBounds, previewRows } from "../../game/assets/halfBlocks";
 import { unitDefinitions } from "../../game/balancing/units";
 import { characterHeight, characterWidth, composeCharacterPixels } from "../../components/Row/characters";
@@ -43,10 +44,6 @@ type RevivedFight = {
 
 const at = (first: Position, second: Position) =>
   first.x === second.x && first.y === second.y;
-
-const spikePoses = (["single", "double", "multiple"] as const).map(amount =>
-  spriteRef(customSprite({ layers: spikes.amounts![amount]! }))
-);
 
 function warnGiantRing(world: World, giant: TypedEntity, center: Position, radius: number) {
   const spawners = giantRingSites(center, radius);
@@ -105,12 +102,14 @@ export const giantRingSpikes: Sequence<SpellSequence, "CASTABLE"> = (world, cast
     : state.elapsed >= 4 * tick ? -3 : -1 - Math.floor(state.elapsed / getWarningStep(world)) % 2;
   if (pose === state.args.progress) return { finished: false, updated: false };
   state.args.progress = pose;
-  const sprite = pose >= 0 ? spikePoses[pose] : pose === -1 ? warnOn : pose === -2 ? warnOff : none;
+  const sprite: SpriteRef = pose >= 0
+    ? { id: spikes.id, amount: pose + 1 }
+    : spriteRef(pose === -1 ? warnOn : pose === -2 ? warnOff : none);
   const castable = world.getEntityId(cast);
   const tiles: number[] = raised >= 0 ? state.args.areas : state.args.memory.warnings;
   for (const id of tiles) {
     const tile = world.assertByIdAndComponents(id, ["SPRITE", "RENDERABLE"]);
-    if (tile.SPRITE.id === sprite.id) continue;
+    if (tile.SPRITE.id === sprite.id && tile.SPRITE.amount === sprite.amount) continue;
     tile.SPRITE = sprite;
     if (raised >= 0 && !tile.EXERTABLE)
       world.addComponentToEntity(tile, "EXERTABLE", { castable });

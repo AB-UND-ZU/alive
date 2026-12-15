@@ -1034,6 +1034,12 @@ export const wormMouth: Sprite = {
   },
 };
 
+export const wormMouthBody: Sprite = {
+  ...wormMouth,
+  id: "worm_mouth_body",
+  name: "",
+};
+
 export const wormMouthCornerLeft: Sprite = {
   id: "worm_mouth_corner_left",
   name: "Worm",

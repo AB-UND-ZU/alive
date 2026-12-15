@@ -16,16 +16,20 @@ import { TOOLTIP } from "../../engine/components/tooltip";
 import { act } from "../items/helpers";
 import { getSequence } from "../../engine/systems/sequence";
 import { getHasteInterval } from "../../engine/systems/movement";
-import { feedPet, gainPetXp, refreshOwnedPetStats } from "../../engine/systems/petCare";
+import { feedPet, gainPetXp, petKnockout, refreshOwnedPetStats } from "../../engine/systems/petCare";
+import { applyEffects } from "../../engine/systems/damage";
+import { saveAndLoad } from "../../testing/saves";
 import { resolveSprite } from "../../game/assets/spriteIds";
 import {
   act as press,
+  assertHero,
   face,
   advanceUntil,
   countItems,
   getMessages,
   giveItems,
   holdMove,
+  walk,
 } from "../../testing/harness";
 import {
   advanceTicks,
@@ -49,6 +53,33 @@ const setup = () => {
 };
 
 describe("pet care", () => {
+  it("continues a saved game after a frozen pet was knocked out", () => {
+    const { world, hero, pet } = setup();
+    pet[TAMEABLE].owner = world.getEntityId(hero);
+    applyEffects(world, pet, 0, 20);
+    advanceUntil(world, () => !!getSequence(world, pet, "freeze")?.particles.freeze);
+    const freeze = getSequence(world, pet, "freeze")!.particles.freeze;
+    pet[STATS].hp = 0;
+    petKnockout(world, pet);
+    world.cleanup();
+
+    expect(pet.AFFECTABLE).toBeUndefined();
+    expect(getSequence(world, pet, "freeze")).toBeDefined();
+
+    const resumed = saveAndLoad(world);
+    const ghost = getCreature(resumed, "pet");
+    expect(ghost[TAMEABLE]?.ghost).toBeDefined();
+    expect(ghost.AFFECTABLE).toBeUndefined();
+    advanceTicks(resumed, 2);
+    expect(getSequence(resumed, ghost, "freeze")).toBeUndefined();
+    expect(resumed.getEntityById(freeze)).toBeUndefined();
+    const loadedHero = assertHero(resumed);
+    const { x } = loadedHero[POSITION];
+    walk(resumed, "left");
+    expect(loadedHero[POSITION].x).toBe(x - 1);
+  });
+
+
   it("tames a wild pet with three of the fish it requests dropped from the Bag", () => {
     const { world, hero, pet } = setup();
     const [wanted] = pet[TAMEABLE].favourites;
@@ -247,6 +278,25 @@ describe("pet care", () => {
       expect([...seen].filter(message => /^\+1 (Power|Haste|Armor)$/.test(message))).toEqual([`+1 ${label}`]);
     }
   );
+
+  it.each([
+    [{ stackable: "cod" }, 3],
+    [{ consume: "potion", material: "gold", stat: "hp" }, 1],
+  ] as const)("awards %j its requested feeding XP with the gold flask cap", (item, xp) => {
+    const { world, hero, pet } = setup();
+    const owner = world.getEntityId(hero);
+    gainPetXp(world, pet, owner, pet[STATS].maxXp);
+    pet[TAMEABLE].favourites = [{ item, xp: 2 }];
+    pet[TAMEABLE].requestedFood = item;
+    pet[STATS].hp = 1;
+    const [food] = giveItems(world, world.assertComponents(pet, [INVENTORY]), [{ ...item, amount: 1 }]);
+    expect(feedPet(world, pet, hero, world.assertComponents(food, [ITEM]))).toBe(true);
+    expect(pet[STATS].hp).toBeGreaterThan(1);
+    expect(pet[TAMEABLE].requestedFood).toBeUndefined();
+    advanceUntil(world, () => pet[STATS].xp >= xp);
+    advanceTicks(world, 10);
+    expect(pet[STATS].xp).toBe(xp);
+  });
 
   it("doubles the favourite's effect and spends one potion charge per feeding", () => {
     const { world, hero, pet } = setup();

@@ -36,6 +36,10 @@ test("every named sprite and template variant has a unique snake_case ID", () =>
   });
   expect(seen.has("wood_chest")).toBe(true);
   expect(seen.has("spear_gold_air")).toBe(true);
+  expect(seen.has("sword_wood_fire_fire_fire")).toBe(true);
+  expect(resolveSprite({ id: "spear_gold_air_water" }).layers).not.toEqual(
+    resolveSprite({ id: "spear_gold_water_air" }).layers
+  );
   expect(duplicates).toEqual([]);
   expect(ids.filter((id) => id.startsWith("custom_"))).toEqual([]);
   expect(

@@ -41,7 +41,7 @@ import { relativeOrientations } from "../../game/math/path";
 import { SHOOTABLE } from "../components/shootable";
 import { IDENTIFIABLE } from "../components/identifiable";
 import { BEHAVIOUR } from "../components/behaviour";
-import { customSprite, spriteRef } from "../../game/assets/spriteIds";
+import { namedSprite, spriteRef } from "../../game/assets/spriteIds";
 import { disc, homing, summon } from "../../game/assets/templates/particles";
 import { attemptBubbleAbsorb } from "./magic";
 import { getRoot, isDead } from "./damage";
@@ -99,7 +99,7 @@ for (const [type, sprite] of [
     const dot = (layers: Layer[]) => visible
       ? layers.some(layer => layer.char === "∙") ? layers : [...layers, { char: "∙", color: sprite.layers[0].color }]
       : layers.filter(layer => layer.char !== "∙");
-    return spriteRef(customSprite({
+    return spriteRef(namedSprite(`${sprite.id}_${visible ? "blink_on" : "blink_off"}`, {
       ...sprite,
       layers: dot(sprite.layers),
       facing: Object.fromEntries(Object.entries(sprite.facing!).map(([facing, layers]) => [facing, dot(layers)])),

@@ -145,11 +145,10 @@ const strongest = <Layer extends MusicLayer>(
 const strength = (count: number, half: number) => count / (count + half);
 const halfWeightDistance = 4;
 
-function glacierMusic(world: World, hero: TypedEntity<"PLAYER">): MusicMix["backing"] {
+function glacierMusic(world: World, hero: TypedEntity<"PLAYER">, large?: TypedEntity): MusicMix["backing"] {
   const rooms = getIdentifier(world, "glacier_rooms");
   if (!rooms) return "glacier";
   const state = getSequence(world, rooms, "npc");
-  const large = getIdentifier(world, "giant_large");
   if (large && isDead(world, large)) return "silent";
   // The kill count survives looting. A smaller form or an active resurrection
   // still owns the encounter between the earlier defeats.
@@ -191,7 +190,13 @@ export function sceneMusic(world: World): MusicMix {
   if (level.name === "LEVEL_TUTORIAL") {
     mix.backing = "tutorial";
   } else if (level.name === "LEVEL_GLACIER") {
-    mix.backing = hero ? glacierMusic(world, hero) : "glacier";
+    const ascension = getIdentifier(world, "giant_ascension");
+    const step = ascension && getSequence(world, ascension, "npc")?.args.step;
+    if (step === "rings" || step === "build")
+      return { backing: "silent", immediateBacking: true, indoors: !!structure };
+    const large = getIdentifier(world, "giant_large");
+    mix.backing = hero ? glacierMusic(world, hero, large) : "glacier";
+    if (large && mix.backing === "giant") mix.immediateBacking = true;
     if (mix.backing === "silent") return { backing: "silent", houses: 1, indoors: !!structure };
   } else if (hero) {
     const oakRoom = getIdentifier(world, "oakRoom");
@@ -406,8 +411,8 @@ export function sceneMusic(world: World): MusicMix {
   let nearestDistance = Infinity;
   for (const entity of world.getEntities(["NPC", "POSITION", "STATS"])) {
     const type = entity.NPC.type;
-    // These encounters have their own boss backing.
-    if (type === "oakBoss" || type === "wormBoss" || type === "giantBoss")
+    const largeGiant = entity.IDENTIFIABLE?.name === "giant_large" && mix.backing === "giant";
+    if (type === "oakBoss" || type === "wormBoss" || (type === "giantBoss" && !largeGiant))
       continue;
     if (
       !(
@@ -418,7 +423,7 @@ export function sceneMusic(world: World): MusicMix {
       )
     )
       continue;
-    if (!within(topLeft, bottomRight, entity.POSITION, level.size)) continue;
+    if (!largeGiant && !within(topLeft, bottomRight, entity.POSITION, level.size)) continue;
     if (isDead(world, entity)) continue;
     if (
       type !== "ilexElite" &&
@@ -432,7 +437,7 @@ export function sceneMusic(world: World): MusicMix {
         : entity.POSITION;
     const distance = getDistance(position, hero.POSITION, level.size);
     const range = type === "fireNomad" ? 15 : type === "golem" ? 7 : 10;
-    if (distance > range || distance >= nearestDistance) continue;
+    if ((!largeGiant && distance > range) || distance >= nearestDistance) continue;
 
     const fraction = entity.STATS.hp / entity.STATS.maxHp;
     const octave =

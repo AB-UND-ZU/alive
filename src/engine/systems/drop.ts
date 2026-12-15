@@ -21,13 +21,13 @@ import { DROPPABLE } from "../components/droppable";
 import { FOG } from "../components/fog";
 import { INVENTORY } from "../components/inventory";
 import { Position, POSITION } from "../components/position";
-import { Sprite, SPRITE } from "../components/sprite";
-import { none, arrow, shadow, charge, egg, eggCrack, ghost } from "../../game/assets/sprites";
+import { SPRITE } from "../components/sprite";
+import { none, arrow, charge, egg, eggCrack, ghost } from "../../game/assets/sprites";
+import { groundShadow, SHADOWABLE } from "../components/shadowable";
 import { Item, ITEM } from "../components/item";
 import { SWIMMABLE } from "../components/swimmable";
 import { rerenderEntity } from "./renderer";
-import { customSprite, spriteRef } from "../../game/assets/spriteIds";
-import { getFacingLayers } from "../../game/assets/ui";
+import { spriteRef } from "../../game/assets/spriteIds";
 import { removeFromInventory, spendItem } from "./trigger";
 import { LEVEL } from "../components/level";
 import {
@@ -53,7 +53,7 @@ import {
   Orientation,
   orientationPoints,
 } from "../components/orientable";
-import { decayTime, getItemSprite, lootSpeed } from "../../game/assets/utils";
+import { decayTime, getItemBaseSprite, lootSpeed } from "../../game/assets/utils";
 import { LAYER } from "../components/layer";
 import { RECHARGABLE } from "../components/rechargable";
 import { IDENTIFIABLE } from "../components/identifiable";
@@ -276,7 +276,7 @@ function createGroundDrop(
   world: World,
   position: Position,
   item: Pick<Item, "stackable" | "amount">,
-  sprite: Sprite,
+  castsShadow: boolean,
   items: number[] = [],
   disposable = true
 ) {
@@ -289,7 +289,8 @@ function createGroundDrop(
     [POSITION]: copy(position),
     [RENDERABLE]: { generation: 0 },
     [SEQUENCABLE]: { states: {} },
-    [SPRITE]: sprite,
+    [SPRITE]: none,
+    [SHADOWABLE]: castsShadow ? groundShadow : undefined,
     [SWIMMABLE]: { swimming: false },
   };
   return item.stackable === "worm" && item.amount === 1
@@ -320,7 +321,7 @@ export const createItemAsDrop = <T extends TypedEntity<"ITEM" | "RENDERABLE">>(
   },
   drop = true
 ) => {
-  const containerEntity = createGroundDrop(world, position, entity[ITEM], drop ? shadow : none);
+  const containerEntity = createGroundDrop(world, position, entity[ITEM], drop);
   return createItemInInventory(world, containerEntity, factory, entity);
 };
 
@@ -381,7 +382,7 @@ export function dropBagItem(
 ) {
   const item = { ...selected[ITEM], amount, bound: false };
   const position = destination || findAdjacentDroppable(world, carrier[POSITION], MAX_DROP_RADIUS, false);
-  const drop = createGroundDrop(world, position, item, destination ? none : shadow, [], !destination);
+  const drop = createGroundDrop(world, position, item, !destination, [], !destination);
   drop[LOOTABLE].droppedBy = world.getEntityId(carrier);
   let dropped = selected;
   if (selected[ITEM].amount === amount) {
@@ -393,7 +394,7 @@ export function dropBagItem(
     selected[ITEM].amount -= amount;
     dropped = createItemInInventory(world, drop, entities.createItem, {
       [ITEM]: item,
-      [SPRITE]: getItemSprite(item),
+      [SPRITE]: getItemBaseSprite(item),
     });
     rerenderEntity(world, carrier);
   }
@@ -443,7 +444,7 @@ export const dropEntity = (
         bound: false,
       },
       [RENDERABLE]: { generation: 0 },
-      [SPRITE]: getItemSprite({ stackable: "stick" }),
+      [SPRITE]: getItemBaseSprite({ stackable: "stick" }),
     });
     requireComponent(entity, INVENTORY).items.push(world.getEntityId(stickEntity));
   }
@@ -516,7 +517,7 @@ export const dropEntity = (
 
     const containerEntity = createGroundDrop(
       world, dropPosition, itemEntity[ITEM],
-      !isCentered || (entity[POSITION] && isImmersible(world, entity[POSITION])) ? none : shadow,
+      isCentered,
       isCentered ? [itemId] : [], isCentered
     );
 
@@ -556,10 +557,7 @@ export function hatchEgg(world: World, drop: TypedEntity<"LOOTABLE" | "POSITION"
   if (!stage && !start && Math.random() >= 0.001) return;
   if (stage < 3) {
     drop[LOOTABLE].crack = stage + 1;
-    item[SPRITE] = spriteRef(customSprite({
-      name: egg.name,
-      layers: getFacingLayers(eggCrack, undefined, stage + 1),
-    }));
+    item[SPRITE] = { id: eggCrack.id, amount: stage + 1 };
   } else {
     delete drop[LOOTABLE].crack;
     item[SPRITE] = spriteRef(egg);

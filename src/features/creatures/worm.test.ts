@@ -857,7 +857,7 @@ describe("worm cave encounter", () => {
     });
   });
 
-  it("keeps the huge wave inside the fire circle while destroying the whole cave wall ring", () => {
+  it("uses a full huge wave while destroying the whole cave wall ring", () => {
     const { world, boss, room, memory } = startFight();
     advanceUntil(world, () => memory.phase === "collapse", 20000);
     const wave = world
@@ -875,6 +875,7 @@ describe("worm cave encounter", () => {
     );
     let visible = 0;
     let farDiagonal = false;
+    let outsideRing = false;
     const reached = new Set<string>();
     for (let frame = 0; frame < 400; frame += 1) {
       const sequence = getSequence(world, wave, "spell");
@@ -890,7 +891,7 @@ describe("worm cave encounter", () => {
           continue;
         const x = wave[POSITION].x + particle[PARTICLE].offsetX;
         const y = wave[POSITION].y + particle[PARTICLE].offsetY;
-        expect(arena.has(`${x},${y}`)).toBe(true);
+        outsideRing ||= !arena.has(`${x},${y}`);
         farDiagonal ||=
           Math.abs(x - room[POSITION].x) >= 6 &&
           Math.abs(y - room[POSITION].y) >= 6;
@@ -899,19 +900,13 @@ describe("worm cave encounter", () => {
       for (const id of sequence.args.areas) {
         const area = world.assertByIdAndComponents(id, [POSITION]);
         reached.add(`${area[POSITION].x},${area[POSITION].y}`);
-        expect(arena.has(`${area[POSITION].x},${area[POSITION].y}`)).toBe(true);
+
       }
       step(world);
     }
     expect(visible).toBeGreaterThan(0);
     expect(farDiagonal).toBe(true);
-    // A few dry cells just inside the fire rim remain outside the wave.
-    expect(
-      reached.has(`${room[POSITION].x + 13},${room[POSITION].y + 3}`)
-    ).toBe(false);
-    expect(
-      isImmersible(world, { x: room[POSITION].x + 13, y: room[POSITION].y + 3 })
-    ).toBe(false);
+    expect(outsideRing).toBe(true);
     const inner = pixelCircle(room[POSITION], wormRadius - 1, undefined, true);
     expect(
       inner.filter(({ x, y }) => reached.has(`${x},${y}`)).length / inner.length

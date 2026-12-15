@@ -91,9 +91,9 @@ export function parseSprite(definition: string): Sprite {
 }
 
 export function spriteRef(sprite: Sprite | SpriteRef): SpriteRef {
-  if ("custom" in sprite && sprite.custom) return sprite;
+  if (!("layers" in sprite)) return sprite;
   const { id } = sprite;
-  if ("layers" in sprite && !namedSprites.has(id))
+  if (!namedSprites.has(id))
     return { id, custom: true, definition: spriteDefinition(sprite) };
   return { id };
 }

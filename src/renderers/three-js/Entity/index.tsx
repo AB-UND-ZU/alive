@@ -51,6 +51,7 @@ function Entity({
   inside,
   outside,
   castShadow,
+  inWater,
   health,
 }: {
   entity: TypedEntity<"POSITION" | "SPRITE" | "RENDERABLE">;
@@ -61,6 +62,7 @@ function Entity({
   inside: boolean;
   outside: boolean;
   castShadow?: boolean;
+  inWater?: boolean;
   health?: SceneEntity[5];
 }) {
   const dimensions = useDimensions();
@@ -162,11 +164,12 @@ function Entity({
       </group>
     ) : null;
 
-  const orderedSegments = getSegments(ecs, entity, layerProps, inside);
+  const orderedSegments = getSegments(ecs, entity, layerProps, inside, inWater);
   const orderedLayers = getLayerCount(orderedSegments) + 1;
 
   // add loot between entity and particles
   const lootSegments: Segment[] = [];
+  let lootAmountOverride: number | undefined;
   if (hasLoot) {
     for (const itemId of entity[INVENTORY]!.items) {
       const item = ecs.getEntityByIdAndComponents(itemId, [SPRITE, ITEM]);
@@ -174,11 +177,14 @@ function Entity({
       // skip if item has just been collected
       if (!item) continue;
 
+      if (!lootSegments.length && item[SPRITE].amount !== undefined)
+        lootAmountOverride = item[ITEM].amount;
+
       lootSegments.push({
         id: itemId,
         sprite: resolveSprite(item[SPRITE]),
         facing: item[ORIENTABLE]?.facing,
-        amount: item[ITEM].amount,
+        amount: item[SPRITE].amount ?? item[ITEM].amount,
         offsetX: 0,
         offsetY: 0,
         offsetZ: isOpaque ? oreHeight : lootHeight,
@@ -214,13 +220,6 @@ function Entity({
   );
 
   const visibleLoot = lootSegments[0];
-  const dotsSegment =
-    entity[BREWABLE] && visibleLoot
-      ? {
-          ...visibleLoot,
-          amount: lootSegments.length,
-        }
-      : visibleLoot;
 
   return (
     <Container
@@ -252,8 +251,13 @@ function Entity({
 
       {bar}
 
-      {dotsSegment && (
-        <Dots segment={dotsSegment} entity={entity} isVisible={isVisible} />
+      {visibleLoot && (
+        <Dots
+          segment={visibleLoot}
+          entity={entity}
+          isVisible={isVisible}
+          amountOverride={entity[BREWABLE] ? lootSegments.length : lootAmountOverride}
+        />
       )}
 
       {isFog &&
@@ -277,6 +281,7 @@ export default React.memo(
     prev.entity === next.entity &&
     prev.inRadius === next.inRadius &&
     prev.inside === next.inside &&
+    prev.inWater === next.inWater &&
     prev.castShadow === next.castShadow &&
     prev.health === next.health &&
     prev.outside === next.outside

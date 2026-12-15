@@ -1,5 +1,4 @@
 import { createTornado } from "../../../engine/systems/tornado";
-import { resolveSprite, spriteRef } from "../../assets/spriteIds";
 import { mapLoading, worldLoading } from "../../assets/loading";
 import { levelConfig } from "..";
 import { entities, World } from "../../../engine";
@@ -16,7 +15,6 @@ import {
   questPointer,
   rock1,
   rock2,
-  shadow,
 } from "../../assets/sprites";
 import {
   simplexNoiseFactory,
@@ -138,7 +136,8 @@ import { disposeEntity } from "../../../engine/systems/map";
 import { centerLayer } from "../../assets/pixels";
 import { REMAINABLE } from "../../../engine/components/remainable";
 import { LOCKABLE } from "../../../engine/components/lockable";
-import { createText, mergeSprites } from "../../assets/ui";
+import { createText } from "../../assets/ui";
+import { SHADOWABLE } from "../../../engine/components/shadowable";
 
 type IslandPass =
   | "terrain"
@@ -746,6 +745,18 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
           circularKernel(size, size, x, y, wormPoint, wormRadius + 5, 1, 0, 1);
         const distribution = islandNpcDistribution[biome];
 
+        // Use the same coastal habitat density across the island's land biomes.
+        if (
+          biome !== "ocean" &&
+          elevation > -15 &&
+          (biome !== "jungle" || elevation < -10) &&
+          spawnMatrix[x][y] > 80 &&
+          cell === "water_deep"
+        ) {
+          objects.push("habitat");
+          return cell;
+        }
+
         // process biome's terrain
         if (biome === "ocean") {
           if (elevation > 6 && elevation < 10 && Math.random() < 0.4)
@@ -754,17 +765,8 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
           else if (elevation >= 25 && elevation < 40 && spawn > 93)
             cell = "pot";
         } else if (biome === "jungle") {
-          // spawn fish along coasts and lakes
-          if (
-            elevation > -15 &&
-            elevation < -10 &&
-            spawnMatrix[x][y] > 80 &&
-            cell === "water_deep"
-          ) {
-            objects.push("habitat");
-          }
           // spawn ore in inner part of jungle
-          else if (
+          if (
             cell === "mountain" &&
             temperature < heatTemperature - 10 &&
             Math.random() < oreChance * 2
@@ -2020,7 +2022,7 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
       // postprocess haven
 
       // create sign at desert entrace
-      const desertSign = createSign(world, desertEntrance, [
+      createSign(world, desertEntrance, [
         [
           createText("Dangerous desert"),
           createText("ahead. Proceed at"),
@@ -2048,9 +2050,6 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
           [],
         ],
       ]);
-      desertSign[SPRITE] = spriteRef(
-        mergeSprites(shadow, resolveSprite(desertSign[SPRITE]))
-      );
 
       const fireHaven = entities.createProcessor(world, {
         [RENDERABLE]: { generation: 0 },
@@ -2289,6 +2288,7 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
           [SEQUENCABLE]: { states: {} },
           [SHOOTABLE]: { shots: 0 },
           [SPRITE]: chestData.sprite,
+          [SHADOWABLE]: chestData.shadow,
           [STATS]: { ...emptyUnitStats, ...chestData.stats },
           [TOOLTIP]: { dialogs: [], persistent: false, nextDialog: -1 },
         });

@@ -1,3 +1,4 @@
+import { createCell } from "../../../bindings/creation";
 import { getIdentifierAndComponents } from "../../../engine/utils";
 import { freezeTerrain, getUnfrozen } from "../../../engine/systems/freeze";
 import { openDoor } from "../../../engine/systems/trigger";
@@ -6,8 +7,9 @@ import { findPathSimple } from "../../math/path";
 import { combine, signedDistance } from "../../math/std";
 import { isWalkable } from "../../../engine/systems/movement";
 import { getSequence } from "../../../engine/systems/sequence";
-import { getCellEntities, moveEntity } from "../../../engine/systems/map";
+import { getCellEntities, moveEntity, registerEntity } from "../../../engine/systems/map";
 import {
+  advanceUntil,
   createTestWorld,
   assertHero,
   step,
@@ -20,6 +22,7 @@ import {
   generateGlacierRooms,
   glacierSize,
   GlacierRoom,
+  isInsideGlacierRoom,
 } from "./rooms";
 
 function createGlacier(seed: number) {
@@ -190,7 +193,7 @@ it("keeps a walkable aisle all around the workshop and an iron key in its suppli
           world.metadata.gameEntity.LEVEL.cells[position.x][position.y]
         );
       if (Math.abs(x) !== 9 && Math.abs(y) !== 5 && x !== 0 && y !== 0) continue;
-      if (!x && !y) continue;
+      if (!x && y === 3) continue;
       if (!isWalkable(world, position)) blocked.push(position);
     }
   expect(blocked).toEqual([]);
@@ -227,7 +230,8 @@ it("keeps a walkable aisle all around the workshop and an iron key in its suppli
   expect(stationOffsets.sort()).toEqual([-2, -2, 2, 2]);
   for (const { POSITION } of supplies)
     expect(getCellEntities(world, POSITION).some(e => e.FRAGMENT)).toBe(false);
-  expect(getCellEntities(world, center).some(e => e.BURNABLE?.burning)).toBe(true);
+  expect(getCellEntities(world, center).some(e => e.BURNABLE?.burning)).toBe(false);
+  expect(getCellEntities(world, { x: center.x, y: center.y + 3 }).some(e => e.BURNABLE?.burning)).toBe(true);
   const keys = world.getEntities(["ITEM"]).filter(({ ITEM }) => {
     if (ITEM.consume !== "key" || ITEM.material !== "iron") return false;
     const carrier = world.assertByIdAndComponents(ITEM.carrier, ["POSITION"]);
@@ -253,7 +257,14 @@ it.each([[3, "y"], [1, "x"]] as const)(
         r !== start && r.doors.some((p) => p.x === gate.x && p.y === gate.y)
     )!;
     const hero = assertHero(world);
-    moveEntity(world, hero, combine(glacierSize, gate, { x: -d.x, y: -d.y }));
+    const landing = combine(glacierSize, gate, { x: -d.x, y: -d.y });
+    moveEntity(world, hero, landing);
+    const pet = world.assertComponents(createCell(world, landing, "pet", "visible", false).cell, [
+      "TAMEABLE", "POSITION",
+    ]);
+    registerEntity(world, pet);
+    pet.TAMEABLE.owner = world.getEntityId(hero);
+    pet.TAMEABLE.attributes = {};
     step(world, 4);
     openDoor(world, getCellEntities(world, gate).find((e) => e.LOCKABLE)!);
     walk(
@@ -264,6 +275,8 @@ it.each([[3, "y"], [1, "x"]] as const)(
     step(world, 2);
     expect(hero.POSITION).toEqual(combine(glacierSize, gate, d));
     expect(view.POSITION).toEqual(next.center);
+    moveEntity(world, hero, combine(glacierSize, gate, { x: d.x * 3, y: d.y * 3 }));
+    advanceUntil(world, () => isInsideGlacierRoom(next, pet.POSITION));
   }
 );
 
@@ -310,12 +323,15 @@ it.each([0, 31])("stocks the iron keys before the player leaves spawn (seed %i)"
   const carriers = world.getEntities(["ITEM"])
     .filter(({ ITEM }) => ITEM.consume === "key" && ITEM.material === "iron")
     .map(({ ITEM }) => world.assertByIdAndComponents(ITEM.carrier, ["POSITION"]));
-  for (const { kind, center } of rooms) {
+  const [entry] = rooms.find(room => room.kind === "giant")!.doors;
+  for (const { kind, center, doors } of rooms) {
     if (kind === "reward" || kind === "giant") continue;
     const inside = carriers.filter(({ POSITION }) =>
       Math.abs(POSITION.x - center.x) < 10 && Math.abs(POSITION.y - center.y) < 6
     );
-    expect(inside).toHaveLength(1);
+    const approach = doors.some(door => door.x === entry.x && door.y === entry.y);
+    expect(inside).toHaveLength(approach ? 0 : 1);
+    if (approach) continue;
     const carrier = inside[0];
     const expected = kind === "spikes" || kind === "discs" || kind === "miniboss2" ? /^loose$/ :
       kind === "miniboss" ? /^pet$/ :
@@ -332,7 +348,7 @@ it("keeps spawner formations symmetric on clear ground", () => {
     const spawners = world.getEntities(["IDENTIFIABLE", "POSITION"]);
     const sites = spawners.filter(e => e.IDENTIFIABLE.name === `glacier:${kind}:spawner`)
       .map(e => e.POSITION);
-    expect(sites).toHaveLength(kind === "flowers" ? 8 : 4);
+    expect(sites).toHaveLength(kind === "flowers" ? 6 : 4);
     for (const { x, y } of sites) {
       expect(sites).toContainEqual({ x: 2 * center.x - x, y });
       expect(sites).toContainEqual({ x, y: 2 * center.y - y });

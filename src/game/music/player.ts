@@ -21,6 +21,7 @@ import { musicLayerLoader } from "./catalog";
 export type MusicMix = Partial<Record<MusicLayer, number>> & {
   indoors?: boolean;
   backing?: Backing;
+  immediateBacking?: boolean;
 };
 type Track = { buffer: AudioBuffer; pan?: number };
 type Playing = {
@@ -297,7 +298,7 @@ export function recoverBackingAfterFailedWarp() {
   if (backingWarp) backingWarp.recover = true;
 }
 
-function applyBacking(next: Backing, when: number, start: number, newWorld: boolean) {
+function applyBacking(next: Backing, when: number, start: number, newWorld: boolean, immediate?: boolean) {
   if (backingWarp) {
     if (!newWorld && !backingWarp.recover) return;
     const at = Math.max(when, backingWarp.ends);
@@ -325,7 +326,8 @@ function applyBacking(next: Backing, when: number, start: number, newWorld: bool
   // Keep the departing scene's backing for a full phrase before returning to normal.
   const hold = next === "normal" && activeBacking !== "silent" ? backingPhrase : 0;
   const phrase = Math.ceil((when + hold + backingFade - start) / backingPhrase);
-  const at = start + phrase * backingPhrase;
+  const at = immediate && (next === "silent" || activeBacking === "silent")
+    ? when + backingFade : start + phrase * backingPhrase;
   const leaving = backingParam(activeBacking);
   const entering = backingParam(next);
   leaving?.setValueAtTime(backingVolume(activeBacking), at - backingFade);
@@ -339,7 +341,7 @@ export function applyMusicMix(mix: MusicMix, newWorld = false) {
   if (!output || origin === undefined || !enabled) return;
   const when = output.context.currentTime;
   setMusicRoom(!!mix.indoors, when);
-  applyBacking(mix.backing ?? "normal", when, origin, newWorld);
+  applyBacking(mix.backing ?? "normal", when, origin, newWorld, mix.immediateBacking);
   const activeVariants = [bossLayers, heartbeatLayers, buildingLayers].filter(
     (layers) => layers.some((name) => mix[name])
   );

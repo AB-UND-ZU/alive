@@ -20,9 +20,9 @@ import { initializeArea } from "../../../engine/systems/initialize";
 import { getCellEntities, registerEntity } from "../../../engine/systems/map";
 import { createPopup } from "../../../engine/systems/popup";
 import { rerenderEntity } from "../../../engine/systems/renderer";
-import { spriteRef, customSprite } from "../../assets/spriteIds";
+import { spriteRef } from "../../assets/spriteIds";
 import { none, spikes } from "../../assets/sprites";
-import { getItemSprite } from "../../assets/utils";
+import { getItemBaseSprite } from "../../assets/utils";
 import { getTraderDeals } from "../../balancing/trading";
 import { relativeOrientations } from "../../math/path";
 import { iterateMatrix } from "../../math/matrix";
@@ -81,7 +81,7 @@ function workshop(world: World, room: GlacierRoom) {
   const supplies: Point[] = [];
   for (const sideX of [-5, 5]) {
     for (const y of [-random(2, 3), random(2, 3)]) {
-      const x = sideX + random(-1, 1);
+      const x = sideX + (y > 0 ? Math.sign(sideX) * random(0, 1) : random(-1, 1));
       const center = at(room, x, y);
       const side = sides.pop()!;
       iterateMatrix(generateIgloo(5, 3, 1 - side), (dx, dy, cell) => {
@@ -105,7 +105,7 @@ function workshop(world: World, room: GlacierRoom) {
   const [key, ...extra] = shuffle(supplies).slice(0, random(3, 6));
   addKeyChest(world, key);
   for (const p of extra) place(world, p, choice("pot", "box", "woodChest", "ironChest"));
-  place(world, room.center, "campfire");
+  place(world, at(room, 0, 3), "campfire");
   plantCourtyard(world, room);
 }
 
@@ -181,7 +181,7 @@ function placeGoldKey(world: World, room: GlacierRoom) {
   } as const;
   const item = createItemAsDrop(world, position, entities.createItem, {
     ITEM: key,
-    SPRITE: getItemSprite(key),
+    SPRITE: getItemBaseSprite(key),
   });
   registerEntity(
     world,
@@ -190,12 +190,6 @@ function placeGoldKey(world: World, room: GlacierRoom) {
 }
 
 const restingSpike = spriteRef(spikes);
-const spikeFrames = [
-  restingSpike,
-  ...(["single", "double", "multiple"] as const).map((amount) =>
-    spriteRef(customSprite({ layers: spikes.amounts![amount]! }))
-  ),
-];
 const inactive = spriteRef(none);
 
 function createHazardCast(
@@ -369,6 +363,7 @@ export function updateGlacierPuzzle(world: World, room: GlacierRoom, elapsed: nu
   const phase = Math.floor(elapsed / (clock.REFERENCE.tick / 4)) % 24;
   const frame = Math.max(-1, Math.min(phase - 1, 7 - phase));
   if (state.lastTick === frame) return false;
+  const raised = frame > 0 ? { id: spikes.id, amount: frame } : undefined;
   for (const id of state.spikes) {
     const tile = world.assertByIdAndComponents(id, ["SPRITE"]);
     if (!tile.EXERTABLE)
@@ -376,7 +371,7 @@ export function updateGlacierPuzzle(world: World, room: GlacierRoom, elapsed: nu
         castable: state.caster,
         revealOnHit: tile.SPRITE.id === spikes.id ? undefined : restingSpike,
       });
-    tile.SPRITE = spikeFrames[frame] || (tile.EXERTABLE!.revealOnHit ? inactive : restingSpike);
+    tile.SPRITE = raised ?? (frame === 0 || !tile.EXERTABLE!.revealOnHit ? restingSpike : inactive);
     rerenderEntity(world, tile);
   }
   state.lastTick = frame;

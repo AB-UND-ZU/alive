@@ -60,7 +60,7 @@ import { INVENTORY } from "../components/inventory";
 import { existingFund, isInPopup, matchesItem, missingFunds } from "./popup";
 import {
   createItemText,
-  getItemSprite,
+  getItemBaseSprite,
   queueMessage,
 } from "../../game/assets/utils";
 import { removeFromInventory, spendItem } from "./trigger";
@@ -720,7 +720,7 @@ export default function setupHarvest(world: World) {
             // replace sapling with crop
             createItemAsDrop(world, entity[POSITION], entities.createItem, {
               [ITEM]: { ...plantConfig.crop, bound: false },
-              [SPRITE]: getItemSprite(plantConfig.crop),
+              [SPRITE]: getItemBaseSprite(plantConfig.crop),
             });
           } else if (plantConfig.cell) {
             // replace soil with cell
