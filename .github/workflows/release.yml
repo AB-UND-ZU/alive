@@ -44,7 +44,7 @@ jobs:
       - name: Pack and smoke-test the npm game
         run: |
           set -eu
-          node scripts/npm/pack.mjs "$RUNNER_TEMP/alive-release" "$RUNNER_TEMP"
+          npm run pack:release -- "$RUNNER_TEMP/alive-release" "$RUNNER_TEMP"
           cd "$(mktemp -d)"
           npm install --no-audit --no-fund "$RUNNER_TEMP/alive.game-${GITHUB_REF_NAME#v}.tgz"
           XDG_DATA_HOME="$PWD/data" npx --offline alive.game --frames 1 --plain

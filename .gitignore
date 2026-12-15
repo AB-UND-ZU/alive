@@ -10,6 +10,8 @@
 
 # production
 /build
+/dist
+/alive.game-*.tgz
 /release
 /.preview-build
 

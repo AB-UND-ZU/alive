@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { packGame } from "./npm/pack.mjs";
 import { packageRelease } from "./release-assets.mjs";
 
 test("a tagged release packages all five targets and hashes their actual ZIP bytes", async (t) => {
@@ -15,8 +14,11 @@ test("a tagged release packages all five targets and hashes their actual ZIP byt
     execFileSync("git", ["-c", "user.name=Release Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "-c", "tag.gpgSign=false", ...args], { cwd, encoding: "utf8" }).trim();
 
   git("init", "-q");
-  const { version } = JSON.parse(await readFile("package.json", "utf8"));
-  await writeFile(path.join(cwd, "package.json"), JSON.stringify({ version }));
+  const root = JSON.parse(await readFile("package.json", "utf8"));
+  const { version } = root;
+  await mkdir(path.join(cwd, "scripts/npm"), { recursive: true });
+  for (const file of ["package.json", "README.md", "LICENSE", "scripts/npm/pack.mjs", "scripts/npm/cli.mjs", "scripts/terminal-launch.cjs"])
+    await copyFile(file, path.join(cwd, file));
   git("add", "package.json");
   git("commit", "-qm", "Release fixture");
   const tag = "v" + version;
@@ -64,28 +66,35 @@ test("a tagged release packages all five targets and hashes their actual ZIP byt
     }
   }
 
-  packGame(folder, cwd);
+  const pack = () => execFileSync("npm", ["run", "pack:release", "--", folder], {
+    cwd, encoding: "utf8", stdio: "pipe",
+  });
+  pack();
   const tarball = path.join(cwd, `alive.game-${version}.tgz`);
   const unpack = (file) =>
     execFileSync("tar", ["-xOf", tarball, "package/" + file], { encoding: "utf8" });
   const pkg = JSON.parse(unpack("package.json"));
   assert.equal(pkg.name, "alive.game");
   assert.equal(pkg.version, version);
-  const readme = unpack("README.md");
-  assert.ok(readme.includes(`https://raw.githubusercontent.com/AB-UND-ZU/alive/${tag}/media/play.png`));
-  assert.ok(readme.includes(`https://github.com/AB-UND-ZU/alive/blob/${tag}/AGENTS.md`));
-  assert.ok(readme.includes("## Version bumps"));
+  assert.equal(unpack("README.md"), await readFile("README.md", "utf8"));
+  assert.deepEqual(pkg.dependencies, root.dependencies);
+  assert.deepEqual(pkg.devDependencies, root.devDependencies);
+  assert.deepEqual(Object.keys(pkg.dependencies), ["jsfxr", "node-web-audio-api", "open", "sirv"]);
   assert.equal(pkg.license, "MIT");
   assert.equal(unpack("LICENSE"), await readFile("LICENSE", "utf8"));
-  assert.deepEqual(pkg.bin, { alive: "cli.mjs" });
+  assert.deepEqual(pkg.bin, { alive: "scripts/npm/cli.mjs" });
   assert.match(unpack(pkg.bin.alive), /^#!\/usr\/bin\/env node/);
-  assert.equal(unpack("site/index.html"), "threejs");
-  assert.equal(unpack("site/html/index.html"), "html");
-  assert.equal(unpack("site/terminal/index.html"), "terminal");
+  assert.equal(unpack("dist/site/index.html"), "threejs");
+  assert.equal(unpack("dist/site/html/index.html"), "html");
+  assert.equal(unpack("dist/site/terminal/index.html"), "terminal");
   const files = execFileSync("tar", ["-tzf", tarball], { encoding: "utf8" });
   assert.doesNotMatch(files, /site\/wiki\/|package-lock.json|node_modules/);
+  assert.match(files, /package\/dist\/generation\.cjs/);
+  assert.match(files, /package\/dist\/alive\.cjs/);
+  assert.match(files, /package\/scripts\/terminal-launch\.cjs/);
+  assert.ok(!(await readdir(cwd)).includes("dist"));
   await writeFile(path.join(folder, manifest.assets.html.path), "corrupted");
-  assert.throws(() => packGame(folder, cwd), /Invalid checksum for html/);
+  assert.throws(pack, /Invalid checksum for html/);
 
   git("commit", "-qm", "A later commit", "--allow-empty");
   assert.throws(() => packageRelease({ ...options, output: "later" }), /must match/);

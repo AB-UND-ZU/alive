@@ -4,11 +4,11 @@ A browser adventure game made from layered DOS characters and sixteen terminal c
 
 Available here: [https://alive.game/](https://alive.game/)
 
-[![PLAY](media/play.png)](https://alive.game/) [![WIKI](media/wiki.png)](https://alive.game/wiki/)
+[![PLAY](https://raw.githubusercontent.com/AB-UND-ZU/alive/main/media/play.png)](https://alive.game/) [![WIKI](https://raw.githubusercontent.com/AB-UND-ZU/alive/main/media/wiki.png)](https://alive.game/wiki/)
 
 Alternative renderers: [`<HTML/>`](https://alive.game/html/), [`C:\>TERMINAL`](https://alive.game/terminal/)
 
-![Alive title screen](media/game.png)
+![Alive title screen](https://raw.githubusercontent.com/AB-UND-ZU/alive/main/media/game.png)
 
 ## Play with Node.js
 
@@ -46,17 +46,17 @@ Open `http://localhost:3000/terminal/` for the web Terminal client. It uses a si
 npm run terminal
 ```
 
-The terminal renderer also runs over SSH. Use UTF-8 and true color, with at least 33 columns and 24 rows. Ctrl-C saves and exits. See [terminal controls and saves](src/renderers/terminal/index.md).
+The terminal renderer also runs over SSH. Use UTF-8 and true color, with at least 33 columns and 24 rows. Ctrl-C saves and exits. See [terminal controls and saves](https://github.com/AB-UND-ZU/alive/blob/main/src/renderers/terminal/index.md).
 
 ## Read and preview the wiki
 
-Player wiki lives in [src/wiki/content/](src/wiki/content/index.md). Technical notes live beside the source files they explain. Both appear as separate chapters in the generated site.
+Player wiki lives in [src/wiki/content/](https://github.com/AB-UND-ZU/alive/blob/main/src/wiki/content/index.md). Technical notes live beside the source files they explain. Both appear as separate chapters in the generated site.
 
 ```sh
 npm run wiki:dev
 ```
 
-Open http://127.0.0.1:4173. Edits rebuild and reload the preview automatically. `npm run wiki:build` writes a static site to `.wiki-build/`. See [wiki tools](src/wiki/index.md) for Markdown authoring, imported examples, browser checks, and GitHub Pages deployment.
+Open http://127.0.0.1:4173. Edits rebuild and reload the preview automatically. `npm run wiki:build` writes a static site to `.wiki-build/`. See [wiki tools](https://github.com/AB-UND-ZU/alive/blob/main/src/wiki/index.md) for Markdown authoring, imported examples, browser checks, and GitHub Pages deployment.
 
 Wiki builds and previews reuse the committed minimap snapshot. Run `npm run wiki:minimap` only when you want to regenerate it, then review and commit `src/wiki/minimap.json`.
 
@@ -66,6 +66,7 @@ Wiki builds and previews reuse the committed minimap snapshot. Run `npm run wiki
 `npm run ci:release` to check and build the full site, including the wiki.
 Serve the resulting site with `python3 -m http.server 8000 --directory build`.
 
+Push a tag matching the package version (for example, `v1.1.0`) to publish a release.
 Tagged builds are published as [GitHub Releases](https://github.com/AB-UND-ZU/alive/releases).
 Each release includes four web ZIPs, a standalone Node.js terminal ZIP,
 and a SHA-256 inventory. The release workflow also packs the terminal and
@@ -76,9 +77,9 @@ build version, release date, and active client.
 
 ## Development
 
-Start with the [development guidelines](AGENTS.md). Check assumptions against the code, tests or running game. Find the closest example in the code and Development wiki, then make the smallest change that fits the local style. Build every visible game and wiki element from existing DOS characters and stacked sprites. Never add custom CSS or new rendering machinery.
+Start with the [development guidelines](https://github.com/AB-UND-ZU/alive/blob/main/AGENTS.md). Check assumptions against the code, tests or running game. Find the closest example in the code and Development wiki, then make the smallest change that fits the local style. Build every visible game and wiki element from existing DOS characters and stacked sprites. Never add custom CSS or new rendering machinery.
 
-Verify the affected behavior in your worktree. Follow the [merge checks](AGENTS.md#verification) when integrating into local `main`. The [game test guide](src/testing/harness.md) shows how to run one feature file.
+Verify the affected behavior in your worktree. Follow the [merge checks](https://github.com/AB-UND-ZU/alive/blob/main/AGENTS.md#verification) when integrating into local `main`. The [game test guide](https://github.com/AB-UND-ZU/alive/blob/main/src/testing/harness.md) shows how to run one feature file.
 
 ## Version bumps
 
@@ -86,4 +87,4 @@ Update `version` and `releaseDate` in `package.json` for every release. Patch re
 
 For major and minor releases only, run `npm run media:titles` to regenerate the transparent `media/title-*.png` images. Requires ImageMagick 7 (`magick`). The script uses the bundled DOS font, game colors, and cell proportions.
 
-For those releases, also capture a fresh [in-game title screen](media/game.png) with the new version visible. Wait until the opening visibility animation finishes and the movement hint is fully drawn. Capture a frame with no snow particle covering the hero. Save it as `media/game.png` alongside the other media assets, and inspect both the screenshot and regenerated title images.
+For those releases, also capture a fresh [in-game title screen](https://raw.githubusercontent.com/AB-UND-ZU/alive/main/media/game.png) with the new version visible. Wait until the opening visibility animation finishes and the movement hint is fully drawn. Capture a frame with no snow particle covering the hero. Save it as `media/game.png` alongside the other media assets, and inspect both the screenshot and regenerated title images.

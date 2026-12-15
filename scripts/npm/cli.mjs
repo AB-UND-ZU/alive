@@ -2,7 +2,7 @@
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { launchTerminal } from "./launch.cjs";
+import { launchTerminal } from "../terminal-launch.cjs";
 
 const command = process.argv[2];
 const routes = { threejs: "/", html: "/html/", terminal: "/terminal/" };
@@ -21,7 +21,7 @@ if (command === "--help" || command === "-h") {
        alive wiki`);
 } else if (!command || command === "terminal" || command.startsWith("-")) {
   if (command === "terminal") process.argv.splice(2, 1);
-  launchTerminal(fileURLToPath(new URL("./alive.cjs", import.meta.url)));
+  launchTerminal(fileURLToPath(new URL("../../dist/alive.cjs", import.meta.url)));
 } else if (command === "wiki") {
   await show("https://alive.game/wiki/");
 } else if (command === "browser") {
@@ -37,7 +37,7 @@ if (command === "--help" || command === "-h") {
     process.exit(1);
   }
   const { default: sirv } = await import("sirv");
-  const serve = sirv(fileURLToPath(new URL("./site/", import.meta.url)));
+  const serve = sirv(fileURLToPath(new URL("../../dist/site/", import.meta.url)));
   const server = createServer(serve);
   server.on("error", (error) => {
     console.error(error.message);
