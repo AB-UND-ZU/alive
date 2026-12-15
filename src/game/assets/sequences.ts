@@ -227,6 +227,7 @@ import {
   trueHit,
   toolSlot,
   ninePlus,
+  ninePlusWhite,
   bait,
   wire,
   emptySlot,
@@ -4134,28 +4135,28 @@ export const displayBuy = displayPopupView((world, entity, state) => {
           const itemSprite = getItemSprite(buyItem, "display");
           const textColor = selected && inStock ? colors.white : colors.grey;
           const itemText = createText(itemSprite.name, textColor);
-          const inventoryAmount =
-            inventoryItems.find((item) =>
-              matchesItem(world, priceItem, item[ITEM])
-            )?.[ITEM].amount || 0;
-          const amountText =
-            selected && inStock
-              ? [
-                  ...createText(`${inventoryAmount}`),
-                  ...createText("/", colors.silver),
-                  ...createText(`${priceItem.amount}`),
-                ]
-              : createText(`${priceItem.amount}`, colors.grey);
+          const amountWidth = frameWidth - 5 - itemText.length;
+          const amountText = createText(`${priceItem.amount}`, textColor);
+          const digits = amountWidth - amountText.length - 1;
+          if (selected && inStock && digits > 0) {
+            const inventoryAmount =
+              inventoryItems.find((item) =>
+                matchesItem(world, priceItem, item[ITEM])
+              )?.[ITEM].amount || 0;
+            const balance = String(inventoryAmount);
+            const held =
+              balance.length > digits
+                ? [...createText("9".repeat(digits - 1)), ninePlusWhite]
+                : createText(balance);
+            amountText.unshift(...held, ...createText("/", colors.silver));
+          }
           const priceSprite =
             priceItem.stackable === "coin"
               ? coin
               : getItemSprite(priceItem, "display");
           const line = [
             ...itemText,
-            ...repeat(
-              none,
-              frameWidth - 5 - itemText.length - amountText.length
-            ),
+            ...repeat(none, amountWidth - amountText.length),
             ...amountText,
           ];
           const displayedLine = [

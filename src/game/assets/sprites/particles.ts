@@ -2470,6 +2470,15 @@ export const ninePlus: Sprite = {
   ],
 };
 
+export const ninePlusWhite: Sprite = {
+  id: "nine_plus_white",
+  name: "9+",
+  layers: [
+    { char: "9", color: colors.white },
+    { char: "+", color: colors.silver },
+  ],
+};
+
 export const ninePlusAmmo: Sprite = {
   id: "nine_plus_ammo",
   name: "9+",

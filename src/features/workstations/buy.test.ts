@@ -93,6 +93,20 @@ describe("buying from a trader", () => {
     expect(getVerticalIndex(world, trader)).toBe(purchasableItems.length - 2);
   });
 
+  it("keeps a large balance spendable when scrolling to a longer price row", () => {
+    const { world, hero, trader } = setup([
+      getTraderDeal({ stackable: "ore" }),
+      getTraderDeal({ stackable: "resource", material: "diamond" }),
+    ]);
+    giveItems(world, hero, [{ stackable: "coin", amount: 123456 }]);
+    openStation(world);
+
+    selectRow(world, trader, 1);
+    act(world, "right");
+
+    expect(countItems(world, hero, { stackable: "coin" })).toBe(122956);
+  });
+
   it("buys the selected item for its coin price", () => {
     const { world, hero, trader } = setup();
     giveItems(world, hero, [{ stackable: "coin", amount: applePrice + 2 }]);
