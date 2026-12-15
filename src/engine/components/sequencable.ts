@@ -328,6 +328,12 @@ export type Sequencable = {
 };
 
 export const SEQUENCABLE = "SEQUENCABLE";
+export const SEQUENCABLE_ACTIVE = "SEQUENCABLE_ACTIVE";
+
+export const hasStates = (sequencable: Sequencable) => {
+  for (const _ in sequencable.states) return true;
+  return false;
+};
 
 export default function addSequencable(
   world: World,

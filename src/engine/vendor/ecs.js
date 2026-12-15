@@ -21,6 +21,7 @@ export function createWorld() {
     filters: {},
     // performance indexes
     filterParts: {}, // filterId -> [{ name, negated }]
+    filterOrders: {},
     filterSets: {}, // filterId -> Set<Entity>
     componentFilters: {}, // componentName -> filterId[]
     systems: [],
@@ -72,11 +73,16 @@ const matches = (parts, entity) => {
 
 const addToFilter = (world, filterId, entity) => {
   world.filters[filterId].push(entity);
+  const order = world.filterOrders[filterId];
+  if (order) order.positions.set(entity, order.next++);
   world.filterSets[filterId].add(entity);
 };
 
 const removeFromFilter = (world, filterId, entity) => {
   const filter = world.filters[filterId];
+  // Preserve the live array cursor if a callback splices the parent query.
+  const order = world.filterOrders[filterId];
+  if (order?.current && order.resume === undefined) order.resume = filter.indexOf(order.current) + 1;
   removeAt(filter, filter.indexOf(entity));
   world.filterSets[filterId].delete(entity);
 };
@@ -175,6 +181,47 @@ export function getEntities(world, componentNames, listenerType, listenerEntitie
   return filter;
 }
 
+const getFilterOrder = (world, components, filter) => {
+  const id = components.join(",");
+  if (!world.filterOrders[id]) {
+    const positions = new WeakMap();
+    filter.forEach((entity, index) => positions.set(entity, index));
+    world.filterOrders[id] = { positions, next: filter.length };
+  }
+  return world.filterOrders[id];
+};
+
+// Keep parent query order for deterministic effects and shared random numbers.
+export function* getMarkedEntities(world, components, marker) {
+  const query = [...components, marker];
+  const marked = getEntities(world, query);
+  if (!marked.length) return;
+  const all = getEntities(world, components);
+  const order = getFilterOrder(world, components, all);
+  const active = getFilterOrder(world, query, marked);
+  const additions = active.next;
+  const ordered = marked.slice().sort((a, b) => order.positions.get(a) - order.positions.get(b));
+  try {
+    for (const entity of ordered) {
+      if (!entity[marker]) continue;
+      order.current = entity;
+      yield entity;
+      // A callback can splice the parent list or activate a later owner.
+      // Continue at the same index as a live iteration of that list.
+      if (order.resume !== undefined || active.next !== additions) {
+        const start = order.resume ?? all.indexOf(entity) + 1;
+        for (let i = start; i < all.length; i++) {
+          if (all[i][marker]) yield all[i];
+        }
+        return;
+      }
+    }
+  } finally {
+    order.current = undefined;
+    order.resume = undefined;
+  }
+}
+
 export function getEntity(world, componentNames) {
   return getEntities(world, componentNames)[0];
 }
@@ -253,7 +300,7 @@ export function cleanup(world) {
   world.deferredRemovals.entities.clear();
 }
 
-export default {
+const ECS = {
   createWorld,
   createEntity,
   getEntityId,
@@ -261,6 +308,7 @@ export default {
   addComponentToEntity,
   removeComponentFromEntity,
   getEntities,
+  getMarkedEntities,
   getEntity,
   removeEntity,
   addSystem,
@@ -272,3 +320,5 @@ export default {
   postUpdate,
   cleanup,
 };
+
+export default ECS;

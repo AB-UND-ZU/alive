@@ -5,13 +5,14 @@ import {
   Sequence,
   Sequencable,
   SEQUENCABLE,
+  SEQUENCABLE_ACTIVE,
   SequenceState,
 } from "../components/sequencable";
 import { REFERENCE } from "../components/reference";
 import * as sequences from "../../game/assets/sequences";
 import { rerenderEntity } from "./renderer";
 import { hasComponent, requireComponent, TypedEntity } from "../entities";
-import { disposeFrame, disposeParticles, disposeSequence } from "./map";
+import { disposeFrame, disposeParticles, disposeSequence, removeSequenceState } from "./map";
 import { entities } from "..";
 import { PARTICLE } from "../components/particle";
 import { lootHeight, particleHeight } from "../../renderers/interface/segments";
@@ -144,6 +145,7 @@ export const createSequence = <T extends keyof Sequencable["states"], A>(
     args,
     particles: {},
   };
+  if (!entity[SEQUENCABLE_ACTIVE]) world.addComponentToEntity(entity, SEQUENCABLE_ACTIVE, true);
 };
 
 export const replaceSequence: typeof createSequence = (
@@ -158,11 +160,6 @@ export const replaceSequence: typeof createSequence = (
   createSequence(world, entity, type, name, args, sequenceEntity);
 };
 
-const hasStates = (sequencable: Sequencable) => {
-  for (const _ in sequencable.states) return true;
-  return false;
-};
-
 export default function setupSequence(world: World) {
   const onUpdate = (delta: number) => {
     // frames created during this update have higher IDs and are kept
@@ -171,9 +168,8 @@ export default function setupSequence(world: World) {
     // to keep track of expired sequences, by frame and sequencable entity
     const sequenceFrames = new Map<number, Map<number, boolean>>();
 
-    for (const entity of world.getEntities([SEQUENCABLE, RENDERABLE])) {
-      const sequencable = entity[SEQUENCABLE] as Sequencable;
-      if (!hasStates(sequencable)) continue;
+    for (const entity of world.getMarkedEntities([SEQUENCABLE, RENDERABLE], SEQUENCABLE_ACTIVE)) {
+      const sequencable = entity[SEQUENCABLE];
 
       const states = { ...sequencable.states };
 
@@ -215,7 +211,7 @@ export default function setupSequence(world: World) {
         if (result.finished) {
           disposeParticles(world, sequenceState);
 
-          delete sequencable.states[sequenceType];
+          removeSequenceState(world, entity, sequenceType);
           entity[RENDERABLE].generation +=
             sequenceEntity[RENDERABLE].generation;
         }

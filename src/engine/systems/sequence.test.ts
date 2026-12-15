@@ -1,5 +1,6 @@
 import { assertHero, createAreaWorld } from "../../testing/harness";
 import { createSequence, getParticles, getSequence, replaceSequence } from "./sequence";
+import { registerEntity } from "./map";
 import { entities } from "..";
 import { fire } from "../../game/assets/sprites";
 import { VisionSequence } from "../components/sequencable";
@@ -94,4 +95,28 @@ test("a removed particle leaves the remaining sequence sprites in order", () => 
   world.cleanup();
 
   expect(getParticles(world, hero)).toEqual([first, last]);
+});
+
+test("immediate disposal keeps the live owner order when sequences started in reverse", () => {
+  const world = createAreaWorld("|♀   |");
+  const owners = [1, 2, 3].map(x => entities.createAnchor(world, {
+    POSITION: { x, y: 0 },
+    RENDERABLE: { generation: 0 },
+    SEQUENCABLE: { states: {} },
+    SPRITE: fire,
+  }));
+  owners.forEach(owner => registerEntity(world, owner));
+  const [first, second, third] = owners;
+  for (const owner of [third, second, first]) {
+    createSequence(world, owner, "dispose", "entityDispose", { delay: owner === first ? 0 : 500 });
+  }
+
+  world.update(10);
+
+  expect(world.getEntityId(first)).toBeUndefined();
+  // Removing the current owner shifts its neighbor behind the live cursor.
+  expect(getSequence(world, second, "dispose")?.elapsed).toBe(0);
+  expect(getSequence(world, third, "dispose")?.elapsed).toBe(10);
+  world.update(10);
+  expect(getSequence(world, second, "dispose")?.elapsed).toBe(10);
 });

@@ -13,7 +13,7 @@ Releases inventory, creates decay or vanish effects, and removes spent loot enti
 
 Drops keep their randomized spread and prefer separate cells. The center and eight neighboring cells have short reachability checks. A longer search uses a single bounded flood fill per group of drops. Collectible loot and obstacles that can be cleared by melee let the search continue. Walls, deep water and permanent obstacles stop it. If no reachable slot is free, the item lands at the original position.
 
-Final corpse removal only considers decayed entities before resolving structure roots and death state. Healthy resources remain in the same ECS query but avoid those repeated lookups. A decayed fragment still checks its root, so boss limbs, replacement effects and kill accounting retain the same behavior.
+Harvesting the last unit of a resource or finishing decay sets `DROPPABLE_PENDING`. The harvest and corpse cleanup passes visit those marked entities in their original query order. A decayed fragment still checks its root before removal and kill accounting.
 <!-- source-types -->
 
 ## InventoryItemData

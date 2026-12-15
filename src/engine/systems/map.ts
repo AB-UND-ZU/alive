@@ -17,6 +17,8 @@ import { EQUIPPABLE } from "../components/equippable";
 import {
   Sequencable,
   SEQUENCABLE,
+  SEQUENCABLE_ACTIVE,
+  hasStates,
   SequenceState,
 } from "../components/sequencable";
 import { RENDERABLE } from "../components/renderable";
@@ -158,6 +160,18 @@ export const disposeFrame = (
   disposeEntity(world, frame, deferredRemoval);
 };
 
+export const removeSequenceState = (
+  world: World,
+  entity: TypedEntity,
+  name: keyof Sequencable["states"]
+) => {
+  const sequencable = entity[SEQUENCABLE];
+  if (!sequencable) return;
+  delete sequencable.states[name];
+  if (hasComponent(entity, SEQUENCABLE_ACTIVE) && !hasStates(sequencable))
+    world.removeComponentFromEntity(entity, SEQUENCABLE_ACTIVE, false);
+};
+
 export const disposeSequence = (
   world: World,
   entity: TypedEntity,
@@ -168,7 +182,7 @@ export const disposeSequence = (
   const frameEntity = world.assertByIdAndComponents(sequenceState.reference, [RENDERABLE]);
   disposeFrame(world, frameEntity, true);
   disposeParticles(world, sequenceState);
-  delete entity[SEQUENCABLE]!.states[sequenceName];
+  removeSequenceState(world, entity, sequenceName);
 };
 
 // Owned entities can also occur later in a bulk cleanup snapshot.

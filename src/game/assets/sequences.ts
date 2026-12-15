@@ -37,7 +37,7 @@ import {
   wireHeight,
 } from "../../renderers/interface/segments";
 import { entities } from "../../engine";
-import { DROPPABLE } from "../../engine/components/droppable";
+import { DROPPABLE, DROPPABLE_PENDING } from "../../engine/components/droppable";
 import {
   Equipment,
   EQUIPPABLE,
@@ -354,7 +354,7 @@ import {
   getEmptyCastable,
   MarkerType,
 } from "../../engine/components/castable";
-import { BURNABLE } from "../../engine/components/burnable";
+import { BURNABLE, BURNABLE_COMBUSTED } from "../../engine/components/burnable";
 import { AFFECTABLE } from "../../engine/components/affectable";
 import {
   showStatGain,
@@ -3274,7 +3274,10 @@ export const creatureDecay: Sequence<DecaySequence> = (
     disposeEntity(world, decayParticle);
     delete state.particles.decay;
 
-    if (entity[DROPPABLE]) entity[DROPPABLE].decayed = true;
+    if (entity[DROPPABLE]) {
+      entity[DROPPABLE].decayed = true;
+      world.addComponentToEntity(entity, DROPPABLE_PENDING, true);
+    }
     if (entity[BURNABLE]) entity[BURNABLE].decayed = true;
   }
 
@@ -3539,6 +3542,7 @@ export const creatureVanish: Sequence<VanishSequence, "POSITION" | "TOOLTIP" | "
 
           dropEntity(world, fragmentEntity, fragmentEntity[POSITION]);
           requireComponent(fragmentEntity, DROPPABLE).decayed = true;
+          world.addComponentToEntity(fragmentEntity, DROPPABLE_PENDING, true);
         });
         updated = true;
       }
@@ -3614,6 +3618,7 @@ export const creatureVanish: Sequence<VanishSequence, "POSITION" | "TOOLTIP" | "
     }
 
     entity[VANISHABLE].decayed = true;
+    world.addComponentToEntity(entity, DROPPABLE_PENDING, true);
   }
 
   return { finished, updated };
@@ -7942,6 +7947,7 @@ export const fireBurn: Sequence<BurnSequence, "AFFECTABLE" | "BURNABLE" | "POSIT
   ) {
     // combust organic material
     entity[BURNABLE].combusted = true;
+    world.addComponentToEntity(entity, BURNABLE_COMBUSTED, true);
     entity[BURNABLE].burning = false;
     finished = true;
   }

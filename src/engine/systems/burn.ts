@@ -11,7 +11,7 @@ import {
   SEQUENCABLE,
   SmokeSequence,
 } from "../components/sequencable";
-import { BURNABLE } from "../components/burnable";
+import { BURNABLE, BURNABLE_COMBUSTED } from "../components/burnable";
 import { disposeEntity, getCellEntities, registerEntity } from "./map";
 import { createSequence } from "./sequence";
 import { getSequence } from "./sequence";
@@ -221,15 +221,9 @@ export default function setupBurn(world: World) {
     }
 
     // decay combusted units
-    for (const entity of world.getEntities([
-      POSITION,
-      BURNABLE,
-      RENDERABLE,
-      SEQUENCABLE,
-      SPRITE,
-    ])) {
-      if (!entity[BURNABLE].combusted) continue;
-
+    for (const entity of world.getMarkedEntities(
+      [POSITION, BURNABLE, RENDERABLE, SEQUENCABLE, SPRITE], BURNABLE_COMBUSTED
+    )) {
       if (!getSequence(world, entity, "decay")) {
         createSequence<"decay", DecaySequence>(
           world,
@@ -242,14 +236,10 @@ export default function setupBurn(world: World) {
     }
 
     // dispose decayed units
-    for (const entity of world.getEntities([
-      POSITION,
-      BURNABLE,
-      RENDERABLE,
-      SEQUENCABLE,
-      SPRITE,
-    ])) {
-      if (!entity[BURNABLE].combusted || !entity[BURNABLE].decayed) continue;
+    for (const entity of world.getMarkedEntities(
+      [POSITION, BURNABLE, RENDERABLE, SEQUENCABLE, SPRITE], BURNABLE_COMBUSTED
+    )) {
+      if (!entity[BURNABLE].decayed) continue;
 
       placeRemains(world, entity);
 

@@ -11,6 +11,7 @@ export type Burnable = {
 };
 
 export const BURNABLE = "BURNABLE";
+export const BURNABLE_COMBUSTED = "BURNABLE_COMBUSTED";
 
 export default function addBurnable(
   world: World,

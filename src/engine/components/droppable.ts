@@ -9,6 +9,7 @@ export type Droppable = {
 };
 
 export const DROPPABLE = "DROPPABLE";
+export const DROPPABLE_PENDING = "DROPPABLE_PENDING";
 
 export default function addDroppable(
   world: World,

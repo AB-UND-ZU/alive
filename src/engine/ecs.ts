@@ -7,6 +7,11 @@ import {
   updateParticleMotions,
   updateCameraMotion,
 } from "./motion";
+import { hasStates, SEQUENCABLE, SEQUENCABLE_ACTIVE } from "./components/sequencable";
+import { BURNABLE, BURNABLE_COMBUSTED } from "./components/burnable";
+import { DROPPABLE, DROPPABLE_PENDING } from "./components/droppable";
+import { HARVESTABLE } from "./components/harvestable";
+import { VANISHABLE } from "./components/vanishable";
 import { PARTICLE } from "./components/particle";
 import type { ListenerType, System } from "ecs";
 import ECS from "./vendor/ecs";
@@ -83,6 +88,12 @@ export default function createWorld() {
       listenerType,
       listenerEntities
     ) as TypedEntity<C>[];
+
+  const getMarkedEntities = <C extends keyof Entity, M extends keyof Entity>(
+    components: C[], marker: M
+  ) => ECS.getMarkedEntities(
+    world, [...components, world.ecs.metadata.gameEntity[LEVEL].name], marker
+  ) as Iterable<TypedEntity<C | M>>;
 
   const getEntityComponents = <C extends keyof Entity, E extends TypedEntity>(
     entity: E,
@@ -174,6 +185,17 @@ export default function createWorld() {
         : componentData
     );
     if (componentName === PARTICLE) initializeParticleMotion(ecs, entity);
+
+    // Derive query markers from populated components, including restored saves.
+    if (componentName === SEQUENCABLE && entity[SEQUENCABLE] && hasStates(entity[SEQUENCABLE]))
+      ECS.addComponentToEntity(world, entity, SEQUENCABLE_ACTIVE, true);
+    if (componentName === BURNABLE && entity[BURNABLE]?.combusted)
+      ECS.addComponentToEntity(world, entity, BURNABLE_COMBUSTED, true);
+    if (
+      (componentName === HARVESTABLE && entity[HARVESTABLE]?.amount === 0) ||
+      (componentName === DROPPABLE && entity[DROPPABLE]?.decayed) ||
+      (componentName === VANISHABLE && entity[VANISHABLE]?.decayed)
+    ) ECS.addComponentToEntity(world, entity, DROPPABLE_PENDING, true);
   };
   const removeComponentFromEntity = <C extends keyof Entity>(
     entity: TypedEntity<C>,
@@ -212,6 +234,7 @@ export default function createWorld() {
     getEntityId,
     getEntityComponents,
     getEntities,
+    getMarkedEntities,
     addComponentToEntity,
     removeComponentFromEntity,
     addSystem,

@@ -17,7 +17,7 @@ import {
 } from "./damage";
 import { entities } from "..";
 import { disposeEntity, getCellEntities, registerEntity } from "./map";
-import { DROPPABLE } from "../components/droppable";
+import { DROPPABLE, DROPPABLE_PENDING } from "../components/droppable";
 import { FOG } from "../components/fog";
 import { INVENTORY } from "../components/inventory";
 import { Position, POSITION } from "../components/position";
@@ -586,6 +586,7 @@ export default function setupDrop(world: World) {
     // create decay animation
     for (const entity of world.getEntities([
       DROPPABLE,
+      STATS,
       RENDERABLE,
       SEQUENCABLE,
       POSITION,
@@ -682,13 +683,9 @@ export default function setupDrop(world: World) {
     }
 
     // drop harvested resources
-    for (const entity of world.getEntities([
-      DROPPABLE,
-      HARVESTABLE,
-      RENDERABLE,
-      SEQUENCABLE,
-      POSITION,
-    ])) {
+    for (const entity of world.getMarkedEntities(
+      [DROPPABLE, HARVESTABLE, RENDERABLE, SEQUENCABLE, POSITION], DROPPABLE_PENDING
+    )) {
       if (isHarvested(world, entity)) {
         const { yields, harvestable } = getHarvestConfig(
           entity[HARVESTABLE].resource
@@ -780,7 +777,7 @@ export default function setupDrop(world: World) {
     }
 
     // replace decayed entities, increase slay counter and evaporate unit
-    for (const entity of world.getEntities([DROPPABLE, RENDERABLE, POSITION])) {
+    for (const entity of world.getMarkedEntities([DROPPABLE, RENDERABLE, POSITION], DROPPABLE_PENDING)) {
       if (!isDecayed(world, entity) || entity[BURNABLE]?.combusted) continue;
       const rootEntity = getRoot(world, entity);
 

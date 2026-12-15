@@ -66,7 +66,7 @@ import {
 import { removeFromInventory, spendItem } from "./trigger";
 import { SEQUENCABLE } from "../components/sequencable";
 import { BURNABLE } from "../components/burnable";
-import { DROPPABLE } from "../components/droppable";
+import { DROPPABLE, DROPPABLE_PENDING } from "../components/droppable";
 import { FOG } from "../components/fog";
 import { createItemAsDrop } from "./drop";
 import { PLAYER } from "../components/player";
@@ -275,6 +275,7 @@ export const harvestResource = (
 ) => {
   const harvestable = requireComponent(target, HARVESTABLE);
   harvestable.amount = Math.max(0, harvestable.amount - amount);
+  if (!harvestable.amount) world.addComponentToEntity(target, DROPPABLE_PENDING, true);
   rerenderEntity(world, target);
 
   const farmable = getFarmable(world, requireComponent(target, POSITION));

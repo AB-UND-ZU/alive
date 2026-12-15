@@ -23,6 +23,7 @@ import { REFERENCE } from "../../engine/components/reference";
 import { INVENTORY } from "../../engine/components/inventory";
 import {
   SEQUENCABLE,
+  SEQUENCABLE_ACTIVE,
   Sequencable,
   VisionSequence,
 } from "../../engine/components/sequencable";
@@ -45,6 +46,7 @@ import {
   getCell,
   unregisterEntity,
   disposeSequence,
+  removeSequenceState,
   registerEntity,
 } from "../../engine/systems/map";
 import {
@@ -114,7 +116,7 @@ function* generateArrival(
       focus: focusEntity.FOCUSABLE,
       spawn: { ...entity[SPAWNABLE].position },
     };
-    delete entity[SEQUENCABLE].states.quest;
+    removeSequenceState(world, entity, "quest");
     for (const portal of world.getEntities([SEQUENCABLE, "TOOLTIP"])) {
       if (!portal[SEQUENCABLE].states.portal) continue;
       // The worker receives its snapshot before the departure sequence finishes.
@@ -188,7 +190,10 @@ function* generateArrival(
     world.metadata.sequenceEntity = world.assertByIdAndComponents(departure.sequence, [REFERENCE, "RENDERABLE"]);
     world.metadata.renderEntity = world.assertByIdAndComponents(departure.render, ["RENDERABLE"]);
     entity.PLAYER.defeatedUnits = departure.defeatedUnits;
-    if (departure.quest) entity[SEQUENCABLE].states.quest = departure.quest;
+    if (departure.quest) {
+      entity[SEQUENCABLE].states.quest = departure.quest;
+      world.addComponentToEntity(entity, SEQUENCABLE_ACTIVE, true);
+    }
     if (departure.focus) focusEntity.FOCUSABLE = departure.focus;
     delete saved[LEVEL].departure;
   } else {

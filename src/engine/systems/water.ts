@@ -35,7 +35,7 @@ import { groundShadow, SHADOWABLE } from "../components/shadowable";
 import { COLLIDABLE } from "../components/collidable";
 import { trenchResources } from "../../game/balancing/harvesting";
 import { HARVESTABLE } from "../components/harvestable";
-import { getFarmable } from "./harvest";
+import { getFarmable, harvestResource } from "./harvest";
 import { FARMABLE } from "../components/farmable";
 import { extinguishEntity, getBurnables } from "./burn";
 import { BURNABLE } from "../components/burnable";
@@ -249,10 +249,7 @@ export const updateShoreline = (world: World, position: Position) => {
             soil[FARMABLE].sapling,
             [HARVESTABLE]
           );
-          if (plant) {
-            plant[HARVESTABLE].amount = 0;
-            rerenderEntity(world, plant);
-          }
+          if (plant) harvestResource(world, plant, plant[HARVESTABLE].amount);
           disposeEntity(world, soil);
         }
         for (const cell of cells) {

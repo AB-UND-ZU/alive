@@ -1,3 +1,6 @@
+import { SEQUENCABLE_ACTIVE } from "./components/sequencable";
+import { BURNABLE_COMBUSTED } from "./components/burnable";
+import { DROPPABLE_PENDING } from "./components/droppable";
 import createWorld, { World } from "./ecs";
 import type { Entity } from "./entities";
 
@@ -63,6 +66,8 @@ export const createSnapshot = (world: World): WorldSnapshot => {
 
     const components: Record<string, unknown> = {};
     for (const componentName in entity) {
+      if (componentName === SEQUENCABLE_ACTIVE || componentName === BURNABLE_COMBUSTED ||
+          componentName === DROPPABLE_PENDING) continue;
       components[componentName] = copyValue(
         entity[componentName as keyof Entity],
         replace,
