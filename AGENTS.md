@@ -17,6 +17,8 @@ Alive is a browser adventure game built with TypeScript, React, Three.js and an 
 
 ## Verification
 
+**Before starting work**, rebase your worktree branch onto the latest local `main` with `git rebase main`.
+
 **During development**, each agent works independently in its own worktree. Before committing, run only the checks for the affected behavior. Reserve broad suites for integration. The pre-commit hook lints staged source files only.
 
 - Run a single Jest file with `npm test -- --watchAll=false --runInBand --runTestsByPath <file>` or lint a file with `npx --no-install eslint <file> --max-warnings=0`. Run `npm run typecheck` separately when types or module boundaries change.
@@ -34,6 +36,7 @@ Alive is a browser adventure game built with TypeScript, React, Three.js and an 
 2. If level generation or its fixtures changed, manually run `npm run test:generation`. It is never part of automatic CI.
 3. If the change affects the published site, build and test the affected entries. Use `npm run ci:release` for the whole release gate, not separate checks plus a second site build.
 4. Integrate with `git merge --ff-only`. If `main` advances, rebase again and recheck what the new base affects.
+5. After merging, clean up your worktree and verify that `git status --short` is empty. Preserve any unrelated changes.
 
 Prose-only merges use the text and link checks above. Main CI runs all non-generation game tests with coverage, tool checks and wiki browser checks before publishing. Report the checks run and any limits.
 
