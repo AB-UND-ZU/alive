@@ -75,6 +75,7 @@ test("a tagged release packages all five targets and hashes their actual ZIP byt
     execFileSync("tar", ["-xOf", tarball, "package/" + file], { encoding: "utf8" });
   const pkg = JSON.parse(unpack("package.json"));
   assert.equal(pkg.name, "alive.game");
+  assert.equal(pkg.scripts.prepare, undefined);
   assert.equal(pkg.version, version);
   assert.equal(unpack("README.md"), await readFile("README.md", "utf8"));
   assert.deepEqual(pkg.dependencies, root.dependencies);

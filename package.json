@@ -53,7 +53,7 @@
     "ci:release:throttled": "sh scripts/ci.sh --throttled",
     "eject": "react-scripts eject",
     "pack:release": "node scripts/npm/pack.mjs",
-    "prepare": "git config core.hooksPath .githooks || true",
+    "hooks": "git config core.hooksPath .githooks",
     "media:titles": "node scripts/regenerate-titles.cjs",
     "wiki:types": "node scripts/wiki/types.mjs",
     "wiki:build": "npm run wiki:references && ALIVE_CHEATS=true REACT_APP_WIKI=true PUBLIC_URL=${PUBLIC_URL:-/wiki} BUILD_PATH=${BUILD_PATH:-.wiki-build} node scripts/build-client.cjs --raw && node scripts/wiki/routes.mjs",

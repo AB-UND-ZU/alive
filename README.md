@@ -77,6 +77,8 @@ build version, release date, and active client.
 
 ## Development
 
+Run `npm run hooks` once after cloning to enable the pre-commit lint check.
+
 Start with the [development guidelines](https://github.com/AB-UND-ZU/alive/blob/main/AGENTS.md). Check assumptions against the code, tests or running game. Find the closest example in the code and Development wiki, then make the smallest change that fits the local style. Build every visible game and wiki element from existing DOS characters and stacked sprites. Never add custom CSS or new rendering machinery.
 
 Verify the affected behavior in your worktree. Follow the [merge checks](https://github.com/AB-UND-ZU/alive/blob/main/AGENTS.md#verification) when integrating into local `main`. The [game test guide](https://github.com/AB-UND-ZU/alive/blob/main/src/testing/harness.md) shows how to run one feature file.
