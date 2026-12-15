@@ -113,11 +113,13 @@ describe("main menu", () => {
     });
   });
 
-  it("highlights the menu entry the hero walks onto", () => {
+  it("highlights menu entries and plays the dialog sound when selection changes", () => {
     const { world, menu } = setupMenu();
     const arrow = getArrow(world, menu);
+    const selectionSounds = () => playedSounds.filter((sound) => sound === "select");
 
     expect(arrow[SPRITE].id).toBe(none.id);
+    expect(selectionSounds()).toHaveLength(0);
 
     walk(world, "down");
     step(world, 5);
@@ -125,12 +127,24 @@ describe("main menu", () => {
     expect(getStep(world, menu)).toBe("tutorial");
     expect(arrow[SPRITE].id).toBe(popupSelection.id);
     expect(arrow[POSITION]).toEqual({ x: world.metadata.gameEntity.LEVEL.size - 9, y: 2 });
+    expect(selectionSounds()).toHaveLength(1);
+
+    walk(world, "down", 3);
+    step(world, 5);
+    expect(getStep(world, menu)).toBe("new-game");
+    expect(selectionSounds()).toHaveLength(2);
+
+    walk(world, "up", 3);
+    step(world, 5);
+    expect(getStep(world, menu)).toBe("tutorial");
+    expect(selectionSounds()).toHaveLength(3);
 
     walk(world, "up");
     step(world, 5);
 
     expect(getStep(world, menu)).toBe("wait");
     expect(arrow[SPRITE].id).toBe(none.id);
+    expect(selectionSounds()).toHaveLength(3);
   });
 
   it("marks an unavailable menu entry as blocked", () => {

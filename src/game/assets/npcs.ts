@@ -523,15 +523,17 @@ export const menuNpc: Sequence<NpcSequence> = (world, entity, state) => {
       forceEnter: () => within(topLeft, bottomRight, heroPosition, size),
       onEnter: () => {
         const blocked = !!disabled?.();
+        const position = add(topLeft, { x: menuPadding - 1, y: 1 });
+        if (arrowEntity[SPRITE].id === none.id || arrowEntity[POSITION].y !== position.y) {
+          play(world, undefined, "select", {
+            variant: heroEntity?.[ORIENTABLE]?.facing === "up" ? 2 : 1,
+          });
+        }
         deselectItem(stage);
         arrowEntity[SPRITE] = spriteRef(
           blocked ? popupBlocked : popupSelection
         );
-        moveEntity(
-          world,
-          arrowEntity,
-          add(topLeft, { x: menuPadding - 1, y: 1 })
-        );
+        moveEntity(world, arrowEntity, position);
         rerenderEntity(world, arrowEntity);
 
         for (let cellIndex = 0; cellIndex < menuSize.x - 1; cellIndex += 1) {
