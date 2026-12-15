@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { existsSync } from "node:fs";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -21,7 +22,9 @@ if (command === "--help" || command === "-h") {
        alive wiki`);
 } else if (!command || command === "terminal" || command.startsWith("-")) {
   if (command === "terminal") process.argv.splice(2, 1);
-  launchTerminal(fileURLToPath(new URL("../../dist/alive.cjs", import.meta.url)));
+  const bundle = new URL("../../dist/alive.cjs", import.meta.url);
+  if (existsSync(bundle)) launchTerminal(fileURLToPath(bundle));
+  else (await import("../terminal.cjs")).runTerminal();
 } else if (command === "wiki") {
   await show("https://alive.game/wiki/");
 } else if (command === "browser") {

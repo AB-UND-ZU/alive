@@ -29,7 +29,7 @@ function buildTerminal(outdir, cheats = false) {
   });
 }
 
-if (require.main === module) {
+function runTerminal() {
   const directory = mkdtempSync(join(tmpdir(), "alive-terminal-"));
   try {
     buildTerminal(directory, process.env.ALIVE_CHEATS === "true");
@@ -42,4 +42,6 @@ if (require.main === module) {
   }
 }
 
-module.exports = { buildTerminal };
+if (require.main === module) runTerminal();
+
+module.exports = { buildTerminal, runTerminal };

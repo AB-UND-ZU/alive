@@ -83,7 +83,10 @@ test("a tagged release packages all five targets and hashes their actual ZIP byt
   assert.deepEqual(Object.keys(pkg.dependencies), ["jsfxr", "node-web-audio-api", "open", "sirv"]);
   assert.equal(pkg.license, "MIT");
   assert.equal(unpack("LICENSE"), await readFile("LICENSE", "utf8"));
-  assert.deepEqual(pkg.bin, { alive: "scripts/npm/cli.mjs" });
+  assert.deepEqual(pkg.bin, {
+    alive: "scripts/npm/cli.mjs",
+    "alive.game": "scripts/npm/cli.mjs",
+  });
   assert.match(unpack(pkg.bin.alive), /^#!\/usr\/bin\/env node/);
   assert.equal(unpack("dist/site/index.html"), "threejs");
   assert.equal(unpack("dist/site/html/index.html"), "html");

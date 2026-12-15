@@ -13,7 +13,8 @@
     "node": ">=24"
   },
   "bin": {
-    "alive": "scripts/npm/cli.mjs"
+    "alive": "scripts/npm/cli.mjs",
+    "alive.game": "scripts/npm/cli.mjs"
   },
   "files": [
     "scripts/npm/cli.mjs",
