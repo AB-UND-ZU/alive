@@ -6,9 +6,10 @@ import { FOG } from "../components/fog";
 import { RENDERABLE } from "../components/renderable";
 import { SEQUENCABLE } from "../components/sequencable";
 import { SPRITE } from "../components/sprite";
+import { TAMEABLE } from "../components/tameable";
 import { none } from "../../game/assets/sprites";
 import { createText } from "../../game/assets/ui";
-import { chunked } from "../../game/math/std";
+import { chunked, combine } from "../../game/math/std";
 import { frameWidth, frameHeight } from "../../game/assets/utils";
 import { isTestMode } from "../mode";
 import {
@@ -40,13 +41,19 @@ import {
   moveEntity,
 } from "../systems/map";
 import { rerenderEntity } from "../systems/renderer";
+import { findNearbyDroppable } from "../systems/drop";
+import {
+  petKnockout,
+  refreshOwnedPetStats,
+  refreshPetClock,
+} from "../systems/petCare";
 import { closePopup, createPopup, openPopup } from "../systems/popup";
 import { restorePlayerConsumption } from "../systems/consume";
 import { calculateVision } from "../systems/visibility";
 import { levelConfig } from "../../game/levels";
 import { createPlayerInput } from "./input";
 import { ensurePlayerInterface } from "../../bindings/interface";
-import { populateItems } from "../../bindings/creation";
+import { createCell, populateItems } from "../../bindings/creation";
 import { ClassKey } from "../../game/balancing/classes";
 import { TypedEntity } from "../entities";
 
@@ -66,6 +73,70 @@ type Transfer = {
   classKey: ClassKey;
   hairColor: string;
   resetClass: boolean;
+};
+
+const transferInventory = (
+  source: World,
+  donor: TypedEntity<"INVENTORY" | "EQUIPPABLE">,
+  destination: World,
+  recipient: TypedEntity<"POSITION" | "INVENTORY" | "EQUIPPABLE">
+) => {
+  const oldItems = donor[INVENTORY].items;
+  const items = oldItems.map(
+    (id) => source.assertByIdAndComponents(id, [ITEM])[ITEM]
+  );
+  const created = populateItems(destination, recipient, items, false);
+  const remap = new Map(
+    oldItems.map((id, index) => [id, destination.getEntityId(created[index])])
+  );
+  for (const [slot, id] of Object.entries(donor[EQUIPPABLE])) {
+    const next = remap.get(id);
+    if (next)
+      recipient[EQUIPPABLE][slot as keyof typeof recipient.EQUIPPABLE] = next;
+  }
+};
+
+const transferPets = (
+  source: World,
+  ownerId: number,
+  destination: World,
+  player: TypedEntity<"POSITION" | "SPAWNABLE">
+) => {
+  const size = destination.metadata.gameEntity[LEVEL].size;
+  for (const pet of source.getEntities([
+    TAMEABLE, STATS, SPRITE, FOG, BELONGABLE, INVENTORY, EQUIPPABLE,
+  ])) {
+    if (pet[TAMEABLE].owner !== ownerId) continue;
+    const position = findNearbyDroppable(
+      destination,
+      combine(size, player[POSITION], { x: 0, y: 1 })
+    );
+    const next = destination.assertComponents(
+      createCell(destination, position, "pet", "visible", false).cell,
+      [TAMEABLE, STATS, SPRITE, FOG, BELONGABLE, POSITION, INVENTORY, EQUIPPABLE]
+    );
+    const progress = pet[TAMEABLE];
+    next[TAMEABLE] = {
+      ...progress,
+      owner: destination.getEntityId(player),
+      expressionUntil: undefined,
+      ghost: undefined,
+    };
+    const ghost = progress.ghost;
+    next[STATS] = { ...pet[STATS] };
+    next[SPRITE] = ghost ?? pet[SPRITE];
+    next[FOG].type = pet[FOG].type;
+    next[BELONGABLE].faction = pet[BELONGABLE].faction;
+    if (ghost) {
+      petKnockout(destination, next);
+      next[TAMEABLE].requestedFood = progress.requestedFood;
+    }
+    refreshPetClock(destination, next, next[STATS], next[TAMEABLE]);
+    transferInventory(source, pet, destination, next);
+    registerEntity(destination, next);
+    disposeEntity(source, pet);
+  }
+  refreshOwnedPetStats(destination, player);
 };
 
 /** Simulation owner. Transport callbacks enqueue intent; only step runs systems. */
@@ -327,22 +398,13 @@ export const createHost = (saved?: HostedWorld) => {
       donor,
       transfer
     );
-    const oldItems = donor[INVENTORY].items;
-    const items = oldItems.map(
-      (id) => current.world.assertByIdAndComponents(id, [ITEM])[ITEM]
+    transferInventory(current.world, donor, destination.world, player);
+    transferPets(
+      current.world,
+      current.world.getEntityId(donor),
+      destination.world,
+      player
     );
-    const created = populateItems(destination.world, player, items, false);
-    const remap = new Map(
-      oldItems.map((id, index) => [
-        id,
-        destination.world.getEntityId(created[index]),
-      ])
-    );
-    for (const [slot, id] of Object.entries(current.player[EQUIPPABLE] || {})) {
-      const next = remap.get(id as number);
-      if (next)
-        player[EQUIPPABLE][slot as keyof typeof player.EQUIPPABLE] = next;
-    }
     restorePlayerConsumption(destination.world, player);
     removeActor(current.world, current.player);
     inputs.delete(transfer.accountId);

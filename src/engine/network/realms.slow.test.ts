@@ -1,4 +1,5 @@
-import { moveEntity, getCellEntities } from "../systems/map";
+import { createCell } from "../../bindings/creation";
+import { moveEntity, getCellEntities, registerEntity } from "../systems/map";
 import { selectViewable } from "../players";
 import { getIdentifier } from "../utils";
 import { INVENTORY } from "../components/inventory";
@@ -13,6 +14,7 @@ import { STATS } from "../components/stats";
 import { POSITION } from "../components/position";
 import { EQUIPPABLE } from "../components/equippable";
 import { ITEM } from "../components/item";
+import { petKnockout } from "../systems/petCare";
 import { initiateWarp } from "../systems/trigger";
 import { levelConfig } from "../../game/levels";
 import { giveItems, getItems } from "../../testing/harness";
@@ -74,7 +76,7 @@ it("transfers one character through a native portal while another remains in the
   for (let tick = 0; tick < 40; tick++) host.step();
 });
 
-it("carries inventory, selected equipment, stats and private quick items into an existing realm without applying bonuses twice", () => {
+it("carries equipment, stats, private quick items and an owned pet into another realm", () => {
   const host = createHost();
   host.join("first");
   host.join("second");
@@ -82,6 +84,22 @@ it("carries inventory, selected equipment, stats and private quick items into an
   warp(host, "second", "LEVEL_TUTORIAL");
   const world = host.worldFor("first")!;
   const hero = player(host, "first");
+  const teammate = player(host, "second");
+  const addPet = (owner: typeof hero) => {
+    const pet = world.assertComponents(
+      createCell(world, owner.POSITION, "pet", "visible", false).cell,
+      ["TAMEABLE", "POSITION", "INVENTORY", "EQUIPPABLE", "STATS", "SPRITE"]
+    );
+    pet.TAMEABLE.owner = world.getEntityId(owner);
+    pet.TAMEABLE.skills = ["attack"];
+    pet.STATS.xp = 2;
+    giveItems(world, pet, [{ weapon: "sword", material: "iron", amount: 0, bound: true }]);
+    registerEntity(world, pet);
+    return pet;
+  };
+  const pet = addPet(hero);
+  const ghost = addPet(hero);
+  const otherPet = addPet(teammate);
   giveItems(world, hero, [
     { weapon: "sword", material: "iron", amount: 1 },
     { accessory: "boots", material: "iron", amount: 1 },
@@ -94,6 +112,8 @@ it("carries inventory, selected equipment, stats and private quick items into an
   hero[PLAYER].quickItems = { "1": { weapon: "sword", material: "iron" } };
   const maxHp = hero[STATS].maxHp;
   const inventory = getItems(world, hero).map(({ carrier, ...item }) => item);
+  ghost.STATS.hp = 0;
+  petKnockout(world, ghost);
   // A queued native server warp is validated against the current level's exits.
   world.metadata.warpPlayer!(
     world.getEntityId(hero),
@@ -126,6 +146,26 @@ it("carries inventory, selected equipment, stats and private quick items into an
     "1": { weapon: "sword", material: "iron" },
   });
   expect(host.worldFor("second")).toBe(world);
+  expect(world.getEntities(["TAMEABLE"])).toEqual([otherPet]);
+  const companions = nextWorld.getEntities(["TAMEABLE", "STATS", "SPRITE", "EQUIPPABLE"])
+    .filter(entity => entity.TAMEABLE.owner === nextWorld.getEntityId(next));
+  expect(companions).toHaveLength(2);
+  const companion = companions.find(entity => !entity.TAMEABLE.ghost)!;
+  const travelingGhost = companions.find(entity => entity.TAMEABLE.ghost)!;
+  expect(travelingGhost.TAMEABLE.ghost?.id).toBe(ghost.TAMEABLE.ghost?.id);
+  expect(travelingGhost.MOVABLE?.flying).toBe(true);
+  expect(travelingGhost.ATTACKABLE).toBeUndefined();
+  expect(companion.TAMEABLE).toMatchObject({ skills: ["attack"], favourites: pet.TAMEABLE.favourites });
+  expect(companion.STATS.xp).toBe(2);
+  expect(companion.SPRITE.id).toBe(pet.SPRITE.id);
+  const sword = nextWorld.assertByIdAndComponents(companion.EQUIPPABLE.weapon, [ITEM]);
+  expect(sword.ITEM).toMatchObject({
+    carrier: nextWorld.getEntityId(companion), weapon: "sword", bound: true,
+  });
+  const restored = createHost(host.save());
+  const savedPet = restored.worldFor("first")!.getEntities(["TAMEABLE", "STATS"])
+    .find(entity => entity.TAMEABLE.owner === restored.actorId("first"));
+  expect(savedPet?.STATS.xp).toBe(2);
 });
 
 it("persists separate realms and reconnects each character to its own progressed world", () => {
