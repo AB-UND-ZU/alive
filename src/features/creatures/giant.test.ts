@@ -15,6 +15,7 @@ import { resolveSprite } from "../../game/assets/spriteIds";
 import { createCell, createNpc, populateItems } from "../../bindings/creation";
 import { getCellEntities, moveEntity, registerEntity } from "../../engine/systems/map";
 import { openDoor } from "../../engine/systems/trigger";
+import { createHero } from "../../engine/systems/fate";
 import { isUnlockable } from "../../engine/systems/action";
 import { assertIdentifierAndComponents } from "../../engine/utils";
 import { getAttackables, getLimbs, isFriendlyFire, knockEntity } from "../../engine/systems/damage";
@@ -78,6 +79,17 @@ it("keeps the unlocked Water entrance open and waits for the hero to reach the i
     .toContainEqual(boss.TOOLTIP.dialogs[0]);
   expect(boss.TOOLTIP.enemy).toBe(true);
   expect(boss.POSITION).toEqual({ x: 49, y: 48 });
+});
+
+it("starts the Small Giant fight for a teammate while the first player waits outside", () => {
+  const { world, hero, boss } = arena();
+  world.metadata.warpPlayer = () => {};
+  const teammate = createHero(world, hero);
+  teammate.PLAYER.connected = true;
+  registerEntity(world, teammate);
+  moveEntity(world, teammate, { x: 48, y: 51 });
+  advanceUntil(world, () => boss.TOOLTIP.dialogs.length > 0, 3000);
+  expect(getCellEntities(world, { x: 48, y: 60 }).some(entity => entity.BLOCKABLE)).toBe(true);
 });
 
 it("has three flat rings, 25 spawners on clear ground, and four symmetric fountains", () => {
@@ -1376,6 +1388,25 @@ function finalArena(size = 110, center = { x: 48, y: 48 }) {
     .find(cast => getSequence(world, cast, "spell")?.args.memory?.kind === kind);
   return { world, hero, giant, memory, start, spell, center };
 }
+
+it("keeps the Large Giant fighting when the first player dies and a teammate stays", () => {
+  const { world, hero, memory, start, center } = finalArena();
+  world.metadata.warpPlayer = () => {};
+  const teammate = createHero(world, hero);
+  teammate.PLAYER.connected = true;
+  registerEntity(world, teammate);
+  moveEntity(world, teammate, { x: center.x, y: center.y + 8 });
+  hero.PLAYER.ghost = true;
+  expect(world.getEntity(["PLAYER", "POSITION"])).toBe(hero);
+  start(0);
+  expect(memory.interrupted).toBeUndefined();
+  moveEntity(world, teammate, { x: center.x, y: center.y + 13 });
+  advanceTicks(world, 1);
+  expect(memory.interrupted).toBe(true);
+  moveEntity(world, teammate, { x: center.x, y: center.y + 8 });
+  advanceTicks(world, 1);
+  expect(memory.interrupted).toBeUndefined();
+});
 
 it("warns in one direction, holds the ruby bolt for two ticks, and only hits the cells it draws", () => {
   const play = jest.spyOn(sound, "play");

@@ -3,7 +3,7 @@ import { disc } from "../../game/assets/templates/particles";
 import { rage, rage2 } from "../../game/assets/ui";
 import { play } from "../../game/sound";
 import { spriteRef } from "../../game/assets/spriteIds";
-import { giantRatio, giantRingRadii } from "../../game/levels/glacier/rooms";
+import { giantRatio, giantRingRadii, isInsideGiantArena } from "../../game/levels/glacier/rooms";
 import { pixelCircle } from "../../game/math/tracing";
 import { Point, random } from "../../game/math/std";
 import { Item } from "../components/item";
@@ -12,6 +12,8 @@ import { World } from "../ecs";
 import { TypedEntity } from "../entities";
 import { getIdentifiersAndComponents, setIdentifier } from "../utils";
 import { isDead } from "./damage";
+import { getSequence } from "./sequence";
+import { getClosestPlayer } from "../players";
 import { decayHoming, isHomingActive, shootHoming } from "./homing";
 import { getCellEntities, registerEntity } from "./map";
 import { getAbilityStats, waveSpeed } from "../../game/balancing/abilities";
@@ -94,7 +96,10 @@ export function updateGiantTower(
     return;
   }
   if (giant.IDENTIFIABLE?.name === "giant_large") {
-    const hero = world.getEntity(["PLAYER"]);
+    const center = getSequence(world, giant, "npc")?.args.memory?.center;
+    const hero = world.metadata.warpPlayer && center && giant.POSITION
+      ? getClosestPlayer(world, giant.POSITION, [], position => isInsideGiantArena(center, position))
+      : world.getEntity(["PLAYER"]);
     if (!hero || isDead(world, hero)) {
       const shot = world.getEntityByIdAndComponents(memory.heal, ["HOMING", "CASTABLE"]);
       if (shot && isHomingActive(world, shot)) {

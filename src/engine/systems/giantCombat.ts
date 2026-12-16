@@ -8,7 +8,7 @@ import { customSprite, spriteRef } from "../../game/assets/spriteIds";
 import { none, spikes, warnOff, warnOn } from "../../game/assets/sprites";
 import { getFacingLayers, rage } from "../../game/assets/ui";
 import { giantRingCells, giantRingSites } from "../../game/levels/glacier/giant";
-import { giantRingRadii } from "../../game/levels/glacier/rooms";
+import { giantRingRadii, isInsideGiantArena } from "../../game/levels/glacier/rooms";
 import { findPath, relativeOrientations } from "../../game/math/path";
 import { choice, combine, random, range, signedDistance } from "../../game/math/std";
 import { entities } from "..";
@@ -18,6 +18,7 @@ import { Position } from "../components/position";
 import { Sequence, SlashSequence, SlashSweep, SpellSequence } from "../components/sequencable";
 import { World } from "../ecs";
 import { TypedEntity } from "../entities";
+import { getClosestPlayer } from "../players";
 import { getLimbs, isDead } from "./damage";
 import { setGiantCharge } from "./giantTowers";
 import { shootHoming } from "./homing";
@@ -219,7 +220,9 @@ function giantSlashSweep(origin: Position, limbs: TypedEntity[]): SlashSweep[] {
 export function updateRevivedGiant(
   world: World, giant: TypedEntity<"POSITION" | "MOVABLE">, memory: RevivedFight, generation: number
 ) {
-  const hero = world.getEntity(["POSITION", "PLAYER"]);
+  const hero = world.metadata.warpPlayer
+    ? getClosestPlayer(world, giant.POSITION, [], position => isInsideGiantArena(memory.center, position))
+    : world.getEntity(["POSITION", "PLAYER"]);
   if (!hero || isDead(world, hero)) return;
   const game = world.metadata.gameEntity;
   const level = game.LEVEL;

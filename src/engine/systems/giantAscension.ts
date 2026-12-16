@@ -192,8 +192,8 @@ function replaceDebris(world: World, memory: AscensionMemory, { position, kind }
 }
 
 function moveOffBlock(world: World, position: Position) {
-  const hero = world.getEntity(["PLAYER", "POSITION"]);
-  if (hero && at(hero.POSITION, position)) {
+  for (const hero of getCellEntities(world, position)) {
+    if (!hero.PLAYER || !hero.POSITION || hero.PLAYER.connected === false) continue;
     const step = findNearbyDroppable(world, position);
     if (!at(step, position)) moveEntity(world, hero, step);
   }

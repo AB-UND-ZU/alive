@@ -13,6 +13,9 @@ import { roomSize } from "../tutorial/areas";
 export const giantSize = { x: 2 * roomSize.x - 1, y: 2 * roomSize.y - 1 };
 export const giantRatio = (giantSize.y - 1) / (giantSize.x - 1);
 export const giantRingRadii = [4, 7, 10] as const;
+export const isInsideGiantArena = (center: Position, point: Position) =>
+  Math.abs(point.x - center.x) <= (giantSize.x - 1) / 2 &&
+  Math.abs(point.y - center.y) <= (giantSize.y - 1) / 2;
 
 export const combatKinds = [
   "diamonds",

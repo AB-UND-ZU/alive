@@ -1,6 +1,6 @@
 import { createShout, rage } from "../../game/assets/ui";
 import { createCell } from "../../bindings/creation";
-import { giantRatio, giantRingRadii, giantSize } from "../../game/levels/glacier/rooms";
+import { giantRatio, giantRingRadii, giantSize, isInsideGiantArena } from "../../game/levels/glacier/rooms";
 import { createRoomBarrier } from "../../game/levels/tutorial/barrier";
 import { findPath, relativeOrientations } from "../../game/math/path";
 import { add, choice, getDistance, range, random, signedDistance } from "../../game/math/std";
@@ -10,6 +10,7 @@ import { Pattern } from "../components/behaviour";
 import { Position } from "../components/position";
 import { World } from "../ecs";
 import { TypedEntity } from "../entities";
+import { getClosestPlayer } from "../players";
 import { getIdentifierAndComponents, getIdentifiers, setIdentifier } from "../utils";
 import { getLootable } from "./collect";
 import { isDead, knockEntity } from "./damage";
@@ -172,9 +173,6 @@ function clearGiantPassage(world: World, center: Position, door: Position, outsi
       moveEntity(world, loot, destination);
   }
 }
-
-const arenaContains = (center: Position, p: Position) =>
-  Math.abs(p.x - center.x) <= halfX && Math.abs(p.y - center.y) <= halfY;
 
 type Giant = TypedEntity<"POSITION" | "BEHAVIOUR" | "MOVABLE">;
 
@@ -362,12 +360,15 @@ export function finishGiantFight(world: World, boss: Giant) {
 }
 
 export function resetGiantAfterHaloLeaves(world: World, boss: Giant, hero?: TypedEntity<"PLAYER" | "POSITION">) {
-  if (!hero?.PLAYER.ghost || isDead(world, boss)) return false;
+  if ((!world.metadata.warpPlayer && !hero?.PLAYER.ghost) || isDead(world, boss)) return false;
   const door = getIdentifierAndComponents(world, "giant_door", ["POSITION", "LOCKABLE"]);
   const memory: GiantMemory | undefined = boss.BEHAVIOUR.patterns.find(p => p.name === "giant_boss")?.memory;
   if (!door || !memory?.phase) return false;
   const center = add(door.POSITION, { x: 0, y: -1 });
-  if (arenaContains(center, hero.POSITION)) return false;
+  if (world.metadata.warpPlayer
+    ? world.getEntities(["PLAYER", "POSITION"]).some(player =>
+        player.PLAYER.connected !== false && isInsideGiantArena(center, player.POSITION))
+    : hero && isInsideGiantArena(center, hero.POSITION)) return false;
 
   clearGiantHazards(world, memory.hazards);
   clearGiantMaze(world, memory.maze);
@@ -409,15 +410,25 @@ export function resetGiantAfterHaloLeaves(world: World, boss: Giant, hero?: Type
 export function updateGiant(
   world: World, boss: TypedEntity<"POSITION" | "BEHAVIOUR" | "MOVABLE">, memory: GiantMemory
 ) {
-  const hero = world.getEntity(["PLAYER", "POSITION"]);
   const level = world.metadata.gameEntity.LEVEL;
   const door = getIdentifierAndComponents(world, "giant_door", ["POSITION", "LOCKABLE"]);
   if (!door) return;
   const center = add(door.POSITION, { x: 0, y: -1 });
-  const inRoom = (p: Position) => arenaContains(center, p);
+  const inRoom = (p: Position) => isInsideGiantArena(center, p);
+  const hero = world.metadata.warpPlayer
+    ? getClosestPlayer(world, center, [], inRoom)
+    : world.getEntity(["PLAYER", "POSITION"]);
   const inside = hero && !isDead(world, hero) && inRoom(hero.POSITION);
   const queue = boss.BEHAVIOUR.patterns;
   const outside = add(center, { x: 0, y: 2 });
+  const clearExit = () => {
+    const occupants = world.metadata.warpPlayer
+      ? getCellEntities(world, outside)
+      : hero && at(hero.POSITION, outside) ? [hero] : [];
+    for (const player of occupants)
+      if (player.PLAYER && player.PLAYER.connected !== false)
+        knockEntity(world, player, "down", 1);
+  };
   const walk = (target: Position) => {
     const next = findPath(level.walkable, boss.POSITION, target, false, true)[0];
     if (next) boss.MOVABLE.orientations = relativeOrientations(world, boss.POSITION, next, 1);
@@ -471,8 +482,7 @@ export function updateGiant(
       return;
     }
     case "leave":
-      if (hero && !distance(hero.POSITION, outside))
-        knockEntity(world, hero, "down", 1);
+      clearExit();
       if (passDoor(true)) memory.phase = "align";
       return;
     case "align": {
@@ -521,7 +531,7 @@ export function updateGiant(
     case "return":
     case "maze_return":
       clearGiantPassage(world, center, door.POSITION, outside);
-      if (hero && at(hero.POSITION, outside)) knockEntity(world, hero, "down", 1);
+      clearExit();
       if (passDoor(false)) {
         queue.splice(2, 0, move(add(center, { x: 1, y: 0 })));
         memory.phase = memory.phase === "return" ? "minions" : memory.retry;
@@ -536,7 +546,7 @@ export function updateGiant(
     case "flee_exit":
       if (!inside) return;
       clearGiantPassage(world, center, door.POSITION, outside);
-      if (at(hero.POSITION, outside)) knockEntity(world, hero, "down", 1);
+      clearExit();
       if (passDoor(true)) memory.phase = "flee";
       return;
     case "flee":
@@ -558,7 +568,7 @@ export function updateGiant(
       if (!inside) return;
       if (boss.POSITION.y === center.y && Math.abs(boss.POSITION.x - center.x) <= 1) {
         clearGiantPassage(world, center, door.POSITION, outside);
-        if (at(hero.POSITION, outside)) knockEntity(world, hero, "down", 1);
+        clearExit();
         passDoor(true);
         return;
       }

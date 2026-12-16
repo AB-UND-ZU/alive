@@ -340,7 +340,8 @@ export default function setupAi(world: World) {
     lastGeneration = generation;
     const rageHero = worldTick ? world.getEntity([PLAYER, POSITION]) : undefined;
     let bandits: TypedEntity<"POSITION" | "STATS" | "BELONGABLE">[] | undefined;
-    if (rageHero?.PLAYER.ghost) {
+    if (worldTick && (rageHero?.PLAYER.ghost ||
+        (world.metadata.warpPlayer && world.metadata.gameEntity[LEVEL].name === "LEVEL_GLACIER"))) {
       const giant = getIdentifierAndComponents(world, "giantBoss", ["POSITION", "MOVABLE", "BEHAVIOUR"]);
       if (giant) resetGiantAfterHaloLeaves(world, giant, rageHero);
     }

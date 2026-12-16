@@ -5,7 +5,7 @@ import { bolt, waveSide } from "../../game/assets/templates/particles";
 import { addBackground, createDialog, getFacingLayers, rage } from "../../game/assets/ui";
 import { blastSpeed } from "../../game/balancing/abilities";
 import { giantFountainSites, giantRingCells, placeGiantSpawners } from "../../game/levels/glacier/giant";
-import { giantRingRadii, giantSize } from "../../game/levels/glacier/rooms";
+import { giantRingRadii, giantSize, isInsideGiantArena } from "../../game/levels/glacier/rooms";
 import { invertOrientation } from "../../game/math/path";
 import { getObstruction } from "../../game/math/tracing";
 import { add, choice, clamp, distribution, random, range, shuffle } from "../../game/math/std";
@@ -19,6 +19,7 @@ import { Sequence, SequenceState, SpellSequence, WeatherSequence } from "../comp
 import { SpriteRef } from "../components/sprite";
 import { World } from "../ecs";
 import { TypedEntity } from "../entities";
+import { getClosestPlayer } from "../players";
 import { bumpEntity, getMotion, sampleMotion, setParticleMotion } from "../motion";
 import { setIdentifier } from "../utils";
 import { shootArrow } from "./ballistics";
@@ -348,9 +349,10 @@ export type LargeGiantFight = {
 
 export function startLargeGiantFight(world: World, giant: TypedEntity<"POSITION">, center: Position) {
   const generation = world.metadata.gameEntity.RENDERABLE.generation;
-  const hero = world.getEntity(["PLAYER", "POSITION"]);
-  if (hero && !isDead(world, hero) && hero.POSITION.x >= center.x - 2 && hero.POSITION.x <= center.x + 1 &&
-      hero.POSITION.y >= center.y - 3 && hero.POSITION.y <= center.y) {
+  for (const hero of world.getEntities(["PLAYER", "POSITION"])) {
+    if (hero.PLAYER.connected === false || isDead(world, hero) ||
+        hero.POSITION.x < center.x - 2 || hero.POSITION.x > center.x + 1 ||
+        hero.POSITION.y < center.y - 3 || hero.POSITION.y > center.y) continue;
     // The eye opening is enclosed once the last body cells arrive.
     moveEntity(world, hero, findNearbyDroppable(world, { x: hero.POSITION.x, y: center.y - 6 }));
   }
@@ -678,7 +680,10 @@ function stopLargePhases(world: World, giant: TypedEntity<"POSITION">, memory: L
 
 export const largeGiantFight: Sequence<{ step: "fight"; memory: LargeGiantFight }, "POSITION" | "BELONGABLE"> = (world, giant, state) => {
   const { memory } = state.args;
-  const hero = world.getEntity(["PLAYER", "POSITION"]);
+  const inRoom = (position: Position) => isInsideGiantArena(memory.center, position);
+  const hero = world.metadata.warpPlayer
+    ? getClosestPlayer(world, giant.POSITION, [], inRoom)
+    : world.getEntity(["PLAYER", "POSITION"]);
   const generation = world.metadata.gameEntity.RENDERABLE.generation;
   if (isDead(world, giant)) {
     stopLargePhases(world, giant, memory);
@@ -689,16 +694,17 @@ export const largeGiantFight: Sequence<{ step: "fight"; memory: LargeGiantFight 
       stopLargePhases(world, giant, memory);
       memory.interrupted = true;
     }
-    if (!memory.resetFlood && hero?.PLAYER.ghost && !inside({
-      x: hero.POSITION.x - memory.center.x, y: hero.POSITION.y - memory.center.y,
-    })) {
+    if (!memory.resetFlood && (world.metadata.warpPlayer
+      ? !world.getEntities(["PLAYER", "POSITION"]).some(player =>
+          player.PLAYER.connected !== false && inRoom(player.POSITION))
+      : hero?.PLAYER.ghost && !inRoom(hero.POSITION))) {
       restoreArenaFloor(world, memory);
       memory.resetFlood = true;
     }
     return { finished: false, updated: false };
   }
   if (memory.interrupted) {
-    if (!inside({ x: hero.POSITION.x - memory.center.x, y: hero.POSITION.y - memory.center.y })) {
+    if (!inRoom(hero.POSITION)) {
       return { finished: false, updated: false };
     }
     delete memory.interrupted;
