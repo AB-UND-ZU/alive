@@ -66,7 +66,7 @@ The server prints its LAN WebSocket address and listens on port 3001 by default.
 
 `HOST` and `PORT` configure the server listener; `ALIVE_SERVER_SAVE` selects its save file (default `~/.alive/server.save`). The server stores all characters and worlds. Each browser stores its own reconnect key per server address. Use a local HTTP game address with plain LAN WebSockets; HTTPS pages require a WSS server.
 
-This initial co-op version shares world and quest progress, grants the same quest rewards to every character, and keeps each player's controls and dialogs private. Clients predict one movement cell and animate confirmed effects locally; the server decides every outcome. See [multiplayer](wiki/multiplayer.md), [host implementation](src/engine/network/host.md), and [networking research](src/engine/network/input.md).
+This initial co-op version shares world and quest progress, grants the same quest rewards to every character, and keeps each player's controls and dialogs private. Clients predict one movement cell and animate confirmed effects locally; the server decides every outcome. See [multiplayer](src/wiki/content/multiplayer.md), [host implementation](src/engine/network/host.md), and [networking research](src/engine/network/input.md).
 
 All clients, including the native terminal, connect through the in-game **Servers** portal. Select **(Add server)**, enter the URL and choose a username when asked. Saved addresses can be entered or erased; erasing an address deletes its reconnect credentials and leaves the character orphaned on the server. Native terminal credentials are stored separately from browser credentials.
 

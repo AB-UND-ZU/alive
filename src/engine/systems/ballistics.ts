@@ -1,6 +1,5 @@
 import { recordPetOpponent } from "./petSkills";
 import { groundShadow, SHADOWABLE } from "../components/shadowable";
-import { spriteRef } from "../../game/assets/spriteIds";
 import { PLAYER } from "../components/player";
 import { World } from "../ecs";
 import { Position, POSITION } from "../components/position";
