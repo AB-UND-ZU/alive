@@ -1,5 +1,10 @@
 # Alive
 
+[![npm](https://img.shields.io/npm/v/alive.game?style=flat-square&logo=npm)](https://www.npmjs.com/package/alive.game)
+[![Release](https://img.shields.io/github/v/release/AB-UND-ZU/alive?style=flat-square&logo=github)](https://github.com/AB-UND-ZU/alive/releases/latest)
+[![Build](https://img.shields.io/github/actions/workflow/status/AB-UND-ZU/alive/release-check.yml?branch=main&style=flat-square&label=build)](https://github.com/AB-UND-ZU/alive/actions/workflows/release-check.yml)
+[![License](https://img.shields.io/github/license/AB-UND-ZU/alive?style=flat-square)](https://github.com/AB-UND-ZU/alive/blob/main/LICENSE)
+
 A browser adventure game made from layered DOS characters and sixteen terminal colors. Built with TypeScript, React, Three.js, and an entity component system.
 
 Available here: [https://alive.game/](https://alive.game/)
