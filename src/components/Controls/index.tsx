@@ -82,6 +82,8 @@ import { frameColor } from "../Terminal";
 import {
   getActionActivations,
   getActionName,
+  getQuickBar,
+  getQuickKey,
 } from "../../renderers/interface/actions";
 
 const bottomEdge = mergeSprites(
@@ -490,13 +492,7 @@ export default function Controls({
   );
 
   const handleUse = useCallback(
-    (
-      event:
-        | KeyboardEvent
-        | TouchEvent
-        | React.MouseEvent<HTMLDivElement, MouseEvent>,
-      keyNumber?: number
-    ) => {
+    (event: KeyboardEvent | React.MouseEvent, keyNumber?: number) => {
       event.preventDefault();
       if (inMenu || !ecs || !hero || !isActionable(ecs, hero)) return;
 
@@ -1278,7 +1274,7 @@ export default function Controls({
 
   const equipmentRows = [
     ...equipments,
-    ...repeat(repeat(none, inventoryWidth), 3 - equipments.length),
+    ...repeat(repeat(none, inventoryWidth), 2 - equipments.length),
   ];
 
   return (
@@ -1401,13 +1397,18 @@ export default function Controls({
                   ]
             }
           />
-          <Row
-            cells={
-              flipped
-                ? [...equipmentRows[2], ...repeat(none, 13)]
-                : [...repeat(none, 13), ...equipmentRows[2]]
-            }
-          />
+          {!compact && ecs && hero && !inMenu && (
+            <Row
+              className="QuickBar"
+              cells={getQuickBar(ecs, hero)}
+              onClick={(event) => {
+                const first = event.currentTarget.firstElementChild!;
+                const { left, width } = first.getBoundingClientRect();
+                const key = getQuickKey(ecs, event.clientX, left, width);
+                if (key !== undefined) handleUse(event, key);
+              }}
+            />
+          )}
         </>
       )}
       <div className="Skill" id="skill" onClick={handleSkill} />

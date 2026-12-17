@@ -13,6 +13,7 @@ import { colors } from "../../game/assets/colors";
 import { createGameClock } from "../../game/music/clock";
 import { LoadingContext, useWorld } from "../interface/hooks";
 import { RendererProps } from "../interface/types";
+import { getQuickKey, quickBarWidth } from "../interface/actions";
 import { getSceneFrame } from "../interface/frame";
 import { collectTerminalSprites, createTerminalFrame } from "./frame";
 import { createTerminalInput } from "./input";
@@ -250,6 +251,16 @@ export default function BrowserPreview({
       role="group"
       aria-label="Terminal renderer"
       data-renderer="terminal"
+      onClick={(event) => {
+        if (sceneOnly || suspended || paused || (interactiveSession && context.initial))
+          return;
+        const { left, top } = event.currentTarget.getBoundingClientRect();
+        if (Math.floor((event.clientY - top) / cellHeight) !== layout.top + layout.height + 3)
+          return;
+        const start = Math.floor((columns - quickBarWidth) / 2);
+        const key = getQuickKey(world, event.clientX, left + start * cellWidth, cellWidth);
+        if (key !== undefined) input.press({ name: String(key) });
+      }}
       style={
         {
           "--cell-width": `${cellWidth}px`,

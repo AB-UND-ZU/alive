@@ -25,7 +25,7 @@ In test-mode chat, Tab accepts the suggested command word. A right swipe does th
 
 Up and Down select a suggested word while typing. Starting from an empty line, they browse persisted chat history instead.
 The highlight interval is released on unmount. Controls retains its existing interval while actions change; cleanup does not reset the visible highlight phase on each render.
-Compact controls keep spell activation under its spell button, and align both activation groups when both actions exist. Normal game controls retain their full equipment rows.
+Compact controls keep spell activation under its spell button, and align both activation groups when both actions exist. The last row of the full controls shows quick slots 1 through 9, then 0. Silver lines flank assigned items. Use shows empty slots in dotted grey. Edit uses solid red for assigned slots and solid white for empty slots. Quick bar numbers are underlined in black. Each cell between two slots shares their background colors behind a silver divider.
 <!-- source-types -->
 
 ## Action

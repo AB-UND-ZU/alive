@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, MouseEventHandler, ReactNode } from "react";
 import { Layer, Sprite } from "../../engine/components/sprite";
 import { getFacingLayers } from "../../game/assets/ui";
 import { characterImage } from "./characters";
@@ -59,12 +59,14 @@ export function Cell({
 export default function Row({
   cells = [],
   className = "",
+  onClick,
 }: {
   cells?: CellSprite[];
+  onClick?: MouseEventHandler<HTMLSpanElement>;
   className?: string;
 }) {
   return (
-    <span className={`Row${className ? ` ${className}` : ""}`}>
+    <span className={`Row${className ? ` ${className}` : ""}`} onClick={onClick}>
       {cells.map((cell, index) => (
         <Cell
           key={index}

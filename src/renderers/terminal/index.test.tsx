@@ -5,6 +5,7 @@ import { createPopup, openPopup } from "../../engine/systems/popup";
 import { POPUP } from "../../engine/components/popup";
 import { rerenderEntity } from "../../engine/systems/renderer";
 import {
+  act,
   advance,
   assertHero,
   createAreaWorld,
@@ -614,8 +615,8 @@ it.each([0, 1, 2, 3])(
 );
 
 it.each([
-  [21, 20],
-  [33, 20],
+  [21, 21],
+  [33, 21],
   [80, 30],
 ])("connects all viewport corners at %i by %i cells", (columns, rows) => {
   const { world } = setup();
@@ -639,6 +640,19 @@ it.each([
     expect(row[left + width - 1].char).toBe("│");
   }
   expect(top + height).toBeLessThan(rows - 2);
+});
+
+it("centers empty quick slot numbers below the controls only in Use", () => {
+  const { world } = setup();
+  const bar = () => getTerminalFrame(world, 33, 21)[20];
+  expect(frameToText([bar()]).trim()).toBe("");
+
+  act(world, "use");
+  expect(frameToText([bar()]).slice(6, 27)).toBe("│1│2│3│4│5│6│7│8│9│0│");
+  expect(bar()[7]).toMatchObject({ foreground: colors.black, background: colors.grey });
+  act(world, "right");
+  expect(frameToText([bar()]).slice(6, 27)).toBe("│1│2│3│4│5│6│7│8│9│0│");
+  expect(bar()[7]).toMatchObject({ foreground: colors.black, background: colors.white });
 });
 
 it("mirrors the top stats and buttons with the equipped controls", () => {
@@ -670,8 +684,8 @@ it("shows both walls of a thirteen-row dungeon room at the minimum browser heigh
   ).join("\n");
   const world = createAreaWorld(room, { size: 48 });
   advance(world, 700);
-  const frame = getTerminalFrame(world, 33, 20);
-  const layout = getTerminalLayout(33, 20);
+  const frame = getTerminalFrame(world, 33, 21);
+  const layout = getTerminalLayout(33, 21);
   for (const y of [layout.top, layout.top + layout.height - 1])
     expect(frame[y][16].background).toBe(colors.silver);
 });
@@ -681,7 +695,7 @@ it("keeps one complete world row below a settled dialog", () => {
   createPopup(world, hero, { tabs: ["info"], lines: [[]] });
   openPopup(world, hero, hero);
   advance(world, 1500);
-  const { width, height } = getTerminalLayout(33, 20);
+  const { width, height } = getTerminalLayout(33, 21);
   const sequence = getSequence(world, hero, "popup")!;
   const bottom = world.assertById(sequence.particles["popup-down-0"]);
   const entry = getSceneFrame(world, width, height, undefined, {
@@ -751,11 +765,11 @@ it.each([20, 21, 30, 40, 80])(
     ).toBe("");
     expect(
       text
-        .slice(top + height + 3)
+        .slice(top + height + 4)
         .join("")
         .trim()
     ).toBe("");
-    expect(Math.abs(top - 4 - (rows - (top + height + 3)))).toBeLessThanOrEqual(
+    expect(Math.abs(top - 4 - (rows - (top + height + 4)))).toBeLessThanOrEqual(
       1
     );
   }

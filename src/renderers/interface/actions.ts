@@ -1,6 +1,15 @@
-import { resolveSprite } from "../../game/assets/spriteIds";
+import { customSprite, resolveSprite } from "../../game/assets/spriteIds";
 import { World } from "../../engine";
 import { TypedEntity } from "../../engine/entities";
+import { PLAYER } from "../../engine/components/player";
+import { isActionable } from "../../engine/systems/freeze";
+import {
+  existingFund,
+  getActivePopup,
+  getTab,
+  getTabSelections,
+  isInTab,
+} from "../../engine/systems/popup";
 import { ITEM, Item, rechargables } from "../../engine/components/item";
 import { CONDITIONABLE } from "../../engine/components/conditionable";
 import { INVENTORY } from "../../engine/components/inventory";
@@ -9,7 +18,12 @@ import { SPRITE } from "../../engine/components/sprite";
 import { STATS } from "../../engine/components/stats";
 import { getItemSprite } from "../../game/assets/utils";
 import { harvestConditions } from "../../game/balancing/harvesting";
-import { createText } from "../../game/assets/ui";
+import {
+  addBackground,
+  createText,
+  shaded,
+  underline,
+} from "../../game/assets/ui";
 import { colors } from "../../game/assets/colors";
 import { repeat } from "../../game/math/std";
 import { centerSprites } from "../../game/assets/pixels";
@@ -19,6 +33,67 @@ import {
   ninePlusMana,
   none,
 } from "../../game/assets/sprites";
+
+export const quickBarWidth = 21;
+const separator = createText("│", colors.silver)[0];
+const dots = createText("░", colors.black)[0];
+
+export const getQuickKey = (world: World, x: number, left: number, width: number) => {
+  // Match the browser's rounded cell edges. DOS │ fills columns 3 and 4 of 9.
+  let index = Math.floor((x - left) / (2 * width));
+  const edge = left + index * 2 * width;
+  const start = Math.round(edge);
+  const pixel = (Math.round(edge + width) - start) / 9;
+  if (x < start + Math.round(3 * pixel)) index--;
+  else if (x < start + Math.round(5 * pixel)) return;
+  if (index < 0 || index >= 10) return;
+
+  const hero = world.getEntities([PLAYER])[0];
+  if (!hero || !isActionable(world, hero) || isInTab(world, hero, "chat"))
+    return;
+  const key = (index + 1) % 10;
+  if (hero[PLAYER].quickItems[key] || isInTab(world, hero, "use")) return key;
+};
+
+export const getQuickBar = (world: World, hero: TypedEntity<"PLAYER">) => {
+  const popup = getActivePopup(world, hero);
+  const inUse = popup && getTab(world, popup) === "use";
+  const editing = inUse && getTabSelections(world, popup).length === 1;
+  const showDots = inUse && !editing;
+  const cells = repeat(showDots ? dots : none, quickBarWidth);
+  if (!hero[INVENTORY]) return cells;
+
+  for (let index = 1; index <= 10; index++) {
+    const key = index % 10;
+    const item = hero[PLAYER].quickItems[key];
+    const column = index * 2 - 1;
+    if (inUse && (editing || !item)) {
+      const background = !editing ? colors.grey : item ? colors.red : colors.white;
+      cells[column - 1] = addBackground([cells[column - 1]], background, "▐")[0];
+      cells[column + 1] = addBackground([cells[column + 1]], background, "▌")[0];
+      const number = underline(createText(String(key), colors.black), colors.black);
+      cells[column] = addBackground(
+        showDots ? addBackground(number, colors.black, "░") : number,
+        background
+      )[0];
+    } else if (item) {
+      const sprite = getItemSprite(item);
+      cells[column] = existingFund(world, hero, item)
+        ? sprite
+        : shaded([sprite], colors.red, "_")[0];
+      if (!inUse) cells[column - 1] = cells[column + 1] = separator;
+    }
+  }
+  if (inUse) {
+    for (let column = 0; column < quickBarWidth; column += 2) {
+      cells[column] = customSprite({
+        name: "quick_separator",
+        layers: [...cells[column].layers, ...separator.layers],
+      });
+    }
+  }
+  return cells;
+};
 
 export const getActionName = (
   world: World,

@@ -58,12 +58,13 @@ import {
   Palette,
 } from "../../game/assets/ui";
 import { CONDITIONABLE } from "../../engine/components/conditionable";
-import { frameHeight, frameWidth } from "../../game/assets/utils";
+import { frameHeight, frameWidth, getItemSprite } from "../../game/assets/utils";
 import { getIndexFromKey } from "../Keyboard";
 import { REVIVABLE } from "../../engine/components/revivable";
 import { purchasableItems } from "../../game/balancing/trading";
 import { createShop, getTraderDeal } from "../../features/workstations/helpers";
 import Stats from "../Stats";
+import { colors } from "../../game/assets/colors";
 
 const palettes = Object.keys(buttonPalettes) as Palette[];
 
@@ -850,6 +851,139 @@ describe("equipment display", () => {
       expect(getButtons(container).left.label).toBe(label);
     }
   );
+});
+
+describe.each([false, true])("quick bar with flipped=%s", (flipped) => {
+  it("numbers only empty quick slots in Use and keeps assigned sprites in place", () => {
+    const { container, world, hero, tick } = setup([], { flipped });
+    const apple = { stackable: "apple" } as const;
+    giveItems(world, hero, [{ ...apple, amount: 1 }]);
+    assignQuickItem(world, hero, apple, 2);
+    tick(1);
+    const row = container.querySelector("footer .QuickBar")!;
+    const slots = () => readCells(row);
+    const sprite = getItemSprite(apple);
+    expect(slots()).toHaveLength(21);
+    expect(slots()[1].char).toBe(" ");
+    expect(showsLayers(slots()[3].element, sprite.layers)).toBe(true);
+
+    press("e");
+    tick(20);
+    expect(slots()).toHaveLength(21);
+    expect(showsLayers(slots()[3].element, sprite.layers)).toBe(true);
+    expect(readRow(row)).toMatch(/^│1│.│3│4│5│6│7│8│9│0│$/);
+    const dots = { char: "░", color: colors.black };
+    const line = { char: "│", color: colors.silver };
+    const number = (column: number, key: string, color: string) =>
+      expect(showsLayers(slots()[column].element, [
+        { char: "█", color },
+        ...(color === colors.grey ? [dots] : []),
+        { char: "_", color: colors.black },
+        { char: key, color: colors.black },
+      ])).toBe(true);
+    number(1, "1", colors.grey);
+    expect(showsLayers(slots()[2].element, [
+      { char: "▌", color: colors.grey }, dots, line,
+    ])).toBe(true);
+    expect(showsLayers(slots()[6].element, [
+      { char: "▐", color: colors.grey }, { char: "▌", color: colors.grey }, dots, line,
+    ])).toBe(true);
+
+    press("Enter");
+    tick(20);
+    expect(readRow(row)).toBe("│1│2│3│4│5│6│7│8│9│0│");
+    number(1, "1", colors.white);
+    number(3, "2", colors.red);
+    number(19, "0", colors.white);
+    expect(showsLayers(slots()[2].element, [
+      { char: "▐", color: colors.red }, { char: "▌", color: colors.white }, line,
+    ])).toBe(true);
+    expect(showsLayers(slots()[4].element, [
+      { char: "▐", color: colors.white }, { char: "▌", color: colors.red }, line,
+    ])).toBe(true);
+  });
+
+  it.each(["bar", "number", "dialog"])("uses, clears and reassigns slot 0 via %s", (input) => {
+    const apple = { stackable: "apple" } as const;
+    const { container, world, hero, tick } = setup(
+      [{ ...apple, amount: 2 }],
+      { flipped }
+    );
+    assignQuickItem(world, hero, apple, 0);
+    press("e");
+    tick(20);
+    const row = container.querySelector(".QuickBar")!;
+    const cells = () => readCells(row);
+    jest.spyOn(cells()[0].element, "getBoundingClientRect").mockReturnValue({
+      left: 100, width: 18,
+    } as DOMRect);
+    const content = getTouchArea(container, "content");
+    jest.spyOn(content, "getBoundingClientRect").mockReturnValue({
+      left: 0, top: 0, width: 170, height: 90,
+    } as DOMRect);
+    const select = () => {
+      if (input === "bar") fireEvent.click(row, { clientX: 451 });
+      else if (input === "number") press("0");
+      else fireEvent.click(content, { clientX: 65, clientY: 85 });
+      tick(20);
+    };
+
+    select();
+    expect(countItems(world, hero, apple)).toBe(1);
+    press("Enter");
+    tick(20);
+    select();
+    expect(hero[PLAYER].quickItems[0]).toBeUndefined();
+    expect(showsLayers(cells()[19].element, [
+      { char: "█", color: colors.white },
+      { char: "_", color: colors.black },
+      { char: "0", color: colors.black },
+    ])).toBe(true);
+    select();
+    expect(getTabSelections(world, getMenu(world))).toEqual([0, 0]);
+    press("Enter");
+    tick(20);
+    expect(hero[PLAYER].quickItems[0]).toEqual(apple);
+    expect(countItems(world, hero, apple)).toBe(1);
+    expect(showsLayers(cells()[19].element, getItemSprite(apple).layers)).toBe(true);
+  });
+
+  it("stops each hit area at the first pixel of its silver separators", () => {
+    const { container, world, hero, tick } = setup([], { flipped });
+    const apple = { stackable: "apple" } as const;
+    giveItems(world, hero, [{ ...apple, amount: 1 }]);
+    assignQuickItem(world, hero, apple, 1);
+    assignQuickItem(world, hero, { stackable: "berry" }, 2);
+    assignQuickItem(world, hero, { stackable: "egg" }, 0);
+    tick();
+    const row = container.querySelector("footer .QuickBar")!;
+    const cells = readCells(row);
+    const first = cells[1].element;
+    for (const index of [0, 2, 4, 18, 20]) {
+      expect(showsLayers(cells[index].element, [{ char: "│", color: colors.silver }])).toBe(true);
+    }
+    jest.spyOn(cells[0].element, "getBoundingClientRect").mockReturnValue({
+      left: 100, width: 18,
+    } as DOMRect);
+    for (const clientX of [105, 106, 109, 142, 143, 144, 145, 466, 469, 470]) {
+      fireEvent.click(row, { clientX });
+      expect(hero[PLAYER].actionTriggered).toBeUndefined();
+    }
+    for (const [clientX, key] of [[146, 2], [465, 0], [141, 1]]) {
+      fireEvent.click(row, { clientX });
+      expect(hero[PLAYER].contentTriggered).toBe(key);
+      tick(20);
+    }
+    expect(countItems(world, hero, apple)).toBe(0);
+    expect(showsLayers(first, [
+      { char: "_", color: colors.red },
+      { char: "▀", color: colors.black },
+      ...getItemSprite(apple).layers,
+    ])).toBe(true);
+    giveItems(world, hero, [{ ...apple, amount: 1 }]);
+    act(() => walk(world, "right"));
+    expect(showsLayers(first, getItemSprite(apple).layers)).toBe(true);
+  });
 });
 
 describe.each([false, true])("stats HUD with flipped=%s", (flipped) => {

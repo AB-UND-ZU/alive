@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import BrowserPreview from "./BrowserPreview";
 import { createAreaWorld, assertHero } from "../../testing/harness";
 import { ACTIONABLE } from "../../engine/components/actionable";
+import { PLAYER } from "../../engine/components/player";
 import { POPUP } from "../../engine/components/popup";
 import { openChat, getMenu } from "../../features/chat/helpers";
 import { credits } from "../../game/assets/credits";
@@ -59,6 +60,24 @@ it("renders the native chrome and restores the hero's DOS font character", () =>
   expect(edge).toHaveStyle({ color: "#c0c0c0" });
   expect(world.metadata.dimensions.renderedColumns).toBe(33);
   expect(world.metadata.dimensions.renderedRows).toBe(13);
+});
+
+it("maps quick-bar clicks to the number keys on the centered terminal row", () => {
+  const { world } = setup();
+  const hero = world.getEntities([PLAYER])[0];
+  hero[PLAYER].quickItems[0] = { stackable: "apple" };
+  render(<BrowserPreview world={world} {...dimensions} paused={false} />);
+  const terminal = screen.getByRole("group", { name: "Terminal renderer" });
+  const { top, height } = terminalScreen.getTerminalLayout(46, 30);
+  const row = top + height + 3;
+  const clientY = (row + 0.5) * 16;
+  expect(terminalScreen.getTerminalFrame(world, 46, 30)[row][31].background)
+    .toBe(colors.red);
+  fireEvent.click(terminal, { clientX: 30.5 * 9, clientY });
+  expect(hero[PLAYER].actionTriggered).toBeUndefined();
+  fireEvent.click(terminal, { clientX: 31.5 * 9, clientY });
+  expect(hero[PLAYER].actionTriggered).toBe("use");
+  expect(hero[PLAYER].contentTriggered).toBe(0);
 });
 
 it("uses native terminal keys even when the preview bridge prevents browser defaults", () => {

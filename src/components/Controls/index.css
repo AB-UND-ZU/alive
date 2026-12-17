@@ -24,7 +24,7 @@
   position: absolute;
   left: calc(50% - 4 * var(--cell-width));
   top: calc(var(--bottom-offset) * -1 + var(--cell-height));
-  bottom: 0;
+  bottom: var(--cell-height);
   right: calc(50% - 2 * var(--cell-width));
 }
 
@@ -37,7 +37,7 @@
   position: absolute;
   left: 0;
   top: calc(var(--bottom-offset) * -1 + var(--cell-height));
-  bottom: 0;
+  bottom: var(--cell-height);
   right: calc(50% + 4 * var(--cell-width));
 }
 

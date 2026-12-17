@@ -46,7 +46,7 @@ import {
 import { getItemSprite } from "../../game/assets/utils";
 import { colors, orderedColors } from "../../game/assets/colors";
 import { repeat, padCenter } from "../../game/math/std";
-import { getActionActivations, getActionName } from "../interface/actions";
+import { getActionActivations, getActionName, getQuickBar } from "../interface/actions";
 import { getSceneFrame } from "../interface/frame";
 import {
   createTerminalFrame,
@@ -71,12 +71,12 @@ export type TerminalSession = {
 
 export const getTerminalLayout = (columns: number, rows: number) => {
   const width = Math.min(columns, 33);
-  const height = Math.min(maxWorldRows, Math.max(1, rows - 7));
+  const height = Math.min(maxWorldRows, Math.max(1, rows - 8));
   return {
     width,
     height,
     left: Math.floor((columns - width) / 2),
-    top: 4 + Math.floor((rows - 7 - height) / 2),
+    top: 4 + Math.ceil((rows - 8 - height) / 2),
   };
 };
 
@@ -334,6 +334,7 @@ export const getTerminalFrame = (
           : [...skill.activation, ...spell.activation, ...repeat(none, 9)],
         top + height + 2
       );
+      line(getQuickBar(world, hero), top + height + 3);
     }
   }
   // The game keeps its own maximum viewport inside the full terminal chrome.

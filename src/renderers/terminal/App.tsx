@@ -41,6 +41,7 @@ export default function App() {
   const preview = isClientPreview();
   return (
     <Dimensions
+      options={{ visibleRows: 21 }}
       className={`App TerminalClientApp${
         preview ? " TerminalMenuPreview" : ""
       }`}
