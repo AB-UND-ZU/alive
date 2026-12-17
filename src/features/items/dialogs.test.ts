@@ -132,6 +132,13 @@ describe("dialog rows after inventory changes", () => {
         (drop) => drop.BEHAVIOUR.patterns[0]?.name === "worm"
       );
       expect(worms).toHaveLength(2 - remaining);
+      const moving = worms.find(drop => getSequence(world, drop, "collect"))!;
+      expect(getSequence(world, moving, "collect")?.args).toMatchObject({
+        origin: hero.POSITION,
+        drop: true,
+      });
+      expect(moving.POSITION).not.toEqual(hero.POSITION);
+      advanceUntil(world, () => !getSequence(world, moving, "collect"));
       for (const drop of worms) {
         const worm = world.assertByIdAndComponents(drop.INVENTORY.items[0], [ITEM]);
         expect(worm.ITEM).toMatchObject({ stackable: "worm", amount: 1, bound: false, carrier: world.getEntityId(drop) });

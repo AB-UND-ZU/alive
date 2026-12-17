@@ -382,27 +382,24 @@ export function dropBagItem(
 ) {
   const item = { ...selected[ITEM], amount, bound: false };
   const position = destination || findAdjacentDroppable(world, carrier[POSITION], MAX_DROP_RADIUS, false);
-  const drop = createGroundDrop(world, position, item, !destination, [], !destination);
+  const drop = createGroundDrop(world, position, item, false, [], false);
   drop[LOOTABLE].droppedBy = world.getEntityId(carrier);
   let dropped = selected;
   if (selected[ITEM].amount === amount) {
     removeFromInventory(world, carrier, selected);
     selected[ITEM].bound = false;
     selected[ITEM].carrier = world.getEntityId(drop);
-    drop[INVENTORY].items.push(world.getEntityId(selected));
   } else {
     selected[ITEM].amount -= amount;
-    dropped = createItemInInventory(world, drop, entities.createItem, {
-      [ITEM]: item,
+    dropped = entities.createItem(world, {
+      [ITEM]: { ...item, carrier: world.getEntityId(drop) },
+      [RENDERABLE]: { generation: 0 },
       [SPRITE]: getItemBaseSprite(item),
     });
     rerenderEntity(world, carrier);
   }
-  if (destination) {
-    drop[INVENTORY].items.length = 0;
-    animateDrop(world, drop, dropped, carrier[POSITION]);
-    registerEntity(world, drop);
-  }
+  animateDrop(world, drop, dropped, carrier[POSITION]);
+  registerEntity(world, drop);
   return drop;
 }
 
