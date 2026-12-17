@@ -7,9 +7,11 @@ import {
   giveItems,
   step,
 } from "../../testing/harness";
-import { playedSounds } from "../../testing/env";
+import { playedSounds, resetPlayedSounds } from "../../testing/env";
+import { getMessages } from "../doors/helpers";
 import { ACTIONABLE } from "../../engine/components/actionable";
 import { EQUIPPABLE } from "../../engine/components/equippable";
+import { PLAYER } from "../../engine/components/player";
 import { ITEM } from "../../engine/components/item";
 import { Deal, POPUP } from "../../engine/components/popup";
 import {
@@ -29,6 +31,8 @@ import {
   openStation,
   selectRow,
 } from "./helpers";
+
+const sound = jest.requireMock<typeof import("../../game/sound")>("../../game/sound");
 
 // ♀ hero, T trader
 const area = `
@@ -56,6 +60,19 @@ const appleRow = purchasableItems.findIndex(
 const applePrice = getItemBuyPrice(purchasableItems[appleRow])[0].amount;
 
 describe("buying from a trader", () => {
+  it("plays each purchase immediately even when the previous message is queued", () => {
+    const { world, hero, trader } = setup();
+    giveItems(world, hero, [{ stackable: "coin", amount: 3 * applePrice }]);
+    openStation(world);
+    selectRow(world, trader, appleRow);
+    const playback = jest.spyOn(sound, "play");
+    act(world, "right");
+    act(world, "right");
+    const pickups = playback.mock.calls.filter(([, , name]) => name === "pickup");
+    playback.mockRestore();
+    expect(pickups.map(call => call[3]?.delay)).toEqual([0, 0]);
+  });
+
   it("offers the adjacent trader's shop", () => {
     const { world, hero, trader } = setup();
 
@@ -226,10 +243,14 @@ describe("buying from a trader", () => {
 
     act(world, "right");
 
+    expect(getMessages(world, hero)).toEqual(["Equipped Sword", "1x Sword"]);
     const sword = world.assertByIdAndComponents(hero[EQUIPPABLE].weapon, [
       ITEM,
     ]);
     expect(sword[ITEM]).toMatchObject({ weapon: "sword", material: "iron" });
+    expect(hero[PLAYER].quickItems).toEqual({ 1: { weapon: "sword", material: "iron" } });
+    expect(playedSounds.filter(sound => sound === "pickup")).toHaveLength(1);
+    expect(playedSounds.filter(sound => sound === "equip")).toHaveLength(1);
     expect(countItems(world, hero, { stackable: "coin" })).toBe(0);
   });
 
@@ -245,10 +266,16 @@ describe("buying from a trader", () => {
     ]);
     giveItems(world, hero, [{ stackable: "coin", amount: 3 }]);
     openStation(world);
+    resetPlayedSounds();
 
     act(world, "right");
 
+    expect(getMessages(world, hero)).toEqual([expect.stringMatching(/^Swap with/), "1x Sword"]);
+    expect(playedSounds).not.toContain("equip");
+
     expect(hero[EQUIPPABLE].weapon).toBe(world.getEntityId(woodSword));
+    expect(hero[PLAYER].quickItems).toEqual({ 1: { weapon: "sword", material: "iron" } });
+    expect(playedSounds.filter(sound => sound === "pickup")).toHaveLength(1);
     expect(countItems(world, hero, { weapon: "sword", material: "iron" })).toBe(
       1
     );

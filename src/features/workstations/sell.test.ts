@@ -26,6 +26,8 @@ import {
   selectRow,
 } from "./helpers";
 
+const sound = jest.requireMock<typeof import("../../game/sound")>("../../game/sound");
+
 // ♀ hero, T trader
 const area = `
 |       |
@@ -58,6 +60,16 @@ it.each(["sand", "gravel"] as const)("offers %s for one coin and cannot buy it b
 
 
 describe("selling to a trader", () => {
+  it("plays each sale immediately even when the previous message is queued", () => {
+    const { world } = setup([{ stackable: "apple", amount: 4 }]);
+    const playback = jest.spyOn(sound, "play");
+    act(world, "right");
+    act(world, "right");
+    const pickups = playback.mock.calls.filter(([, , name]) => name === "pickup");
+    playback.mockRestore();
+    expect(pickups.map(call => call[3]?.delay)).toEqual([0, 0]);
+  });
+
   it.each([["worm", 2, 1], ["pearl", 100, 50], ["seastar", 50, 25]] as const)(
     "prices %s at its new base value and buys it back for half",
     (stackable, buy, sell) => {

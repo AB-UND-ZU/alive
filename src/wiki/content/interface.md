@@ -4,8 +4,10 @@
 interface
 ```
 
-Tap a quick slot or press its number to use, equip or drop one item. Picking up gear or dropping an item from Bag adds its shortcut to the next free slot. You can keep both Use and Drop for the same item.
+Tap a quick slot or press its number to use, equip or drop one item. Weapons, skills, spells and tools go into the next free slot when you pick them up, buy them or earn them from quests. Dropping an item from Bag adds a Drop shortcut. You can keep both Use and Drop for the same item.
 
-A red `^` marks Drop. It turns maroon when the item runs out. Grey dots mean the item is used up or already equipped. Tap the slot to see why. In the terminal, Drop has a red background and unavailable actions have a maroon background.
+Choose Stash in Gear or press an active shortcut again to put gear away.
 
-Use shows empty slots in grey. Choose Edit, then tap a yellow number to clear a slot or a white number to assign an item. The chosen slot turns lime. Pause shows all ten numbers.
+A red `^` marks Drop. It turns maroon when the item runs out. Red dots flank depleted items. Equipped weapons and skills have purple bars, tools have green bars and spells have teal bars. In the terminal, Drop has a red background and red dividers mark depleted items.
+
+Use shows empty slots in grey. Choose Edit, then tap an item marked in yellow to clear its slot or a white number to assign an item. The chosen slot turns lime. Pause shows all ten numbers.

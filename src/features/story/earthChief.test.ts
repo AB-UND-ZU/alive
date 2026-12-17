@@ -1,3 +1,4 @@
+import { playedSounds, resetPlayedSounds } from "../../testing/env";
 import { World } from "../../engine";
 import { EQUIPPABLE } from "../../engine/components/equippable";
 import { IDENTIFIABLE } from "../../engine/components/identifiable";
@@ -46,6 +47,7 @@ describe("earth chief", () => {
     advanceUntil(world, () => hero[STATS].xp === 3, 3000);
 
     expect(hero[EQUIPPABLE].compass).toBeDefined();
+    expect(hero[PLAYER].quickItems).toEqual({});
     expect(getStep(world, chief)).toBe("wood");
   });
 
@@ -67,11 +69,17 @@ describe("earth chief", () => {
     interact(world, 30);
     press(world, "right");
     press(world, "down");
+    resetPlayedSounds();
     press(world, "right");
+    expect(getMessages(world, hero)).toEqual(["Equipped Axe", "1x Axe", "1x Key"]);
     press(world, "close");
     step(world, 5);
 
     expect(countItems(world, hero, { tool: "axe" })).toBe(1);
+    expect(hero[PLAYER].quickItems).toEqual({ 1: { tool: "axe", material: "wood" } });
+    expect(playedSounds.filter(sound => sound === "equip")).toHaveLength(1);
+    // One pickup each for the chosen axe and the fixed key reward.
+    expect(playedSounds.filter(sound => sound === "pickup")).toHaveLength(2);
     expect(countItems(world, hero, { consume: "key", material: "iron" })).toBe(
       1
     );
@@ -112,6 +120,7 @@ describe("earth chief", () => {
     step(world, 5);
 
     expect(hero[EQUIPPABLE].offhand).toBeDefined();
+    expect(hero[PLAYER].quickItems).toEqual({});
     expect(countItems(world, hero, { stackable: "resource" })).toBe(1);
     expect(getStep(world, chief)).toBe("ilex");
   });
@@ -154,6 +163,9 @@ describe("earth chief", () => {
       1
     );
     expect(hero[EQUIPPABLE].weapon).toBeDefined();
+    expect(hero[PLAYER].quickItems).toEqual({
+      1: { weapon: "spear", skill: "spear", material: "wood" },
+    });
     expect(getStep(world, chief)).toBe("oak");
   });
 

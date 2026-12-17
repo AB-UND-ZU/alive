@@ -126,7 +126,7 @@ import {
 } from "../components/conditionable";
 import { FRAGMENT } from "../components/fragment";
 import { createItemAsDrop, dropBagItem } from "./drop";
-import { populateInventory, populateItems } from "../../bindings/creation";
+import { populateInventory } from "../../bindings/creation";
 import { TRACKABLE } from "../components/trackable";
 import { getActiveViewable } from "../../renderers/interface/hooks";
 import { IDENTIFIABLE } from "../components/identifiable";
@@ -393,11 +393,46 @@ export const removeFromInventory = (
   }
 };
 
-const announcePickup = (
+const receiveItem = (
   world: World,
-  entity: TypedEntity,
-  item: Omit<Item, "bound" | "carrier">
+  entity: TypedEntity<"INVENTORY">,
+  item: Omit<Item, "bound" | "carrier">,
+  position: Position,
+  instant = false
 ) => {
+  if (item.stat === "xp" && !item.material) {
+    createItemAsDrop(world, copy(position), entities.createItem, {
+      [ITEM]: { ...item, bound: false },
+      [SPRITE]: none,
+    });
+    return;
+  }
+
+  const itemData = {
+    [ITEM]: { ...item, bound: false, carrier: world.getEntityId(entity) },
+    [RENDERABLE]: { generation: 1 },
+    [SPRITE]: getItemBaseSprite(item),
+  };
+  const itemEntity = item.weapon
+    ? entities.createSword(world, {
+        ...itemData,
+        [SEQUENCABLE]: { states: {} },
+        [ORIENTABLE]: {},
+      })
+    : item.accessory === "compass"
+    ? entities.createCompass(world, {
+        ...itemData,
+        [ORIENTABLE]: {},
+        [SEQUENCABLE]: { states: {} },
+        [TRACKABLE]: {},
+      })
+    : slots.some(slot => item[slot])
+    ? entities.createItem(world, itemData)
+    : itemData;
+
+  addToInventory(world, entity, itemEntity, item.amount);
+  if (item.stat && !item.material) return;
+
   const delay = queueMessage(world, entity, {
     line: createText(
       `${item.amount}x ${getItemSprite(item).name}`,
@@ -410,7 +445,7 @@ const announcePickup = (
   });
   play(world, undefined, "pickup", {
     ...pickupOptions[(item.stackable || item.consume)!],
-    delay,
+    delay: instant ? 0 : delay,
   });
 };
 
@@ -427,36 +462,8 @@ export const performTrade = (
     spendItem(world, entity, priceItem);
   }
 
-  // collect item
-  const itemData = {
-    [ITEM]: { ...deal.item, bound: false, carrier: world.getEntityId(entity) },
-    [RENDERABLE]: { generation: 1 },
-    [SPRITE]: getItemBaseSprite(deal.item),
-  };
-  const itemEntity = deal.item.weapon
-    ? entities.createSword(world, {
-        ...itemData,
-        [SEQUENCABLE]: { states: {} },
-        [ORIENTABLE]: {},
-      })
-    : deal.item.accessory === "compass"
-    ? entities.createCompass(world, {
-        ...itemData,
-        [ORIENTABLE]: {},
-        [SEQUENCABLE]: { states: {} },
-        [TRACKABLE]: {},
-      })
-    : entities.createItem(world, itemData);
-
-  // drop XP instead of collecting
-  if (itemEntity[ITEM].stat === "xp" && !itemEntity[ITEM].material) {
-    createItemAsDrop(world, copy(shop[POSITION]), entities.createItem, {
-      ...itemData,
-      [SPRITE]: none,
-    });
-  } else {
-    addToInventory(world, entity, itemEntity, itemData[ITEM].amount);
-  }
+  const tab = getTab(world, shop);
+  receiveItem(world, entity, deal.item, shop[POSITION], tab === "buy" || tab === "sell");
 
   // reduce stock
   deal.stock -= 1;
@@ -467,11 +474,6 @@ export const performTrade = (
   ]);
   if (carrierEntity) {
     spendItem(world, carrierEntity, deal.item);
-  }
-
-  // play sound
-  if (!(deal.item.stat && !deal.item.material)) {
-    announcePickup(world, entity, deal.item);
   }
 
   rerenderEntity(world, shop);
@@ -771,22 +773,17 @@ export const canSeed = (world: World, entity: TypedEntity, plant: TypedEntity) =
   plant[FARMABLE]?.watered;
 
 export const completeQuest = (world: World, entity: TypedEntity<"INVENTORY">, owner: TypedEntity) => {
-  const target = world.assertComponents(owner, [POPUP]);
+  const target = world.assertComponents(owner, [POPUP, POSITION]);
   const popup = target[POPUP];
   const choiceIndex = getTabSelections(world, target)[1];
 
   // apply selected choice
   const choice = popup.choices[choiceIndex];
-  if (choice) {
-    populateItems(world, entity as TypedEntity<"INVENTORY" | "POSITION">, [
-      { ...choice, bound: false },
-    ]);
-    announcePickup(world, entity, choice);
-  }
+  if (choice) receiveItem(world, entity, choice, target[POSITION]);
 
   popup.deals.forEach((_, index) => {
     setVerticalIndex(world, target, index);
-    performTrade(world, entity, target as TypedEntity<"POPUP" | "POSITION">);
+    performTrade(world, entity, target);
   });
   setVerticalIndex(world, target, 0);
 
