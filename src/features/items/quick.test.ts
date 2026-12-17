@@ -12,11 +12,12 @@ import { EQUIPPABLE } from "../../engine/components/equippable";
 import { stackableConsumptions } from "../../engine/systems/consume";
 import {
   assignQuickItem,
+  getQuickSlot,
   getTab,
   getTabSelections,
   isInPopup,
 } from "../../engine/systems/popup";
-import { act, getMenu, pressQuickKey, setupHero } from "./helpers";
+import { act, getMenu, pressQuickKey, recordMessages, setupHero } from "./helpers";
 
 const area = `
 |     |
@@ -77,6 +78,43 @@ describe("quick slot assignment", () => {
 });
 
 describe("quick slot keys", () => {
+  it("assigns Bag drops once and drops one item without consuming it", () => {
+    const { world, hero } = setup();
+    const apple = { stackable: "apple" } as const;
+    giveItems(world, hero, [{ ...apple, amount: 4 }]);
+    assignQuickItem(world, hero, apple);
+    act(world, "inspect");
+    act(world, "left");
+    act(world, "left");
+    expect(hero[PLAYER].quickItems).toEqual({
+      1: apple,
+      2: { ...apple, type: "drop" },
+    });
+    act(world, "close");
+    pressQuickKey(world, 2);
+    expect(countItems(world, hero, apple)).toBe(1);
+    expect(hero[STATS].hp).toBe(10);
+    pressQuickKey(world, 1);
+    expect(countItems(world, hero, apple)).toBe(0);
+    expect(hero[STATS].hp).toBe(10 + stackableConsumptions.apple!.amount);
+    expect(getQuickSlot(world, hero, 2).available).toBeUndefined();
+  });
+
+  it("disables equipped gear but keeps the inactive skill or tool available", () => {
+    const { world, hero } = setup();
+    const bow = { skill: "bow", material: "wood" } as const;
+    const axe = { tool: "axe", material: "iron" } as const;
+    giveItems(world, hero, [{ ...bow, amount: 1 }, { ...axe, amount: 1 }]);
+    assignQuickItem(world, hero, bow, 1);
+    assignQuickItem(world, hero, axe, 2);
+    pressQuickKey(world, 2);
+    expect(getQuickSlot(world, hero, 2).available).toBeUndefined();
+    expect(getQuickSlot(world, hero, 1).available).toBeDefined();
+    pressQuickKey(world, 1);
+    expect(getQuickSlot(world, hero, 1).available).toBeUndefined();
+    expect(getQuickSlot(world, hero, 2).available).toBeDefined();
+  });
+
   it("eats the assigned food", () => {
     const { world, hero } = setup();
     giveItems(world, hero, [{ stackable: "apple", amount: 2 }]);
@@ -89,13 +127,23 @@ describe("quick slot keys", () => {
     expect(isInPopup(world, hero)).toBeFalsy();
   });
 
-  it("does nothing when the assigned item is used up", () => {
+  it("explains depleted items and already equipped gear but ignores unassigned keys", () => {
     const { world, hero } = setup();
     assignQuickItem(world, hero, { stackable: "apple" });
 
+    const sword = { weapon: "sword", material: "iron" } as const;
+    giveItems(world, hero, [{ ...sword, amount: 1 }]);
+    assignQuickItem(world, hero, sword);
+    const messages = recordMessages();
     pressQuickKey(world, 1);
     pressQuickKey(world, 2);
+    pressQuickKey(world, 3);
 
+    expect(messages).toEqual([
+      expect.stringMatching(/^No .Apple left$/),
+      expect.stringMatching(/^.Sword already worn!$/),
+    ]);
+    jest.restoreAllMocks();
     expect(hero[STATS].hp).toBe(10);
   });
 
@@ -179,6 +227,23 @@ describe("editing quick slots in the use tab", () => {
     expect(hero[PLAYER].quickItems[4]).toEqual({ stackable: "shroom" });
     expect(getTabSelections(world, menu)).toEqual([]);
     expect(hero[STATS].hp).toBe(10);
+  });
+
+  it("assigns a drop-only bag item and drops it from the Use dialog", () => {
+    const { world, hero } = setup();
+    giveItems(world, hero, [{ stackable: "worm", amount: 2 }]);
+    act(world, "use");
+    act(world, "right");
+    pressQuickKey(world, 2);
+    act(world, "right");
+    expect(hero[PLAYER].quickItems[2]).toEqual({ stackable: "worm", type: "drop" });
+    hero[PLAYER].contentTriggered = 0;
+    hero[PLAYER].offsetTriggered = 6;
+    act(world, "content");
+    expect(countItems(world, hero, { stackable: "worm" })).toBe(1);
+    expect(world.getEntities(["LOOTABLE", "BEHAVIOUR"]).some(
+      (drop) => drop.BEHAVIOUR.patterns[0]?.name === "worm"
+    )).toBe(true);
   });
 
   it("clears an assigned key while editing", () => {

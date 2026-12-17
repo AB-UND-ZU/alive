@@ -64,6 +64,7 @@ describe("sticks as weapon", () => {
       ITEM,
     ]);
     expect(sword[ITEM]).toMatchObject({ weapon: "sword", material: "wood" });
+    expect(hero[PLAYER].quickItems[1]).toEqual({ weapon: "sword", material: "wood" });
     expect(countItems(world, hero, { stackable: "stick" })).toBe(0);
   });
 
@@ -94,7 +95,9 @@ describe("equipment pickup", () => {
     const { world, hero } = setup();
     const messages = recordMessages();
 
+    hero[PLAYER].quickItems[1] = { stackable: "apple" };
     pickUp(world, [{ weapon: "sword", material: "iron", amount: 1 }]);
+    expect(hero[PLAYER].quickItems[2]).toEqual({ weapon: "sword", material: "iron" });
 
     const sword = findItem(world, hero, { weapon: "sword" })!;
     expect(hero[EQUIPPABLE].weapon).toBe(world.getEntityId(sword));

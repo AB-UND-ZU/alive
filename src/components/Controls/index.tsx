@@ -1400,7 +1400,7 @@ export default function Controls({
           {!compact && ecs && hero && !inMenu && (
             <Row
               className="QuickBar"
-              cells={getQuickBar(ecs, hero)}
+              cells={getQuickBar(ecs, hero, paused)}
               onClick={(event) => {
                 const first = event.currentTarget.firstElementChild!;
                 const { left, width } = first.getBoundingClientRect();

@@ -4,7 +4,7 @@ import { TypedEntity } from "../../engine/entities";
 import { PLAYER } from "../../engine/components/player";
 import { isActionable } from "../../engine/systems/freeze";
 import {
-  existingFund,
+  getQuickSlot,
   getActivePopup,
   getTab,
   getTabSelections,
@@ -16,12 +16,11 @@ import { INVENTORY } from "../../engine/components/inventory";
 import { EQUIPPABLE } from "../../engine/components/equippable";
 import { SPRITE } from "../../engine/components/sprite";
 import { STATS } from "../../engine/components/stats";
-import { getItemSprite } from "../../game/assets/utils";
+import { getItemSprite, getQuickItemSprite } from "../../game/assets/utils";
 import { harvestConditions } from "../../game/balancing/harvesting";
 import {
   addBackground,
   createText,
-  shaded,
   underline,
 } from "../../game/assets/ui";
 import { colors } from "../../game/assets/colors";
@@ -36,7 +35,12 @@ import {
 
 export const quickBarWidth = 21;
 const separator = createText("│", colors.silver)[0];
-const dots = createText("░", colors.black)[0];
+const emptySlot = [
+  { char: "█", color: colors.grey },
+  { char: "\u0107", color: colors.black },
+  { char: "∙", color: colors.black },
+  { char: "▓", color: colors.grey },
+];
 
 export const getQuickKey = (world: World, x: number, left: number, width: number) => {
   // Match the browser's rounded cell edges. DOS │ fills columns 3 and 4 of 9.
@@ -55,43 +59,60 @@ export const getQuickKey = (world: World, x: number, left: number, width: number
   if (hero[PLAYER].quickItems[key] || isInTab(world, hero, "use")) return key;
 };
 
-export const getQuickBar = (world: World, hero: TypedEntity<"PLAYER">) => {
-  const popup = getActivePopup(world, hero);
-  const inUse = popup && getTab(world, popup) === "use";
-  const editing = inUse && getTabSelections(world, popup).length === 1;
-  const showDots = inUse && !editing;
-  const cells = repeat(showDots ? dots : none, quickBarWidth);
-  if (!hero[INVENTORY]) return cells;
+const quickSeparator = (left?: string, right?: string) => {
+  if (!left && !right) return none;
+  const empty = left === colors.grey || right === colors.grey;
+  const disabled = left === "disabled" || right === "disabled";
+  const layers = empty ? [...emptySlot] : [];
+  if (empty && disabled)
+    layers.push({ char: left === "disabled" ? "▌" : "▐", color: colors.black });
+  if (disabled) layers.push({ char: "░", color: colors.grey });
+  for (const [char, side] of [["▐", right], ["▌", left]] as const) {
+    if (side === colors.grey || side === "disabled") continue;
+    const color = side || colors.black;
+    if (empty || disabled || color !== colors.black) layers.push({ char, color });
+  }
+  return layers.length
+    ? customSprite({ name: "quick_separator", layers: [...layers, ...separator.layers] })
+    : separator;
+};
 
+export const getQuickBar = (world: World, hero: TypedEntity<"PLAYER">, paused = false) => {
+  const popup = getActivePopup(world, hero);
+  const selections = popup && getTab(world, popup) === "use"
+    ? getTabSelections(world, popup)
+    : undefined;
+  const cells = repeat(none, quickBarWidth);
+  if (!hero[INVENTORY] && !paused) return cells;
+
+  let previous: string | undefined;
   for (let index = 1; index <= 10; index++) {
     const key = index % 10;
-    const item = hero[PLAYER].quickItems[key];
     const column = index * 2 - 1;
-    if (inUse && (editing || !item)) {
-      const background = !editing ? colors.grey : item ? colors.red : colors.white;
-      cells[column - 1] = addBackground([cells[column - 1]], background, "▐")[0];
-      cells[column + 1] = addBackground([cells[column + 1]], background, "▌")[0];
+    const item = hero[PLAYER].quickItems[key];
+    let background;
+    if (paused || (selections && (!item || selections.length === 1))) {
+      background = paused ? colors.grey
+        : selections?.[1] === key ? colors.lime
+        : selections?.length === 1 ? item ? colors.yellow : colors.white
+        : colors.grey;
       const number = underline(createText(String(key), colors.black), colors.black);
-      cells[column] = addBackground(
-        showDots ? addBackground(number, colors.black, "░") : number,
-        background
-      )[0];
+      cells[column] = background === colors.grey
+        ? customSprite({
+            name: "text_generic",
+            layers: [...emptySlot, ...number[0].layers],
+            terminal: { layers: createText(String(key), colors.black, colors.grey)[0].layers },
+          })
+        : addBackground(number, background)[0];
     } else if (item) {
-      const sprite = getItemSprite(item);
-      cells[column] = existingFund(world, hero, item)
-        ? sprite
-        : shaded([sprite], colors.red, "_")[0];
-      if (!inUse) cells[column - 1] = cells[column + 1] = separator;
+      const slot = getQuickSlot(world, hero, key);
+      cells[column] = getQuickItemSprite(slot, "bar");
+      background = slot.available ? colors.black : "disabled";
     }
+    cells[column - 1] = quickSeparator(previous, background);
+    previous = background;
   }
-  if (inUse) {
-    for (let column = 0; column < quickBarWidth; column += 2) {
-      cells[column] = customSprite({
-        name: "quick_separator",
-        layers: [...cells[column].layers, ...separator.layers],
-      });
-    }
-  }
+  cells[quickBarWidth - 1] = quickSeparator(previous);
   return cells;
 };
 

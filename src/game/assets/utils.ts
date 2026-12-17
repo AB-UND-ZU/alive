@@ -76,6 +76,7 @@ import { Item, Materialized } from "../../engine/components/item";
 import { ClassKey, getClassData } from "../balancing/classes";
 import { unitDefinitions, unitBackdrops, UnitKey } from "../balancing/units";
 import {
+  getQuickSlot,
   getTab,
   getVerticalIndex,
   isShowingPopup,
@@ -90,6 +91,7 @@ import {
   getStatSprite,
   mergeSprites,
   recolorSprite,
+  shaded,
 } from "./ui";
 import {
   elementSprites,
@@ -1347,6 +1349,30 @@ export const getItemSprite = (
     ...sprite,
     layers,
     ...(terminal && { terminal: { ...terminal, layers: terminalLayers! } }),
+  });
+};
+
+export const getQuickItemSprite = (
+  { item, available }: ReturnType<typeof getQuickSlot>,
+  view: "bar" | "dialog"
+) => {
+  if (!item) return none;
+  const sprite = getItemSprite(item);
+  const drop = item.type === "drop";
+  const shade = view === "bar" && !available;
+  if (!shade && !drop) return sprite;
+
+  const color = available ? colors.red : colors.maroon;
+  return customSprite({
+    name: sprite.name,
+    layers: [
+      ...sprite.layers,
+      ...(shade ? [{ char: "░", color: colors.grey }] : []),
+      ...(drop ? [{ char: "^", color }] : []),
+    ],
+    terminal: view === "bar"
+      ? shaded([sprite], color)[0].terminal
+      : sprite.terminal || { layers: sprite.layers },
   });
 };
 

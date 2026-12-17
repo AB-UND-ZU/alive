@@ -743,6 +743,7 @@ describe("action buttons", () => {
       label: "SPACE",
       disabled: true,
     });
+    expect(readRow(container.querySelector(".QuickBar")!)).toBe("│1│2│3│4│5│6│7│8│9│0│");
   });
 
   it("swaps the buttons in the flipped layout", () => {
@@ -872,34 +873,38 @@ describe.each([false, true])("quick bar with flipped=%s", (flipped) => {
     expect(slots()).toHaveLength(21);
     expect(showsLayers(slots()[3].element, sprite.layers)).toBe(true);
     expect(readRow(row)).toMatch(/^│1│.│3│4│5│6│7│8│9│0│$/);
-    const dots = { char: "░", color: colors.black };
+    const texture = [
+      { char: "\u0107", color: colors.black },
+      { char: "∙", color: colors.black },
+      { char: "▓", color: colors.grey },
+    ];
     const line = { char: "│", color: colors.silver };
     const number = (column: number, key: string, color: string) =>
       expect(showsLayers(slots()[column].element, [
         { char: "█", color },
-        ...(color === colors.grey ? [dots] : []),
+        ...(color === colors.grey ? texture : []),
         { char: "_", color: colors.black },
         { char: key, color: colors.black },
       ])).toBe(true);
     number(1, "1", colors.grey);
     expect(showsLayers(slots()[2].element, [
-      { char: "▌", color: colors.grey }, dots, line,
+      { char: "█", color: colors.grey }, ...texture, { char: "▐", color: colors.black }, line,
     ])).toBe(true);
     expect(showsLayers(slots()[6].element, [
-      { char: "▐", color: colors.grey }, { char: "▌", color: colors.grey }, dots, line,
+      { char: "█", color: colors.grey }, ...texture, line,
     ])).toBe(true);
 
     press("Enter");
     tick(20);
     expect(readRow(row)).toBe("│1│2│3│4│5│6│7│8│9│0│");
     number(1, "1", colors.white);
-    number(3, "2", colors.red);
+    number(3, "2", colors.yellow);
     number(19, "0", colors.white);
     expect(showsLayers(slots()[2].element, [
-      { char: "▐", color: colors.red }, { char: "▌", color: colors.white }, line,
+      { char: "▐", color: colors.yellow }, { char: "▌", color: colors.white }, line,
     ])).toBe(true);
     expect(showsLayers(slots()[4].element, [
-      { char: "▐", color: colors.white }, { char: "▌", color: colors.red }, line,
+      { char: "▐", color: colors.white }, { char: "▌", color: colors.yellow }, line,
     ])).toBe(true);
   });
 
@@ -941,11 +946,42 @@ describe.each([false, true])("quick bar with flipped=%s", (flipped) => {
     ])).toBe(true);
     select();
     expect(getTabSelections(world, getMenu(world))).toEqual([0, 0]);
+    expect(showsLayers(cells()[19].element, [
+      { char: "█", color: colors.lime },
+      { char: "_", color: colors.black },
+      { char: "0", color: colors.black },
+    ])).toBe(true);
     press("Enter");
     tick(20);
     expect(hero[PLAYER].quickItems[0]).toEqual(apple);
     expect(countItems(world, hero, apple)).toBe(1);
     expect(showsLayers(cells()[19].element, getItemSprite(apple).layers)).toBe(true);
+  });
+
+  it("marks drops with a red caret and shades depleted and equipped slots", () => {
+    const apple = { stackable: "apple" } as const;
+    const sword = { weapon: "sword", material: "iron" } as const;
+    const { container, world, hero, tick } = setup(
+      [{ ...apple, amount: 1 }, { ...sword, amount: 1 }],
+      { flipped }
+    );
+    assignQuickItem(world, hero, { ...apple, type: "drop" }, 1);
+    assignQuickItem(world, hero, sword, 2);
+    tick(1);
+    const row = container.querySelector(".QuickBar")!;
+    const cells = () => readCells(row);
+    const dots = { char: "░", color: colors.grey };
+    const caret = { char: "^", color: colors.red };
+    expect(showsLayers(cells()[1].element, [...getItemSprite(apple).layers, caret])).toBe(true);
+    expect(showsLayers(cells()[3].element, [...getItemSprite(sword).layers, dots])).toBe(true);
+    const line = { char: "│", color: colors.silver };
+    expect(showsLayers(cells()[2].element, [dots, { char: "▌", color: colors.black }, line])).toBe(true);
+    expect(showsLayers(cells()[4].element, [dots, { char: "▐", color: colors.black }, line])).toBe(true);
+    press("1");
+    tick(20);
+    expect(showsLayers(cells()[1].element, [
+      ...getItemSprite(apple).layers, dots, { char: "^", color: colors.maroon },
+    ])).toBe(true);
   });
 
   it("stops each hit area at the first pixel of its silver separators", () => {
@@ -959,8 +995,14 @@ describe.each([false, true])("quick bar with flipped=%s", (flipped) => {
     const row = container.querySelector("footer .QuickBar")!;
     const cells = readCells(row);
     const first = cells[1].element;
-    for (const index of [0, 2, 4, 18, 20]) {
-      expect(showsLayers(cells[index].element, [{ char: "│", color: colors.silver }])).toBe(true);
+    const line = { char: "│", color: colors.silver };
+    expect(showsLayers(cells[0].element, [line])).toBe(true);
+    for (const index of [2, 4, 18, 20]) {
+      expect(showsLayers(cells[index].element, [
+        { char: "░", color: colors.grey },
+        { char: index === 2 || index === 18 ? "▌" : "▐", color: colors.black },
+        line,
+      ])).toBe(true);
     }
     jest.spyOn(cells[0].element, "getBoundingClientRect").mockReturnValue({
       left: 100, width: 18,
@@ -976,9 +1018,8 @@ describe.each([false, true])("quick bar with flipped=%s", (flipped) => {
     }
     expect(countItems(world, hero, apple)).toBe(0);
     expect(showsLayers(first, [
-      { char: "_", color: colors.red },
-      { char: "▀", color: colors.black },
       ...getItemSprite(apple).layers,
+      { char: "░", color: colors.grey },
     ])).toBe(true);
     giveItems(world, hero, [{ ...apple, amount: 1 }]);
     act(() => walk(world, "right"));

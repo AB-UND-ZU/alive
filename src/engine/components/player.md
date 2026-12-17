@@ -2,6 +2,8 @@
 
 Stores player input, quick items, popup state, chat history and combat counters.
 
+Quick slots store item attributes. A slot with `type: "drop"` drops one item. Slots without a type use or equip the item.
+
 [Trigger](../systems/trigger.md) consumes queued actions. [Consume](../systems/consume.md) and combat update received stats and counters. [Saved games](../../game/saves/index.md) stores whole-game kills and deaths.
 
 | Field           | Meaning                                                        |
@@ -28,7 +30,9 @@ export type Player = {
   deaths: number;
   popup?: EntityId<TypedEntity<"POPUP">>;
   mount?: number;
-  quickItems: Partial<Record<string, Omit<Item, "bound" | "amount" | "carrier">>>;
+  quickItems: Partial<
+    Record<string, Omit<Item, "bound" | "amount" | "carrier"> & { type?: "drop" }>
+  >;
   chatHistory: number[][];
   actionTriggered?:
     | "inspect"

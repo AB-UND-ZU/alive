@@ -34,7 +34,7 @@ import { DiscoverySequence, PopupSequence } from "../components/sequencable";
 import { VIEWABLE } from "../components/viewable";
 import { UnitStats, STATS } from "../components/stats";
 import { Inventory, INVENTORY } from "../components/inventory";
-import { Equipment, EQUIPPABLE, slots } from "../components/equippable";
+import { Equipment, EQUIPPABLE, gear, slots } from "../components/equippable";
 import { Item, ITEM } from "../components/item";
 import { rerenderEntity } from "./renderer";
 import { entities } from "..";
@@ -511,10 +511,12 @@ export const existingItem = (
   world: World,
   heroEntity: TypedEntity,
   item: Omit<Item, "carrier" | "bound" | "amount">
-) =>
-  (heroEntity[INVENTORY] as Inventory).items
-    .map((itemId) => world.assertByIdAndComponents(itemId, [ITEM]))
-    .find((inventoryItem) => matchesItem(world, inventoryItem[ITEM], item));
+) => {
+  for (const id of requireComponent(heroEntity, INVENTORY).items) {
+    const entry = world.assertByIdAndComponents(id, [ITEM]);
+    if (matchesItem(world, entry[ITEM], item)) return entry;
+  }
+};
 
 export const existingFund = (
   world: World,
@@ -914,10 +916,46 @@ export const closePopup = (
   }
 };
 
+export const isItemEquipped = (
+  world: World,
+  hero: TypedEntity,
+  item: TypedEntity<"ITEM">
+) => {
+  const equipped = hero[EQUIPPABLE];
+  if (!equipped) return false;
+  const slot = item[ITEM].accessory || gear.find((slot) => item[ITEM][slot]);
+  if (!slot || equipped[slot] !== world.getEntityId(item)) return false;
+  if (item[ITEM].skill && hero[ACTIONABLE]?.toolEquipped) return false;
+  if (item[ITEM].tool && !hero[ACTIONABLE]?.toolEquipped) return false;
+  return true;
+};
+
+export const getQuickSlot = (world: World, hero: TypedEntity, key: number) => {
+  const item = hero[PLAYER]?.quickItems[key];
+  const owned = item && existingItem(world, hero, item);
+  const amount = owned?.[ITEM].amount || 0;
+  const available = owned && amount && !isItemEquipped(world, hero, owned)
+    ? owned
+    : undefined;
+  return { item, amount, owned, available };
+};
+
+export const getQuickOptions = (world: World, hero: TypedEntity) => {
+  const use = [];
+  const drops = [];
+  for (const id of requireComponent(hero, INVENTORY).items) {
+    const item = world.assertByIdAndComponents(id, [ITEM]);
+    const equipment = slots.some((slot) => item[ITEM][slot]);
+    if (equipment || getItemConsumption(item)) use.push({ item, drop: false });
+    if (!equipment) drops.push({ item, drop: true });
+  }
+  return [...use, ...drops];
+};
+
 export const assignQuickItem = (
   world: World,
   entity: TypedEntity,
-  item: Partial<Item>,
+  item: Partial<Item> & { type?: "drop" },
   hotKey?: number
 ) => {
   let assignedSlot = hotKey;
@@ -932,7 +970,7 @@ export const assignQuickItem = (
       }
       continue;
     }
-    if (matchesItem(world, slotItem, item)) {
+    if (slotItem.type === item.type && matchesItem(world, slotItem, item)) {
       existingSlot = slotNumber;
       break;
     }
@@ -983,11 +1021,11 @@ const getPopupLength = (world: World, hero: TypedEntity, entity: TypedEntity<"PO
   const selections = getTabSelections(world, entity);
   const inventory = hero[INVENTORY] as Inventory;
   switch (tab) {
+    case "use":
+      return selections.length === 2 ? getQuickOptions(world, hero).length : 0;
     case "inspect":
     case "equip":
     case "plant":
-    case "use":
-      if (tab === "use" && selections.length !== 2) return 0;
       return inventory.items.filter((id) => {
         const item = world.assertByIdAndComponents(id, [ITEM]);
         const equipment = slots.some((slot) => item[ITEM][slot]);
@@ -995,9 +1033,7 @@ const getPopupLength = (world: World, hero: TypedEntity, entity: TypedEntity<"PO
           ? !equipment
           : tab === "equip"
           ? equipment
-          : tab === "plant"
-          ? isPlantable(world, item[ITEM])
-          : equipment || !!getItemConsumption(item);
+          : isPlantable(world, item[ITEM]);
       }).length;
     case "sell":
       return inventory.items.length;
@@ -1204,10 +1240,6 @@ export default function setupPopup(world: World) {
     );
     const inspectItems = inventoryItems.filter(
       (item) => !slots.some((slot) => item[ITEM][slot])
-    );
-    const quickItems = inventoryItems.filter(
-      (item) =>
-        getItemConsumption(item) || slots.some((slot) => item[ITEM][slot])
     );
     const plantItems = inventoryItems.filter((item) =>
       isPlantable(world, item[ITEM])
@@ -1860,15 +1892,14 @@ export default function setupPopup(world: World) {
         if (addEntity && selections.length === 0) {
           pushTabSelection(world, addEntity);
           play(world, undefined, "confirm");
-        } else if (
-          addEntity &&
-          selections.length === 2 &&
-          quickItems.length > 0
-        ) {
-          const { amount, carrier, bound, ...hotItem } =
-            quickItems[verticalIndex][ITEM];
-          const hotKey = selections[1];
-          assignQuickItem(world, heroEntity, hotItem, hotKey);
+        } else if (addEntity && selections.length === 2 && lines > 0) {
+          const { item, drop } = getQuickOptions(world, heroEntity)[boundIndex];
+          assignQuickItem(
+            world,
+            heroEntity,
+            drop ? { ...item[ITEM], type: "drop" } : item[ITEM],
+            selections[1]
+          );
           popTabSelection(world, addEntity);
           popTabSelection(world, addEntity);
           setVerticalIndex(world, addEntity, 0);
@@ -1889,6 +1920,7 @@ export default function setupPopup(world: World) {
       } else if (tab === "inspect") {
         const selected = inspectItems[boundIndex];
         if (selected) {
+          assignQuickItem(world, heroEntity, { ...selected[ITEM], type: "drop" });
           dropBagItem(world, heroEntity, world.assertComponents(selected, [ITEM, SPRITE]));
           play(world, undefined, "back");
         }

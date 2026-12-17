@@ -80,7 +80,7 @@ import { canCast, chargeSlash, summonTotem } from "./magic";
 import { EQUIPPABLE, slots } from "../components/equippable";
 import {
   closePopup,
-  existingItem,
+  getQuickSlot,
   getDeal,
   getPickedClass,
   getTab,
@@ -124,7 +124,7 @@ import {
   ConditionType,
 } from "../components/conditionable";
 import { FRAGMENT } from "../components/fragment";
-import { createItemAsDrop } from "./drop";
+import { createItemAsDrop, dropBagItem } from "./drop";
 import { populateInventory, populateItems } from "../../bindings/creation";
 import { TRACKABLE } from "../components/trackable";
 import { getActiveViewable } from "../../renderers/interface/hooks";
@@ -1283,14 +1283,35 @@ export default function setupTrigger(world: World) {
           }
 
           // handle hotkey clicks
-          const hotItem = entity[PLAYER].quickItems[hotKey];
-          const inventoryItem = hotItem && existingItem(world, entity, hotItem);
-          const consumption =
-            inventoryItem && getItemConsumption(inventoryItem);
-          if (consumption) {
-            consumeItem(world, entity, consumption);
-          } else if (inventoryItem) {
-            equipItem(world, entity, inventoryItem);
+          const { item, owned, amount } = getQuickSlot(world, entity, hotKey);
+          if (!item) continue;
+          if (!owned || !amount) {
+            queueMessage(world, entity, {
+              line: addBackground(
+                [
+                  ...createText("No ", colors.silver),
+                  ...createItemName(item),
+                  ...createText(" left", colors.silver),
+                ],
+                colors.black
+              ),
+              orientation: "up",
+              fast: false,
+              delay: 0,
+            });
+            continue;
+          }
+          if (item.type === "drop") {
+            dropBagItem(
+              world,
+              world.assertComponents(entity, [INVENTORY, POSITION]),
+              world.assertComponents(owned, [ITEM, SPRITE])
+            );
+            play(world, undefined, "back");
+          } else {
+            const consumption = getItemConsumption(owned);
+            if (consumption) consumeItem(world, entity, consumption);
+            else equipItem(world, entity, owned);
           }
           rerenderEntity(world, useEntity);
           continue;

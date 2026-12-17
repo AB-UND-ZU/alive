@@ -126,18 +126,23 @@ describe("saved items", () => {
     });
   });
 
-  it("eats food from a quick slot", () => {
+  it("keeps separate quick slots for dropping and eating the same food", () => {
     const { world, hero } = setup();
     giveItems(world, hero, [{ stackable: "apple", amount: 2 }]);
     assignQuickItem(world, hero, { stackable: "apple" });
+    assignQuickItem(world, hero, { stackable: "apple", type: "drop" });
 
     const loaded = saveAndLoad(world);
     const loadedHero = setupHero(loaded);
     expect(loadedHero[PLAYER].quickItems[1]).toEqual({ stackable: "apple" });
+    expect(loadedHero[PLAYER].quickItems[2]).toEqual({ stackable: "apple", type: "drop" });
+    pressQuickKey(loaded, 2);
+    expect(loadedHero[STATS].hp).toBe(3);
+    expect(countItems(loaded, loadedHero, { stackable: "apple" })).toBe(1);
     pressQuickKey(loaded, 1);
 
     expect(loadedHero[STATS].hp).toBe(3 + stackableConsumptions.apple!.amount);
-    expect(countItems(loaded, loadedHero, { stackable: "apple" })).toBe(1);
+    expect(countItems(loaded, loadedHero, { stackable: "apple" })).toBe(0);
   });
 
   it("finishes drinking a potion once", () => {

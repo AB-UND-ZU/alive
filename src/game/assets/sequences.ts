@@ -41,7 +41,6 @@ import { DROPPABLE, DROPPABLE_PENDING } from "../../engine/components/droppable"
 import {
   Equipment,
   EQUIPPABLE,
-  gear,
   slots,
 } from "../../engine/components/equippable";
 import { Focusable, FOCUSABLE } from "../../engine/components/focusable";
@@ -335,6 +334,7 @@ import {
   frameHeight,
   frameWidth,
   getItemSprite,
+  getQuickItemSprite,
   getItemBaseSprite,
   getLootDelay,
   scrolledVerticalIndex,
@@ -376,6 +376,9 @@ import {
   canSell,
   canShop,
   existingFund,
+  getQuickOptions,
+  getQuickSlot,
+  isItemEquipped,
   gearSlots,
   gearTitles,
   getDefeated,
@@ -4409,7 +4412,23 @@ export const displayInspect = displayPopupView((world, entity, state) => {
     content,
     selection: selectedUsable ? "active" : hasItems ? "selected" : undefined,
     details,
-    leftButton: createButton("DROP", 6, !selectedItem, false, false, "red"),
+    leftButton: createSpriteButton(
+      [
+        ...createText("DROP", colors.black),
+        customSprite({
+          layers: [
+            { char: "\u011f", color: colors.black },
+            { char: "\u0115", color: selectedItem ? colors.red : colors.maroon },
+          ],
+          terminal: { layers: [{ char: "^", color: colors.black }] },
+        }),
+      ],
+      7,
+      !selectedItem,
+      false,
+      false,
+      "red"
+    ),
     rightButton: createButton(
       selectedUsable ? "EAT" : "USE",
       5,
@@ -5253,24 +5272,16 @@ export const displayUse = displayPopupView((world, entity, state) => {
   const isOverview = firstIndex === undefined;
   const isEditing = !isOverview && secondIndex === undefined;
   const isSelecting = !isOverview && !isEditing;
-  const quickItems = (heroEntity[INVENTORY] as Inventory).items.filter(
-    (item) => {
-      const itemEntity = world.assertByIdAndComponents(item, [ITEM]);
-      const itemConsumption = getItemConsumption(itemEntity);
-      return !!itemConsumption || slots.some((slot) => itemEntity[ITEM][slot]);
-    }
-  );
+  const quickItems = isSelecting ? getQuickOptions(world, heroEntity) : [];
   const hasItems = quickItems.length > 0;
 
   let content;
 
   if (isSelecting) {
     content = hasItems
-      ? quickItems.map((item, rowIndex) => {
-          const itemEntity = world.assertByIdAndComponents(item, [ITEM]);
-
+      ? quickItems.map(({ item: itemEntity, drop }, rowIndex) => {
           const selected = verticalIndex === rowIndex;
-          const itemConsumption = getItemConsumption(itemEntity);
+          const itemConsumption = !drop && getItemConsumption(itemEntity);
           const itemSprite = getItemSprite(
             itemEntity[ITEM],
             "display",
@@ -5281,7 +5292,9 @@ export const displayUse = displayPopupView((world, entity, state) => {
             itemConsumption && getStatColor(itemConsumption.countable);
           const textColor = selected ? colors.white : colors.grey;
 
-          const amountText = itemConsumption
+          const amountText = drop
+            ? createButton("DROP", 6, !selected, false, false, "red")
+            : itemConsumption
             ? [
                 ...createText(`${itemEntity[ITEM].amount}`, textColor),
                 recolorSprite(times, {
@@ -5345,7 +5358,9 @@ export const displayUse = displayPopupView((world, entity, state) => {
             ...(selected
               ? shaded(
                   line,
-                  itemConsumption && consumptionColor
+                  drop
+                    ? colors.maroon
+                    : itemConsumption && consumptionColor
                     ? darken(consumptionColor)
                     : colors.green,
                   "▄"
@@ -5355,6 +5370,23 @@ export const displayUse = displayPopupView((world, entity, state) => {
         })
       : [createText("No usable items.", colors.grey)];
   } else {
+    const quickButton = (key: number) => {
+      const slot = getQuickSlot(world, heroEntity, key);
+      const { item, amount, available } = slot;
+      return [
+        ...createSpriteButton(
+          underline(createText(String(key), colors.black), colors.black),
+          3,
+          !isEditing && !available,
+          false,
+          false,
+          !item ? "white" : isEditing ? "yellow" : item.type === "drop" ? "red" : "lime"
+        ),
+        !item ? none : amount > 9 ? ninePlus : createText(String(amount), colors.grey)[0],
+        getQuickItemSprite(slot, "dialog"),
+      ];
+    };
+
     content = Array.from({ length: frameHeight - 2 }).map((_, rowIndex) => {
       if (rowIndex % 2 === 1) return [];
 
@@ -5362,53 +5394,9 @@ export const displayUse = displayPopupView((world, entity, state) => {
       const [title, hotkey, enabled] = useButtons[index];
       const underlineIndex = title.indexOf(hotkey);
 
-      const leftIndex = index * 2 + 1;
-      const leftItem = heroEntity[PLAYER].quickItems[leftIndex];
-      const leftExisting = leftItem
-        ? existingFund(world, heroEntity, leftItem)
-        : 0;
-
-      const rightIndex = index === 4 ? 0 : (index + 1) * 2;
-      const rightItem = heroEntity[PLAYER].quickItems[rightIndex];
-      const rightExisting = rightItem
-        ? existingFund(world, heroEntity, rightItem)
-        : 0;
-
       return [
-        ...createSpriteButton(
-          underline(
-            createText(leftIndex.toString(), colors.black),
-            colors.black
-          ),
-          3,
-          !isEditing && (!leftItem || leftExisting === 0),
-          false,
-          false,
-          !leftItem ? "white" : isEditing ? "red" : "lime"
-        ),
-        leftItem
-          ? leftExisting > 9
-            ? ninePlus
-            : createText(leftExisting.toString(), colors.grey)[0]
-          : none,
-        leftItem ? getItemSprite(leftItem) : none,
-        ...createSpriteButton(
-          underline(
-            createText(rightIndex.toString(), colors.black),
-            colors.black
-          ),
-          3,
-          !isEditing && (!rightItem || rightExisting === 0),
-          false,
-          false,
-          !rightItem ? "white" : isEditing ? "red" : "lime"
-        ),
-        rightItem
-          ? rightExisting > 9
-            ? ninePlus
-            : createText(rightExisting.toString(), colors.grey)[0]
-          : none,
-        rightItem ? getItemSprite(rightItem) : none,
+        ...quickButton(index * 2 + 1),
+        ...quickButton((index * 2 + 2) % 10),
         ...repeat(none, 5 - title.length),
         ...(index >= useButtons.length || isEditing
           ? []
@@ -5482,23 +5470,7 @@ export const displayEquip = displayPopupView((world, entity, state) => {
     equipItems[verticalIndex],
     [ITEM]
   );
-  const selectedEquipped = selectedItem
-    ? heroEntity[EQUIPPABLE][
-        selectedItem[ITEM].accessory
-          ? selectedItem[ITEM].accessory
-          : gear.find((slot) => selectedItem[ITEM][slot])!
-      ] === equipItems[verticalIndex] &&
-      !(
-        heroEntity[ACTIONABLE].toolEquipped &&
-        heroEntity[EQUIPPABLE].skill &&
-        selectedItem[ITEM].skill
-      ) &&
-      !(
-        !heroEntity[ACTIONABLE].toolEquipped &&
-        heroEntity[EQUIPPABLE].tool &&
-        selectedItem[ITEM].tool
-      )
-    : false;
+  const selectedEquipped = !!selectedItem && isItemEquipped(world, heroEntity, selectedItem);
 
   const content = hasItems
     ? equipItems.map((item, rowIndex) => {

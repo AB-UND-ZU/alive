@@ -434,6 +434,7 @@ export const addToInventory = (
     // empty block
   } else if (isEquipment) {
     attemptEquipItem(world, entity, itemEntity, 400);
+    if (entity[PLAYER]) assignQuickItem(world, entity, itemEntity[ITEM]);
     requireComponent(entity, INVENTORY).items.push(targetId);
   } else if (targetStat && !targetMaterial && !entity[TAMEABLE]) {
     const maxStat = getMaxCounter(targetStat);

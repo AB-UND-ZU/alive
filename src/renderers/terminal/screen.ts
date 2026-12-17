@@ -334,7 +334,7 @@ export const getTerminalFrame = (
           : [...skill.activation, ...spell.activation, ...repeat(none, 9)],
         top + height + 2
       );
-      line(getQuickBar(world, hero), top + height + 3);
+      line(getQuickBar(world, hero, session.paused), top + height + 3);
     }
   }
   // The game keeps its own maximum viewport inside the full terminal chrome.

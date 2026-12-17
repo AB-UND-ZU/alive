@@ -18,7 +18,9 @@ export type Player = {
   deaths: number;
   popup?: EntityId<TypedEntity<"POPUP">>;
   mount?: number;
-  quickItems: Partial<Record<string, Omit<Item, "bound" | "amount" | "carrier">>>;
+  quickItems: Partial<
+    Record<string, Omit<Item, "bound" | "amount" | "carrier"> & { type?: "drop" }>
+  >;
   chatHistory: number[][];
   actionTriggered?:
     | "inspect"

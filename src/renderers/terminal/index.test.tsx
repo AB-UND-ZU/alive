@@ -642,10 +642,12 @@ it.each([
   expect(top + height).toBeLessThan(rows - 2);
 });
 
-it("centers empty quick slot numbers below the controls only in Use", () => {
+it("centers empty quick slot numbers in Use and while paused", () => {
   const { world } = setup();
   const bar = () => getTerminalFrame(world, 33, 21)[20];
   expect(frameToText([bar()]).trim()).toBe("");
+  const paused = getTerminalFrame(world, 33, 21, undefined, { paused: true });
+  expect(frameToText([paused[20]]).slice(6, 27)).toBe("│1│2│3│4│5│6│7│8│9│0│");
 
   act(world, "use");
   expect(frameToText([bar()]).slice(6, 27)).toBe("│1│2│3│4│5│6│7│8│9│0│");

@@ -322,6 +322,35 @@ describe("live dialog content", () => {
     );
   });
 
+  it("marks Drop in red, dims its caret when depleted and uses yellow for removal", () => {
+    const { world, hero } = setup([{ stackable: "apple", amount: 2 }]);
+    const apple = { stackable: "apple" } as const;
+    hero[PLAYER].quickItems[1] = apple;
+    hero[PLAYER].quickItems[2] = { ...apple, type: "drop" };
+    act(world, "use");
+    advance(world, 700);
+    const { particles } = getSequence(world, menu(world), "popup")!;
+    const layers = (column: number) => resolveSprite(
+      world.assertByIdAndComponents(particles[`popup-content-0-${column}`], [SPRITE])[SPRITE]
+    ).layers;
+    const sprite = [{ char: "█", color: colors.black }, ...getItemSprite(apple).layers];
+    expect(layers(1)).toContainEqual({ char: "█", color: colors.lime });
+    expect(layers(6)).toContainEqual({ char: "█", color: colors.red });
+    expect(layers(4)).toEqual(sprite);
+    expect(layers(9)).toEqual([...sprite, { char: "^", color: colors.red }]);
+
+    spendItem(world, hero, { ...apple, amount: 2 });
+    step(world);
+    expect(layers(4)).toEqual(sprite);
+    expect(layers(9)).toEqual([...sprite, { char: "^", color: colors.maroon }]);
+
+    act(world, "right");
+    advance(world, 700);
+    for (const column of [1, 6]) {
+      expect(layers(column)).toContainEqual({ char: "█", color: colors.yellow });
+    }
+  });
+
   it("refreshes quick slot counts when their items are spent elsewhere", () => {
     const { world, hero } = setup([{ stackable: "apple", amount: 9 }]);
     hero[PLAYER].quickItems[1] = { stackable: "apple" };
@@ -842,18 +871,19 @@ describe("dialog transaction results", () => {
     );
   });
 
-  it("bounds the quick-item picker after its last usable item disappears", () => {
+  it("bounds the quick-item picker when an item loses both Use and Drop rows", () => {
     const { world, hero } = setup([
       { stackable: "apple", amount: 1 },
       { stackable: "shroom", amount: 1 },
     ]);
     const popup = open(world, { tabs: ["use"], selections: [[0, 1]] });
-    setVerticalIndex(world, popup, 1);
+    setVerticalIndex(world, popup, 3);
     step(world);
+    expect(text(world, popup, 3)).toMatch(/Shroom.*DROP/);
     spendItem(world, hero, { stackable: "shroom", amount: 1 });
     step(world);
-    expect(getVerticalIndex(world, popup)).toBe(0);
-    expect(text(world, popup)).toContain("Apple");
+    expect(getVerticalIndex(world, popup)).toBe(1);
+    expect(text(world, popup, 1)).toMatch(/Apple.*DROP/);
     expect(text(world, popup)).not.toContain("Shroom");
   });
 });
