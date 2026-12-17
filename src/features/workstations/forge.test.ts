@@ -137,9 +137,16 @@ describe("forging at an anvil", () => {
     act(world, "right");
     const forge = anvil[FORGABLE];
     expect(forge.xp).toBe(0);
+    const audio = jest.requireMock<typeof import("../../game/sound")>("../../game/sound");
+    const playback = jest.spyOn(audio, "play");
     forge.steps.forEach(() =>
       hitAt(world, anvil, [hittingOffset + forge.target!])
     );
+    const hits = playback.mock.calls
+      .filter(([, , name]) => name === "anvil" || name === "ace")
+      .map(([, , name, options]) => [name, options?.delay ?? 0]);
+    playback.mockRestore();
+    expect(hits).toEqual(forge.steps.flatMap(() => [["anvil", 0], ["ace", 90]]));
     expect(forge.xp).toBe(3);
     expect(hero[STATS].xp).toBe(before);
     advanceUntil(

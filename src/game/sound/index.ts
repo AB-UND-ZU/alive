@@ -431,7 +431,7 @@ class Presets extends Params {
 
   fire(options: SoundOptions) {
     this.wave_type = waveforms.NOISE;
-    this.sound_vol = 3;
+    this.sound_vol = 2.7;
 
     this.p_env_attack = 0.5;
     this.p_env_sustain = 0.2;
@@ -1231,6 +1231,10 @@ class Presets extends Params {
     return this;
   }
 
+  ace(options: SoundOptions) {
+    return this.equip({ variant: options.variant === 2 ? 4 : 1 });
+  }
+
   anvil(options: SoundOptions) {
     this.sound_vol = 1 / 48;
     this.wave_type = waveforms.NOISE;
@@ -1442,6 +1446,7 @@ const soundVariants = {
   type: [1, 2],
   text: [],
   equip: range(4),
+  ace: [1, 2],
   anvil: [],
   cling: [],
   unlock: [1, 2],
@@ -1583,8 +1588,8 @@ export const play = <P extends SoundPreset>(
     offset = 0,
     volume = 1,
     delay = 0,
-    notes = 1,
-    spacing = 0,
+    notes = preset === "ace" ? 2 : 1,
+    spacing = preset === "ace" ? 45 : 0,
     pattern,
     ...options
   }: SfxOptions<P> = {}

@@ -73,6 +73,14 @@ describe("sound", () => {
 
   afterEach(() => jest.restoreAllMocks());
 
+  it("plays the first and last equip notes 45 ms apart for an ace", () => {
+    play(undefined, undefined, "equip", { seed: 0, notes: 4, spacing: 45 });
+    play(undefined, undefined, "ace", { seed: 0 });
+    expect(starts.slice(4)).toEqual(starts.slice(0, 2));
+    expect(sources[4].buffer).toBe(sources[0].buffer);
+    expect(sources[5].buffer).toBe(sources[3].buffer);
+  });
+
   it.each(["rain", "sail"] as const)(
     "synthesizes %s once per seed at different positions",
     (preset) => {

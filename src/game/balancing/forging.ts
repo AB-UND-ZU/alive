@@ -406,6 +406,7 @@ export const performForgeHit = (world: World, entity: TypedEntity<"FORGABLE">) =
   const perfect = hitIndex === hittingOffset + (forge.target ?? step.offset);
   if (forge.lastAction === "hit") {
     step.result = perfect ? "ace" : "hit";
+    if (perfect) play(world, undefined, "ace", { delay: 90 });
   } else {
     const occupied = forge.steps.reduce(
       (slots, step) => slots + 1 + (step.misses?.length ?? 0),

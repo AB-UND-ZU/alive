@@ -81,6 +81,7 @@ export const soundReferences: Record<
   type: { sprite: sprites.caret, target: "chat" },
   text: { sprite: sprites.dialogStart, target: "dialogs" },
   equip: { sprite: itemSprite("sword"), target: "gear" },
+  ace: { sprite: sprites.anvil, target: "forging" },
   anvil: { sprite: sprites.anvil, target: "anvil" },
   cling: { sprite: forge, target: "forging" },
   unlock: { sprite: itemSprite("key"), target: "item:key" },
