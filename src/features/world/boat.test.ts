@@ -17,6 +17,7 @@ import { MOVABLE } from "../../engine/components/movable";
 import { PLAYER } from "../../engine/components/player";
 import { POSITION } from "../../engine/components/position";
 import { TypedEntity } from "../../engine/entities";
+import { getSegments } from "../../renderers/interface/segments";
 import { playedSounds, resetPlayedSounds } from "../../testing/env";
 import { createSave } from "../../game/saves";
 import { restoreUpgradedSave } from "../../testing/saves";
@@ -45,6 +46,9 @@ const setup = (map = area) => {
   step(world, 15);
   return { world, boat, hero };
 };
+
+const visibleGear = (world: ReturnType<typeof setup>["world"], hero: TypedEntity) =>
+  getSegments(world, hero, { isTransparent: false, receiveShadow: false }).map(segment => segment.id);
 
 const mount = (world: ReturnType<typeof setup>["world"]) => {
   trigger(world, "interact");
@@ -78,7 +82,7 @@ describe("boats", () => {
     expect(hero[ACTIONABLE]?.toolEquipped).toBe(false);
     expect(hero[EQUIPPABLE].tool).toBe(world.getEntityId(equipped));
     step(world, 25);
-    expect(world.assertByIdAndComponents(hero[EQUIPPABLE].weapon, [ITEM])[ITEM].amount).toBe(0);
+    expect(visibleGear(world, hero)).not.toContain(hero[EQUIPPABLE].weapon);
     expect(hero[INVENTORY].items.some(id => world.getEntityById(id)?.[ITEM]?.stackable === "worm")).toBe(true);
   });
 
@@ -293,7 +297,8 @@ describe("boats", () => {
     expect(sword).toBe(weapon);
 
     mount(world);
-    expect(weapon[ITEM].amount).toBe(0);
+    expect(weapon[ITEM].amount).toBe(1);
+    expect(visibleGear(world, hero)).not.toContain(world.getEntityId(weapon));
 
     steer(world, "right");
     advanceUntil(world, () => boat[POSITION].x === shore.x, 3000);
@@ -302,6 +307,6 @@ describe("boats", () => {
     advanceUntil(world, () => !isMounting(world, hero), 1000);
     hold(world, []);
 
-    expect(weapon[ITEM].amount).toBe(1);
+    expect(visibleGear(world, hero)).toContain(world.getEntityId(weapon));
   });
 });

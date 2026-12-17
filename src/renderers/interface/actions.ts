@@ -35,10 +35,11 @@ import {
 
 export const quickBarWidth = 21;
 const separator = createText("│", colors.silver)[0];
+const markerColors = [colors.purple, colors.green, colors.teal, colors.yellow];
 const emptySlot = [
   { char: "█", color: colors.grey },
   { char: "\u0107", color: colors.black },
-  { char: "∙", color: colors.black },
+  { char: "\u0106", color: colors.black },
   { char: "▓", color: colors.grey },
 ];
 
@@ -59,22 +60,59 @@ export const getQuickKey = (world: World, x: number, left: number, width: number
   if (hero[PLAYER].quickItems[key] || isInTab(world, hero, "use")) return key;
 };
 
+const numberColors = [colors.grey, colors.white, colors.lime];
+
 const quickSeparator = (left?: string, right?: string) => {
   if (!left && !right) return none;
-  const empty = left === colors.grey || right === colors.grey;
+  const number = left && numberColors.includes(left) ? left
+    : right && numberColors.includes(right) ? right : undefined;
+  const leftMarker = left && markerColors.includes(left);
+  const rightMarker = right && markerColors.includes(right);
+  const notch = leftMarker ? rightMarker ? "┼" : "┤" : rightMarker ? "├" : undefined;
+  const empty = !notch && (left === colors.grey || right === colors.grey);
   const disabled = left === "disabled" || right === "disabled";
-  const layers = empty ? [...emptySlot] : [];
-  if (empty && disabled)
-    layers.push({ char: left === "disabled" ? "▌" : "▐", color: colors.black });
-  if (disabled) layers.push({ char: "░", color: colors.grey });
+  const layers = empty && !disabled ? [...emptySlot] : [];
+  if (empty && disabled) {
+    // The holes in ▓ miss the dots of ░, so both halves keep their own color.
+    layers.push(
+      { char: "\u0107", color: colors.red },
+      { char: "\u0106", color: colors.red },
+      { char: "▓", color: colors.black },
+      { char: left === colors.grey ? "▌" : "▐", color: colors.grey },
+      { char: "░", color: colors.black }
+    );
+  } else if (disabled) layers.push({ char: "░", color: colors.red });
   for (const [char, side] of [["▐", right], ["▌", left]] as const) {
-    if (side === colors.grey || side === "disabled") continue;
+    if (side === colors.grey || side === "disabled" || (notch && side === number)) continue;
     const color = side || colors.black;
-    if (empty || disabled || color !== colors.black) layers.push({ char, color });
+    if (!empty && !disabled && color === colors.black) continue;
+    if (char === "▐" && rightMarker && !empty && !disabled) {
+      // Leave the ninth pixel column clear so both sides of │ are three pixels wide.
+      layers.push(
+        { char: "\u0107", color },
+        { char: "\u0106", color },
+        { char: "▌", color: colors.black }
+      );
+    } else {
+      layers.push({ char, color });
+    }
   }
-  return layers.length
-    ? customSprite({ name: "quick_separator", layers: [...layers, ...separator.layers] })
-    : separator;
+  if (notch && number) {
+    // Mask the marker before painting the full-height number and divider.
+    layers.push(
+      { char: "▀", color: colors.black },
+      { char: leftMarker ? "▐" : "▌", color: number }
+    );
+  }
+  if (notch) layers.push({ char: notch, color: colors.black });
+  layers.push(...separator.layers);
+  if (!number) layers.push({ char: "▀", color: colors.black });
+  return customSprite({
+    name: "quick_separator",
+    layers,
+    terminal: notch ? createText(notch, leftMarker ? left! : right!)[0]
+      : disabled ? createText("│", colors.red)[0] : separator,
+  });
 };
 
 export const getQuickBar = (world: World, hero: TypedEntity<"PLAYER">, paused = false) => {
@@ -82,6 +120,7 @@ export const getQuickBar = (world: World, hero: TypedEntity<"PLAYER">, paused = 
   const selections = popup && getTab(world, popup) === "use"
     ? getTabSelections(world, popup)
     : undefined;
+  const editing = selections?.length === 1;
   const cells = repeat(none, quickBarWidth);
   if (!hero[INVENTORY] && !paused) return cells;
 
@@ -91,10 +130,11 @@ export const getQuickBar = (world: World, hero: TypedEntity<"PLAYER">, paused = 
     const column = index * 2 - 1;
     const item = hero[PLAYER].quickItems[key];
     let background;
-    if (paused || (selections && (!item || selections.length === 1))) {
+    const selected = selections?.[1] === key;
+    if (paused || selected || (!item && (editing || selections?.length === 0))) {
       background = paused ? colors.grey
-        : selections?.[1] === key ? colors.lime
-        : selections?.length === 1 ? item ? colors.yellow : colors.white
+        : selected ? colors.lime
+        : editing ? colors.white
         : colors.grey;
       const number = underline(createText(String(key), colors.black), colors.black);
       cells[column] = background === colors.grey
@@ -106,8 +146,12 @@ export const getQuickBar = (world: World, hero: TypedEntity<"PLAYER">, paused = 
         : addBackground(number, background)[0];
     } else if (item) {
       const slot = getQuickSlot(world, hero, key);
-      cells[column] = getQuickItemSprite(slot, "bar");
-      background = slot.available ? colors.black : "disabled";
+      cells[column] = getQuickItemSprite(slot, editing ? "dialog" : "bar");
+      background = editing ? colors.yellow : slot.equipped
+        ? item.tool ? colors.green
+        : item.spell ? colors.teal
+        : item.weapon || item.skill ? colors.purple : colors.black
+        : slot.available ? colors.black : "disabled";
     }
     cells[column - 1] = quickSeparator(previous, background);
     previous = background;

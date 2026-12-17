@@ -1,3 +1,4 @@
+import type { World } from "../../../engine";
 import { createSnapshot, restoreSnapshot } from "../../../engine/snapshot";
 import { getIdentifier } from "../../../engine/utils";
 import { placeTownSpawn } from "../../levels/island";
@@ -7,25 +8,35 @@ import type { SaveGame } from "..";
 
 export default function upgrade(save: SaveGame): SaveGame {
   const world = restoreSnapshot(save.snapshot);
-  const island = world.getEntity(["LEVEL", "REFERENCE", "RENDERABLE"], "LEVEL_ISLAND");
-  if (!island) return save;
+  // Older tool and boat animations hid hand gear by zeroing its inventory count.
+  const hero = world.getEntity(["PLAYER", "INVENTORY"]);
+  for (const id of hero?.INVENTORY.items ?? []) {
+    const item = world.getEntityById(id)?.ITEM;
+    if (item?.amount === 0 && (item.weapon || item.offhand)) item.amount = 1;
+  }
   const active = world.metadata.gameEntity;
+  upgradeIsland(world);
+  world.metadata.gameEntity = active;
+  return { ...save, snapshot: createSnapshot(world) };
+}
+
+function upgradeIsland(world: World) {
+  const island = world.getEntity(["LEVEL", "REFERENCE", "RENDERABLE"], "LEVEL_ISLAND");
+  if (!island) return;
   world.metadata.gameEntity = island;
-  if (getIdentifier(world, "water_town")) return save;
+  if (getIdentifier(world, "water_town")) return;
 
   // Find a jetty near the village center, or near the chief if both guards died.
   const guard = getIdentifier(world, "waterGuardNorth") || getIdentifier(world, "waterGuardSouth");
   const center = guard?.BEHAVIOUR?.patterns.find(pattern => pattern.name === "watch")?.memory.center;
   const origin = center || getIdentifier(world, "waterChief")?.POSITION;
-  if (!origin) return save;
+  if (!origin) return;
   const spawn = iterateMatrixFromCenter(
     island.LEVEL.cells,
     origin,
     (x, y, cell) => cell === "jetty_horizontal" || cell === "jetty_vertical",
     iglooRadius
   );
-  if (!spawn) return save;
+  if (!spawn) return;
   placeTownSpawn(world, "water_town", center || spawn, spawn, iglooRadius);
-  world.metadata.gameEntity = active;
-  return { ...save, snapshot: createSnapshot(world) };
 }

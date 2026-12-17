@@ -55,6 +55,7 @@ import { BUMPABLE } from "../components/bumpable";
 import { ACTIONABLE } from "../components/actionable";
 import { isNpc } from "./damage";
 import { assignQuickItem } from "./popup";
+import { getSkillSlot } from "./action";
 
 export const isLootable = (world: World, entity: TypedEntity) =>
   hasComponent(entity, LOOTABLE) &&
@@ -297,6 +298,7 @@ export const equipItem = (
   if (!entity[EQUIPPABLE]) return;
   const itemId = world.getEntityId(itemEntity);
 
+  const activeSlot = getSkillSlot(entity);
   let unequippedId: number | undefined;
   let inactiveId: number | undefined;
   let changed = false;
@@ -323,15 +325,13 @@ export const equipItem = (
       entity[EQUIPPABLE][equipment] = itemId;
     }
 
-    // swap tool if needed
-    if (equipment === "tool" && !requireComponent(entity, ACTIONABLE).toolEquipped) {
-      requireComponent(entity, ACTIONABLE).toolEquipped = true;
-      inactiveId = entity[EQUIPPABLE].skill;
-      changed = true;
-    } else if (equipment === "skill" && requireComponent(entity, ACTIONABLE).toolEquipped) {
-      requireComponent(entity, ACTIONABLE).toolEquipped = false;
-      inactiveId = entity[EQUIPPABLE].tool;
-      changed = true;
+    if (equipment === "tool" || equipment === "skill") {
+      requireComponent(entity, ACTIONABLE).toolEquipped = equipment === "tool";
+      if (activeSlot !== equipment) {
+        inactiveId = entity[EQUIPPABLE][activeSlot];
+        if (inactiveId) resetConditionables(world, entity, true);
+        changed = true;
+      }
     }
   }
 
@@ -353,13 +353,7 @@ export const equipItem = (
     } else {
       play(world, undefined, "equip", { notes: 4, spacing: 45, delay });
       queueMessage(world, entity, {
-        line: [
-          ...createText("Equipped:", colors.black, colors.yellow),
-          ...addBackground(
-            [...createText(" "), ...createItemName(itemEntity[ITEM])],
-            colors.black
-          ),
-        ],
+        line: [...createText("Equipped ", colors.yellow), ...createItemName(itemEntity[ITEM])],
         orientation: "up",
         fast: false,
         delay,
@@ -387,6 +381,17 @@ export const unequipItem = (
   for (const slot of equipments) {
     if (entity[EQUIPPABLE][slot] === itemId) entity[EQUIPPABLE][slot] = undefined;
   }
+};
+
+export const stashItem = (world: World, hero: TypedEntity, item: TypedEntity<"ITEM">) => {
+  unequipItem(world, hero, item);
+  play(world, undefined, "back");
+  queueMessage(world, hero, {
+    line: [...createText("Stashed ", colors.red), ...createItemName(item[ITEM])],
+    orientation: "up",
+    fast: false,
+    delay: 0,
+  });
 };
 
 export const addToInventory = (

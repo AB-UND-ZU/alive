@@ -28,6 +28,7 @@ import {
   castableSpell,
   castableSkill,
   getPendingTotem,
+  getSkillSlot,
   getUnlockKey,
 } from "./action";
 import {
@@ -96,7 +97,7 @@ import {
   updateInventorySelections,
 } from "./popup";
 import { POPUP } from "../components/popup";
-import { addToInventory, equipItem } from "./collect";
+import { addToInventory, equipItem, stashItem } from "./collect";
 import { getAbilityStats } from "../../game/balancing/abilities";
 import { PLAYER } from "../components/player";
 import { isActionable, isControllable, isInteractable } from "./freeze";
@@ -130,7 +131,7 @@ import { TRACKABLE } from "../components/trackable";
 import { getActiveViewable } from "../../renderers/interface/hooks";
 import { IDENTIFIABLE } from "../components/identifiable";
 import { consumeItem, getItemConsumption } from "./consume";
-import { getHookable } from "./fishing";
+import { getHookable, stowHook } from "./fishing";
 import { HOOKABLE } from "../components/hookable";
 import { BAITABLE } from "../components/baitable";
 import {
@@ -617,6 +618,7 @@ export const resetConditionables = (
   all = false
 ) => {
   if (all) {
+    stowHook(world, entity);
     entity[CONDITIONABLE] = {};
   } else {
     const conditions = requireComponent(entity, CONDITIONABLE);
@@ -671,17 +673,7 @@ export const castConditionable = (
     }
   } else if (condition === "hook" && hookCondition) {
     const hookSequence = getSequence(world, entity, "condition");
-    if (!hookCondition.orientation) {
-      // restore charge if never tossed
-      addToInventory(
-        world,
-        entity,
-        { [ITEM]: { stackable: "worm", amount: 1 } },
-        1
-      );
-      delete requireComponent(entity, CONDITIONABLE).hook;
-      play(world, entity, "tool", { variant: 2 });
-    } else if (
+    if (
       hookSequence &&
       hookCondition.amount === hookCondition.modifier &&
       hookCondition.orientation
@@ -717,8 +709,7 @@ export const castConditionable = (
         play(world, hookable, "fish", { actor: entity, variant: 6 });
       }
     } else {
-      // stow hook
-      delete requireComponent(entity, CONDITIONABLE).hook;
+      stowHook(world, entity);
       play(world, entity, "tool", { variant: 2 });
     }
 
@@ -1144,6 +1135,10 @@ export default function setupTrigger(world: World) {
         [ITEM]
       );
 
+      if (entity[ACTIONABLE].skillTriggered) {
+        entity[ACTIONABLE].toolEquipped = getSkillSlot(entity) === "tool";
+      }
+
       const currentPopup = world.getEntityByIdAndComponents(
         entity[PLAYER]?.popup,
         [POPUP]
@@ -1283,15 +1278,16 @@ export default function setupTrigger(world: World) {
           }
 
           // handle hotkey clicks
-          const { item, owned, amount } = getQuickSlot(world, entity, hotKey);
+          const { item, available: owned, selected } = getQuickSlot(world, entity, hotKey);
           if (!item) continue;
-          if (!owned || !amount) {
+          if (!owned) {
+            play(world, undefined, "deny");
             queueMessage(world, entity, {
               line: addBackground(
                 [
                   ...createText("No ", colors.silver),
                   ...createItemName(item),
-                  ...createText(" left", colors.silver),
+                  ...createText(" left!", colors.silver),
                 ],
                 colors.black
               ),
@@ -1311,6 +1307,7 @@ export default function setupTrigger(world: World) {
           } else {
             const consumption = getItemConsumption(owned);
             if (consumption) consumeItem(world, entity, consumption);
+            else if (selected) stashItem(world, entity, owned);
             else equipItem(world, entity, owned);
           }
           rerenderEntity(world, useEntity);
@@ -1579,11 +1576,6 @@ export default function setupTrigger(world: World) {
         }
       } else if (entity[ACTIONABLE].skillTriggered) {
         entity[ACTIONABLE].skillTriggered = false;
-
-        // mark tool as equipped if no skill available
-        if (!entity[ACTIONABLE].toolEquipped && !skillEntity && toolEntity) {
-          entity[ACTIONABLE].toolEquipped = true;
-        }
 
         if (skillEntity && !entity[ACTIONABLE].toolEquipped) {
           if (

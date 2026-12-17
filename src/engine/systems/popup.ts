@@ -111,7 +111,8 @@ import { loadChatHistory, saveChatHistory } from "../../game/chatHistory";
 import { isPlantable, plantSeed, queueBrew } from "./harvest";
 import { getBrewingDeal } from "../../game/balancing/brewing";
 import { FORGABLE } from "../components/forgable";
-import { equipItem } from "./collect";
+import { equipItem, stashItem } from "./collect";
+import { getSkillSlot } from "./action";
 import { buildConstructions } from "../../game/balancing/building";
 import { canBuild, canConstruct, getBuildingDeal } from "./build";
 import { FOG } from "../components/fog";
@@ -916,35 +917,42 @@ export const closePopup = (
   }
 };
 
+const equippedId = (hero: TypedEntity, item: Partial<Item>) => {
+  const slot = item.accessory || gear.find(slot => item[slot]);
+  return slot && hero[EQUIPPABLE]?.[slot];
+};
+
+const isSelected = (hero: TypedEntity, item: Partial<Item>) =>
+  (!item.skill && !item.tool) || !!item[getSkillSlot(hero)];
+
 export const isItemEquipped = (
   world: World,
   hero: TypedEntity,
   item: TypedEntity<"ITEM">
-) => {
-  const equipped = hero[EQUIPPABLE];
-  if (!equipped) return false;
-  const slot = item[ITEM].accessory || gear.find((slot) => item[ITEM][slot]);
-  if (!slot || equipped[slot] !== world.getEntityId(item)) return false;
-  if (item[ITEM].skill && hero[ACTIONABLE]?.toolEquipped) return false;
-  if (item[ITEM].tool && !hero[ACTIONABLE]?.toolEquipped) return false;
-  return true;
-};
+) => equippedId(hero, item[ITEM]) === world.getEntityId(item) && isSelected(hero, item[ITEM]);
 
 export const getQuickSlot = (world: World, hero: TypedEntity, key: number) => {
   const item = hero[PLAYER]?.quickItems[key];
-  const owned = item && existingItem(world, hero, item);
+  // Shortcuts identify a kind of item, so prefer the worn copy over a spare.
+  const worn = item && world.getEntityByIdAndComponents(equippedId(hero, item), [ITEM]);
+  const matches = !!worn && matchesItem(world, worn[ITEM], item);
+  const owned = matches ? worn : item && existingItem(world, hero, item);
   const amount = owned?.[ITEM].amount || 0;
-  const available = owned && amount && !isItemEquipped(world, hero, owned)
-    ? owned
-    : undefined;
-  return { item, amount, owned, available };
+  const selected = matches && isSelected(hero, item);
+  const available = amount ? owned : undefined;
+  // A spear or wand still attacks on contact while its shortcut can restore the skill.
+  const equipped = selected || (matches && !!item.weapon);
+  return { item, amount, available, equipped, selected };
 };
+
+const isPassiveGear = (item: Partial<Item>) => item.accessory || item.offhand;
 
 export const getQuickOptions = (world: World, hero: TypedEntity) => {
   const use = [];
   const drops = [];
   for (const id of requireComponent(hero, INVENTORY).items) {
     const item = world.assertByIdAndComponents(id, [ITEM]);
+    if (isPassiveGear(item[ITEM])) continue;
     const equipment = slots.some((slot) => item[ITEM][slot]);
     if (equipment || getItemConsumption(item)) use.push({ item, drop: false });
     if (!equipment) drops.push({ item, drop: true });
@@ -958,6 +966,8 @@ export const assignQuickItem = (
   item: Partial<Item> & { type?: "drop" },
   hotKey?: number
 ) => {
+  if (isPassiveGear(item)) return;
+
   let assignedSlot = hotKey;
   let existingSlot: number | undefined;
 
@@ -1915,6 +1925,10 @@ export default function setupPopup(world: World) {
       if (tab === "chat") {
         clearChat(world, popupEntity);
         play(world, undefined, "back");
+      } else if (tab === "gear") {
+        const id = heroEntity[EQUIPPABLE]?.[gearSlots[boundIndex]];
+        const item = world.getEntityByIdAndComponents(id, [ITEM]);
+        if (item) stashItem(world, heroEntity, item);
       } else if (tab === "inspect") {
         const selected = inspectItems[boundIndex];
         if (selected) {

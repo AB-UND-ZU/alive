@@ -20,7 +20,7 @@ import { ITEM } from "../../engine/components/item";
 import { ORIENTABLE } from "../../engine/components/orientable";
 import { SPRITE, Sprite } from "../../engine/components/sprite";
 import { getEntityStats } from "../../engine/systems/damage";
-import { castableSpell, castableSkill } from "../../engine/systems/action";
+import { castableSpell, castableSkill, getSkillSlot } from "../../engine/systems/action";
 import { canCast } from "../../engine/systems/magic";
 import { isInteractable } from "../../engine/systems/freeze";
 import { canSave } from "../../game/saves";
@@ -301,12 +301,7 @@ export const getTerminalFrame = (
           ),
         };
       };
-      const skill = action(
-        hero[ACTIONABLE]?.toolEquipped || !hero[EQUIPPABLE]?.skill
-          ? "tool"
-          : "skill",
-        "^S"
-      );
+      const skill = action(getSkillSlot(hero), "^S");
       const spell = action("spell", "SPACE");
       const compass = world.getEntityByIdAndComponents(
         hero[EQUIPPABLE]?.compass,

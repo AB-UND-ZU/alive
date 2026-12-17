@@ -13,17 +13,17 @@ import { TAMEABLE } from "../components/tameable";
 import { MOUNTABLE } from "../components/mountable";
 import { PLAYER } from "../components/player";
 import { invertOrientation } from "../../game/math/path";
-import { EQUIPPABLE } from "../components/equippable";
 import { ACTIONABLE } from "../components/actionable";
 import { CONDITIONABLE } from "../components/conditionable";
-import { ITEM, tools } from "../components/item";
+import { tools } from "../components/item";
 import { rerenderEntity } from "./renderer";
 import { combine } from "../../game/math/std";
 import { LEVEL } from "../components/level";
 import { isFloatable, isWalkable } from "./movement";
 import { initializeCell } from "./initialize";
 import { hasWater, isImmersible, isSubmerged } from "./immersion";
-import { addToInventory, getLootable } from "./collect";
+import { stowHook } from "./fishing";
+import { getLootable } from "./collect";
 import { getSpikable } from "./spike";
 import { bubbleSound } from "./water";
 import { getClickable } from "./click";
@@ -63,8 +63,7 @@ export const mountVessel = (world: World, entity: TypedEntity<"MOVABLE">, vessel
   // Put away held tools and return bait if the hook was readied but never cast.
   const conditions = entity[CONDITIONABLE];
   if (conditions) {
-    if (conditions.hook && !conditions.hook.orientation)
-      addToInventory(world, entity, { [ITEM]: { stackable: "worm", amount: 1 } }, 1);
+    stowHook(world, entity);
     for (const tool of tools) delete conditions[tool];
     delete conditions.build;
   }
@@ -72,26 +71,6 @@ export const mountVessel = (world: World, entity: TypedEntity<"MOVABLE">, vessel
   const condition = entity[SEQUENCABLE]?.states.condition;
   if (condition && ["toolCondition", "shovelCondition", "buildCondition", "hookCondition"].includes(condition.name))
     disposeSequence(world, entity, "condition");
-
-  // hide gear
-  const equipment = requireComponent(entity, EQUIPPABLE);
-  const weaponEntity = world.getEntityByIdAndComponents(
-    equipment.weapon,
-    [ITEM]
-  );
-  const offhandEntity = world.getEntityByIdAndComponents(
-    equipment.offhand,
-    [ITEM]
-  );
-
-  if (weaponEntity) {
-    weaponEntity[ITEM].amount = 0;
-    rerenderEntity(world, weaponEntity);
-  }
-  if (offhandEntity) {
-    offhandEntity[ITEM].amount = 0;
-    rerenderEntity(world, offhandEntity);
-  }
 
   moveEntity(world, entity, requireComponent(vessel, POSITION));
 };
@@ -169,26 +148,6 @@ export const unmountVessel = (world: World, entity: TypedEntity<"MOVABLE" | "PLA
   frameEntity[REFERENCE].delta = 0;
   frameEntity[REFERENCE].suspended = true;
   frameEntity[REFERENCE].suspensionCounter = -1;
-
-  // show gear
-  const equipment = requireComponent(entity, EQUIPPABLE);
-  const weaponEntity = world.getEntityByIdAndComponents(
-    equipment.weapon,
-    [ITEM]
-  );
-  const offhandEntity = world.getEntityByIdAndComponents(
-    equipment.offhand,
-    [ITEM]
-  );
-
-  if (weaponEntity) {
-    weaponEntity[ITEM].amount = 1;
-    rerenderEntity(world, weaponEntity);
-  }
-  if (offhandEntity) {
-    offhandEntity[ITEM].amount = 1;
-    rerenderEntity(world, offhandEntity);
-  }
 };
 
 // An empty boat in deep water cannot be boarded from shore. Follow the

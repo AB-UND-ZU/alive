@@ -101,7 +101,7 @@ describe("equipment pickup", () => {
 
     const sword = findItem(world, hero, { weapon: "sword" })!;
     expect(hero[EQUIPPABLE].weapon).toBe(world.getEntityId(sword));
-    expect(messages).toContainEqual(expect.stringMatching(/^Equipped: .Sword$/));
+    expect(messages).toContainEqual(expect.stringMatching(/^Equipped .Sword$/));
     expect(playedSounds).toContain("equip");
   });
 

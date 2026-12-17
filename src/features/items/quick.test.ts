@@ -12,6 +12,7 @@ import { EQUIPPABLE } from "../../engine/components/equippable";
 import { stackableConsumptions } from "../../engine/systems/consume";
 import {
   assignQuickItem,
+  getQuickOptions,
   getQuickSlot,
   getTab,
   getTabSelections,
@@ -34,6 +35,23 @@ const setup = () => {
 };
 
 describe("quick slot assignment", () => {
+  it("keeps shields and accessories out of automatic and manual assignments", () => {
+    const { world, hero } = setup();
+    const items = giveItems(world, hero, [
+      { offhand: "shield", material: "wood", amount: 1 },
+      { accessory: "compass", material: "iron", amount: 1 },
+      { accessory: "ring", material: "wood", amount: 1 },
+      { accessory: "amulet", material: "wood", amount: 1 },
+      { accessory: "boots", material: "wood", amount: 1 },
+      { accessory: "torch", material: "wood", amount: 1 },
+      { accessory: "map", material: "gold", amount: 1 },
+      { spell: "wave", material: "wood", amount: 1 },
+    ]);
+    for (const item of items) assignQuickItem(world, hero, item.ITEM);
+    expect(hero[PLAYER].quickItems).toEqual({ 1: { spell: "wave", material: "wood" } });
+    expect(getQuickOptions(world, hero)).toEqual([{ item: items.at(-1), drop: false }]);
+  });
+
   it("fills slots from one to nine and then zero", () => {
     const { world, hero } = setup();
     const quickItems = hero[PLAYER].quickItems;
@@ -98,9 +116,12 @@ describe("quick slot keys", () => {
     expect(countItems(world, hero, apple)).toBe(0);
     expect(hero[STATS].hp).toBe(10 + stackableConsumptions.apple!.amount);
     expect(getQuickSlot(world, hero, 2).available).toBeUndefined();
+    expect(playedSounds).not.toContain("deny");
+    pressQuickKey(world, 2);
+    expect(playedSounds.filter(sound => sound === "deny")).toHaveLength(1);
   });
 
-  it("disables equipped gear but keeps the inactive skill or tool available", () => {
+  it("distinguishes selected gear from an inactive skill or tool", () => {
     const { world, hero } = setup();
     const bow = { skill: "bow", material: "wood" } as const;
     const axe = { tool: "axe", material: "iron" } as const;
@@ -108,11 +129,14 @@ describe("quick slot keys", () => {
     assignQuickItem(world, hero, bow, 1);
     assignQuickItem(world, hero, axe, 2);
     pressQuickKey(world, 2);
-    expect(getQuickSlot(world, hero, 2).available).toBeUndefined();
-    expect(getQuickSlot(world, hero, 1).available).toBeDefined();
+    expect(getQuickSlot(world, hero, 2).selected).toBe(true);
+    expect(getQuickSlot(world, hero, 1).selected).toBe(false);
     pressQuickKey(world, 1);
-    expect(getQuickSlot(world, hero, 1).available).toBeUndefined();
-    expect(getQuickSlot(world, hero, 2).available).toBeDefined();
+    expect(getQuickSlot(world, hero, 1).selected).toBe(true);
+    expect(getQuickSlot(world, hero, 2).selected).toBe(false);
+    pressQuickKey(world, 1);
+    expect(hero[EQUIPPABLE].skill).toBeUndefined();
+    expect(getQuickSlot(world, hero, 2).selected).toBe(true);
   });
 
   it("eats the assigned food", () => {
@@ -127,7 +151,7 @@ describe("quick slot keys", () => {
     expect(isInPopup(world, hero)).toBeFalsy();
   });
 
-  it("explains depleted items and already equipped gear but ignores unassigned keys", () => {
+  it("explains depleted items, stashes equipped gear and ignores unassigned keys", () => {
     const { world, hero } = setup();
     assignQuickItem(world, hero, { stackable: "apple" });
 
@@ -139,9 +163,10 @@ describe("quick slot keys", () => {
     pressQuickKey(world, 2);
     pressQuickKey(world, 3);
 
+    expect(playedSounds.filter(sound => sound === "deny")).toHaveLength(1);
     expect(messages).toEqual([
-      expect.stringMatching(/^No .Apple left$/),
-      expect.stringMatching(/^.Sword already worn!$/),
+      expect.stringMatching(/^No .Apple left!$/),
+      expect.stringMatching(/^Stashed .Sword$/),
     ]);
     jest.restoreAllMocks();
     expect(hero[STATS].hp).toBe(10);
@@ -168,8 +193,24 @@ describe("quick slot keys", () => {
     });
 
     pressQuickKey(world, 3);
-
+    expect(hero[EQUIPPABLE].weapon).toBeUndefined();
+    pressQuickKey(world, 3);
     expect(hero[EQUIPPABLE].weapon).toBe(world.getEntityId(ironSword));
+  });
+
+  it("stashes both slots of a spear from Gear and restores it with its number", () => {
+    const { world, hero } = setup();
+    const spear = { weapon: "spear", skill: "spear", material: "iron" } as const;
+    const [weapon] = giveItems(world, hero, [{ ...spear, amount: 1 }]);
+    act(world, "gear");
+    act(world, "left");
+    expect(hero[EQUIPPABLE].weapon).toBeUndefined();
+    expect(hero[EQUIPPABLE].skill).toBeUndefined();
+    expect(countItems(world, hero, spear)).toBe(1);
+    expect(hero[PLAYER].quickItems[1]).toEqual(spear);
+    pressQuickKey(world, 1);
+    expect(hero[EQUIPPABLE].weapon).toBe(world.getEntityId(weapon));
+    expect(hero[EQUIPPABLE].skill).toBe(world.getEntityId(weapon));
   });
 
   it("works while the inventory menu is open", () => {

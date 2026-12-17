@@ -1,3 +1,4 @@
+import { pressQuickKey } from "../../features/items/helpers";
 import { initiateWarp } from "../../engine/systems/trigger";
 import { levelConfig } from "../../game/levels";
 import { soundsLoading, worldLoading } from "../../game/assets/loading";
@@ -640,6 +641,48 @@ it.each([
     expect(row[left + width - 1].char).toBe("│");
   }
   expect(top + height).toBeLessThan(rows - 2);
+});
+
+it("points colored dividers inward for adjacent equipped slots", () => {
+  const { world, hero } = setup();
+  const sword = { weapon: "sword", material: "iron" } as const;
+  const wave = { spell: "wave", material: "iron" } as const;
+  giveItems(world, hero, [{ ...sword, amount: 1 }, { ...wave, amount: 1 }]);
+  hero.PLAYER.quickItems = { 1: sword, 2: wave };
+  const bar = getTerminalFrame(world, 33, 21)[20];
+  expect(bar[6]).toMatchObject({ char: "├", foreground: colors.purple });
+  expect(bar[8]).toMatchObject({ char: "┼", foreground: colors.purple });
+  expect(bar[10]).toMatchObject({ char: "┤", foreground: colors.teal });
+
+  act(world, "use");
+  act(world, "right");
+  const editing = getTerminalFrame(world, 33, 21)[20];
+  expect(editing[7]).toEqual(bar[7]);
+  expect(editing[9]).toEqual(bar[9]);
+  expect(editing[8]).toMatchObject({ char: "┼", foreground: colors.yellow });
+  expect(editing[11]).toMatchObject({ char: "3", background: colors.white });
+});
+
+it("shows both hand and action markers after switching back to a sword", () => {
+  const { world, hero } = setup();
+  const sword = { weapon: "sword", material: "iron" } as const;
+  const axe = { tool: "axe", material: "wood" } as const;
+  const wand = { weapon: "wand", skill: "wand", material: "iron" } as const;
+  giveItems(world, hero, [sword, axe, wand].map(item => ({ ...item, amount: 1 })));
+  hero.PLAYER.quickItems = { 1: sword, 2: axe, 3: wand };
+
+  pressQuickKey(world, 3);
+  pressQuickKey(world, 2);
+  const bar = getTerminalFrame(world, 33, 21)[20];
+  expect(bar[10]).toMatchObject({ char: "┼", foreground: colors.green });
+  expect(bar[12]).toMatchObject({ char: "┤", foreground: colors.purple });
+
+  pressQuickKey(world, 3);
+  pressQuickKey(world, 1);
+  const frame = getTerminalFrame(world, 33, 21);
+  expect(frameToText(frame)).toContain("AXE");
+  expect(frame[20][8]).toMatchObject({ char: "┼", foreground: colors.purple });
+  expect(frame[20][10]).toMatchObject({ char: "┤", foreground: colors.green });
 });
 
 it("centers empty quick slot numbers in Use and while paused", () => {

@@ -31,7 +31,7 @@ import {
 } from "../../game/math/std";
 import { Sprite, SPRITE } from "../../engine/components/sprite";
 import { ITEM } from "../../engine/components/item";
-import { castableSpell, castableSkill } from "../../engine/systems/action";
+import { castableSpell, castableSkill, getSkillSlot } from "../../engine/systems/action";
 import { World } from "../../engine";
 import { isDead } from "../../engine/systems/damage";
 import Joystick from "../Joystick";
@@ -243,8 +243,8 @@ export default function Controls({
     "silver"
   );
 
-  const skillAction = useAction(
-    "skill",
+  const skillOrToolAction = useAction(
+    getSkillSlot(hero),
     (world, hero, skillEntity) =>
       !isInteractable(world, hero) ||
       !castableSkill(
@@ -259,32 +259,6 @@ export default function Controls({
         ? getActionActivations(world, hero, skillEntity[ITEM], true)
         : repeat(none, 6),
     "silver"
-  );
-
-  const toolAction = useAction(
-    "tool",
-    (world, hero, toolEntity) =>
-      !isInteractable(world, hero) ||
-      !castableSkill(
-        world,
-        hero as TypedEntity<"INVENTORY" | "POSITION">,
-        toolEntity as TypedEntity<"ITEM">
-      ),
-
-    getActionName,
-    (world, _, toolEntity) =>
-      hero
-        ? getActionActivations(world, hero, toolEntity[ITEM], true)
-        : repeat(none, 6),
-    "silver"
-  );
-
-  const skillOrToolAction = useMemo(
-    () =>
-      hero?.[ACTIONABLE]?.toolEquipped || !hero?.[EQUIPPABLE]?.skill
-        ? toolAction
-        : skillAction,
-    [skillAction, toolAction, hero]
   );
 
   spellRef.current = spellAction;

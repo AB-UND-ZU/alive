@@ -4,6 +4,7 @@ import { POSITION } from "../../engine/components/position";
 import { Layer, Sprite, SPRITE } from "../../engine/components/sprite";
 import { World } from "../../engine";
 import { requireComponent, TypedEntity } from "../../engine/entities";
+import { SEQUENCABLE } from "../../engine/components/sequencable";
 import { EQUIPPABLE } from "../../engine/components/equippable";
 import { LIGHT } from "../../engine/components/light";
 import { FOG } from "../../engine/components/fog";
@@ -178,9 +179,15 @@ export const getSegments = <Props extends RenderLayerProps>(
     });
   }
 
+  // Stow hand gear while sailing, wielding a tool or placing a building.
+  const particles = entity[EQUIPPABLE] && entity[SEQUENCABLE]?.states.condition?.particles;
+  const hands = entity[PLAYER]?.mount || particles?.tool || particles?.preview
+    ? undefined
+    : entity[EQUIPPABLE];
+
   // 3. offhand
   const offhandEntity = world.getEntityByIdAndComponents(
-    entity[EQUIPPABLE]?.offhand,
+    hands?.offhand,
     [ITEM, SPRITE]
   );
   if (offhandEntity && offhandEntity[ITEM].amount > 0) {
@@ -223,7 +230,7 @@ export const getSegments = <Props extends RenderLayerProps>(
 
   // 5. weapon
   const swordEntity = world.getEntityByIdAndComponents(
-    entity[EQUIPPABLE]?.weapon,
+    hands?.weapon,
     [ITEM, SPRITE, ORIENTABLE]
   );
   if (swordEntity && swordEntity[ITEM].amount > 0) {

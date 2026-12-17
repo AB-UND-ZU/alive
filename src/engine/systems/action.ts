@@ -130,6 +130,13 @@ export const castableSpell = (
   return false;
 };
 
+// The tool preference only matters while both actions are equipped.
+export const getSkillSlot = (entity: TypedEntity | null) =>
+  entity?.[EQUIPPABLE]?.tool &&
+  (!entity[EQUIPPABLE].skill || entity[ACTIONABLE]?.toolEquipped)
+    ? "tool"
+    : "skill";
+
 export const castableSkill = (
   world: World,
   entity: TypedEntity<"INVENTORY" | "POSITION">,

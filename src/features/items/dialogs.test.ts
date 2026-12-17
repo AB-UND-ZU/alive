@@ -204,6 +204,8 @@ describe("dialog rows after inventory changes", () => {
       { stackable: "ore", amount: 1 },
       { stackable: "apple", amount: 2 },
     ]);
+    hero[STATS].maxHp = 10;
+    hero[STATS].hp = 6;
     act(world, "inspect");
     advance(world, 700);
     act(world, "down");

@@ -9,6 +9,8 @@ import { disposeEntity, getCellEntities } from "./map";
 import { rerenderEntity } from "./renderer";
 import { ACTIONABLE } from "../components/actionable";
 import { EQUIPPABLE } from "../components/equippable";
+import { ITEM } from "../components/item";
+import { addToInventory } from "./collect";
 import { INVENTORY } from "../components/inventory";
 import { CONDITIONABLE } from "../components/conditionable";
 import { isControllable, isSnowy } from "./freeze";
@@ -22,6 +24,14 @@ import { attemptBubbleAbsorb } from "./magic";
 import { add, getDistance } from "../../game/math/std";
 import { LEVEL } from "../components/level";
 import { play } from "../../game/sound";
+
+export const stowHook = (world: World, entity: TypedEntity) => {
+  const conditions = entity[CONDITIONABLE];
+  if (!conditions?.hook) return;
+  if (!conditions.hook.orientation)
+    addToInventory(world, entity, { [ITEM]: { stackable: "worm", amount: 1 } }, 1);
+  delete conditions.hook;
+};
 
 export const getHookables = (world: World, position: Position) =>
   getCellEntities(world, position).filter(

@@ -732,6 +732,36 @@ describe("action buttons", () => {
     expect(getButtons(container).left.label).toBe("MINE");
   });
 
+  it("keeps the action button and quick bar in sync when a weapon also has a skill", () => {
+    const gear = [
+      { weapon: "sword", material: "iron" },
+      { tool: "axe", material: "wood" },
+      { weapon: "spear", skill: "spear", material: "iron" },
+    ] as const;
+    const { world, hero, container, tick } = setup(gear.map(item => ({ ...item, amount: 1 })));
+    gear.forEach((item, i) => assignQuickItem(world, hero, item, 2 * i + 1));
+
+    const select = (key: string, label: string, active: number[]) => {
+      press(key);
+      release(key);
+      tick(20);
+      expect(getButtons(container).left.label).toBe(label);
+      const cells = readCells(container.querySelector(".QuickBar")!);
+      const marked = [1, 3, 5].filter(slot => showsLayers(cells[slot * 2].element, [
+        { char: "▌", color: slot === 3 ? colors.green : colors.purple },
+        { char: "┤", color: colors.black },
+        { char: "│", color: colors.silver },
+        { char: "▀", color: colors.black },
+      ]));
+      expect(marked).toEqual(active);
+    };
+
+    select("5", "SPEAR", [5]);
+    select("3", "AXE", [3, 5]);
+    select("5", "SPEAR", [5]);
+    select("1", "AXE", [1, 3]);
+  });
+
   it("disables Dash only when there is no landing cell ahead", () => {
     const { world, container, tick } = setup(
       [{ spell: "dash", material: "wood", amount: 1 }], {}, "|  ♀█  |"
@@ -888,7 +918,7 @@ describe.each([false, true])("quick bar with flipped=%s", (flipped) => {
     expect(readRow(row)).toMatch(/^│1│.│3│4│5│6│7│8│9│0│$/);
     const texture = [
       { char: "\u0107", color: colors.black },
-      { char: "∙", color: colors.black },
+      { char: "\u0106", color: colors.black },
       { char: "▓", color: colors.grey },
     ];
     const line = { char: "│", color: colors.silver };
@@ -909,15 +939,23 @@ describe.each([false, true])("quick bar with flipped=%s", (flipped) => {
 
     press("Enter");
     tick(20);
-    expect(readRow(row)).toBe("│1│2│3│4│5│6│7│8│9│0│");
+    expect(readRow(row).match(/[0-9]/g)).toEqual(["1", "3", "4", "5", "6", "7", "8", "9", "0"]);
     number(1, "1", colors.white);
-    number(3, "2", colors.yellow);
+    expect(showsLayers(slots()[3].element, sprite.layers)).toBe(true);
     number(19, "0", colors.white);
     expect(showsLayers(slots()[2].element, [
-      { char: "▐", color: colors.yellow }, { char: "▌", color: colors.white }, line,
+      { char: "\u0107", color: colors.yellow }, { char: "\u0106", color: colors.yellow },
+      { char: "▌", color: colors.black }, { char: "▀", color: colors.black },
+      { char: "▌", color: colors.white },
+      { char: "├", color: colors.black }, line,
     ])).toBe(true);
     expect(showsLayers(slots()[4].element, [
-      { char: "▐", color: colors.white }, { char: "▌", color: colors.yellow }, line,
+      { char: "▌", color: colors.yellow }, { char: "▀", color: colors.black },
+      { char: "▐", color: colors.white },
+      { char: "┤", color: colors.black }, line,
+    ])).toBe(true);
+    expect(showsLayers(slots()[6].element, [
+      { char: "▐", color: colors.white }, { char: "▌", color: colors.white }, line,
     ])).toBe(true);
   });
 
@@ -959,6 +997,10 @@ describe.each([false, true])("quick bar with flipped=%s", (flipped) => {
     ])).toBe(true);
     select();
     expect(getTabSelections(world, getMenu(world))).toEqual([0, 0]);
+    expect(readRow(row).match(/[0-9]/g)).toEqual(["0"]);
+    expect(showsLayers(cells()[18].element, [
+      { char: "▐", color: colors.lime }, { char: "│", color: colors.silver },
+    ])).toBe(true);
     expect(showsLayers(cells()[19].element, [
       { char: "█", color: colors.lime },
       { char: "_", color: colors.black },
@@ -971,7 +1013,7 @@ describe.each([false, true])("quick bar with flipped=%s", (flipped) => {
     expect(showsLayers(cells()[19].element, getItemSprite(apple).layers)).toBe(true);
   });
 
-  it("marks drops with a red caret and shades depleted and equipped slots", () => {
+  it("marks drops, shades depleted slots and flanks equipped weapons in purple", () => {
     const apple = { stackable: "apple" } as const;
     const sword = { weapon: "sword", material: "iron" } as const;
     const { container, world, hero, tick } = setup(
@@ -983,17 +1025,118 @@ describe.each([false, true])("quick bar with flipped=%s", (flipped) => {
     tick(1);
     const row = container.querySelector(".QuickBar")!;
     const cells = () => readCells(row);
-    const dots = { char: "░", color: colors.grey };
+    const dots = { char: "░", color: colors.red };
     const caret = { char: "^", color: colors.red };
     expect(showsLayers(cells()[1].element, [...getItemSprite(apple).layers, caret])).toBe(true);
-    expect(showsLayers(cells()[3].element, [...getItemSprite(sword).layers, dots])).toBe(true);
-    const line = { char: "│", color: colors.silver };
-    expect(showsLayers(cells()[2].element, [dots, { char: "▌", color: colors.black }, line])).toBe(true);
-    expect(showsLayers(cells()[4].element, [dots, { char: "▐", color: colors.black }, line])).toBe(true);
+    expect(showsLayers(cells()[3].element, getItemSprite(sword).layers)).toBe(true);
+    const line = [{ char: "│", color: colors.silver }, { char: "▀", color: colors.black }];
+    const right = [
+      { char: "\u0107", color: colors.purple },
+      { char: "\u0106", color: colors.purple },
+      { char: "▌", color: colors.black },
+      { char: "├", color: colors.black },
+      ...line,
+    ];
+    const left = [
+      { char: "▌", color: colors.purple },
+      { char: "┤", color: colors.black },
+      ...line,
+    ];
+    expect(showsLayers(cells()[2].element, right)).toBe(true);
+    expect(showsLayers(cells()[4].element, left)).toBe(true);
     press("1");
     tick(20);
+    expect(showsLayers(cells()[2].element, [
+      dots, { char: "▐", color: colors.purple }, { char: "├", color: colors.black }, ...line,
+    ])).toBe(true);
     expect(showsLayers(cells()[1].element, [
-      ...getItemSprite(apple).layers, dots, { char: "^", color: colors.maroon },
+      ...getItemSprite(apple).layers, { char: "^", color: colors.maroon },
+    ])).toBe(true);
+  });
+
+  it("keeps both sides of equipped gear short next to full-height numbers", () => {
+    const sword = { weapon: "sword", material: "iron" } as const;
+    const { container, world, hero, tick } = setup([{ ...sword, amount: 1 }], { flipped });
+    assignQuickItem(world, hero, sword, 2);
+    press("e");
+    tick(20);
+    const cells = readCells(container.querySelector(".QuickBar")!);
+    const mask = { char: "▀", color: colors.black };
+    const line = { char: "│", color: colors.silver };
+    expect(showsLayers(cells[2].element, [
+      { char: "\u0107", color: colors.purple },
+      { char: "\u0106", color: colors.purple },
+      { char: "▌", color: colors.black },
+      mask,
+      { char: "▌", color: colors.grey },
+      { char: "├", color: colors.black }, line,
+    ])).toBe(true);
+    expect(showsLayers(cells[4].element, [
+      { char: "▌", color: colors.purple },
+      mask,
+      { char: "▐", color: colors.grey },
+      { char: "┤", color: colors.black }, line,
+    ])).toBe(true);
+  });
+
+  it("keeps the divider short between assigned slots in Use and Edit", () => {
+    const { container, world, hero, tick } = setup([], { flipped });
+    const apple = { stackable: "apple" } as const;
+    assignQuickItem(world, hero, apple, 1);
+    assignQuickItem(world, hero, { stackable: "berry" }, 2);
+    const cells = () => readCells(container.querySelector(".QuickBar")!);
+    const line = { char: "│", color: colors.silver };
+    const mask = { char: "▀", color: colors.black };
+
+    press("e");
+    tick(20);
+    expect(showsLayers(cells()[1].element, getItemSprite(apple).layers)).toBe(true);
+    expect(showsLayers(cells()[2].element, [{ char: "░", color: colors.red }, line, mask])).toBe(true);
+    expect(showsLayers(cells()[4].element, [
+      { char: "\u0107", color: colors.red },
+      { char: "\u0106", color: colors.red },
+      { char: "▓", color: colors.black },
+      { char: "▐", color: colors.grey },
+      { char: "░", color: colors.black },
+      line,
+    ])).toBe(true);
+
+    press("Enter");
+    tick(20);
+    expect(showsLayers(cells()[2].element, [
+      { char: "\u0107", color: colors.yellow },
+      { char: "\u0106", color: colors.yellow },
+      { char: "▌", color: colors.yellow },
+      { char: "┼", color: colors.black },
+      line, mask,
+    ])).toBe(true);
+    expect(showsLayers(cells()[4].element, [
+      { char: "▌", color: colors.yellow },
+      mask,
+      { char: "▐", color: colors.white },
+      { char: "┤", color: colors.black },
+      line,
+    ])).toBe(true);
+  });
+
+  it("keeps adjacent tool and spell markers on their own sides of the divider", () => {
+    const axe = { tool: "axe", material: "wood" } as const;
+    const wave = { spell: "wave", material: "wood" } as const;
+    const { container, world, hero, tick } = setup(
+      [{ ...axe, amount: 1 }, { ...wave, amount: 1 }],
+      { flipped }
+    );
+    assignQuickItem(world, hero, axe, 1);
+    assignQuickItem(world, hero, wave, 2);
+    tick(1);
+    const cells = readCells(container.querySelector(".QuickBar")!);
+    expect(showsLayers(cells[2].element, [
+      { char: "\u0107", color: colors.teal },
+      { char: "\u0106", color: colors.teal },
+      { char: "▌", color: colors.green },
+      { char: "┼", color: colors.black },
+      { char: "│", color: colors.silver },
+      { char: "▀", color: colors.black },
     ])).toBe(true);
   });
 
@@ -1008,13 +1151,13 @@ describe.each([false, true])("quick bar with flipped=%s", (flipped) => {
     const row = container.querySelector("footer .QuickBar")!;
     const cells = readCells(row);
     const first = cells[1].element;
-    const line = { char: "│", color: colors.silver };
-    expect(showsLayers(cells[0].element, [line])).toBe(true);
+    const line = [{ char: "│", color: colors.silver }, { char: "▀", color: colors.black }];
+    expect(showsLayers(cells[0].element, line)).toBe(true);
     for (const index of [2, 4, 18, 20]) {
       expect(showsLayers(cells[index].element, [
-        { char: "░", color: colors.grey },
+        { char: "░", color: colors.red },
         { char: index === 2 || index === 18 ? "▌" : "▐", color: colors.black },
-        line,
+        ...line,
       ])).toBe(true);
     }
     jest.spyOn(cells[0].element, "getBoundingClientRect").mockReturnValue({
@@ -1030,10 +1173,8 @@ describe.each([false, true])("quick bar with flipped=%s", (flipped) => {
       tick(20);
     }
     expect(countItems(world, hero, apple)).toBe(0);
-    expect(showsLayers(first, [
-      ...getItemSprite(apple).layers,
-      { char: "░", color: colors.grey },
-    ])).toBe(true);
+    expect(showsLayers(first, getItemSprite(apple).layers)).toBe(true);
+    expect(showsLayers(cells[2].element, [{ char: "░", color: colors.red }, ...line])).toBe(true);
     giveItems(world, hero, [{ ...apple, amount: 1 }]);
     act(() => walk(world, "right"));
     expect(showsLayers(first, getItemSprite(apple).layers)).toBe(true);

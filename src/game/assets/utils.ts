@@ -1359,17 +1359,12 @@ export const getQuickItemSprite = (
   if (!item) return none;
   const sprite = getItemSprite(item);
   const drop = item.type === "drop";
-  const shade = view === "bar" && !available;
-  if (!shade && !drop) return sprite;
+  if (!drop) return sprite;
 
   const color = available ? colors.red : colors.maroon;
   return customSprite({
     name: sprite.name,
-    layers: [
-      ...sprite.layers,
-      ...(shade ? [{ char: "░", color: colors.grey }] : []),
-      ...(drop ? [{ char: "^", color }] : []),
-    ],
+    layers: [...sprite.layers, { char: "^", color }],
     terminal: view === "bar"
       ? shaded([sprite], color)[0].terminal
       : sprite.terminal || { layers: sprite.layers },

@@ -841,14 +841,6 @@ export const toolCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITIO
     ITEM,
     SPRITE,
   ]);
-  const weaponEntity = world.getEntityByIdAndComponents(
-    entity[EQUIPPABLE].weapon,
-    [ITEM]
-  );
-  const offhandEntity = world.getEntityByIdAndComponents(
-    entity[EQUIPPABLE].offhand,
-    [ITEM]
-  );
   const conditionName =
     toolEntity?.[ITEM].tool && harvestConditions[toolEntity[ITEM].tool];
   const condition =
@@ -859,39 +851,14 @@ export const toolCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITIO
     !condition ||
     !conditionName ||
     !entity[ACTIONABLE].toolEquipped ||
-    !condition ||
     !tick ||
     (toolEntity?.[ITEM].tool !== "axe" &&
       toolEntity?.[ITEM].tool !== "pickaxe" &&
       toolEntity?.[ITEM].tool !== "hammer");
 
-  if (finished) {
-    // reset sword and shield
-    if (weaponEntity) {
-      weaponEntity[ITEM].amount = 1;
-      rerenderEntity(world, weaponEntity);
-    }
-    if (offhandEntity) {
-      offhandEntity[ITEM].amount = 1;
-      rerenderEntity(world, offhandEntity);
-    }
-  }
-
   // requires tool to be worn
   if (!toolEntity || !condition || !conditionName) {
     return { updated: false, finished: true };
-  }
-
-  // hide sword and shield
-  if (!finished && weaponEntity && weaponEntity[ITEM].amount !== 0) {
-    weaponEntity[ITEM].amount = 0;
-    rerenderEntity(world, weaponEntity);
-    updated = true;
-  }
-  if (!finished && offhandEntity && offhandEntity[ITEM].amount !== 0) {
-    offhandEntity[ITEM].amount = 0;
-    rerenderEntity(world, offhandEntity);
-    updated = true;
   }
 
   if (!state.particles.tool) {
@@ -1060,14 +1027,6 @@ export const shovelCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDIT
     ITEM,
     SPRITE,
   ]);
-  const weaponEntity = world.getEntityByIdAndComponents(
-    entity[EQUIPPABLE].weapon,
-    [ITEM]
-  );
-  const offhandEntity = world.getEntityByIdAndComponents(
-    entity[EQUIPPABLE].offhand,
-    [ITEM]
-  );
   const conditionName =
     toolEntity?.[ITEM].tool && harvestConditions[toolEntity[ITEM].tool];
 
@@ -1083,18 +1042,6 @@ export const shovelCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDIT
   // requires tool to be worn
   if (!toolEntity || !conditionName) {
     return { updated: false, finished: true };
-  }
-
-  // hide sword and shield
-  if (!finished && weaponEntity && weaponEntity[ITEM].amount !== 0) {
-    weaponEntity[ITEM].amount = 0;
-    rerenderEntity(world, weaponEntity);
-    updated = true;
-  }
-  if (!finished && offhandEntity && offhandEntity[ITEM].amount !== 0) {
-    offhandEntity[ITEM].amount = 0;
-    rerenderEntity(world, offhandEntity);
-    updated = true;
   }
 
   if (!state.particles.tool) {
@@ -1130,16 +1077,6 @@ export const shovelCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDIT
     disposeEntity(world, toolParticle);
     delete state.particles.tool;
     delete entity[CONDITIONABLE][conditionName];
-
-    // reset sword and shield
-    if (weaponEntity) {
-      weaponEntity[ITEM].amount = 1;
-      rerenderEntity(world, weaponEntity);
-    }
-    if (offhandEntity) {
-      offhandEntity[ITEM].amount = 1;
-      rerenderEntity(world, offhandEntity);
-    }
   }
 
   return { finished, updated };
@@ -1159,14 +1096,6 @@ export const buildCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITI
     ITEM,
     SPRITE,
   ]);
-  const weaponEntity = world.getEntityByIdAndComponents(
-    entity[EQUIPPABLE].weapon,
-    [ITEM]
-  );
-  const offhandEntity = world.getEntityByIdAndComponents(
-    entity[EQUIPPABLE].offhand,
-    [ITEM]
-  );
   const conditionName = "build";
   const condition = (entity[CONDITIONABLE] as Conditionable)[conditionName];
   const construction = getSelectedConstruction(world, entity);
@@ -1179,33 +1108,9 @@ export const buildCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITI
     !condition ||
     toolEntity?.[ITEM].tool !== "hammer";
 
-  if (finished) {
-    // reset sword and shield
-    if (weaponEntity) {
-      weaponEntity[ITEM].amount = 1;
-      rerenderEntity(world, weaponEntity);
-    }
-    if (offhandEntity) {
-      offhandEntity[ITEM].amount = 1;
-      rerenderEntity(world, offhandEntity);
-    }
-  }
-
   // requires tool to be worn
   if (!toolEntity || !construction || !condition) {
     return { updated: false, finished: true };
-  }
-
-  // hide sword and shield
-  if (!finished && weaponEntity && weaponEntity[ITEM].amount !== 0) {
-    weaponEntity[ITEM].amount = 0;
-    rerenderEntity(world, weaponEntity);
-    updated = true;
-  }
-  if (!finished && offhandEntity && offhandEntity[ITEM].amount !== 0) {
-    offhandEntity[ITEM].amount = 0;
-    rerenderEntity(world, offhandEntity);
-    updated = true;
   }
 
   const orientation = (entity[ORIENTABLE].facing || "up") as Orientation;
@@ -1285,15 +1190,6 @@ export const hookCondition: Sequence<ConditionSequence, "CONDITIONABLE" | "EQUIP
   let updated = false;
   const finished = !condition || catchGeneration > condition.modifier + 1;
 
-  const weaponEntity = world.getEntityByIdAndComponents(
-    entity[EQUIPPABLE].weapon,
-    [ITEM]
-  );
-  const offhandEntity = world.getEntityByIdAndComponents(
-    entity[EQUIPPABLE].offhand,
-    [ITEM]
-  );
-
   const hookEntity = world.getEntityByIdAndComponents(entity[EQUIPPABLE].tool, [
     SPRITE,
     ITEM,
@@ -1301,16 +1197,6 @@ export const hookCondition: Sequence<ConditionSequence, "CONDITIONABLE" | "EQUIP
 
   if (!hookEntity || !condition || finished) {
     delete entity[CONDITIONABLE].hook;
-
-    // reset sword and shield
-    if (weaponEntity) {
-      weaponEntity[ITEM].amount = 1;
-      rerenderEntity(world, weaponEntity);
-    }
-    if (offhandEntity) {
-      offhandEntity[ITEM].amount = 1;
-      rerenderEntity(world, offhandEntity);
-    }
     return { finished: true, updated };
   }
 
@@ -1319,18 +1205,6 @@ export const hookCondition: Sequence<ConditionSequence, "CONDITIONABLE" | "EQUIP
     : state.particles.bait
     ? Math.ceil((state.elapsed - condition.generation) / hookSpeed)
     : 0;
-
-  // hide sword and shield
-  if (weaponEntity && weaponEntity[ITEM].amount !== 0) {
-    weaponEntity[ITEM].amount = 0;
-    rerenderEntity(world, weaponEntity);
-    updated = true;
-  }
-  if (offhandEntity && offhandEntity[ITEM].amount !== 0) {
-    offhandEntity[ITEM].amount = 0;
-    rerenderEntity(world, offhandEntity);
-    updated = true;
-  }
 
   if (!state.particles.tool) {
     const toolParticle = entities.createFibre(world, {
@@ -4960,6 +4834,7 @@ export const displayGear = displayPopupView((world, entity, state) => {
     content,
     selection: gearSelected ? "selected" : "blocked",
     details,
+    leftButton: gearSelected ? createButton("STASH", 7, false, false, false, "red") : undefined,
     overscan: gearOverscan,
   };
 });
@@ -5282,17 +5157,8 @@ export const displayUse = displayPopupView((world, entity, state) => {
                       : colors.black,
                 }),
               ]
-            : (itemEntity[ITEM].weapon && !itemEntity[ITEM].skill) ||
-              itemEntity[ITEM].offhand ||
-              itemEntity[ITEM].accessory
-            ? createText(
-                itemEntity[ITEM].accessory
-                  ? "Utility"
-                  : itemEntity[ITEM].weapon
-                  ? gearTitles.weapon
-                  : gearTitles.offhand,
-                selected ? colors.lime : colors.grey
-              )
+            : itemEntity[ITEM].weapon && !itemEntity[ITEM].skill
+            ? createText(gearTitles.weapon, selected ? colors.lime : colors.grey)
             : createButton(
                 itemEntity[ITEM].skill || itemEntity[ITEM].tool
                   ? "SKILL"

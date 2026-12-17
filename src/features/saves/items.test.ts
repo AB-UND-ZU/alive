@@ -1,4 +1,5 @@
 import {
+  act,
   advance,
   advanceUntil,
   countItems,
@@ -17,7 +18,7 @@ import { PLAYER } from "../../engine/components/player";
 import { RENDERABLE } from "../../engine/components/renderable";
 import { STATS } from "../../engine/components/stats";
 import { getEntityStats } from "../../engine/systems/damage";
-import { assignQuickItem } from "../../engine/systems/popup";
+import { assignQuickItem, getQuickSlot } from "../../engine/systems/popup";
 import { getSequence } from "../../engine/systems/sequence";
 import {
   consumptionConfigs,
@@ -51,6 +52,31 @@ const getWorldGeneration = (world: World) =>
   world.metadata.gameEntity[RENDERABLE].generation;
 
 describe("saved items", () => {
+  it("restores hand gear hidden by a drawn tool in 1.1.0 and keeps its quick slot", () => {
+    const { world, hero } = setup();
+    const spear = { weapon: "spear", skill: "spear", material: "iron" } as const;
+    const axe = { tool: "axe", material: "wood" } as const;
+    const [weapon, shield] = giveItems(world, hero, [
+      { ...spear, amount: 1 },
+      { offhand: "shield", material: "iron", amount: 1 },
+      { ...axe, amount: 1 },
+    ]);
+    assignQuickItem(world, hero, spear, 1);
+    assignQuickItem(world, hero, axe, 2);
+    pressQuickKey(world, 2);
+    act(world, "skill");
+    advance(world, 200);
+    weapon.ITEM.amount = shield.ITEM.amount = 0;
+
+    const loaded = saveAndLoad(saveAndLoad(world, "1.1.0"));
+    const player = setupHero(loaded);
+    expect(getQuickSlot(loaded, player, 1)).toMatchObject({ amount: 1, equipped: true });
+    expect(getQuickSlot(loaded, player, 2).equipped).toBe(true);
+    expect(loaded.assertByIdAndComponents(player[EQUIPPABLE].offhand, ["ITEM"]).ITEM.amount).toBe(1);
+    pressQuickKey(loaded, 1);
+    expect(getQuickSlot(loaded, player, 2).equipped).toBe(false);
+  });
+
   it("keeps stacks and equipment, and adds pickups to the stacks", () => {
     const { world, hero } = setup();
     giveItems(world, hero, [
