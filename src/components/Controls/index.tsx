@@ -12,6 +12,7 @@ import { MOVABLE } from "../../engine/components/movable";
 import { setMovementOrientations } from "../../engine/systems/movement";
 import {
   useHero,
+  useRenderable,
   useViewpoint,
   useWorld,
 } from "../../renderers/interface/hooks";
@@ -50,7 +51,7 @@ import { credits } from "../../game/assets/credits";
 import { isActionable, isInteractable } from "../../engine/systems/freeze";
 import { POPUP } from "../../engine/components/popup";
 import { requireComponent, TypedEntity } from "../../engine/entities";
-import { EQUIPPABLE } from "../../engine/components/equippable";
+import { FOCUSABLE } from "../../engine/components/focusable";
 import { PLAYER } from "../../engine/components/player";
 import { ensureAudio } from "../../game/sound/resumable";
 import { play } from "../../game/sound";
@@ -58,7 +59,6 @@ import Cursor from "../Cursor";
 import {
   frameHeight,
   frameWidth,
-  getItemSprite,
 } from "../../game/assets/utils";
 import { LEVEL } from "../../engine/components/level";
 import { menuName } from "../../game/levels/menu";
@@ -83,6 +83,7 @@ import {
   getActionActivations,
   getActionName,
   getQuickBar,
+  getEquipmentRows,
   getQuickKey,
 } from "../../renderers/interface/actions";
 
@@ -124,7 +125,6 @@ export const historyKeys = ["ArrowUp", "ArrowDown"];
 export const hotKeys = range(0, 9).map((key) => key.toString());
 
 const buttonWidth = 7;
-const inventoryWidth = 8;
 
 type Action = {
   name: string;
@@ -1211,45 +1211,8 @@ export default function Controls({
   const skillActivation =
     skill?.activation || skillOrToolAction?.activation || emptyActivation;
 
-  const equipments = ecs
-    ? (["compass"] as const)
-        .filter((equipment) => hero?.[EQUIPPABLE]?.[equipment])
-        .map((equipment) => {
-          const equipmentEntity = ecs.assertByIdAndComponents(
-            hero?.[EQUIPPABLE]?.[equipment],
-            [ITEM]
-          );
-          const equipmentSprite = getItemSprite(
-            equipmentEntity[ITEM],
-            "display",
-            equipment === "compass"
-              ? equipmentEntity[ORIENTABLE]?.facing
-              : undefined
-          );
-          return flipped
-            ? [
-                ...repeat(
-                  none,
-                  inventoryWidth - (equipmentSprite.name?.length ?? 0) - 1
-                ),
-                ...createText(equipmentSprite.name, colors.grey),
-                equipmentSprite,
-              ]
-            : [
-                equipmentSprite,
-                ...createText(equipmentSprite.name, colors.grey),
-                ...repeat(
-                  none,
-                  inventoryWidth - (equipmentSprite.name?.length ?? 0) - 1
-                ),
-              ];
-        })
-    : [];
-
-  const equipmentRows = [
-    ...equipments,
-    ...repeat(repeat(none, inventoryWidth), 2 - equipments.length),
-  ];
+  const [focus] = useRenderable([FOCUSABLE, ORIENTABLE]);
+  const equipmentRows = getEquipmentRows(ecs, hero, focus, flipped);
 
   return (
     <footer

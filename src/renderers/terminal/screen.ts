@@ -15,7 +15,6 @@ import { LEVEL } from "../../engine/components/level";
 import { INVENTORY } from "../../engine/components/inventory";
 import { POSITION } from "../../engine/components/position";
 import { ACTIONABLE } from "../../engine/components/actionable";
-import { EQUIPPABLE } from "../../engine/components/equippable";
 import { ITEM } from "../../engine/components/item";
 import { ORIENTABLE } from "../../engine/components/orientable";
 import { SPRITE, Sprite } from "../../engine/components/sprite";
@@ -43,10 +42,10 @@ import {
   pauseInvert,
   pauseInvertPressed,
 } from "../../game/assets/sprites";
-import { getItemSprite } from "../../game/assets/utils";
+import { FOCUSABLE } from "../../engine/components/focusable";
 import { colors, orderedColors } from "../../game/assets/colors";
-import { repeat, padCenter } from "../../game/math/std";
-import { getActionActivations, getActionName, getQuickBar } from "../interface/actions";
+import { padCenter } from "../../game/math/std";
+import { getActionActivations, getActionName, getEquipmentRows, getQuickBar } from "../interface/actions";
 import { getSceneFrame } from "../interface/frame";
 import {
   createTerminalFrame,
@@ -303,30 +302,19 @@ export const getTerminalFrame = (
       };
       const skill = action(getSkillSlot(hero), "^S");
       const spell = action("spell", "SPACE");
-      const compass = world.getEntityByIdAndComponents(
-        hero[EQUIPPABLE]?.compass,
-        [ITEM]
+      const [first, second] = getEquipmentRows(
+        world, hero, world.getEntity([FOCUSABLE, ORIENTABLE]), session.flipped
       );
-      const equipment = compass
-        ? [
-            getItemSprite(
-              compass[ITEM],
-              "display",
-              compass[ORIENTABLE]?.facing
-            ),
-            ...createText("Compass", colors.grey),
-          ]
-        : repeat(none, 8);
       line(
         session.flipped
-          ? [...equipment, none, ...spell.button, ...skill.button]
-          : [...skill.button, ...spell.button, none, ...equipment],
+          ? [...first, none, ...spell.button, ...skill.button]
+          : [...skill.button, ...spell.button, none, ...first],
         top + height + 1
       );
       line(
         session.flipped
-          ? [...repeat(none, 9), ...spell.activation, ...skill.activation]
-          : [...skill.activation, ...spell.activation, ...repeat(none, 9)],
+          ? [...second, none, ...spell.activation, ...skill.activation]
+          : [...skill.activation, ...spell.activation, none, ...second],
         top + height + 2
       );
       line(getQuickBar(world, hero, session.paused), top + height + 3);

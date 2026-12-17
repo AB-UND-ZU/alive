@@ -1,4 +1,5 @@
 import { pressQuickKey } from "../../features/items/helpers";
+import { setHighlight } from "../../engine/utils";
 import { initiateWarp } from "../../engine/systems/trigger";
 import { levelConfig } from "../../game/levels";
 import { soundsLoading, worldLoading } from "../../game/assets/loading";
@@ -62,6 +63,29 @@ it("shows current and maximum player stats without exposing an infinite XP limit
   ).toBe(true);
   expect(frame).toHaveLength(30);
   expect(frame.every((row) => row.length === 80)).toBe(true);
+});
+
+it("shows focus in place of a compass or on the line below it", () => {
+  const { world, hero } = setup();
+  const target = world.createEntity();
+  world.addComponentToEntity(target, "POSITION", { x: 6, y: 1 });
+  const rows = () => {
+    advance(world, 900);
+    const { top, height } = getTerminalLayout(33, 21);
+    const frame = getTerminalFrame(world, 33, 21);
+    return frameToText(frame.slice(top + height + 1, top + height + 3)).split("\n");
+  };
+  setHighlight(world, "quest", target);
+  expect(rows()[0]).toContain("Quest");
+  giveItems(world, hero, [{ accessory: "compass", material: "iron", amount: 1 }]);
+  setHighlight(world, "enemy", target);
+  const [first, second] = rows();
+  expect(first).toContain("Compass");
+  expect(second).toContain("Enemy");
+  setHighlight(world, "tombstone", target);
+  expect(rows()[1]).toContain("Grave");
+  setHighlight(world);
+  expect(rows()[1]).not.toContain("Grave");
 });
 
 it("keeps the hero visible in its own cell without lights or shadows", () => {

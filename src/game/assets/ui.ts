@@ -7,6 +7,9 @@ import {
 } from "../../engine/components/sprite";
 import { brightColors, colors, recolor } from "./colors";
 import {
+  questPointer,
+  enemyPointer,
+  tombstonePointer,
   dialogStart,
   dialogEnd,
   shoutEnd,
@@ -1272,6 +1275,12 @@ export const statConfig: Record<
     color: colors.green,
     sprite: build,
   },
+};
+
+export const focusPointers = {
+  quest: questPointer,
+  enemy: enemyPointer,
+  tombstone: tombstonePointer,
 };
 
 export const getOrientedSprite = (sprite: Sprite, orientation: Orientation) =>

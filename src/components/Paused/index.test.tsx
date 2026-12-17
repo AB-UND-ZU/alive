@@ -76,6 +76,7 @@ describe("Paused", () => {
   it("keeps the map loading row visible while the installed scene prepares its first frame", () => {
     const { container } = renderHud(menu, <Paused preparingMap />, { paused: false, suspended: false });
     expect(readRows(container, ".LoadingRow")[0]).toContain("Loading map...");
+    expect(container.querySelectorAll(".LoadingRow .Cell")).toHaveLength("Loading map...".length + 2);
     expect(container.querySelector("#resume")).not.toBeInTheDocument();
   });
 

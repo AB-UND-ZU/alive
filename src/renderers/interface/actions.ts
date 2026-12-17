@@ -1,6 +1,9 @@
 import { customSprite, resolveSprite } from "../../game/assets/spriteIds";
 import { World } from "../../engine";
 import { TypedEntity } from "../../engine/entities";
+import { FOCUSABLE } from "../../engine/components/focusable";
+import { ORIENTABLE } from "../../engine/components/orientable";
+import { invertOrientation } from "../../game/math/path";
 import { PLAYER } from "../../engine/components/player";
 import { isActionable } from "../../engine/systems/freeze";
 import {
@@ -14,11 +17,13 @@ import { ITEM, Item, rechargables } from "../../engine/components/item";
 import { CONDITIONABLE } from "../../engine/components/conditionable";
 import { INVENTORY } from "../../engine/components/inventory";
 import { EQUIPPABLE } from "../../engine/components/equippable";
-import { SPRITE } from "../../engine/components/sprite";
+import { Sprite, SPRITE } from "../../engine/components/sprite";
 import { STATS } from "../../engine/components/stats";
 import { getItemSprite, getQuickItemSprite } from "../../game/assets/utils";
 import { harvestConditions } from "../../game/balancing/harvesting";
 import {
+  focusPointers,
+  getOrientedSprite,
   addBackground,
   createText,
   underline,
@@ -32,6 +37,33 @@ import {
   ninePlusMana,
   none,
 } from "../../game/assets/sprites";
+
+const focusLabels = { quest: "Quest", enemy: "Enemy", tombstone: "Grave" };
+
+export const getEquipmentRows = (
+  world: World | null,
+  hero: TypedEntity | null,
+  focus: TypedEntity | undefined,
+  flipped = false
+) => {
+  const rows: Sprite[][] = [];
+  const add = (sprite: Sprite, name: string) => {
+    const text = createText(name, colors.grey);
+    const padding = repeat(none, 7 - text.length);
+    rows.push(flipped ? [...padding, ...text, sprite] : [sprite, ...text, ...padding]);
+  };
+  const compass = world?.getEntityByIdAndComponents(hero?.[EQUIPPABLE]?.compass, [ITEM]);
+  if (compass) {
+    const sprite = getItemSprite(compass[ITEM], "display", compass[ORIENTABLE]?.facing);
+    add(sprite, sprite.name ?? "Compass");
+  }
+  const highlight = focus?.[FOCUSABLE]?.highlight;
+  const facing = focus?.[ORIENTABLE]?.facing;
+  if (highlight && focus?.[FOCUSABLE]?.target && facing) {
+    add(getOrientedSprite(focusPointers[highlight], invertOrientation(facing)), focusLabels[highlight]);
+  }
+  return [...rows, ...repeat(repeat(none, 8), 2 - rows.length)];
+};
 
 export const quickBarWidth = 21;
 const separator = createText("│", colors.silver)[0];

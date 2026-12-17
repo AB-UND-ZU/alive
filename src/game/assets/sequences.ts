@@ -124,9 +124,6 @@ import {
   ghost,
   none,
   emptyBottle,
-  questPointer,
-  enemyPointer,
-  tombstonePointer,
   bubbleUp,
   bubbleRight,
   bubbleDown,
@@ -485,6 +482,7 @@ import {
   class_,
   colorToCode,
   craft,
+  focusPointers,
   createButton,
   createCountable,
   createDialog,
@@ -9468,12 +9466,6 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
   return { finished, updated };
 };
 
-const pointers: Record<NonNullable<Focusable["highlight"]>, Sprite> = {
-  quest: questPointer,
-  enemy: enemyPointer,
-  tombstone: tombstonePointer,
-};
-
 const pointerX = 5;
 const pointerY = 3;
 const pointerDistance = 3.9;
@@ -9511,7 +9503,7 @@ export const pointerArrow: Sequence<PointerSequence, "POSITION"> = (
         duration: 400,
       },
       [RENDERABLE]: { generation: 1 },
-      [SPRITE]: pointers[highlight],
+      [SPRITE]: focusPointers[highlight],
     });
     state.particles.pointer = world.getEntityId(pointerParticle);
     updated = true;
@@ -9523,8 +9515,8 @@ export const pointerArrow: Sequence<PointerSequence, "POSITION"> = (
   );
 
   // update pointer highlight
-  if (highlight && pointerParticle[SPRITE]?.id !== pointers[highlight].id) {
-    pointerParticle[SPRITE] = spriteRef(pointers[highlight]);
+  if (highlight && pointerParticle[SPRITE]?.id !== focusPointers[highlight].id) {
+    pointerParticle[SPRITE] = spriteRef(focusPointers[highlight]);
     updated = true;
   }
 
