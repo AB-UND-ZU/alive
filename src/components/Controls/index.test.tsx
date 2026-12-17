@@ -36,6 +36,7 @@ import {
   assertHero,
   countItems,
   createAreaWorld,
+  face,
   findInArea,
   getHero,
   GivenItem,
@@ -729,6 +730,18 @@ describe("action buttons", () => {
 
     expect(hero[EQUIPPABLE].tool).toBeDefined();
     expect(getButtons(container).left.label).toBe("MINE");
+  });
+
+  it("disables Dash only when there is no landing cell ahead", () => {
+    const { world, container, tick } = setup(
+      [{ spell: "dash", material: "wood", amount: 1 }], {}, "|  ♀█  |"
+    );
+    face(world, "right");
+    tick(10);
+    expect(getButtons(container).right.disabled).toBe(true);
+    face(world, "left");
+    tick(10);
+    expect(getButtons(container).right.disabled).toBe(false);
   });
 
   it("shows empty buttons while paused", () => {

@@ -68,12 +68,10 @@ import { isUnlocked } from "../../engine/systems/action";
 import {
   addToInventory,
   carriesLoot,
-  getLootable,
   isEmpty,
 } from "../../engine/systems/collect";
 import {
   calculateHealing,
-  getAttackable,
   getEntityDisplayStats,
   getLimbs,
   getRoot,
@@ -360,6 +358,7 @@ import { BURNABLE, BURNABLE_COMBUSTED } from "../../engine/components/burnable";
 import { AFFECTABLE } from "../../engine/components/affectable";
 import {
   showStatGain,
+  getDashDistance,
   getTrapBurstTime,
   trapBurstDuration,
   trapWarningStep,
@@ -552,7 +551,6 @@ import { requireComponent, hasComponent, TypedEntity } from "../../engine/entiti
 import { BUMPABLE } from "../../engine/components/bumpable";
 import { artilleryImpact, createScratchParticle, drawArtilleryTrail, getSequence, hitScratchDuration } from "../../engine/systems/sequence";
 import { POI } from "../../engine/components/poi";
-import { isWalkable } from "../../engine/systems/movement";
 import {
   getHookable,
   getHookables,
@@ -2513,31 +2511,9 @@ export const castDash: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POSI
 
   // create dash particles and teleport anchor
   if (!state.args.memory?.position && progress < teleportTicks) {
-    let position = copy(entity[POSITION]);
-
-    // dash through attackables and lootables
+    const target = getDashDistance(world, entity, state.args.range);
     let offset = 0;
-    let target = 0;
-
-    while (offset < state.args.range) {
-      position = combine(size, position, delta);
-      offset += 1;
-      if (isWalkable(world, position)) {
-        target = offset;
-        continue;
-      }
-      const attackable = getAttackable(world, position);
-      const lootable = getLootable(world, position);
-      if (
-        !(attackable && !isFriendlyFire(world, entity, attackable)) &&
-        !lootable
-      )
-        break;
-    }
-
-    // create particles
-    offset = 0;
-    position = { x: 0, y: 0 };
+    let position = { x: 0, y: 0 };
     while (offset <= target) {
       const particleEntity = entities.createFibre(world, {
         [ORIENTABLE]: { facing: orientation },

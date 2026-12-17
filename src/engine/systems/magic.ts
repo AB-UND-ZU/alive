@@ -75,11 +75,11 @@ import { FOG } from "../components/fog";
 import { LAYER } from "../components/layer";
 import { SHOOTABLE } from "../components/shootable";
 import { DROPPABLE } from "../components/droppable";
-import { getHasteInterval } from "./movement";
+import { getHasteInterval, isWalkable } from "./movement";
 import { findNearbyDroppable } from "./drop";
 import { HOOKABLE } from "../components/hookable";
 import { LOOTABLE } from "../components/lootable";
-import { isLootable } from "./collect";
+import { getLootable, isLootable } from "./collect";
 import { SWIMMABLE } from "../components/swimmable";
 import { getBlockable } from "./action";
 import { getEquipmentStats } from "../../game/balancing/equipment";
@@ -168,9 +168,31 @@ export const hasTrap = (world: World, position: Position) =>
     (entity) => getSequence(world, entity, "aura")?.name === "trapAura"
   );
 
+// Dash can cross enemies and loot, but needs a free cell to land on.
+export const getDashDistance = (world: World, entity: TypedEntity, range: number) => {
+  const size = world.metadata.gameEntity[LEVEL].size;
+  const delta = orientationPoints[entity[ORIENTABLE]?.facing || "up"];
+  let position = requireComponent(entity, POSITION);
+  let target = 0;
+  for (let offset = 1; offset <= range; offset++) {
+    position = combine(size, position, delta);
+    if (isWalkable(world, position)) {
+      target = offset;
+      continue;
+    }
+    const attackable = getAttackable(world, position);
+    if ((!attackable || isFriendlyFire(world, entity, attackable)) && !getLootable(world, position))
+      break;
+  }
+  return target;
+};
+
 export const canCast = (world: World, entity: TypedEntity, item: TypedEntity) =>
   !isInPopup(world, entity) &&
   !getActiveSpell(world, entity) &&
+  (item[ITEM]?.spell !== "dash" ||
+    !entity[PLAYER] ||
+    getDashDistance(world, entity, getAbilityStats(item[ITEM]).range) > 0) &&
   (item[ITEM]?.spell !== "trap" ||
     !hasTrap(world, requireComponent(entity, POSITION)));
 

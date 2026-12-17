@@ -133,9 +133,11 @@ describe("dash spell", () => {
 |          |
 `;
     const { world, hero } = createSpellWorld(area, dash, { size: 30 });
+    const mana = hero.STATS.mp;
 
     cast(world, "right");
     step(world, 30);
+    expect(hero.STATS.mp).toBe(mana);
 
     expect(hero[POSITION]).toEqual({ x: 1, y: 1 });
     expect(hero[MOVABLE]).toBeDefined();
