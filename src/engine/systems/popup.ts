@@ -1767,8 +1767,6 @@ export default function setupPopup(world: World) {
         const consumption =
           useEntity && getConsumption(world, heroEntity, useEntity);
         if (useEntity && consumption) {
-          assignQuickItem(world, heroEntity, consumption.item[ITEM]);
-
           const consumed = consumeItem(world, heroEntity, consumption);
           if (consumed) {
             setVerticalIndex(world, popupEntity, Math.max(0, boundIndex - 1));

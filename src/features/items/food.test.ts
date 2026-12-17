@@ -15,7 +15,7 @@ import {
   stackableConsumptions,
 } from "../../engine/systems/consume";
 import { getVerticalIndex } from "../../engine/systems/popup";
-import { act, getMenu, recordMessages, setupHero } from "./helpers";
+import { act, getMenu, pressQuickKey, recordMessages, setupHero } from "./helpers";
 
 const area = `
 |     |
@@ -48,6 +48,38 @@ describe("eating from the inventory", () => {
     expect(hero[STATS].hp).toBe(10 + stackableConsumptions.apple!.amount);
     expect(countItems(world, hero, { stackable: "apple" })).toBe(1);
     expect(hero[PLAYER].quickItems[1]).toEqual({ stackable: "apple" });
+  });
+
+  it.each([
+    ["hp", "meat"],
+    ["mp", "soup"],
+  ] as const)("keeps food at full %s and allows a one-point refill", (stat, stackable) => {
+    const { world, hero } = setup();
+    const food = { stackable };
+    giveItems(world, hero, [{ ...food, amount: 2 }]);
+    hero[STATS][stat] = 20;
+    const messages = recordMessages();
+
+    act(world, "inspect");
+    act(world, "right");
+    expect(hero[PLAYER].quickItems[1]).toBeUndefined();
+    expect(countItems(world, hero, food)).toBe(2);
+    hero[STATS][stat] = 19;
+    act(world, "right");
+    expect(hero[STATS][stat]).toBe(20);
+    expect(hero[PLAYER].receivedStats[stat]).toBe(1);
+    act(world, "close");
+
+    pressQuickKey(world, 1);
+    expect(countItems(world, hero, food)).toBe(1);
+    const full = expect.stringMatching(new RegExp("^." + stat.toUpperCase() + " is full!$"));
+    expect(messages).toEqual([full, "+1", full]);
+    expect(playedSounds.filter(sound => sound === "deny")).toHaveLength(2);
+
+    hero[STATS][stat] = 19;
+    pressQuickKey(world, 1);
+    expect(hero[STATS][stat]).toBe(20);
+    expect(countItems(world, hero, food)).toBe(0);
   });
 
   it("eats the selected item further down the list", () => {

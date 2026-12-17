@@ -18,7 +18,7 @@ import { NPC } from "../components/npc";
 import { POPUP } from "../components/popup";
 import { addToInventory } from "./collect";
 import { SPRITE } from "../components/sprite";
-import { getVerticalIndex } from "./popup";
+import { assignQuickItem, getVerticalIndex } from "./popup";
 import { LEVEL } from "../components/level";
 import { isInside } from "./enter";
 import { calculateVision, getEntityVision } from "./visibility";
@@ -28,7 +28,9 @@ import { POSITION } from "../components/position";
 import { getEntityEquipmentStats } from "./damage";
 import { clamp } from "../../game/math/std";
 import { slots } from "../components/equippable";
-import { getMaxCounter } from "../../game/assets/ui";
+import { addBackground, createText, getMaxCounter, getStatColor } from "../../game/assets/ui";
+import { createItemName, queueMessage } from "../../game/assets/utils";
+import { colors } from "../../game/assets/colors";
 
 export const isConsumable = (world: World, entity: TypedEntity) =>
   !!entity[ITEM]?.consume;
@@ -166,33 +168,43 @@ export const consumeItem = (
   entity: TypedEntity,
   consumption?: ItemConsumption
 ) => {
-  let consumed = false;
+  if (!consumption) return false;
 
-  if (!consumption) return consumed;
+  const stat = consumption.countable;
+  const stats = requireComponent(entity, STATS);
+  const maximum = stats[getMaxCounter(stat) || stat];
+  if (entity[PLAYER]) {
+    if (stat !== "xp" && consumption.amount > 0 && stats[stat] >= maximum) {
+      play(world, undefined, "deny");
+      queueMessage(world, entity, {
+        line: addBackground(
+          [...createItemName({ stat }, getStatColor(stat)), ...createText(" is full!", colors.silver)],
+          colors.black
+        ),
+        orientation: "up",
+        fast: false,
+        delay: 0,
+      });
+      return false;
+    }
+    assignQuickItem(world, entity, consumption.item[ITEM]);
+  }
 
   // remove from inventory
   consumption.item[ITEM].amount -= 1;
 
-  if (consumption.item[ITEM].amount === 0) {
-    removeFromInventory(world, entity, consumption.item);
-    consumed = true;
-  }
+  const consumed = consumption.item[ITEM].amount === 0;
+  if (consumed) removeFromInventory(world, entity, consumption.item);
 
   rerenderEntity(world, entity);
 
   // add stats
   const amount = consumption.percentage
-    ? Math.round(
-        (requireComponent(entity, STATS)[
-          getMaxCounter(consumption.countable) || consumption.countable
-        ] *
-          consumption.amount) /
-          100
-      )
+    ? Math.round((maximum * consumption.amount) / 100)
     : consumption.amount;
   const itemData = {
     [ITEM]: {
-      stat: consumption.countable,
+      stat,
       carrier: -1,
       bound: false,
       amount,
@@ -207,7 +219,7 @@ export const consumeItem = (
     play(world, entity, "hit", { intensity: -amount, variant: 1 });
   }
 
-  if (consumption.countable === "xp") {
+  if (stat === "xp") {
     createItemAsDrop(
       world,
       { ...requireComponent(entity, POSITION) },
