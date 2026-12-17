@@ -211,7 +211,7 @@ function upgradeEconomy(world: World) {
         first?.stackable === "resource" && first.material === "iron" && first.amount === 8) {
       deal.prices = [nomadSchemaPrice];
       const lines = popup.lines[quest];
-      if (lines?.length) lines[lines.length - 1] = nomadSchemaRequest();
+      if (lines?.length) lines.splice(-1, 1, ...nomadSchemaRequest());
       changed = true;
     }
     if (entity.NPC?.type === "waterChief" && first?.stackable === "resource" &&

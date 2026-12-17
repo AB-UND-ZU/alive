@@ -1,9 +1,10 @@
-import { getItemBaseSprite } from "../../assets/utils";
+import { frameWidth, getItemBaseSprite } from "../../assets/utils";
 import { spriteRef } from "../../assets/spriteIds";
 import type { World } from "../../../engine";
 import { createSnapshot, restoreSnapshot } from "../../../engine/snapshot";
 import { getIdentifier } from "../../../engine/utils";
 import { placeTownSpawn } from "../../levels/island";
+import { nomadSchemaRequest } from "../../levels/island/quests";
 import { iglooRadius } from "../../levels/island/igloos";
 import { iterateMatrixFromCenter } from "../../math/matrix";
 import type { SaveGame } from "..";
@@ -35,6 +36,12 @@ function upgradeIsland(world: World) {
       coins.ITEM.amount = 2;
       coins.SPRITE = spriteRef(getItemBaseSprite(coins.ITEM));
     }
+  }
+  const offer = getIdentifier(world, "fireNomad")?.POPUP;
+  const lines = offer?.lines[offer.tabs.indexOf("quest")];
+  if (offer?.deals[0]?.item.stackable === "schema" && lines?.length &&
+      lines[lines.length - 1].length > frameWidth - 2) {
+    lines.splice(-1, 1, ...nomadSchemaRequest());
   }
   if (getIdentifier(world, "water_town")) return;
 

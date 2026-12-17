@@ -87,7 +87,7 @@ it("upgrades 0.11 workshop recipes and quest prices without losing stock or prog
     prices: [{ stackable: "steel", amount: 2 }],
     carrier: world.getEntityId(bench),
   });
-  expect(popupOf(nomad).lines[0]).toEqual([createText("Only I have the"), nomadSchemaRequest()]);
+  expect(popupOf(nomad).lines[0]).toEqual([createText("Only I have the"), ...nomadSchemaRequest()]);
   expect(popupOf(chief).deals[0].prices).toEqual([
     { stackable: "plank", amount: 2 },
     { stackable: "steel", amount: 2 },

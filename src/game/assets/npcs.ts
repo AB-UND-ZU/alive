@@ -3058,7 +3058,7 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
             createText("It will cost you"),
             createText("a lot to get it."),
             [],
-            nomadSchemaRequest(),
+            ...nomadSchemaRequest(),
           ],
         ],
         tabs: ["quest"],

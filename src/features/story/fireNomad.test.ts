@@ -126,6 +126,8 @@ describe("fire nomad", () => {
     advanceUntil(world, () => getStep(world, nomad) === "schema", 2000);
 
     expect(getLines(nomad)).toContain("Only I have the");
+    expect(getLines(nomad).slice(-2)).toEqual(["What about two", expect.stringMatching(/Steel\?$/)]);
+    expect(nomad[POPUP].lines[0].every(line => line.length <= 17)).toBe(true);
     expect(nomad[POPUP].deals[0].carrier).toBe(world.getEntityId(chest));
 
     giveItems(world, hero, [

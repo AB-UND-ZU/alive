@@ -9,7 +9,10 @@ import {
   holdMove,
   walk,
 } from "../../testing/harness";
-import { createChest } from "../../bindings/creation";
+import { createChest, createNpc } from "../../bindings/creation";
+import { createText } from "../../game/assets/ui";
+import { createItemText } from "../../game/assets/utils";
+import { nomadSchemaRequest } from "../../game/levels/island/quests";
 import { saveAndLoad } from "../../testing/saves";
 import { playedSounds, resetPlayedSounds } from "../../testing/env";
 import { World } from "../../engine";
@@ -19,7 +22,7 @@ import { PLAYER } from "../../engine/components/player";
 import { RENDERABLE } from "../../engine/components/renderable";
 import { STATS } from "../../engine/components/stats";
 import { getEntityStats } from "../../engine/systems/damage";
-import { assignQuickItem, getQuickSlot } from "../../engine/systems/popup";
+import { assignQuickItem, createPopup, getQuickSlot } from "../../engine/systems/popup";
 import { getSequence } from "../../engine/systems/sequence";
 import {
   consumptionConfigs,
@@ -53,6 +56,23 @@ const getWorldGeneration = (world: World) =>
   world.metadata.gameEntity[RENDERABLE].generation;
 
 describe("saved items", () => {
+  it("rewraps the saved Nomad request without changing the offer", () => {
+    const world = createAreaWorld(area, { level: "LEVEL_ISLAND", size: 64 });
+    const price = { stackable: "steel", amount: 2 } as const;
+    const carrier = world.getEntityId(createChest(world, "nomadChest", ground));
+    const nomad = createPopup(world, createNpc(world, "fireNomad", { x: 4, y: 1 }), {
+      tabs: ["quest"],
+      deals: [{ item: { stackable: "schema", amount: 1 }, stock: 1, carrier, prices: [price] }],
+      lines: [[createText("Only I have the"), [
+        ...createText("How about "), ...createItemText(price), ...createText("?"),
+      ]]],
+    });
+    const loaded = saveAndLoad(saveAndLoad(world, "1.1.0"));
+    const { POPUP } = loaded.assertByIdAndComponents(world.getEntityId(nomad), ["POPUP"]);
+    expect(POPUP.lines[0]).toEqual([createText("Only I have the"), ...nomadSchemaRequest()]);
+    expect(POPUP.deals).toEqual(nomad.POPUP.deals);
+  });
+
   it("replaces five coins only in unopened Ilex chests on existing islands", () => {
     const world = createAreaWorld(area, { level: "LEVEL_ISLAND", size: 64 });
     const coins = { stackable: "coin", amount: 5 } as const;
