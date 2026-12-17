@@ -2,6 +2,7 @@ import { useLayoutEffect, useState } from "react";
 import { play, soundPresets, SoundPreset } from "../game/sound";
 import {
   ensureAudio,
+  isPlaying,
   unmuteAudio,
   muteAudio,
   setAudioActive,
@@ -112,10 +113,12 @@ export function Sounds() {
     };
   }, []);
   const listen = async (name: (typeof soundPresets)[number]) => {
+    const waking = !isPlaying();
     setAudioActive(true);
     unmuteAudio();
     await ensureAudio();
-    if (play(undefined, undefined, name)) setLast(name);
+    // Leave time for mobile audio output to wake before a short sample starts.
+    if (play(undefined, undefined, name, { delay: waking ? 120 : 0 })) setLast(name);
   };
   return (
     <div data-widget="sounds" data-last-sound={last}>

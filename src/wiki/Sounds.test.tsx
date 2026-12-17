@@ -23,6 +23,8 @@ test("every native sound preset has a play control and calls native playback", a
     expect.arrayContaining(["move", "pickup", "fish", "level"])
   );
 
+  const sound = jest.requireMock<typeof import("../game/sound")>("../game/sound");
+  const playback = jest.spyOn(sound, "play");
   const [first, ...remaining] = buttons;
   fireEvent.click(first);
   await waitFor(() => expect(playedSounds).toEqual([soundPresets[0]]));
@@ -30,4 +32,8 @@ test("every native sound preset has a play control and calls native playback", a
     for (const button of remaining) button.click();
   });
   expect(playedSounds).toEqual(soundPresets);
+  const delays = playback.mock.calls.map(([, , , options]) => options?.delay);
+  playback.mockRestore();
+  expect(delays[0]).toBeGreaterThan(0);
+  expect(delays.slice(1).every(delay => delay === 0)).toBe(true);
 });
