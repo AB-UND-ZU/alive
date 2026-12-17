@@ -6,6 +6,7 @@ import upgradeTo0_10_0 from "./upgrades/0.10.0";
 import upgradeTo0_11_0 from "./upgrades/0.11.0";
 import upgradeTo1_0_0 from "./upgrades/1.0.0";
 import upgradeTo1_1_0 from "./upgrades/1.1.0";
+import upgradeTo1_2_0 from "./upgrades/1.2.0";
 
 const versionKey = "alive.lastGameVersion";
 
@@ -15,6 +16,7 @@ export const saveUpgrades = [
   { version: "0.11.0", upgrade: upgradeTo0_11_0 },
   { version: "1.0.0", upgrade: upgradeTo1_0_0 },
   { version: "1.1.0", upgrade: upgradeTo1_1_0 },
+  { version: "1.2.0", upgrade: upgradeTo1_2_0 },
 ];
 
 export const pendingUpgrades = () => {

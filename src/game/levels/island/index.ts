@@ -151,6 +151,27 @@ type IslandPass =
 export const islandSize = 240;
 export const islandName: LevelName = "LEVEL_ISLAND";
 
+export function placeTownSpawn(
+  world: World,
+  town: "fire_haven" | "water_town",
+  center: Position,
+  spawn: Position,
+  radius: number
+) {
+  const trigger = entities.createProcessor(world, {
+    [RENDERABLE]: { generation: 0 },
+    [SEQUENCABLE]: { states: {} },
+    [POSITION]: { ...center },
+  });
+  setIdentifier(world, trigger, town);
+  npcSequence(world, trigger, "fireHavenNpc", {
+    center,
+    radius: radius - 1,
+    ratio: aspectRatio,
+    spawn,
+  });
+}
+
 const isMountainInterior = (cells: Matrix<CellType>, x: number, y: number) => {
   for (let dx = -1; dx <= 1; dx++)
     for (let dy = -1; dy <= 1; dy++)
@@ -2051,18 +2072,10 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
         ],
       ]);
 
-      const fireHaven = entities.createProcessor(world, {
-        [RENDERABLE]: { generation: 0 },
-        [SEQUENCABLE]: { states: {} },
-        [POSITION]: { ...havenPoint },
-      });
-      setIdentifier(world, fireHaven, "fire_haven");
-      npcSequence(world, fireHaven, "fireHavenNpc", {
-        center: havenPoint,
-        radius: havenRadius - 1,
-        ratio: havenRatio,
-        spawn: combine(size, havenPoint, { x: 0, y: 2 }),
-      });
+      placeTownSpawn(
+        world, "fire_haven", havenPoint,
+        combine(size, havenPoint, { x: 0, y: 2 }), havenRadius
+      );
 
       // fire chief next to inn
       const fireChief = createNpc(
@@ -2373,6 +2386,11 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
         world,
         iglooOrigin,
         combine(size, iglooPoint, clearing.center)
+      );
+
+      placeTownSpawn(
+        world, "water_town", iglooPoint,
+        combine(size, iglooOrigin, village.plaza), iglooRadius
       );
 
       for (const [index, post] of village.guards.entries()) {

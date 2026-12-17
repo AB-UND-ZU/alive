@@ -1,3 +1,6 @@
+import { createNpc } from "../../bindings/creation";
+import { placeTownSpawn } from "../../game/levels/island";
+import { saveAndLoad } from "../../testing/saves";
 import { entities } from "../../engine";
 import { POSITION } from "../../engine/components/position";
 import { RENDERABLE } from "../../engine/components/renderable";
@@ -60,5 +63,39 @@ describe("fire haven", () => {
     });
     expect(getMessages(world, hero)).toContain("Spawn updated!");
     expect(getSequence(world, haven, "npc")).toBeUndefined();
+  });
+});
+
+describe("Water Town", () => {
+  it.each(["new", "1.1.0", "1.1.0 without guards"])("sets the spawn once on first entry (%s)", scenario => {
+    const island = createAreaWorld(area, { level: "LEVEL_ISLAND", size: 48 });
+    const center = { x: 22, y: 1 };
+    const plaza = { x: 24, y: 2 };
+    island.metadata.gameEntity.LEVEL.cells[plaza.x][plaza.y] = "jetty_vertical";
+    createNpc(island, "waterChief", { x: 27, y: 3 });
+    if (scenario === "new") {
+      placeTownSpawn(island, "water_town", center, plaza, 9);
+    } else if (scenario === "1.1.0") {
+      const guard = createNpc(island, "waterGuard", { x: 25, y: 4 }, "waterGuardNorth");
+      guard.BEHAVIOUR.patterns.push({
+        name: "watch",
+        memory: { center, origin: guard.POSITION, radius: 9, ratio: 1 },
+      });
+    }
+
+    const world = saveAndLoad(island, scenario === "new" ? undefined : "1.1.0");
+    const hero = world.assertComponents(assertHero(world), [SPAWNABLE]);
+    const original = hero[SPAWNABLE].position;
+    step(world, 5);
+    expect(hero[SPAWNABLE].position).toEqual(original);
+    walk(world, "right", 10);
+    step(world, 10);
+    expect(hero[SPAWNABLE].position).toEqual(plaza);
+    expect(assertIdentifier(world, "spawn")[POSITION]).toEqual(plaza);
+    expect(getSequence(world, assertIdentifier(world, "water_town"), "npc")).toBeUndefined();
+    hero[SPAWNABLE].position = original;
+    const loaded = saveAndLoad(world);
+    step(loaded, 10);
+    expect(assertHero(loaded).SPAWNABLE?.position).toEqual(original);
   });
 });
