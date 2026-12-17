@@ -634,7 +634,12 @@ export default function setupDrop(world: World) {
       const rootEntity = getRoot(world, entity);
 
       if (isDecaying(world, entity)) {
-        if (heroEntity && entity[NPC] && getRoot(world, entity) === entity) rewardPetKill(world, heroEntity, entity);
+        if (entity[NPC]?.type === "ilexElite") {
+          for (const add of world.getEntities([NPC])) {
+            if (add[NPC].type === "ilexTulip") disposeEntity(world, add);
+          }
+        }
+        if (heroEntity && entity[NPC] && rootEntity === entity) rewardPetKill(world, heroEntity, entity);
         play(world, entity, "die", {
           variant: entity[NPC] ? 1 : 2,
           intensity: entity[STATS]?.maxHp,

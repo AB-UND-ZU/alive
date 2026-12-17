@@ -201,7 +201,7 @@ export const mobMusicGroups: Record<
   rose: "plantMobs",
   violet: "plantMobs",
   clover: "plantMobs",
-  ilexElite: "plantMobs",
+  ilexElite: "fairy",
   ilexTulip: "plantMobs",
   oakBoss: "plantMobs",
   oakLily: "plantMobs",

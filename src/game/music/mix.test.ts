@@ -344,7 +344,7 @@ it.each<NpcType>([
   const { world, hero } = arena();
   const unit = createNpc(world, type, { x: 63, y: 0 });
   unit.BELONGABLE.faction = "unit";
-  expect(sceneMusic(world).bossD3).toBe(type === "ilexElite" ? 1 : undefined);
+  expect(sceneMusic(world).bossD3).toBeUndefined();
   unit.BELONGABLE.faction = type === "fireNomad" ? "hostile" : "wild";
   expect(sceneMusic(world).bossD3).toBe(type === "golem" ? undefined : 1);
   if (type === "golem") {
@@ -407,7 +407,7 @@ it("uses the closer boss when two encounters are in range", () => {
   expect(bossLayers.filter((layer) => mix[layer] === 1)).toEqual(["bossD6"]);
 });
 
-it("keeps the Tutorial backing and gives its boss both the fairy melody and HP cue", () => {
+it.each(["tutorialBoss", "ilexElite"] as const)("gives %s both the fairy melody and HP cue", type => {
   const { world } = arena();
   const house = world.assertComponents(
     createCell(world, { x: 2, y: 0 }, "house", "visible").cell,
@@ -418,9 +418,11 @@ it("keeps the Tutorial backing and gives its boss both the fairy melody and HP c
   registerEntity(world, house);
 
   expect(sceneMusic(world)).toMatchObject({ backing: "tutorial", houses: 1 });
-  const boss = createNpc(world, "tutorialBoss", { x: 1, y: 0 });
+  const boss = createNpc(world, type, { x: 1, y: 0 });
   boss.FOG!.visibility = "visible";
   registerEntity(world, boss);
+  expect(sceneMusic(world).fairy).toBe(type === "ilexElite" ? undefined : 1);
+  boss.BELONGABLE.faction = "wild";
   expect(sceneMusic(world)).toMatchObject({
     backing: "tutorial", fairy: 1, houses: 1, bossD3: 1,
   });

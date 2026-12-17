@@ -310,7 +310,9 @@ export default function setupHoming(world: World) {
           cloverEntity[BEHAVIOUR].patterns.shift();
         }
       } else if (entity[HOMING].type === "ilexTulip" && reached) {
-        createCell(world, copy(entity[POSITION]), "ilexTulip", "hidden");
+        const caster = world.getEntityById(entity[CASTABLE].caster);
+        if (caster && !isDead(world, getRoot(world, caster)))
+          createCell(world, copy(entity[POSITION]), "ilexTulip", "hidden");
       } else if (entity[HOMING].type === "oakHedge" && hasAffected) {
         const targetEntity = world.getEntityByIdAndComponents(
           entity[HOMING].target,

@@ -9,6 +9,7 @@ import {
   holdMove,
   walk,
 } from "../../testing/harness";
+import { createChest } from "../../bindings/creation";
 import { saveAndLoad } from "../../testing/saves";
 import { playedSounds, resetPlayedSounds } from "../../testing/env";
 import { World } from "../../engine";
@@ -52,6 +53,19 @@ const getWorldGeneration = (world: World) =>
   world.metadata.gameEntity[RENDERABLE].generation;
 
 describe("saved items", () => {
+  it("replaces five coins only in unopened Ilex chests on existing islands", () => {
+    const world = createAreaWorld(area, { level: "LEVEL_ISLAND", size: 64 });
+    const coins = { stackable: "coin", amount: 5 } as const;
+    const chest = createChest(world, "ilexChest", ground, [coins]);
+    const id = world.getEntityId(chest);
+    const other = createChest(world, "ironChest", { x: 3, y: 1 }, [coins]);
+    const otherId = world.getEntityId(other);
+    const loaded = saveAndLoad(saveAndLoad(world, "1.1.0"));
+    const contents = (id: number) => getItems(loaded, loaded.assertByIdAndComponents(id, [INVENTORY]));
+    expect(contents(id)[0]).toMatchObject({ stackable: "nugget", amount: 2 });
+    expect(contents(otherId)[0]).toMatchObject(coins);
+  });
+
   it("restores hand gear hidden by a drawn tool in 1.1.0 and keeps its quick slot", () => {
     const { world, hero } = setup();
     const spear = { weapon: "spear", skill: "spear", material: "iron" } as const;

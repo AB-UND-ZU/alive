@@ -306,13 +306,14 @@ export function sceneMusic(world: World): MusicMix {
         if (dark) opaque = true;
         if (entity.COVERABLE || entity.FREEZABLE?.frozen) covered = true;
         if (entity.NPC && !isDead(world, entity)) {
+          const hostile = isEnemy(world, entity) && !isNeutral(world, entity);
           const layer = isGiant(entity)
             ? "bandits"
             : mobMusicGroups[entity.NPC.type];
-          if (layer)
+          if (layer && (entity.NPC.type !== "ilexElite" || hostile))
             mobScores[layer] =
               (mobScores[layer] ?? 0) + proximity * mobWeight(world, entity);
-          if (isEnemy(world, entity) && !isNeutral(world, entity)) mix.hats = 1;
+          if (hostile) mix.hats = 1;
         } else if (
           entity.BEHAVIOUR?.patterns.some(({ name }) => name === "tumbleweed") &&
           !isDead(world, entity)
@@ -425,11 +426,7 @@ export function sceneMusic(world: World): MusicMix {
       continue;
     if (!largeGiant && !within(topLeft, bottomRight, entity.POSITION, level.size)) continue;
     if (isDead(world, entity)) continue;
-    if (
-      type !== "ilexElite" &&
-      (!isEnemy(world, entity) || isNeutral(world, entity))
-    )
-      continue;
+    if (!isEnemy(world, entity) || isNeutral(world, entity)) continue;
     if (type === "golem" && !isGiant(entity)) continue;
     const position =
       type === "ilexElite"

@@ -115,6 +115,19 @@ describe("ilex elite", () => {
     advanceUntil(world, () => getHomings(world, "ironOrbit").length > 0, 5000);
   });
 
+  it("despawns its tulips and stops their orbits when defeated", () => {
+    const { world, ilex, names } = setup();
+    awaken(world, names);
+    ilex[STATS].hp = Math.floor(ilex[STATS].maxHp * 0.3);
+    advanceUntil(world, () => getHomings(world, "ironOrbit").length > 0, 5000);
+    // Even an idle tulip that cannot take an AI turn disappears.
+    getCreatures(world, "ilexTulip")[0][BEHAVIOUR].patterns = [];
+    ilex[STATS].hp = 0;
+    advanceTicks(world, 8);
+    expect(getCreatures(world, "ilexTulip")).toHaveLength(0);
+    expect(getHomings(world, "ironOrbit")).toHaveLength(0);
+  });
+
   it("holds its attacks while the hero is far away", () => {
     const { world, hero, names } = setup();
     awaken(world, names);

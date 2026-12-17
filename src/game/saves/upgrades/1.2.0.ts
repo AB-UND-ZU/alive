@@ -1,3 +1,5 @@
+import { getItemBaseSprite } from "../../assets/utils";
+import { spriteRef } from "../../assets/spriteIds";
 import type { World } from "../../../engine";
 import { createSnapshot, restoreSnapshot } from "../../../engine/snapshot";
 import { getIdentifier } from "../../../engine/utils";
@@ -24,6 +26,16 @@ function upgradeIsland(world: World) {
   const island = world.getEntity(["LEVEL", "REFERENCE", "RENDERABLE"], "LEVEL_ISLAND");
   if (!island) return;
   world.metadata.gameEntity = island;
+  for (const chest of world.getEntities(["SPRITE", "INVENTORY"])) {
+    if (chest.SPRITE.id !== "unit_ilex_chest") continue;
+    for (const id of chest.INVENTORY.items) {
+      const coins = world.getEntityByIdAndComponents(id, ["ITEM", "SPRITE"]);
+      if (coins?.ITEM.stackable !== "coin" || coins.ITEM.amount !== 5) continue;
+      coins.ITEM.stackable = "nugget";
+      coins.ITEM.amount = 2;
+      coins.SPRITE = spriteRef(getItemBaseSprite(coins.ITEM));
+    }
+  }
   if (getIdentifier(world, "water_town")) return;
 
   // Find a jetty near the village center, or near the chief if both guards died.

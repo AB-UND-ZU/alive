@@ -1996,8 +1996,8 @@ export const unitDefinitions: Record<UnitKey, UnitDefinition> = {
             amount: 5,
           },
           {
-            stackable: "coin",
-            amount: 5,
+            stackable: "nugget",
+            amount: 2,
           },
           {
             stackable: "sapling",
