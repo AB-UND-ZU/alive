@@ -11,6 +11,7 @@ import {
 } from "../../testing/harness";
 import { entities, World } from "../../engine";
 import { createSystems, preloadLevel } from "../../engine/ecs";
+import { getMotion, sampleMotion } from "../../engine/motion";
 import { restoreSnapshot } from "../../engine/snapshot";
 import { createItemAsDrop } from "../../engine/systems/drop";
 import { getSequence } from "../../engine/systems/sequence";
@@ -22,6 +23,7 @@ import { createSave } from "../../game/saves";
 import { saveUpgrades, upgradeSave } from "../../game/saves/upgrades";
 import { saveAndLoad } from "../../testing/saves";
 import { EQUIPPABLE } from "../../engine/components/equippable";
+import { FOG } from "../../engine/components/fog";
 import { FOCUSABLE } from "../../engine/components/focusable";
 import { INVENTORY } from "../../engine/components/inventory";
 import { ITEM } from "../../engine/components/item";
@@ -159,13 +161,71 @@ describe("death and respawn", () => {
     expect(getTombstone(world)?.[REVIVABLE].available).toBe(false);
   });
 
-  it("keeps the same pet when its owner respawns", () => {
+  it("revives the same pet at full health when its owner respawns", () => {
     const world = createAreaWorld(area.replace("|           |", "| P         |"), { legend: { P: "pet" } });
-    const pet = world.getEntities([TAMEABLE])[0];
+    const pet = world.getEntities([TAMEABLE, STATS, POSITION, FOG, "SPRITE", "MOVABLE"])[0];
+    const original = pet.SPRITE;
+    pet[STATS].xp = 1;
     pet[TAMEABLE].owner = world.getEntityId(assertUnit(world));
     die(world);
+    advanceUntil(world, () => !!pet[TAMEABLE].ghost);
+    moveEntity(world, pet, { x: grave.x + 3, y: grave.y }, false);
+    advanceUntil(world, () => pet[POSITION].x === grave.x + 2);
+    expect(isTombstoneReady(world)).toBe(false);
+    advanceUntil(world, () => isTombstoneReady(world));
+    expect(pet[POSITION]).toEqual({ ...grave, x: grave.x + 1 });
+    expect(pet[FOG]).toEqual({ type: "float", visibility: "visible", fixed: true });
+    expect(pet[STATS].hp).toBe(0);
+    expect(pet[TAMEABLE].ghost).toBeDefined();
     const hero = respawn(world);
+    expect(pet[POSITION]).toEqual({ ...spawn, x: spawn.x + 1 });
+    expect(pet[TAMEABLE].ghost).toBeUndefined();
     expect(pet[TAMEABLE].owner).toBe(world.getEntityId(hero));
+    expect(pet[STATS]).toMatchObject({ hp: pet[STATS].maxHp, xp: 1 });
+    expect(pet.SPRITE).toEqual(original);
+    expect(pet[FOG].fixed).toBeUndefined();
+    expect(pet.MOVABLE.flying).toBe(false);
+    expect(pet.ATTACKABLE).toBeDefined();
+    expect(pet.AFFECTABLE).toBeDefined();
+  });
+
+  it.each([0, 16])("carries the pet as a soul particle across a reload (vertical travel %i)", down => {
+    const world = createAreaWorld("| P♀                           |", { size: 64, legend: { P: "pet" } });
+    const hero = assertUnit(world);
+    const pet = world.getEntities([TAMEABLE, POSITION, "SPRITE"])[0];
+    pet[TAMEABLE].owner = world.getEntityId(hero);
+    walk(world, "right", 22);
+    if (down) walk(world, "down", down);
+    hero[STATS].hp = 0;
+    advanceUntil(world, () => isTombstoneReady(world) && !!world.metadata.interact.active);
+    const ghost = assertPlayer(world);
+    moveEntity(world, pet, { x: 22, y: down }, false);
+    interactAsPlayer(world);
+    advanceUntil(world, () => !!getSequence(world, ghost, "revive")?.args.origin);
+    const behind = { x: 25, y: down ? down + 1 : 0 };
+    expect(pet[POSITION]).toEqual(behind);
+    expect(getSequence(world, ghost, "revive")!.particles.pet).toBeUndefined();
+    const approach = getMotion(pet)!;
+    const midway = sampleMotion(approach, approach.startedAt + 80);
+    expect(midway.x).toBeGreaterThan(22);
+    expect(midway.x).toBeLessThan(behind.x);
+    advanceUntil(world, () => !!getSequence(world, ghost, "revive")?.particles.pet);
+    expect(sampleMotion(approach, world.metadata.elapsed)).toMatchObject(behind);
+    advanceUntil(world, () => ghost[POSITION].x === 14);
+    expect(pet[POSITION]).toBeUndefined();
+    const id = getSequence(world, ghost, "revive")!.particles.pet;
+    const particle = world.assertByIdAndComponents(id, ["PARTICLE", "SPRITE"]);
+    expect(particle.SPRITE).toEqual(pet.SPRITE);
+    expect(particle.PARTICLE.offsetX).toBe(1);
+    expect(particle.PARTICLE.offsetY).toBeCloseTo(down ? 1 : 0);
+    const loaded = saveAndLoad(world);
+    expect(getSequence(loaded, assertPlayer(loaded), "revive")!.particles.pet).toBe(id);
+    advanceUntil(loaded, () => !!getHero(loaded));
+    const companion = loaded.getEntities([TAMEABLE, STATS, POSITION])[0];
+    expect(companion[POSITION]).toEqual({ x: 3, y: down ? 1 : 0 });
+    expect(companion[TAMEABLE].ghost).toBeUndefined();
+    expect(companion[STATS].hp).toBe(companion[STATS].maxHp);
+    expect(loaded.getEntityById(id)).toBeUndefined();
   });
 
   it("keeps equipped gear and puts every other item in one normal wood chest by the grave", () => {

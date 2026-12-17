@@ -1,5 +1,6 @@
 import { RENDERABLE } from "../components/renderable";
 import { World } from "../ecs";
+import { petKnockout, revivePet } from "./petCare";
 import { landPets, unmountVessel } from "./vessel";
 import { TAMEABLE } from "../components/tameable";
 import { REFERENCE } from "../components/reference";
@@ -117,8 +118,17 @@ export const reviveEntity = (world: World, entity: TypedEntity, target: TypedEnt
 const transferPets = (world: World, previous: TypedEntity, next: TypedEntity) => {
   if (previous[PLAYER]?.mount && previous[POSITION]) landPets(world, previous, previous[POSITION]);
   const owner = world.getEntityId(previous);
-  for (const pet of world.getEntities([TAMEABLE])) {
-    if (pet[TAMEABLE].owner === owner) pet[TAMEABLE].owner = world.getEntityId(next);
+  for (const pet of world.getEntities([TAMEABLE, STATS, FOG])) {
+    if (pet[TAMEABLE].owner !== owner) continue;
+    if (next[PLAYER]?.ghost) {
+      pet[STATS].hp = 0;
+      petKnockout(world, pet);
+      pet[FOG] = { type: "float", visibility: "visible", fixed: true };
+    } else {
+      delete pet[FOG].fixed;
+      revivePet(world, pet);
+    }
+    pet[TAMEABLE].owner = world.getEntityId(next);
   }
 };
 

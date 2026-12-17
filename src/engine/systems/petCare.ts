@@ -6,7 +6,7 @@ import {
   startingFavourites,
 } from "../../game/balancing/pets";
 import { createCell, populateItems } from "../../bindings/creation";
-import { choice, shuffle } from "../../game/math/std";
+import { choice, shuffle, signedDistance } from "../../game/math/std";
 import { colors } from "../../game/assets/colors";
 import { petHeartColor } from "../../game/assets/pets";
 import { disc } from "../../game/assets/templates/particles";
@@ -226,6 +226,13 @@ function learnPetLevel(
   );
 }
 
+export function petRespawnOffset(size: number, origin: Position, target: Position) {
+  const x = signedDistance(origin.x, target.x, size);
+  const y = signedDistance(origin.y, target.y, size);
+  const distance = Math.hypot(x, y) || 1;
+  return { x: Math.round(-x / distance), y: Math.round(-y / distance) };
+}
+
 export function petKnockout(world: World, pet: TypedEntity) {
   const state = requireComponent(pet, TAMEABLE);
   if (state.ghost) return;
@@ -242,6 +249,20 @@ export function petKnockout(world: World, pet: TypedEntity) {
     world.removeComponentFromEntity(pet, ATTACKABLE);
   if (hasComponent(pet, AFFECTABLE))
     world.removeComponentFromEntity(pet, AFFECTABLE);
+  rerenderEntity(world, pet);
+}
+
+export function revivePet(world: World, pet: TypedEntity) {
+  const state = requireComponent(pet, TAMEABLE);
+  if (!state.ghost) return;
+  pet[SPRITE] = state.ghost;
+  delete state.ghost;
+  requireComponent(pet, MOVABLE).flying = false;
+  world.addComponentToEntity(pet, ATTACKABLE, { scratchColor: colors.grey });
+  world.addComponentToEntity(pet, AFFECTABLE, getEmptyAffectable());
+  const stats = requireComponent(pet, STATS);
+  stats.hp = stats.maxHp;
+  setPetDialog(world, pet);
   rerenderEntity(world, pet);
 }
 
@@ -376,13 +397,7 @@ export function feedPet(
     state.thirsty = false;
     dropPetXp(world, pet, world.getEntityId(giver), 1);
   } else if (state.ghost) {
-    pet[SPRITE] = state.ghost;
-    delete state.ghost;
-    requireComponent(pet, MOVABLE).flying = false;
-    world.addComponentToEntity(pet, ATTACKABLE, { scratchColor: colors.grey });
-    world.addComponentToEntity(pet, AFFECTABLE, getEmptyAffectable());
-    stats.hp = stats.maxHp;
-    setPetDialog(world, pet);
+    revivePet(world, pet);
   } else if (consumption) {
     const max =
       stat === "hp" ? stats.maxHp : stats.maxXp;

@@ -36,6 +36,8 @@ import { createSprite } from "../../renderers/interface/segments";
 import { maxWorldRows, minWorldColumns } from "../../renderers/interface/dimensions";
 import { showStatGain } from "./magic";
 import { Position, POSITION } from "../components/position";
+import { SOUL } from "../components/soul";
+import { SPAWNABLE } from "../components/spawnable";
 import { SPRITE, Sprite } from "../components/sprite";
 import { STATS } from "../components/stats";
 import { TAMEABLE } from "../components/tameable";
@@ -54,7 +56,7 @@ import { CASTABLE } from "../components/castable";
 import { SEQUENCABLE } from "../components/sequencable";
 import { getCellEntities, moveEntity } from "./map";
 import { isFlyable, isPathable, isWalkable } from "./movement";
-import { ensurePetWeapon, petSkillSprite, setPetDialog } from "./petCare";
+import { ensurePetWeapon, petRespawnOffset, petSkillSprite, setPetDialog } from "./petCare";
 import { runPetForaging, shootPetDisc, startPetAura, providePetSupplies } from "./petSkills";
 import { rerenderEntity } from "./renderer";
 import { getEntityVision, getSightCells } from "./visibility";
@@ -261,6 +263,14 @@ export function updatePet(
     }
     return false;
   };
+  if (tame.ghost && !hero) {
+    const soul = world.getEntityByIdAndComponents(tame.owner, [SOUL, POSITION, SPAWNABLE]);
+    if (soul) {
+      const offset = petRespawnOffset(size, soul[POSITION], soul[SPAWNABLE].position);
+      if (offset.x || offset.y) moveTo(combine(size, soul[POSITION], offset), true);
+      return;
+    }
+  }
   if (memory.portal) {
     if (!distance(position, memory.portal)) {
       const exit = near.find(canStep);

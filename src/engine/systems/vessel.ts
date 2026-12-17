@@ -104,7 +104,11 @@ export function boardPet(world: World, pet: TypedEntity<"POSITION">) {
   if (world.getEntities(["CASTABLE", SEQUENCABLE]).some(spell =>
     spell[SEQUENCABLE].states.xp?.args.offering?.pet === petId
   )) return;
-  for (const name of Object.keys(states ?? {})) {
+  carryPet(world, pet);
+}
+
+export function carryPet(world: World, pet: TypedEntity<"POSITION">) {
+  for (const name of Object.keys(pet[SEQUENCABLE]?.states ?? {})) {
     disposeSequence(world, pet, name as keyof Sequencable["states"]);
   }
   unregisterEntity(world, pet);

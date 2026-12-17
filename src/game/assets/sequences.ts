@@ -1,7 +1,7 @@
 import { tornadoSpeed } from "../../engine/systems/tornado";
 import { beamSpeed, beamSpacing, blastSpeed, waveSpeed } from "../balancing/abilities";
 import { petLevels } from "../balancing/pets";
-import { gainPetXp, petSkillSprite, setPetDialog } from "../../engine/systems/petCare";
+import { gainPetXp, petRespawnOffset, petSkillSprite, setPetDialog } from "../../engine/systems/petCare";
 import { inPetAuraRange } from "../../engine/systems/petSkills";
 import { TAMEABLE } from "../../engine/components/tameable";
 import { customSprite, resolveSprite, spriteRef } from "./spriteIds";
@@ -10,6 +10,7 @@ import type { SequenceState } from "../../engine/components/sequencable";
 import { getPopupInputs, isPopupViewCurrent, PopupView } from "./popupView";
 import { RESTORABLE } from "../../engine/components/restorable";
 import { bumpEntity } from "../../engine/motion";
+import { carryPet, landPets } from "../../engine/systems/vessel";
 import { warnOn, warnOff } from "./sprites/particles";
 import { setParticleMotion } from "../../engine/motion";
 import { displaySpriteBuilder } from "./spriteBuilder";
@@ -60,7 +61,7 @@ import { PARTICLE } from "../../engine/components/particle";
 import { Position, POSITION } from "../../engine/components/position";
 import { RENDERABLE } from "../../engine/components/renderable";
 import { REVIVABLE } from "../../engine/components/revivable";
-import { Sprite, SPRITE } from "../../engine/components/sprite";
+import { Sprite, SPRITE, SpriteRef } from "../../engine/components/sprite";
 import { TOOLTIP } from "../../engine/components/tooltip";
 import { TRACKABLE } from "../../engine/components/trackable";
 import { isUnlocked } from "../../engine/systems/action";
@@ -8770,7 +8771,6 @@ export const soulRespawn: Sequence<ReviveSequence, "MOVABLE" | "POSITION" | "SOU
   const origin =
     state.args.origin ||
     world.assertByIdAndComponents(state.args.tombstoneId, [POSITION])[POSITION];
-  if (!state.args.origin) state.args.origin = origin;
 
   const delta = {
     x: signedDistance(origin.x, state.args.target.x, size),
@@ -8782,22 +8782,35 @@ export const soulRespawn: Sequence<ReviveSequence, "MOVABLE" | "POSITION" | "SOU
   const moveTime = soulTime + soulDuration;
   const finished = state.elapsed > moveTime + arriveTime;
 
-  // create soul particle
-  if (
-    state.elapsed > soulTime &&
-    state.elapsed < moveTime &&
-    !state.particles.soul
-  ) {
-    const soulParticle = entities.createParticle(world, {
-      [PARTICLE]: {
-        offsetX: 0,
-        offsetY: 0,
-        offsetZ: particleHeight,
-      },
-      [RENDERABLE]: { generation: 1 },
-      [SPRITE]: ghost,
-    });
-    state.particles.soul = world.getEntityId(soulParticle);
+  const takingOff = state.elapsed > soulTime && state.elapsed < moveTime && !state.particles.soul;
+  if (!state.args.origin || takingOff) {
+    state.args.origin = origin;
+    const createSoul = (sprite: SpriteRef, offsetX = 0, offsetY = 0) => {
+      const particle = entities.createParticle(world, {
+        [PARTICLE]: { offsetX, offsetY, offsetZ: particleHeight },
+        [RENDERABLE]: { generation: 1 },
+        [SPRITE]: sprite,
+      });
+      return world.getEntityId(particle);
+    };
+    if (takingOff) state.particles.soul = createSoul(ghost);
+
+    const pet = world.getEntities([TAMEABLE, POSITION, SPRITE]).find(
+      pet => pet[TAMEABLE].owner === world.getEntityId(entity) && pet[TAMEABLE].ghost
+    );
+    if (pet && spawnDistance) {
+      const { x, y } = petRespawnOffset(size, origin, state.args.target);
+      if (takingOff) {
+        carryPet(world, pet);
+        state.particles.pet = createSoul(pet[SPRITE], x, y);
+      } else {
+        const behind = combine(size, origin, { x, y });
+        if (pet[POSITION].x !== behind.x || pet[POSITION].y !== behind.y) {
+          moveEntity(world, pet, behind);
+          rerenderEntity(world, pet);
+        }
+      }
+    }
     updated = true;
   }
 
@@ -8843,6 +8856,10 @@ export const soulRespawn: Sequence<ReviveSequence, "MOVABLE" | "POSITION" | "SOU
 
   // mark soul as ready to be spawned
   if (finished) {
+    if (state.particles.pet) {
+      const { offsetX, offsetY } = world.assertByIdAndComponents(state.particles.pet, [PARTICLE])[PARTICLE];
+      landPets(world, entity, combine(size, state.args.target, { x: offsetX, y: offsetY }));
+    }
     entity[SOUL].ready = true;
   }
 
