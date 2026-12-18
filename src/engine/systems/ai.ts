@@ -956,7 +956,7 @@ export default function setupAi(world: World) {
             }
           } else if (bird.type === "rooster") {
             const origin: Position = memory.pursuitOrigin ?? entity[POSITION];
-            const wounded = stats.hp < stats.maxHp;
+            const wounded = stats.hp < (memory.calmHp ?? stats.maxHp);
             const away = entity[POSITION].x !== origin.x || entity[POSITION].y !== origin.y;
             const player = wounded && (memory.target || !away)
               ? world.getEntities([PLAYER, POSITION, STATS]).find((target) => {

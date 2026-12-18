@@ -2,7 +2,7 @@
 
 A fed [[unit:chick]] has a 0.3% chance to grow each world tick, eating all its grain and worms. Grey chicks become [[unit:hen]] and yellow chicks become [[unit:rooster]]. A lime heart means a bird has spotted food. Two fed, healthy adults show red hearts, meet, and lay an [[item:egg]]. One parent eats all its feed. Leave the egg on the ground to hatch.
 
-A hurt rooster spots players within five cells. If a chase takes it beyond ten cells, it returns to where it spotted the player and resumes wandering. Feed it to calm it and restore its health. Hens also heal when fed. Healing uses all the grain and worms the bird carries.
+A hurt rooster spots players within five cells. If a chase takes it beyond ten cells, it returns to where it spotted the player and resumes wandering. Feed it to calm it. Hens and roosters recover 3 HP from grain or 5 HP from a worm. Healing uses all the grain and worms the bird carries.
 
 Chicks dig up planted seeds on one in five pecks. Adults dig them up twice as often. Chicks drop one [[item:meat]] and adults drop two. Brew the meat with a stick to make [[item:roast]].
 

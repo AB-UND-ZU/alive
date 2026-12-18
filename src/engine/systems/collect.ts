@@ -53,7 +53,8 @@ import {
 } from "../../game/assets/ui";
 import { BUMPABLE } from "../components/bumpable";
 import { ACTIONABLE } from "../components/actionable";
-import { isNpc } from "./damage";
+import { calculateHealing, isNpc } from "./damage";
+import { showStatGain } from "./magic";
 import { assignQuickItem } from "./popup";
 import { getSkillSlot } from "./action";
 
@@ -493,7 +494,11 @@ export const addToInventory = (
     entity[STATS] && (entity[STATS].hp < entity[STATS].maxHp || entity.BELONGABLE?.faction === "hostile")
   ) {
     consumeChickenFeed(world, entity);
-    entity[STATS].hp = entity[STATS].maxHp;
+    const { hp, healing } = calculateHealing(entity[STATS], targetStackable === "grain" ? 3 : 5);
+    entity[STATS].hp = hp;
+    const bird = entity.BEHAVIOUR?.patterns.find(pattern => pattern.name === "chick");
+    if (bird) bird.memory.calmHp = hp;
+    showStatGain(world, entity, "hp", healing);
     if (entity.BELONGABLE) entity.BELONGABLE.faction = "animal";
     rerenderEntity(world, entity);
   } else if (targetStackable || targetConsume || (targetStat && entity[TAMEABLE])) {

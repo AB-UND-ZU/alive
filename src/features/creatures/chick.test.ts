@@ -256,6 +256,24 @@ describe("chick", () => {
     expect(countItems(world, bird, { stackable: "grain" })).toBe(0);
   });
 
+  it.each([["grain", 3], ["worm", 5]] as const)("heals a wounded rooster with %s", (stackable, amount) => {
+    const { world, hero } = createCreatureWorld("|♀    R  |", { R: "rooster" });
+    const bird = getCreature(world, "rooster");
+    bird.STATS.hp = 2;
+    const feed = { stackable, amount: 1, bound: false };
+    const item = createItemAsDrop(world, { x: 6, y: 0 }, entities.createItem, { ITEM: feed, SPRITE: getItemSprite(feed) });
+    collectItem(world, bird, world.assertByIdAndComponents(item.ITEM.carrier, [POSITION, INVENTORY]));
+    advanceUntil(world, () => bird.STATS.hp > 2);
+    expect(bird.STATS.hp).toBe(2 + amount);
+    expect(bird.SEQUENCABLE?.states.marker?.args).toMatchObject({ type: "heal", amount });
+    teleport(world, hero, { x: bird.POSITION.x - 2, y: bird.POSITION.y });
+    advanceTicks(world, 5);
+    expect(bird.BELONGABLE.faction).toBe("animal");
+    expect(bird.EQUIPPABLE?.weapon).toBeUndefined();
+    bird.STATS.hp--;
+    advanceUntil(world, () => bird.BELONGABLE.faction === "hostile");
+  });
+
   it("a wounded hen consumes a worm to heal and keeps subsequent feed", () => {
     const { world, hero } = createCreatureWorld("|♀ H    |", { H: "hen" });
     const bird = getCreature(world, "hen");
@@ -266,6 +284,7 @@ describe("chick", () => {
     const item = createItemAsDrop(world, { x: 3, y: 0 }, entities.createItem, { ITEM: feed, SPRITE: getItemSprite(feed) });
     collectItem(world, bird, world.assertByIdAndComponents(item.ITEM.carrier, [POSITION, INVENTORY]));
     advanceUntil(world, () => bird.STATS.hp === 6, 3000);
+    expect(bird.SEQUENCABLE?.states.marker?.args).toMatchObject({ type: "heal", amount: 4 });
     expect(countItems(world, bird, { stackable: "worm" })).toBe(0);
     expect(countItems(world, bird, { stackable: "grain" })).toBe(0);
     dropGrain(world, { x: bird.POSITION.x + 1, y: bird.POSITION.y });
