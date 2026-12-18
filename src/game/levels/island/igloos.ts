@@ -9,7 +9,6 @@ import {
   choice,
   distribution,
   Point,
-  random,
   range,
   shuffle,
 } from "../../math/std";
@@ -102,48 +101,62 @@ function tryIglooVillage(clearing: ReturnType<typeof createIglooClearing>) {
   const objects = clearing.objects.map((column) => column.slice());
   const width = matrix.length;
   const height = matrix[0].length;
-  const villagers = shuffle<
-    "waterTrader" | "waterSmith" | "waterDruid" | "waterChief"
-  >(["waterTrader", "waterSmith", "waterDruid", "waterChief"]);
-  const chiefQuadrant = villagers.indexOf("waterChief");
+  const workshops = shuffle<"waterTrader" | "waterSmith" | "waterDruid">([
+    "waterTrader",
+    "waterSmith",
+    "waterDruid",
+  ]);
+  const halls = shuffle<"waterChief" | "supplies">(["waterChief", "supplies"]);
+  const workshopsSouth = choice(true, false);
   const plaza = add(center, {
-    x: chiefQuadrant % 2 ? 2 : -2,
-    y: chiefQuadrant >= 2 ? 1 : -1,
+    x: halls[0] === "waterChief" ? 1 : -1,
+    y: workshopsSouth ? 1 : -1,
   });
   const houses = [];
   let signSites: Point[] = [];
-  for (const [index, npc] of villagers.entries()) {
-    const chief = npc === "waterChief";
-    let w = chief ? 3 : random(8, 9);
-    const h = chief ? 1 : 3;
-    let door = 0;
+
+  // Keep the plaza between a row of three workshops and the two larger igloos.
+  for (const [index, npc] of [...workshops, ...halls].entries()) {
+    const workshop = index < workshops.length;
+    const south = workshop === workshopsSouth;
+    const w = workshop ? 4 : npc === "waterChief" ? 8 : 6;
+    const h = workshop ? 1 : 3;
+    const door = choice(w / 2 - 1, w / 2);
     const positions = [];
-    const east = index % 2 === 1;
-    const south = index >= 2;
-    // A diagonal gate can cut into the room for a workshop.
-    for (; w >= (chief ? 3 : 7); w--) {
-      door = random(0, w - 1);
-      for (const x of range(
-        east ? plaza.x + 1 : 0,
-        east ? width - w - 2 : plaza.x - w - 2
+    // Six cells per workshop plus two for spacing and random placement.
+    const from = workshop
+      ? center.x + (index - 1) * 8 - 3
+      : index === workshops.length
+      ? 0
+      : plaza.x + 1;
+    const to = workshop
+      ? from + 1
+      : index === workshops.length
+      ? plaza.x - w - 2
+      : width - w - 2;
+    for (const x of range(from, to)) {
+      for (const y of range(
+        south ? plaza.y + 1 : 0,
+        south ? height - h - 2 : plaza.y - h - 2
       )) {
-        for (const y of range(
-          south ? plaza.y + 1 : 0,
-          south ? height - h - 2 : plaza.y - h - 2
-        )) {
-          const fits = matrix
+        if (matrix[x + door + 1][y + h + 2] !== "rubble") continue;
+        if (
+          npc === "waterTrader" &&
+          matrix[x + (door === 1 ? w + 1 : 0)][y + h + 2] !== "rubble"
+        )
+          continue;
+        if (
+          !matrix
             .slice(x, x + w + 2)
             .every((column) =>
               column.slice(y, y + h + 2).every((cell) => cell === "rubble")
-            );
-          const doorstep = matrix[x + door + 1][y + h + 2];
-          if (!fits || doorstep !== "rubble") continue;
-          const dx = (x + (w + 1) / 2 - plaza.x) * aspectRatio;
-          const dy = y + (h + 1) / 2 - plaza.y;
-          positions.push({ x, y, weight: Math.round(dx * dx + dy * dy) });
-        }
+            )
+        )
+          continue;
+        const dx = (x + (w + 1) / 2 - center.x) * aspectRatio;
+        const dy = y + (h + 1) / 2 - center.y;
+        positions.push({ x, y, weight: Math.round(dx * dx + dy * dy) });
       }
-      if (positions.length) break;
     }
     if (!positions.length) return;
     const origin = positions[distribution(...positions.map((p) => p.weight))];
@@ -152,43 +165,56 @@ function tryIglooVillage(clearing: ReturnType<typeof createIglooClearing>) {
     });
     const left = origin.x + 1;
     const top = origin.y + 1;
-    const entrance = { x: left + door, y: top + h };
+    const right = left + w - 1;
+    const bottom = top + h - 1;
+    const entrance = { x: left + door, y: bottom + 1 };
     if (npc === "waterTrader") {
-      const frontage = range(origin.x, left + w).map(x => ({ x, y: entrance.y }));
+      const frontage = range(origin.x, right + 1).map((x) => ({
+        x,
+        y: entrance.y,
+      }));
       signSites = helpSignSites(width, entrance, frontage);
     }
-    const flipped = chief ? door === 0 : choice(true, false);
-    const resident = { x: flipped ? left + w - 1 : left, y: top };
-    if (!chief) {
-      const bottom = top + h - 1;
-      for (let x = left + 2; x < left + w - 2; x++) {
-        const roll = Math.random();
-        if (roll < 0.2) objects[x][top] = "ironChest";
-        else if (roll < 0.5) objects[x][top] = "pot";
+    const flipped = choice(true, false);
+    const resident = { x: flipped ? right : left, y: top };
+    if (npc === "waterChief") {
+      const table = flipped ? right - 1 : left + 1;
+      objects[table - 1][bottom] = "chair_left";
+      objects[table][bottom] = "table";
+      objects[table + 1][bottom] = "chair_right";
+      for (let y = top; y <= bottom; y++)
+        objects[flipped ? left + 1 : right - 1][y] = flipped
+          ? "bed_right"
+          : "bed_left";
+    } else if (npc === "supplies") {
+      const spots = [];
+      for (let x = left; x <= right; x++) {
+        for (let y = top; y <= bottom; y++) {
+          if (x !== entrance.x || y !== bottom) spots.push({ x, y });
+        }
       }
-
-      // Furnish the longer side of the bottom row, leaving the doorway clear.
-      const onRight = door < w / 2;
-      const end = onRight ? left + w - 1 : left;
-      const inward = onRight ? -1 : 1;
-      if (choice(true, false)) {
-        objects[end + inward][bottom] = "bed";
-      } else {
-        objects[end][bottom] = "table";
-        objects[end + inward][bottom] = onRight ? "chair_left" : "chair_right";
+      const gold = choice(...spots);
+      const supplies = [undefined, "pot", "ironChest", "woodChest", "box"] as const;
+      for (const spot of spots) {
+        objects[spot.x][spot.y] = spot === gold
+          ? "goldChest"
+          : supplies[distribution(58, 14, 14, 7, 7)];
       }
+    } else {
+      matrix[left + (door === 1 ? 2 : 1)][entrance.y] = ({
+        waterTrader: "igloo_wall_trader",
+        waterSmith: "igloo_wall_smith",
+        waterDruid: "igloo_wall_druid",
+      } as const)[npc];
     }
     houses.push({
       npc,
       resident,
       topLeft: { x: left, y: top },
-      bottomRight: { x: left + w - 1, y: top + h - 1 },
-      station: { x: flipped ? left : left + w - 1, y: top },
+      bottomRight: { x: right, y: bottom },
+      station: { x: flipped ? left : right, y: top },
       entrance,
-      center: add(origin, {
-        x: Math.floor((w + 1) / 2),
-        y: Math.floor((h + 1) / 2),
-      }),
+      center: add(origin, { x: w / 2, y: (h + 1) / 2 }),
     });
   }
 
@@ -196,15 +222,21 @@ function tryIglooVillage(clearing: ReturnType<typeof createIglooClearing>) {
     column.map<number>((cell, y) => {
       if (cell !== "rubble") return 0;
       const above = column[y - 1];
-      return above === "igloo_wall" || above?.startsWith("igloo_basement")
+      return above?.startsWith("igloo_wall") || above?.startsWith("igloo_basement")
         ? 1000
         : 20;
     })
   );
   weights[inside.x][inside.y] = 20;
-  const targets = [...houses.map(house => add(house.entrance, { x: 0, y: 1 })), inside];
-  const sign = signSites.find(p => matrix[p.x]?.[p.y] === "rubble" &&
-    ![plaza, ...targets].some(t => t.x === p.x && t.y === p.y));
+  const targets = [
+    ...houses.map((house) => add(house.entrance, { x: 0, y: 1 })),
+    inside,
+  ];
+  const sign = signSites.find(
+    (p) =>
+      matrix[p.x]?.[p.y] === "rubble" &&
+      ![plaza, ...targets].some((t) => t.x === p.x && t.y === p.y)
+  );
   if (!sign) return;
   weights[sign.x][sign.y] = 0;
   objects[sign.x][sign.y] = "help_sign";
@@ -229,8 +261,9 @@ function tryIglooVillage(clearing: ReturnType<typeof createIglooClearing>) {
   const side = (p: Point) =>
     (p.x - gate.x) * (center.y - gate.y) - (p.y - gate.y) * (center.x - gate.x);
   const distance = (p: Point) => Math.hypot(p.x - gate.x, p.y - gate.y);
-  const open = rubble.filter(p => !objects[p.x][p.y]);
-  const posts = open.slice().sort((a, b) => distance(a) - distance(b));
+  const posts = rubble
+    .filter((p) => !objects[p.x][p.y])
+    .sort((a, b) => distance(a) - distance(b));
   const postOn = (sign: number) =>
     posts.find(
       (p) =>
@@ -242,7 +275,10 @@ function tryIglooVillage(clearing: ReturnType<typeof createIglooClearing>) {
   if (!left || !right) return;
   const guards = [left, right].sort((a, b) => a.y - b.y || a.x - b.x);
 
-  plantIglooClearing(matrix, rubble, [...guards, ...rubble.filter(p => objects[p.x][p.y])]);
+  plantIglooClearing(matrix, rubble, [
+    ...guards,
+    ...rubble.filter((p) => objects[p.x][p.y]),
+  ]);
 
   return { matrix, objects, center, plaza, houses, gate, guards };
 }

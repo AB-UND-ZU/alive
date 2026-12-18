@@ -9,7 +9,10 @@ import {
   step,
   trigger,
 } from "../../testing/harness";
-import { assignBuilding } from "../../bindings/creation";
+import { assignBuilding, createCell } from "../../bindings/creation";
+import { generateTowerFort } from "../../engine/wfc/haven";
+import { iterateMatrix } from "../../game/math/matrix";
+import { preloadLevel } from "../../engine/ecs";
 import { World } from "../../engine";
 import { FOG } from "../../engine/components/fog";
 import { LAYER } from "../../engine/components/layer";
@@ -56,6 +59,61 @@ const openDoor = (world: World) => {
 };
 
 describe("buildings", () => {
+  it("uses the same two front windows for every haven fort", () => {
+    for (const shape of ["normal", "one_tower", "two_towers"] as const) {
+      const fort = generateTowerFort(9, 6, shape, 3);
+      const windows: number[][] = [];
+      iterateMatrix(fort, (x, y, cell) => {
+        if (cell.endsWith("_window")) windows.push([x, y]);
+      });
+      expect(windows).toEqual([[1, 5], [7, 5]]);
+    }
+  });
+
+  it.each([
+    { shape: "two_towers", floors: [1, 2, 6, 7], gaps: [4] },
+    { shape: "one_tower", floors: [4], gaps: [1, 2, 6, 7] },
+  ] as const)("connects the $shape floor to the hall", ({ shape, floors, gaps }) => {
+    const world = createAreaWorld("|♀|", { size: 16 });
+    iterateMatrix(generateTowerFort(9, 5, shape), (x, y, cell) => {
+      if (cell) createCell(world, { x: x + 3, y: y + 2 }, cell, "visible");
+    });
+    preloadLevel(world);
+    const { building, door } = assignBuilding(world, { x: 7, y: 4 });
+    const structure = world.getEntityId(building);
+    expect(door?.LOCKABLE?.type).toBe("port");
+    for (const x of floors) {
+      const floor = findEntityAt(world, { x: x + 3, y: 3 }, ["FRAGMENT"])!;
+      expect(floor.FRAGMENT.structure).toBe(structure);
+      expect(floor.COLLIDABLE).toBeUndefined();
+      const wall = findEntityAt(world, { x: x + 3, y: 2 }, ["COLLIDABLE"])!;
+      expect(wall.FRAGMENT?.structure).toBe(structure);
+    }
+    for (const x of gaps) {
+      expect(findEntityAt(world, { x: x + 3, y: 2 }, ["FRAGMENT"])).toBeUndefined();
+      expect(findEntityAt(world, { x: x + 3, y: 3 }, ["COLLIDABLE"])).toBeDefined();
+    }
+  });
+
+  it("encloses one outdoor cell in a single connected fort", () => {
+    const world = createAreaWorld("|♀|", { size: 16 });
+    iterateMatrix(generateTowerFort(7, 7, "circle"), (x, y, cell) => {
+      if (cell) createCell(world, { x: x + 2, y: y + 2 }, cell, "visible");
+    });
+    preloadLevel(world);
+    const center = { x: 5, y: 5 };
+    const { fragments, door } = assignBuilding(world, center);
+    expect(fragments).toHaveLength(48);
+    expect(door?.LOCKABLE?.type).toBe("port");
+    expect(findEntityAt(world, center, ["FRAGMENT"])).toBeUndefined();
+    for (const x of [4, 5, 6]) {
+      for (const y of [4, 5, 6]) {
+        if (x === 5 && y === 5) continue;
+        expect(findEntityAt(world, { x, y }, ["COLLIDABLE"])).toBeDefined();
+      }
+    }
+  });
+
   it("keeps the hero outside while the door is locked", () => {
     const { world, hero, building } = createHouse();
 

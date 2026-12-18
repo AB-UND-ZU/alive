@@ -11,5 +11,6 @@ Stores building or room entry information.
 export type Enterable = {
   sprite: Sprite;
   orientation?: Orientation | null;
+  reserved?: boolean;
 };
 ```

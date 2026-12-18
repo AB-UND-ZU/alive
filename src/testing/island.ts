@@ -11,7 +11,9 @@ import { aspectRatio } from "../renderers/interface/dimensions";
 import { wormRadius } from "../game/levels/island/areas";
 import { waterWorkshops } from "../game/levels/island/quests";
 import { islandNpcDistribution } from "../game/levels/island/units";
-import { chickFemale, grass } from "../game/assets/sprites";
+import { bedCenter, chickFemale, grass, table } from "../game/assets/sprites";
+import { brew, forge, shop } from "../game/assets/ui";
+import { resolveSprite } from "../game/assets/spriteIds";
 import { unitDefinitions } from "../game/balancing/units";
 import { World } from "../engine";
 import { LEVEL } from "../engine/components/level";
@@ -45,6 +47,7 @@ const waypoints = [
   "earth_kettle",
   "earth_bench",
   "fire_haven",
+  "fireChief",
   "fire_anvil",
   "fire_kettle",
   "fire_bench",
@@ -150,6 +153,22 @@ export const describeIslandSeeds = (seeds: number[]) =>
 
     it("generates within the allowed attempts", () => {
       expect(failedAttempts).toBeLessThan(islandTries);
+    });
+
+    it("marks each workshop with its action symbol on the front wall", () => {
+      const parts = world.getEntities(["FRAGMENT", "SPRITE", POSITION]);
+      const plates = parts.filter(part => /^(house|igloo)_(trader|smith|druid)$/.test(part.SPRITE.id));
+      expect(plates).toHaveLength(9);
+      for (const town of ["earth", "fire", "water"]) {
+        for (const [role, action] of [["Trader", shop], ["Smith", forge], ["Druid", brew]] as const) {
+          const npc = assertIdentifierAndComponents(world, town + role, [POSITION]);
+          const id = getFragment(world, npc.POSITION)!.FRAGMENT.structure;
+          const plate = plates.find(part => part.FRAGMENT.structure === id)!;
+          const door = parts.find(part => part.FRAGMENT.structure === id && part.LOCKABLE)!;
+          expect(plate.POSITION.y).toBe(door.POSITION.y);
+          expect(resolveSprite(plate.SPRITE).layers.slice(-1)[0].char).toBe(action.layers[0].char);
+        }
+      }
     });
 
     it("places a readable help sign below each trader, clear of its door", () => {
@@ -308,6 +327,84 @@ export const describeIslandSeeds = (seeds: number[]) =>
       }
     });
 
+    it("uses the back row of tall Earth shops for the bed or the resident and station", () => {
+      const { size } = world.metadata.gameEntity[LEVEL];
+      for (const [npc, station] of [
+        ["earthTrader", "earth_bench"],
+        ["earthSmith", "earth_anvil"],
+        ["earthDruid", "earth_kettle"],
+      ]) {
+        const resident = assertIdentifierAndComponents(world, npc, [POSITION]).POSITION;
+        const work = assertIdentifierAndComponents(world, station, [POSITION]).POSITION;
+        const id = getFragment(world, resident)!.FRAGMENT.structure;
+        const center = world.assertByIdAndComponents(id, [POSITION]).POSITION;
+        const back = combine(size, center, { x: 0, y: -1 });
+        const tall = getFragment(world, combine(size, back, { x: 0, y: -1 }))?.FRAGMENT.structure === id;
+        const hasBed = getCellEntities(world, tall ? back : center)
+          .some(entity => entity.SPRITE?.id === bedCenter.id);
+        expect(hasBed || getCellEntities(world, center)
+          .some(entity => entity.SPRITE?.id === table.id)).toBe(true);
+        const row = tall && !hasBed ? back : center;
+        expect([resident, work]).toEqual(expect.arrayContaining([
+          combine(size, row, { x: -2, y: 0 }),
+          combine(size, row, { x: 2, y: 0 }),
+        ]));
+      }
+    });
+
+    it("keeps Earth Town compact and connects three furnished forts to Fire Haven", () => {
+      const level = world.metadata.gameEntity[LEVEL];
+      const town = assertIdentifierAndComponents(world, "earth_town", ["SEQUENCABLE"]);
+      const { topLeft, bottomRight } = getSequence(world, town, "npc")!.args.memory;
+      expect(combine(level.size, topLeft, { x: 27, y: 17 })).toEqual(bottomRight);
+      const chief = assertIdentifierAndComponents(world, "fireChief", [POSITION]).POSITION;
+      expect(getFragment(world, chief)).toBeUndefined();
+      expect(level.cellPositions.fountain.some(p => getDistance(p, chief, level.size, 1) < 3)).toBe(true);
+      const structures = new Set<number>();
+      const shapes = new Set<string>();
+      for (const [npc, station] of [
+        ["fireTrader", "fire_bench"], ["fireSmith", "fire_anvil"],
+        ["fireDruid", "fire_kettle"],
+      ] as const) {
+        const resident = assertIdentifierAndComponents(world, npc, [POSITION]).POSITION;
+        const id = getFragment(world, resident)!.FRAGMENT.structure;
+        structures.add(id);
+        const parts = world.getEntities(["FRAGMENT", POSITION])
+          .filter(e => e.FRAGMENT.structure === id);
+        const door = parts.find(part => part.LOCKABLE)!.POSITION;
+        const outside = combine(level.size, door, { x: 0, y: 1 });
+        expect(level.cells[outside.x][outside.y]).toBe("path");
+        expect(isWalkable(world, combine(level.size, door, { x: 0, y: -1 }))).toBe(true);
+
+        const center = world.assertByIdAndComponents(id, [POSITION]).POSITION;
+        const point = (x: number, y: number) => combine(level.size, center, { x, y });
+        const single = getFragment(world, point(0, -3))?.FRAGMENT.structure === id;
+        const twin = getFragment(world, point(-3, -3))?.FRAGMENT.structure === id;
+        shapes.add(single ? "one" : twin ? "two" : "normal");
+        const contents = parts.flatMap(({ POSITION: p }) => level.objects[p.x][p.y] || []);
+        expect(contents).not.toContain("woodChest");
+        expect(contents.filter(cell => cell === "bed" || cell === "table")).toHaveLength(1);
+        const work = assertIdentifierAndComponents(world, station, [POSITION]).POSITION;
+        expect(getFragment(world, work)!.FRAGMENT.structure).toBe(id);
+        if (single) {
+          expect(resident).toEqual(point(0, -2));
+          expect([point(-3, -1), point(3, -1)]).toContainEqual(work);
+          continue;
+        }
+        if (twin) expect([resident, work]).toEqual(expect.arrayContaining([point(-3, -2), point(3, -2)]));
+        const supplies = parts.filter(({ POSITION: p }) =>
+          level.objects[p.x][p.y]?.some(cell => cell === "pot" || cell === "ironChest")
+        );
+        expect([2, 3]).toContain(supplies.length);
+        for (const { POSITION: p } of supplies) {
+          expect(p.y).toBe(point(0, twin ? 1 : -1).y);
+          if (twin) expect(getDistance(p, door, level.size, 1, false)).toBeGreaterThan(1);
+        }
+      }
+      expect(structures.size).toBe(3);
+      expect(shapes).toEqual(new Set(["normal", "one", "two"]));
+    });
+
     it("places the four water villagers in separate igloos with the workshop quests and bench plot", () => {
       const level = world.metadata.gameEntity[LEVEL];
       const frames = world
@@ -330,10 +427,8 @@ export const describeIslandSeeds = (seeds: number[]) =>
         const { cell, component } = waterWorkshops[name];
         const popup = npc.POPUP!;
         expect(popup.tabs).toEqual(["quest"]);
-        expect(popup.builds?.component).toBe(component);
         const station = popup.focuses[0].position!;
-        const { topLeft, bottomRight } = popup.builds!;
-        expect(within(topLeft, bottomRight, station, level.size)).toBe(true);
+        expect(popup.builds).toEqual({ component, topLeft: station, bottomRight: station });
         const contents = getCellEntities(world, station);
         expect(contents.some(entity => entity.FRAGMENT?.structure === id)).toBe(true);
         expect(level.objects[station.x][station.y] ?? []).not.toContain(cell);

@@ -53,7 +53,6 @@ import {
   treeChance,
 } from "./areas";
 import {
-  add,
   angledOffset,
   choice,
   combine,
@@ -114,10 +113,10 @@ import {
   assertIdentifierAndComponents,
   setIdentifier,
 } from "../../../engine/utils";
-import { placeHelpSign } from "./helpSign";
 import { glacierPortalRadius, glacierPortalRatio, placeGlacierPortal } from "./giant";
 import { createIglooClearing, generateIglooVillage, iglooRadius } from "./igloos";
 import { islandNpcDistribution } from "./units";
+import { getEnterable } from "../../../engine/systems/enter";
 import { snowFill } from "../../../engine/systems/freeze";
 import { placeTownPet } from "../../../engine/systems/petCare";
 import { BEHAVIOUR } from "../../../engine/components/behaviour";
@@ -135,7 +134,6 @@ import generateHaven from "../../../engine/wfc/haven";
 import { disposeEntity } from "../../../engine/systems/map";
 import { centerLayer } from "../../assets/pixels";
 import { REMAINABLE } from "../../../engine/components/remainable";
-import { LOCKABLE } from "../../../engine/components/lockable";
 import { createText } from "../../assets/ui";
 import { SHADOWABLE } from "../../../engine/components/shadowable";
 
@@ -1062,7 +1060,6 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
       });
 
       const earthHouses = relativeEarthHouses.map((house) => ({
-        ...house,
         position: combine(size, house.position, townCorner),
         door: combine(size, house.door, townCorner),
       }));
@@ -1100,12 +1097,7 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
       });
 
       // preprocess town
-      const [
-        earthTraderHouse,
-        earthSmithHouse,
-        earthDruidHouse,
-        ...emptyEarthHouses
-      ] = earthHouses;
+      const [earthTraderHouse, earthSmithHouse, earthDruidHouse] = earthHouses;
 
       setMatrix(
         worldMap,
@@ -1275,7 +1267,6 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
         x: (havenWidth - 1) / -2,
         y: (havenHeight - 1) / -2,
       });
-      const havenArea: Record<number, Record<number, boolean>> = {};
 
       // clear area for haven
       for (const { x, y } of pixelCircle(
@@ -1292,19 +1283,8 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
           objectsMap[target.x][target.y] = [];
 
           // prevent paths going through town
-          const distance = getDistance(havenPoint, target, size, havenRatio);
-          if (distance < havenRadius - 1.5) {
+          if (getDistance(havenPoint, target, size, havenRatio) < havenRadius - 1)
             setPath(pathMatrix, target.x, target.y, 0);
-          }
-
-          // mark area as free if within zone
-          const havenX = normalize(target.x - havenCorner.x, size);
-          const havenY = normalize(target.y - havenCorner.y, size);
-
-          const withinPalisades =
-            distance < havenRadius - 2 && elevation > sandDepth;
-          havenArea[havenX] = havenArea[havenX] || {};
-          havenArea[havenX][havenY] = withinPalisades;
         } else if (
           elevation < sandDepth &&
           (objectsMap[target.x][target.y][0] === "habitat" ||
@@ -1337,12 +1317,6 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
           palisadePositions.push(target);
 
           setPath(pathMatrix, target.x, target.y, 0);
-
-          // mark area as occupied
-          const havenX = normalize(target.x - havenCorner.x, size);
-          const havenY = normalize(target.y - havenCorner.y, size);
-          havenArea[havenX] = havenArea[havenX] || {};
-          havenArea[havenX][havenY] = false;
         }
       }
 
@@ -1535,26 +1509,6 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
         }
       }
 
-      const havenMap = matrixFactory<CellType | "">(
-        havenWidth,
-        havenHeight,
-        (x, y) => {
-          const hasAdjacentWater = Object.values(orientationPoints).some(
-            (delta) => {
-              const target = combine(size, havenCorner, { x, y }, delta);
-              return ["water_deep", "water_shallow"].includes(
-                worldMap[target.x][target.y]
-              );
-            }
-          );
-          if (havenArea[x]?.[y] && !hasAdjacentWater) {
-            return "";
-          }
-
-          return "sand";
-        }
-      );
-
       // find gap for gate and guards
       const gatePositions: {
         gate: Position;
@@ -1641,7 +1595,21 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
         x: -havenCorner.x,
         y: -havenCorner.y,
       });
-      const { matrix: havenMatrix, houses: relativeFireHouses } = generateHaven(
+      worldMap[beachPoint.x][beachPoint.y] = "path";
+      const havenMap = matrixFactory(havenWidth, havenHeight, (x, y) => {
+        const target = combine(size, havenCorner, { x, y });
+        if (
+          getDistance(havenPoint, target, size, havenRatio) >= havenRadius - 1 ||
+          objectsMap[target.x][target.y].length
+        ) return;
+        const ground = worldMap[target.x][target.y];
+        if (ground === "path" || ground === "sand") return ground;
+      });
+      const {
+        matrix: havenMatrix,
+        objects: supplies,
+        houses: relativeFireHouses,
+      } = generateHaven(
         havenMap,
         havenInnDelta,
         havenGuardDelta,
@@ -1652,9 +1620,9 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
         const x = normalize(havenCorner.x + offsetX, size);
         const y = normalize(havenCorner.y + offsetY, size);
 
-        if (value && value !== "sand") {
-          worldMap[x][y] = value as CellType;
-        }
+        if (value) worldMap[x][y] = value as CellType;
+        const object = supplies[offsetX][offsetY];
+        if (object) objectsMap[x][y] = [object];
       });
 
       // draw path from oak to haven gate
@@ -1682,48 +1650,6 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
       // fifth pass: ensure adjacent sand to water becomes beach
       world.metadata.gameEntity[LEVEL].cells = smoothenBeaches(
         world.metadata.gameEntity[LEVEL].cells
-      );
-
-      // preprocess haven
-      const fireHouses = relativeFireHouses.map((house) => ({
-        ...house,
-        position: combine(size, house.position, havenCorner),
-        door: combine(size, house.door, havenCorner),
-      }));
-
-      const [
-        fireTraderHouse,
-        fireSmithHouse,
-        fireDruidHouse,
-        ...emptyFireHouses
-      ] = fireHouses;
-
-      setMatrix(
-        worldMap,
-        fireSmithHouse.position.x +
-          (fireSmithHouse.position.x === fireSmithHouse.door.x
-            ? choice(-3, 3)
-            : fireSmithHouse.position.x - fireSmithHouse.door.x),
-        fireSmithHouse.position.y + 3,
-        "campfire"
-      );
-      setMatrix(
-        worldMap,
-        fireSmithHouse.position.x + choice(-1, 1),
-        fireSmithHouse.position.y + 2,
-        "fortress_smith"
-      );
-      setMatrix(
-        worldMap,
-        fireTraderHouse.position.x + choice(-1, 1),
-        fireTraderHouse.position.y + 2,
-        "fortress_trader"
-      );
-      setMatrix(
-        worldMap,
-        fireDruidHouse.position.x + choice(-1, 1),
-        fireDruidHouse.position.y + 2,
-        "fortress_druid"
       );
 
       // set rain for forest
@@ -1823,31 +1749,10 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
       questSequence(world, heroEntity, "spawnQuest", {});
 
       // assign buildings
-      const [
-        earthTraderBuilding,
-        earthSmithBuilding,
-        earthDruidBuilding,
-        ...emptyEarthBuildings
-      ] = [
-        earthTraderHouse,
-        earthSmithHouse,
-        earthDruidHouse,
-        ...emptyEarthHouses,
-      ].map((building) => assignBuilding(world, building.position));
-
-      const [
-        fireTraderBuilding,
-        fireSmithBuilding,
-        fireDruidBuilding,
-        fireNomadBuilding,
-        ...emptyFireBuildings
-      ] = [
-        fireTraderHouse,
-        fireSmithHouse,
-        fireDruidHouse,
-        fireNomadHouse,
-        ...emptyFireHouses,
-      ].map((building) => assignBuilding(world, building.position));
+      const earthBuildings = earthHouses.map(({ position }) =>
+        assignBuilding(world, position)
+      );
+      const fireNomadBuilding = assignBuilding(world, fireNomadHouse.position);
 
       const openTrader = (trader: ReturnType<typeof createNpc>) =>
         createPopup(world, trader, {
@@ -1973,73 +1878,6 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
       );
       npcSequence(world, chiefEntity, "earthChiefNpc", {});
 
-      // smith's house
-      const earthSmithOffset = choice(-2, 2);
-      createNpc(
-        world,
-        "earthSmith",
-        combine(size, earthSmithBuilding.building[POSITION], {
-          x: earthSmithOffset,
-          y: 0,
-        })
-      );
-
-      const earthAnvilEntity = createCell(
-        world,
-        add(earthSmithBuilding.building[POSITION], {
-          x: earthSmithOffset * -1,
-          y: 0,
-        }),
-        "anvil_passive",
-        "hidden"
-      ).cell;
-      setIdentifier(world, earthAnvilEntity, "earth_anvil");
-
-      // druid's house
-      const earthDruidOffset = choice(-2, 2);
-      createNpc(
-        world,
-        "earthDruid",
-        combine(size, earthDruidBuilding.building[POSITION], {
-          x: earthDruidOffset,
-          y: 0,
-        })
-      );
-
-      const earthKettleEntity = createCell(
-        world,
-        add(earthDruidBuilding.building[POSITION], {
-          x: earthDruidOffset * -1,
-          y: 0,
-        }),
-        "kettle_passive",
-        "hidden"
-      ).cell;
-      setIdentifier(world, earthKettleEntity, "earth_kettle");
-
-      // trader's house
-      const earthTraderOffset = choice(-2, 2);
-      const earthTraderEntity = createNpc(
-        world,
-        "earthTrader",
-        combine(size, earthTraderBuilding.building[POSITION], {
-          x: earthTraderOffset,
-          y: 0,
-        })
-      );
-
-      openTrader(earthTraderEntity);
-      const earthBenchEntity = createCell(
-        world,
-        add(earthTraderBuilding.building[POSITION], {
-          x: earthTraderOffset * -1,
-          y: 0,
-        }),
-        "bench",
-        "hidden"
-      ).cell;
-      setIdentifier(world, earthBenchEntity, "earth_bench");
-
       // postprocess haven
 
       // create sign at desert entrace
@@ -2116,76 +1954,18 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
         orientation: jettyOrientation,
       });
 
-      // smith's house
-      const fireSmithOffset = choice(-2, 2);
-      const fireSmith = createNpc(
-        world,
-        "fireSmith",
-        combine(size, fireSmithBuilding.building[POSITION], {
-          x: fireSmithOffset,
-          y: 0,
-        })
-      );
-      npcSequence(world, fireSmith, "fireSmithNpc", {});
-
-      const fireAnvilEntity = createCell(
-        world,
-        add(fireSmithBuilding.building[POSITION], {
-          x: fireSmithOffset * -1,
-          y: 0,
-        }),
-        "anvil",
-        "hidden"
-      ).cell;
-      setIdentifier(world, fireAnvilEntity, "fire_anvil");
-
-      // druid's house
-      const fireDruidOffset = choice(-2, 2);
-      const fireDruid = createNpc(
-        world,
-        "fireDruid",
-        combine(size, fireDruidBuilding.building[POSITION], {
-          x: fireDruidOffset,
-          y: 0,
-        })
-      );
-      npcSequence(world, fireDruid, "fireDruidNpc", {});
-
-      const fireKettleEntity = createCell(
-        world,
-        add(fireDruidBuilding.building[POSITION], {
-          x: fireDruidOffset * -1,
-          y: 0,
-        }),
-        "kettle",
-        "hidden"
-      ).cell;
-      setIdentifier(world, fireKettleEntity, "fire_kettle");
-
-      // trader's house
-      const fireTraderOffset = choice(-2, 2);
-      const fireTraderEntity = createNpc(
-        world,
-        "fireTrader",
-        combine(size, fireTraderBuilding.building[POSITION], {
-          x: fireTraderOffset,
-          y: 0,
-        })
-      );
-
-      openTrader(fireTraderEntity);
-      const fireBenchEntity = createCell(
-        world,
-        add(fireTraderBuilding.building[POSITION], {
-          x: fireTraderOffset * -1,
-          y: 0,
-        }),
-        "bench",
-        "hidden"
-      ).cell;
-      setIdentifier(world, fireBenchEntity, "fire_bench");
-
-      if (!placeHelpSign(world, fireTraderHouse.door)) throw new Error("No room for the Haven help sign");
+      for (const house of relativeFireHouses) {
+        const { npc, cell, identifier } = house;
+        assignBuilding(world, combine(size, havenCorner, house.position));
+        const resident = createNpc(world, npc, combine(size, havenCorner, house.resident));
+        if (npc === "fireTrader") {
+          openTrader(resident);
+        } else {
+          npcSequence(world, resident, npc === "fireSmith" ? "fireSmithNpc" : "fireDruidNpc", {});
+        }
+        const station = createCell(world, combine(size, havenCorner, house.station), cell, "hidden").cell;
+        setIdentifier(world, station, identifier);
+      }
 
       // nomad's house
       const nomadEntity = createNpc(
@@ -2206,88 +1986,54 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
         }),
       });
 
-      // furnish houses of town and haven
-      const furnishingBuildings = [
-        earthTraderBuilding,
-        earthSmithBuilding,
-        earthDruidBuilding,
-        ...emptyEarthBuildings,
-        fireTraderBuilding,
-        fireSmithBuilding,
-        fireDruidBuilding,
-        fireNomadBuilding,
-        ...emptyFireBuildings,
-      ];
-
-      for (const furnishingBuilding of furnishingBuildings) {
-        // add furniture
-        const furnitureOrientation = (["left", "right"] as const)[random(0, 1)];
-        const invertFurniture = invertOrientation(
-          furnitureOrientation
-        ) as typeof furnitureOrientation;
-        if (random(0, 1) === 0) {
-          // create bed
-          createCell(
-            world,
-            furnishingBuilding.building[POSITION],
-            "bed",
-            "hidden"
-          );
+      // furnish Earth Town and the Nomad's house
+      const earthShops = [
+        ["earthTrader", "bench", "earth_bench"],
+        ["earthSmith", "anvil_passive", "earth_anvil"],
+        ["earthDruid", "kettle_passive", "earth_kettle"],
+      ] as const;
+      const buildings = [...earthBuildings, fireNomadBuilding];
+      for (const [index, building] of buildings.entries()) {
+        const center = building.building[POSITION];
+        // In a three-row house the back wall is two cells above the center.
+        const tall = building !== fireNomadBuilding &&
+          getOverlappingCell(worldMap, center.x, center.y - 2) === "roof_up";
+        const bed = choice(true, false);
+        if (bed) {
+          const position = tall ? combine(size, center, { x: 0, y: -1 }) : center;
+          createCell(world, position, "bed", "hidden");
         } else {
-          // create table and chairs
-          createCell(
-            world,
-            furnishingBuilding.building[POSITION],
-            "table",
-            "hidden"
-          );
-          const chairCells = { left: "chair_left", right: "chair_right" };
-          createCell(
-            world,
-            combine(
-              size,
-              furnishingBuilding.building[POSITION],
-              orientationPoints[furnitureOrientation]
-            ),
-            chairCells[furnitureOrientation],
-            "hidden"
-          );
-          if (random(0, 1) === 0) {
+          createCell(world, center, "table", "hidden");
+          const side = choice(-1, 1);
+          for (const x of choice([side], [side, -side])) {
             createCell(
               world,
-              combine(
-                size,
-                furnishingBuilding.building[POSITION],
-                orientationPoints[invertFurniture]
-              ),
-              chairCells[invertFurniture],
+              combine(size, center, { x, y: 0 }),
+              x < 0 ? "chair_left" : "chair_right",
               "hidden"
             );
           }
         }
 
-        const objectPosition = combine(
-          size,
-          furnishingBuilding.building[POSITION],
-          {
-            x: random(0, 1) * 4 - 2,
-            y: 0,
-          }
-        );
-
-        if (
-          !emptyEarthBuildings.includes(furnishingBuilding) &&
-          !emptyFireBuildings.includes(furnishingBuilding)
-        ) {
+        if (building === fireNomadBuilding) continue;
+        const x = choice(-2, 2);
+        const y = tall && !bed ? -1 : 0;
+        const corner = combine(size, center, { x, y });
+        if (earthShops[index]) {
+          const [npc, cell, identifier] = earthShops[index];
+          const resident = createNpc(world, npc, corner);
+          if (npc === "earthTrader") openTrader(resident);
+          const station = createCell(
+            world,
+            combine(size, center, { x: -x, y }),
+            cell,
+            "hidden"
+          ).cell;
+          setIdentifier(world, station, identifier);
           continue;
         }
 
-        // add chest
-        const chestType =
-          furnishingBuilding.door?.[LOCKABLE]?.type === "port"
-            ? "ironChest"
-            : "woodChest";
-        const chestData = generateUnitData(chestType);
+        const chestData = generateUnitData("woodChest");
         const chestEntity = entities.createChest(world, {
           [ATTACKABLE]: {},
           [BELONGABLE]: { faction: chestData.faction },
@@ -2295,7 +2041,7 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
           [INVENTORY]: { items: [] },
           [FOG]: { visibility: "hidden", type: "terrain" },
           [LAYER]: {},
-          [POSITION]: objectPosition,
+          [POSITION]: corner,
           [REMAINABLE]: {},
           [RENDERABLE]: { generation: 0 },
           [SEQUENCABLE]: { states: {} },
@@ -2414,6 +2160,7 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
 
       for (const house of village.houses) {
         assignBuilding(world, combine(size, iglooOrigin, house.center));
+        if (house.npc === "supplies") continue;
         const resident = createNpc(
           world,
           house.npc,
@@ -2423,14 +2170,15 @@ function* generateIslandSteps(world: World): Generator<IslandPass | number> {
           npcSequence(world, resident, "waterChiefNpc", {});
         } else {
           const station = combine(size, iglooOrigin, house.station);
+          // Keep the resident and the passage to the door clear.
+          for (let x = house.topLeft.x; x <= house.bottomRight.x; x++) {
+            if (x === house.station.x) continue;
+            const floor = combine(size, iglooOrigin, { x, y: house.station.y });
+            getEnterable(world, floor)!.ENTERABLE.reserved = true;
+          }
           if (house.npc === "waterTrader")
             placePlot(world, getConstruction("bench"), station);
-          startWorkshopQuest(
-            world, resident, house.npc,
-            combine(size, iglooOrigin, house.topLeft),
-            combine(size, iglooOrigin, house.bottomRight),
-            station
-          );
+          startWorkshopQuest(world, resident, house.npc, station);
         }
       }
 

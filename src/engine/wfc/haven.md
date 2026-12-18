@@ -1,5 +1,7 @@
 # Haven Generation
 
-Generates Fire Haven against its beach mask. The inn, guard and jetty constrain the layout; house doors are connected to the inn before the solved tiles become world cells.
+Fire Haven has three forts inside the palisade. The Trader, Smith and Druid are randomly assigned to the regular fort, the single tower and the twin towers. The Chief stands outside by the fountain.
 
-The exported havenTiles map selects native fortress facades, roofs, windows and ports. Wiki specimens reuse those factories and the shared building constraints for the Desert Fort comparison.
+Each site needs room for the door, a clear route along one side and space for a sign or campfire. Paths link the gate and doors to the fountain, favoring existing paths. A jetty inside the settlement joins the same network.
+
+The Desert Fort example in the wiki uses the same `generateTowerFort` function as the island.

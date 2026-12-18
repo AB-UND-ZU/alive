@@ -6,6 +6,7 @@ import { Orientation } from "./orientable";
 export type Enterable = {
   sprite: Sprite;
   orientation?: Orientation | null;
+  reserved?: boolean;
 };
 
 export const ENTERABLE = "ENTERABLE";

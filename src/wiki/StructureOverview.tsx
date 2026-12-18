@@ -20,7 +20,7 @@ import { WaveFunctionCollapse } from "../engine/wfc/wfc";
 import { getDefinition } from "../engine/wfc/utils";
 import { townTiles } from "../engine/wfc/town";
 import { generateIgloo } from "../game/levels/island/igloos";
-import { havenTiles } from "../engine/wfc/haven";
+import { generateTowerFort } from "../engine/wfc/haven";
 import { worldRows, WorldDiagram } from "./WorldDiagram";
 import { PlainTable, Text, ItemView, Pixels, Frame, Heading } from "./visuals";
 import { LargePreview } from "./LargePreview";
@@ -29,9 +29,10 @@ import { ReferenceText, ReferenceLink } from "./references";
 const buildingNames = ["Wood House", "Desert Fort", "Igloo"];
 
 function settlementHouse(fort: boolean) {
+  if (fort) return generateTowerFort(11, 5, "normal", 3);
   const width = 11,
     height = 9;
-  const wfc = new WaveFunctionCollapse(getDefinition("air"));
+  const wfc = new WaveFunctionCollapse(getDefinition());
   const forced: [number, number, string][] = [[5, 6, "doorCenter"]];
   for (let x = 0; x < width; x++)
     forced.push([x, 0, "air"], [x, height - 1, "air"]);
@@ -39,9 +40,8 @@ function settlementHouse(fort: boolean) {
     forced.push([0, y, "air"], [width - 1, y, "air"]);
   const wave = wfc.generate(width, height, forced);
   if (!wave) throw Error("Native house generation failed");
-  const tiles = fort ? havenTiles : townTiles;
   return wave.chosen.map((column) =>
-    column.map((tile) => tiles[wfc.tileNames[tile]])
+    column.map((tile) => townTiles[wfc.tileNames[tile]])
   );
 }
 
@@ -58,7 +58,7 @@ export function createStructureSpecimen(kind: boolean | "igloo") {
   preloadLevel(world);
   const building = assignBuilding(
     world,
-    kind === "igloo" ? { x: 5, y: 5 } : { x: 7, y: 7 }
+    kind === "igloo" ? { x: 5, y: 5 } : kind ? { x: 7, y: 4 } : { x: 7, y: 7 }
   );
   const positions = building.fragments.map((entity) => entity.POSITION!);
   if (!positions.length) throw Error("Native house has no fragments");

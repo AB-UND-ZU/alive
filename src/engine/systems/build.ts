@@ -57,7 +57,7 @@ export const canPlot = (world: World, entity: TypedEntity, position: Position) =
     const cells = getCellEntities(world, position).filter(
       (cell) =>
         isCell(world, cell) && cell[FOG]?.type !== "air" && !cell[LIQUID] &&
-        (!cell[ENTERABLE] || cell[COLLIDABLE] || cell[LOCKABLE])
+        (!cell[ENTERABLE] || cell[ENTERABLE].reserved || cell[COLLIDABLE] || cell[LOCKABLE])
     );
     if (ground === "air" && cells.length === 0) return true;
     if (

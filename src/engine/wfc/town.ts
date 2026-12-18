@@ -1,19 +1,11 @@
 import { matrixFactory } from "../../game/math/matrix";
 import { findPathSimple } from "../../game/math/path";
-import {
-  add,
-  choice,
-  Point,
-  random,
-  range,
-  shuffle,
-} from "../../game/math/std";
-import { Orientation } from "../components/orientable";
+import { add, choice, Point, random, shuffle, sum } from "../../game/math/std";
 import { getDefinition } from "./utils";
-import { Wave, WaveFunctionCollapse } from "./wfc";
+import { WaveFunctionCollapse } from "./wfc";
 
-const definition = getDefinition("air");
-// Favor both roof edges so the three resident houses usually fit in one solve.
+const definition = getDefinition();
+// Favor complete roofs on the unforced houses.
 definition.tiles.roofLeft.weight = 3000;
 definition.tiles.roofRight.weight = 3000;
 definition.tiles.lowerRoof0.weight = 1200;
@@ -80,7 +72,6 @@ export const townTiles: Readonly<Record<string, string>> = {
 const airWeight = 20;
 const pathWeight = 1;
 const TOWN_TRIES = 5;
-const minHouses = 3;
 const grassChance = 0.3;
 const doorOffsets = {
   doorLeft: { x: 2, y: -2 },
@@ -89,15 +80,49 @@ const doorOffsets = {
 };
 
 export default function generateTown(width: number, height: number) {
-  let wave: Wave | undefined;
   const wfc = new WaveFunctionCollapse(definition);
   const innerWidth = width - 2;
   const innerHeight = height - 2;
 
   for (let attempt = 0; attempt < TOWN_TRIES; attempt += 1) {
-    const innX = Math.floor(innerWidth * choice(1 / 4, 3 / 4));
-    const innY = Math.floor(innerHeight * choice(1 / 4, 3 / 4));
+    // Reserve two rows with two clear cells between the widest footprints.
+    // WFC still chooses the roofs, windows, supplies and other house details.
+    const counts = shuffle([2, Math.random() < 0.12 ? 2 : 1]);
+    const fountainRow = choice(0, 1);
+    const top = random(3, innerHeight - 12);
+    let innX = 0,
+      innY = 0;
     const innRadius = 2;
+    const forced: [number, number, string][] = [];
+    for (const [row, count] of counts.entries()) {
+      const y = row === 0 ? top : random(top + 7, innerHeight - 5);
+      const widths = Array<number>(count).fill(7);
+      if (row === fountainRow) widths.push(3);
+      // Allow two cells per gap and one at each end of the row.
+      let slack = innerWidth - sum(widths) - 2 * widths.length;
+      let left = 1;
+      const centers: number[] = [];
+      for (const w of shuffle(widths)) {
+        const offset = random(0, slack);
+        slack -= offset;
+        left += offset;
+        if (w === 3) {
+          innX = left + 1;
+          innY = y;
+        } else {
+          centers.push(left + 3);
+          if (Math.random() < 0.75) forced.push([left + 3, y - 1, "roof"]);
+          const door = choice("doorLeft", "doorCenter", "doorRight");
+          forced.push([left + 3 - doorOffsets[door].x, y + 2, door]);
+        }
+        left += w + 2;
+      }
+      // Keep unused land open instead of allowing an extra, unspaced house.
+      for (let x = 1; x < innerWidth - 1; x++) {
+        if (!centers.some((center) => Math.abs(x - center) <= 3)) forced.push([x, y, "air"]);
+      }
+    }
+    for (let x = 1; x < innerWidth - 1; x++) forced.push([x, top + 4, "air"]);
     const exits: Point[] = [
       { x: random(3, width - 4), y: 0 },
       { x: random(3, width - 4), y: height - 1 },
@@ -107,91 +132,41 @@ export default function generateTown(width: number, height: number) {
       { x: exits[1].x - 1, y: innerHeight - 1 },
     ];
 
-    wave = wfc.generate(innerWidth, innerHeight, [
-      // free space in center
-      ...range(-innRadius, innRadius)
-        .map((offsetX) =>
-          range(-innRadius, innRadius).map(
-            (offsetY) =>
-              [innX + offsetX, innY + offsetY, "air"] as [
-                number,
-                number,
-                string
-              ]
-          )
-        )
-        .flat(),
-      [innX, innY + innRadius + 1, "air"],
-
-      // clear entries
-      ...exitAir.map(({ x, y }): [number, number, string] => [x, y, "air"]),
-    ]);
-
+    for (const { x, y } of exitAir) forced.push([x, y, "air"]);
+    const wave = wfc.generate(innerWidth, innerHeight, forced);
     if (!wave) continue;
 
     const tileMatrix = wave.chosen;
-    let paths = [...exitAir];
-    let houses: {
-      door: Point;
-      position: Point;
-      orientation?: Orientation;
-      inn: boolean;
-    }[] = [];
+    const paths = [...exitAir];
+    const houses: { door: Point; position: Point }[] = [];
 
     // prefer reusing existing paths
-    const walkableMatrix = matrixFactory<number>(
-      innerWidth,
-      innerHeight,
-      (x, y) => {
-        if (
-          (Math.abs(x - innX) < innRadius && Math.abs(y - innY) < innRadius) ||
-          (Math.abs(x - innX) === 1 && y - innY === innRadius)
-        )
-          return 0;
+    const walkableMatrix = matrixFactory<number>(innerWidth, innerHeight, (x, y) => {
+      if (
+        (Math.abs(x - innX) < innRadius && Math.abs(y - innY) < innRadius) ||
+        (Math.abs(x - innX) === 1 && y - innY === innRadius)
+      )
+        return 0;
 
-        const value = tileMatrix[x][y];
-        const tile = wfc.tileNames[value];
-
-        if (
-          tile === "doorLeft" ||
-          tile === "doorCenter" ||
-          tile === "doorRight"
-        ) {
-          if (x !== innX || y !== innY) {
-            paths.push({ x, y });
-            houses.push({
-              door: { x, y },
-              position: add({ x, y }, doorOffsets[tile]),
-              orientation:
-                tile === "doorLeft"
-                  ? "left"
-                  : tile === "doorRight"
-                  ? "right"
-                  : undefined,
-              inn: false,
-            });
-          }
-
-          return airWeight;
-        }
-        return tile === "path" ? pathWeight : tile === "air" ? airWeight : 0;
+      const tile = wfc.tileNames[tileMatrix[x][y]];
+      if (tile === "doorLeft" || tile === "doorCenter" || tile === "doorRight") {
+        paths.push({ x, y });
+        const door = { x: x + 1, y: y + 1 };
+        houses.push({ door, position: add(door, doorOffsets[tile]) });
+        return airWeight;
       }
-    );
+      return tile === "path" ? pathWeight : tile === "air" ? airWeight : 0;
+    });
 
-    if (houses.length < minHouses) continue;
+    if (houses.length !== counts[0] + counts[1]) continue;
 
-    // randomize order of paths and adjusted houses but keep inn centered
-    paths = shuffle(paths);
-    houses = shuffle(houses).map((house) => ({
-      ...house,
-      door: add(house.door, { x: 1, y: 1 }),
-      position: add(house.position, { x: 1, y: 1 }),
-    }));
+    const routes = shuffle(paths);
+    const residents = shuffle(houses);
 
-    // draw paths from exits and houses to center inn
+    // draw paths from exits and houses to the fountain
     const innPath = { x: innX, y: innY + innRadius };
     const pathIndex = wfc.tileNames.indexOf("path");
-    paths.forEach((path) => {
+    routes.forEach((path) => {
       const route = findPathSimple(walkableMatrix, path, innPath);
 
       route.forEach((point) => {
@@ -210,8 +185,7 @@ export default function generateTown(width: number, height: number) {
       const horizontalEdge = x === 0 || x === width - 1;
       const verticalEdge = y === 0 || y === height - 1;
 
-      if (exits.some((exit) => exit.x === x && exit.y === y))
-        return "fence_door_path";
+      if (exits.some((exit) => exit.x === x && exit.y === y)) return "fence_door_path";
 
       if (horizontalEdge || verticalEdge) return "fence";
 
@@ -234,7 +208,7 @@ export default function generateTown(width: number, height: number) {
 
     return {
       matrix: townMatrix,
-      houses,
+      houses: residents,
       exits,
       guards: exitAir.map((exit) => add(exit, { x: 1, y: 1 })),
       inn: { x: innX + 1, y: innY + 1 },

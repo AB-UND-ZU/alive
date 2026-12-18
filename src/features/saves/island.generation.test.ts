@@ -15,7 +15,11 @@ import {
 } from "../../testing/harness";
 import { POPUP } from "../../engine/components/popup";
 import { WARPABLE } from "../../engine/components/warpable";
-import { initiateWarp } from "../../engine/systems/trigger";
+import { initiateWarp, placePlot } from "../../engine/systems/trigger";
+import { canPlot } from "../../engine/systems/build";
+import { isQuestCompleted } from "../../engine/systems/popup";
+import { buildConstructions, getConstruction } from "../../game/balancing/building";
+import { combine, signedDistance } from "../../game/math/std";
 import { levelConfig } from "../../game/levels";
 import { LEVEL } from "../../engine/components/level";
 import { getSequence } from "../../engine/systems/sequence";
@@ -30,14 +34,29 @@ test("restores a generated island and continues playing at the saved position", 
   expect(assertHero(loaded)[POSITION]).toEqual(position);
   expect(getIdentifierAndComponents(loaded, "waterChief", [POPUP])?.POPUP.deals[0].prices)
     .toEqual([{stackable: "letter", amount: 1}]);
+  const hero = assertHero(loaded);
+  const use = getIdentifierAndComponents(loaded, "use", [POPUP])!.POPUP;
   for (const npc of ["waterTrader", "waterSmith", "waterDruid"] as const) {
-    const owner = getIdentifierAndComponents(loaded, npc, [POPUP])!;
-    const {cell, component} = waterWorkshops[npc];
-    expect(owner.POPUP.builds?.component).toBe(component);
-    const focus = getCellEntities(loaded, owner.POPUP.focuses[0].position!);
-    expect(focus.some(e => e.ENTERABLE)).toBe(true);
-    expect(focus.some(e => e[component])).toBe(false);
-    expect(focus.some(e => e.BUILDABLE?.cell === cell)).toBe(npc === "waterTrader");
+    const owner = getIdentifierAndComponents(loaded, npc, [POPUP, POSITION])!;
+    const { cell, component } = waterWorkshops[npc];
+    const station = owner.POPUP.focuses[0].position!;
+    const plan = getConstruction(cell);
+    use.verticalIndezes[use.tabs.indexOf("build")] = buildConstructions.indexOf(plan) + 1;
+    const size = loaded.metadata.gameEntity[LEVEL].size;
+    const dx = signedDistance(owner.POSITION.x, station.x, size);
+    expect(Math.abs(dx)).toBe(3);
+    for (let i = 0; i < 4; i++) {
+      const p = combine(size, owner.POSITION, { x: Math.sign(dx) * i, y: 0 });
+      expect(canPlot(loaded, hero, p)).toBe(i === 3 && npc !== "waterTrader");
+    }
+    expect(owner.POPUP.builds).toEqual({ component, topLeft: station, bottomRight: station });
+    const existing = getCellEntities(loaded, station).find(e => e.BUILDABLE);
+    expect(existing?.BUILDABLE?.cell).toBe(npc === "waterTrader" ? "bench" : undefined);
+    const plot = existing ?? placePlot(loaded, plan, station);
+    expect(isQuestCompleted(loaded, hero, owner)).toBe(false);
+    plot.STATS!.hp = plot.STATS!.maxHp;
+    step(loaded, 30);
+    expect(isQuestCompleted(loaded, hero, owner)).toBe(true);
   }
   step(loaded, 60);
   expect(loaded.metadata.gameEntity[LEVEL].name).toBe("LEVEL_ISLAND");

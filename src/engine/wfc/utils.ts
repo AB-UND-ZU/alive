@@ -1,12 +1,11 @@
-import { CellType } from "../../bindings/creation";
 import { Definition } from "./wfc";
 
-export const getDefinition: (emptyTile: CellType) => Definition = (emptyTile: CellType) => ({
+export const getDefinition = (): Definition => ({
   tags: {},
   tiles: {
     air: {
       weight: 200,
-      tags: [emptyTile],
+      tags: ["air"],
     },
     gap: {
       weight: 100,
@@ -14,46 +13,46 @@ export const getDefinition: (emptyTile: CellType) => Definition = (emptyTile: Ce
       constraints: {
         neighbour: {
           up: ["basement"],
-          down: [emptyTile],
+          down: ["air"],
         },
       },
     },
     potLeft: {
-      weight: 300,
+      weight: 105,
       tags: ["supply"],
       constraints: {
         neighbour: {
           right: ["basement", "house"],
-          left: [emptyTile],
+          left: ["air"],
         },
       },
     },
     potRight: {
-      weight: 300,
+      weight: 105,
       tags: ["supply"],
       constraints: {
         neighbour: {
-          right: [emptyTile],
+          right: ["air"],
           left: ["basement", "house"],
         },
       },
     },
     boxLeft: {
-      weight: 200,
+      weight: 70,
       tags: ["supply"],
       constraints: {
         neighbour: {
           right: ["basement", "house"],
-          left: [emptyTile],
+          left: ["air"],
         },
       },
     },
     boxRight: {
-      weight: 200,
+      weight: 70,
       tags: ["supply"],
       constraints: {
         neighbour: {
-          right: [emptyTile],
+          right: ["air"],
           left: ["basement", "house"],
         },
       },
@@ -71,7 +70,7 @@ export const getDefinition: (emptyTile: CellType) => Definition = (emptyTile: Ce
         neighbour: {
           up: ["door"],
           right: ["gap"],
-          down: [emptyTile],
+          down: ["air"],
           left: ["gap"],
         },
       },
@@ -214,7 +213,7 @@ export const getDefinition: (emptyTile: CellType) => Definition = (emptyTile: Ce
           up: ["houseLeft", "lowerRoofLeft1"],
           right: ["basementLeft1", "door"],
           down: ["gap"],
-          left: [emptyTile, "supply"],
+          left: ["air", "supply"],
         },
       },
     },
@@ -315,7 +314,7 @@ export const getDefinition: (emptyTile: CellType) => Definition = (emptyTile: Ce
       constraints: {
         neighbour: {
           up: ["houseRight", "lowerRoofRight1"],
-          right: [emptyTile, "supply"],
+          right: ["air", "supply"],
           down: ["gap"],
           left: ["basementRight1", "door"],
         },
@@ -332,7 +331,7 @@ export const getDefinition: (emptyTile: CellType) => Definition = (emptyTile: Ce
           up: ["lowerRoofLeft0"],
           right: ["house"],
           down: ["cornerLeft"],
-          left: [emptyTile, "supply"],
+          left: ["air", "supply"],
         },
       },
     },
@@ -354,7 +353,7 @@ export const getDefinition: (emptyTile: CellType) => Definition = (emptyTile: Ce
       constraints: {
         neighbour: {
           up: ["lowerRoofRight0"],
-          right: [emptyTile, "supply"],
+          right: ["air", "supply"],
           down: ["cornerRight"],
           left: ["house"],
         },
@@ -383,7 +382,7 @@ export const getDefinition: (emptyTile: CellType) => Definition = (emptyTile: Ce
           up: ["roofLeft", "upperRoofLeft"],
           right: ["lowerRoof0"],
           down: ["houseLeft", "cornerLeft"],
-          left: [emptyTile],
+          left: ["air"],
         },
       },
     },
@@ -405,7 +404,7 @@ export const getDefinition: (emptyTile: CellType) => Definition = (emptyTile: Ce
       constraints: {
         neighbour: {
           up: ["roofRight", "upperRoofRight"],
-          right: [emptyTile],
+          right: ["air"],
           down: ["houseRight", "cornerRight"],
           left: ["lowerRoof0"],
         },
@@ -420,7 +419,7 @@ export const getDefinition: (emptyTile: CellType) => Definition = (emptyTile: Ce
           up: ["roofLeft"],
           right: ["lowerRoof1"],
           down: ["houseLeft", "cornerLeft"],
-          left: [emptyTile],
+          left: ["air"],
         },
       },
     },
@@ -442,7 +441,7 @@ export const getDefinition: (emptyTile: CellType) => Definition = (emptyTile: Ce
       constraints: {
         neighbour: {
           up: ["roofRight"],
-          right: [emptyTile],
+          right: ["air"],
           down: ["houseRight", "cornerRight"],
           left: ["lowerRoof1"],
         },
@@ -458,7 +457,7 @@ export const getDefinition: (emptyTile: CellType) => Definition = (emptyTile: Ce
           up: ["upperRoofLeft"],
           right: ["roof"],
           down: ["lowerRoofLeft"],
-          left: [emptyTile],
+          left: ["air"],
         },
       },
     },
@@ -480,7 +479,7 @@ export const getDefinition: (emptyTile: CellType) => Definition = (emptyTile: Ce
       constraints: {
         neighbour: {
           up: ["upperRoofRight"],
-          right: [emptyTile],
+          right: ["air"],
           down: ["lowerRoofRight"],
           left: ["roof"],
         },
@@ -494,10 +493,10 @@ export const getDefinition: (emptyTile: CellType) => Definition = (emptyTile: Ce
       tags: ["upperRoof", "upperRoofLeft"],
       constraints: {
         neighbour: {
-          up: [emptyTile],
+          up: ["air"],
           right: ["upperRoof"],
           down: ["lowerRoofLeft0", "roofLeft"],
-          left: [emptyTile],
+          left: ["air"],
         },
       },
     },
@@ -506,7 +505,7 @@ export const getDefinition: (emptyTile: CellType) => Definition = (emptyTile: Ce
       tags: ["upperRoof"],
       constraints: {
         neighbour: {
-          up: [emptyTile],
+          up: ["air"],
           right: ["upperRoof"],
           down: ["lowerRoof0", "roof"],
           left: ["upperRoof"],
@@ -518,8 +517,8 @@ export const getDefinition: (emptyTile: CellType) => Definition = (emptyTile: Ce
       tags: ["upperRoof", "upperRoofRight"],
       constraints: {
         neighbour: {
-          up: [emptyTile],
-          right: [emptyTile],
+          up: ["air"],
+          right: ["air"],
           down: ["lowerRoofRight0", "roofRight"],
           left: ["upperRoof"],
         },

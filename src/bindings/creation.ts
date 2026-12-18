@@ -65,7 +65,6 @@ import { TRACKABLE } from "../engine/components/trackable";
 import { VIEWABLE } from "../engine/components/viewable";
 import { WARPABLE } from "../engine/components/warpable";
 import { requireComponent, TypedEntity } from "../engine/entities";
-import { getLockable } from "../engine/systems/action";
 import { defaultLight, roomLight, spawnLight } from "../engine/systems/consume";
 import {
   createItemAsDrop,
@@ -210,6 +209,14 @@ import {
   fortressRoofRight,
   fortressRoofLeftUpInside,
   fortressRoofLeftUp,
+  fortressBendLeft,
+  fortressBendLeftInside,
+  fortressBendRight,
+  fortressBendRightInside,
+  fortressCourtLeft,
+  fortressCourtLeftInside,
+  fortressCourtRight,
+  fortressCourtRightInside,
   fortressRoofUpInside,
   fortressRoofUp,
   fortressRoofUpRightInside,
@@ -234,6 +241,9 @@ import {
   fenceDoorBurnt,
   palisadeDoorBroken,
   iglooWall,
+  iglooTrader,
+  iglooSmith,
+  iglooDruid,
   iglooLeftInside,
   iglooRightInside,
   iglooDownInside,
@@ -283,7 +293,6 @@ import {
   repeat,
   reversed,
   shuffle,
-  signedDistance,
 } from "../game/math/std";
 import { iterations } from "../game/math/tracing";
 import { CLICKABLE } from "../engine/components/clickable";
@@ -369,6 +378,9 @@ export const cellNames = [
   "iron_key",
   "igloo",
   "igloo_wall",
+  "igloo_wall_trader",
+  "igloo_wall_smith",
+  "igloo_wall_druid",
   "igloo_house_left",
   "igloo_house_right",
   "igloo_basement_left",
@@ -477,6 +489,45 @@ export const cellNames = [
   ...npcTypes,
 ] as const;
 export type CellType = (typeof cellNames)[number];
+
+const frontWalls: Record<string, [Sprite, Sprite]> = {
+  wall: [house, wallInside],
+  wall_window: [window, windowInside],
+  house_trader: [houseTrader, wallInside],
+  house_smith: [houseSmith, wallInside],
+  house_druid: [houseDruid, wallInside],
+  fortress_wall: [fortressHouse, fortressWallInside],
+  fortress_wall_window: [fortressWindow, fortressWindowInside],
+  fortress_trader: [houseTrader, fortressWallInside],
+  fortress_smith: [houseSmith, fortressWallInside],
+  fortress_druid: [houseDruid, fortressWallInside],
+  igloo_wall: [iglooWall, iglooDownInside],
+  igloo_wall_trader: [iglooTrader, iglooDownInside],
+  igloo_wall_smith: [iglooSmith, iglooDownInside],
+  igloo_wall_druid: [iglooDruid, iglooDownInside],
+};
+
+const courtyardWall = { [colors.black]: colors.grey };
+const roofWalls: Record<string, [Sprite, Sprite, Orientation]> = {
+  roof_up: [roofUp, roofUpInside, "down"],
+  fortress_roof_up: [fortressRoofUp, fortressRoofUpInside, "down"],
+  igloo_roof_up: [iglooRoofUp, iglooUpInside, "down"],
+  fortress_bend_left: [fortressBendLeft, fortressBendLeftInside, "down"],
+  fortress_bend_right: [fortressBendRight, fortressBendRightInside, "down"],
+  fortress_court_left: [fortressCourtLeft, fortressCourtLeftInside, "up"],
+  fortress_court_right: [fortressCourtRight, fortressCourtRightInside, "up"],
+  fortress_court_top: [fortressRoofDown, fortressWallInside, "up"],
+  fortress_court_bottom_left: [
+    recolorSprite(fortressBendLeft, courtyardWall, "fortress_court_bottom_left"),
+    fortressBendLeftInside,
+    "down",
+  ],
+  fortress_court_bottom_right: [
+    recolorSprite(fortressBendRight, courtyardWall, "fortress_court_bottom_right"),
+    fortressBendRightInside,
+    "down",
+  ],
+};
 
 const rottenTiles = new Map([
   stemRottenLeft, branchRottenLeft, leavesRottenLeft,
@@ -662,8 +713,6 @@ export const assignBuilding = (
   position: Point,
   priority: number = 50
 ) => {
-  const size = world.metadata.gameEntity[LEVEL].size;
-
   const buildingEntity = entities.createBuilding(world, {
     [FOG]: { visibility: "hidden", type: "terrain" },
     [POSITION]: copy(position),
@@ -674,66 +723,28 @@ export const assignBuilding = (
   const buildingId = world.getEntityId(buildingEntity);
   let doorEntity: TypedEntity | undefined;
 
-  const fragmentEntities: TypedEntity[] = [];
+  // Follow connected walls and floors around towers and open courtyards.
+  const fragments = new Set<TypedEntity<"POSITION">>();
+  const start =
+    getEnterable(world, position) ??
+    getEnterable(world, add(position, orientationPoints.down));
+  if (start) fragments.add(start);
 
-  // find bottom edge of building
-  let downCursor = copy(position);
-  while (true) {
-    const target = getEnterable(world, add(downCursor, { x: 0, y: 1 }));
-
-    if (!target) break;
-
-    downCursor = target[POSITION];
-  }
-
-  // find left edge of building
-  let leftCursor = copy(downCursor);
-  while (true) {
-    const target = getEnterable(world, add(leftCursor, { x: -1, y: 0 }));
-
-    if (!target) break;
-
-    leftCursor = target[POSITION];
-  }
-
-  // find right edge of building
-  let rightCursor = copy(downCursor);
-  while (true) {
-    const target = getEnterable(world, add(rightCursor, { x: 1, y: 0 }));
-
-    if (!target) break;
-
-    rightCursor = target[POSITION];
-  }
-
-  // fill square area of building
-  let upCursor = add(rightCursor, { x: 0, y: 1 });
-  while (true) {
-    const fillPosition =
-      signedDistance(upCursor.x, rightCursor.x, size) === 0
-        ? { x: leftCursor.x, y: upCursor.y - 1 }
-        : add(upCursor, { x: 1, y: 0 });
-    const target = getEnterable(world, fillPosition);
-
-    if (!target) break;
-
-    upCursor = target[POSITION];
-    fragmentEntities.push(target);
-
-    // save door for convenience
-    const door = getLockable(world, fillPosition);
-    if (door) doorEntity = door;
-  }
-
-  for (const fragmentEntity of fragmentEntities) {
-    world.addComponentToEntity(fragmentEntity, FRAGMENT, {
-      structure: buildingId,
-    });
+  for (const fragment of fragments) {
+    world.addComponentToEntity(fragment, FRAGMENT, { structure: buildingId });
+    if (fragment[LOCKABLE]) doorEntity = fragment;
+    for (const direction of orientations) {
+      const neighbour = getEnterable(
+        world,
+        add(fragment[POSITION], orientationPoints[direction])
+      );
+      if (neighbour) fragments.add(neighbour);
+    }
   }
 
   return {
     building: buildingEntity,
-    fragments: fragmentEntities,
+    fragments: Array.from(fragments),
     door: doorEntity,
   };
 };
@@ -3801,48 +3812,16 @@ export const createCell = (
     });
     all.push(wallEntity);
     return { cell: wallEntity, all };
-  } else if (
-    cell === "wall" ||
-    cell === "fortress_wall" ||
-    cell === "igloo_wall"
-  ) {
+  } else if (frontWalls[cell]) {
+    const [outside, inside] = frontWalls[cell];
     const wallEntity = entities.createWall(world, {
       [COLLIDABLE]: {},
-      [ENTERABLE]: {
-        sprite:
-          cell === "wall"
-            ? wallInside
-            : cell === "fortress_wall"
-            ? fortressWallInside
-            : iglooDownInside,
-        orientation: "down",
-      },
+      [ENTERABLE]: { sprite: inside, orientation: "down" },
       [FOG]: { visibility, type: "terrain" },
       [LAYER]: {},
       [LIGHT]: { brightness: 0, darkness: 1, visibility: 0 },
       [POSITION]: { x, y },
-      [SPRITE]:
-        cell === "wall"
-          ? house
-          : cell === "fortress_wall"
-          ? fortressHouse
-          : iglooWall,
-      [RENDERABLE]: { generation: 0 },
-    });
-    all.push(wallEntity);
-    return { cell: wallEntity, all };
-  } else if (cell === "wall_window" || cell === "fortress_wall_window") {
-    const wallEntity = entities.createWall(world, {
-      [COLLIDABLE]: {},
-      [ENTERABLE]: {
-        sprite: cell === "wall_window" ? windowInside : fortressWindowInside,
-        orientation: "down",
-      },
-      [FOG]: { visibility, type: "terrain" },
-      [LAYER]: {},
-      [LIGHT]: { brightness: 0, darkness: 1, visibility: 0 },
-      [POSITION]: { x, y },
-      [SPRITE]: cell === "wall_window" ? window : fortressWindow,
+      [SPRITE]: outside,
       [RENDERABLE]: { generation: 0 },
     });
     all.push(wallEntity);
@@ -3977,36 +3956,16 @@ export const createCell = (
     });
     all.push(wallEntity);
     return { cell: wallEntity, all };
-  } else if (
-    cell === "roof_up" ||
-    cell === "fortress_roof_up" ||
-    cell === "igloo_roof_up"
-  ) {
+  } else if (roofWalls[cell]) {
+    const [outside, inside, orientation] = roofWalls[cell];
     const wallEntity = entities.createWall(world, {
       [COLLIDABLE]: {},
-      [ENTERABLE]: {
-        sprite:
-          cell === "roof_up"
-            ? roofUpInside
-            : cell === "fortress_roof_up"
-            ? fortressRoofUpInside
-            : iglooUpInside,
-      },
+      [ENTERABLE]: { sprite: inside },
       [FOG]: { visibility, type: "float" },
       [LAYER]: {},
-      [LIGHT]: {
-        brightness: 0,
-        darkness: 1,
-        visibility: 0,
-        orientation: "down",
-      },
+      [LIGHT]: { brightness: 0, darkness: 1, visibility: 0, orientation },
       [POSITION]: { x, y },
-      [SPRITE]:
-        cell === "roof_up"
-          ? roofUp
-          : cell === "fortress_roof_up"
-          ? fortressRoofUp
-          : iglooRoofUp,
+      [SPRITE]: outside,
       [RENDERABLE]: { generation: 0 },
     });
     all.push(wallEntity);
@@ -4108,66 +4067,6 @@ export const createCell = (
     });
     all.push(facadeEntity);
     return { cell: facadeEntity, all };
-  } else if (cell === "house_druid" || cell === "fortress_druid") {
-    const wallEntity = entities.createWall(world, {
-      [COLLIDABLE]: {},
-      [ENTERABLE]: {
-        sprite: cell === "house_druid" ? wallInside : fortressWallInside,
-      },
-      [FOG]: { visibility, type: "terrain" },
-      [LAYER]: {},
-      [LIGHT]: {
-        brightness: 0,
-        darkness: 1,
-        visibility: 0,
-        orientation: "down",
-      },
-      [POSITION]: { x, y },
-      [SPRITE]: houseDruid,
-      [RENDERABLE]: { generation: 0 },
-    });
-    all.push(wallEntity);
-    return { cell: wallEntity, all };
-  } else if (cell === "house_smith" || cell === "fortress_smith") {
-    const wallEntity = entities.createWall(world, {
-      [COLLIDABLE]: {},
-      [ENTERABLE]: {
-        sprite: cell === "house_smith" ? wallInside : fortressWallInside,
-      },
-      [FOG]: { visibility, type: "terrain" },
-      [LAYER]: {},
-      [LIGHT]: {
-        brightness: 0,
-        darkness: 1,
-        visibility: 0,
-        orientation: "down",
-      },
-      [POSITION]: { x, y },
-      [SPRITE]: houseSmith,
-      [RENDERABLE]: { generation: 0 },
-    });
-    all.push(wallEntity);
-    return { cell: wallEntity, all };
-  } else if (cell === "house_trader" || cell === "fortress_trader") {
-    const wallEntity = entities.createWall(world, {
-      [COLLIDABLE]: {},
-      [ENTERABLE]: {
-        sprite: cell === "house_trader" ? wallInside : fortressWallInside,
-      },
-      [FOG]: { visibility, type: "terrain" },
-      [LAYER]: {},
-      [LIGHT]: {
-        brightness: 0,
-        darkness: 1,
-        visibility: 0,
-        orientation: "down",
-      },
-      [POSITION]: { x, y },
-      [SPRITE]: houseTrader,
-      [RENDERABLE]: { generation: 0 },
-    });
-    all.push(wallEntity);
-    return { cell: wallEntity, all };
   } else if (cell === "chest_tower_statue") {
     const towerEntity = entities.createTerrain(world, {
       [COLLIDABLE]: {},

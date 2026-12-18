@@ -1,5 +1,5 @@
 export const treeChance = 0.04;
-export const townSize = { x: 30, y: 20 };
+export const townSize = { x: 28, y: 18 };
 export const spawnArea = `\
 ???ßßß???
 ?ßß   ßß?

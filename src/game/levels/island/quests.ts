@@ -126,16 +126,15 @@ export function startWorkshopQuest(
   world: World,
   entity: TypedEntity,
   npc: keyof typeof waterWorkshops,
-  topLeft: Position,
-  bottomRight: Position,
   station: Position,
+  bounds = { topLeft: station, bottomRight: station },
   traderDeals?: Deal[]
 ) {
   const { component } = waterWorkshops[npc];
   const sprite = workstationSprites[component];
   createPopup(world, entity, {
     tabs: ["quest"],
-    builds: { component, topLeft, bottomRight },
+    builds: { component, ...bounds },
     focuses: [{ position: station, highlight: "quest" }],
     deals: questRewards(3),
     lines: [

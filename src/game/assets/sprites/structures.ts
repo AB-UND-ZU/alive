@@ -1,4 +1,5 @@
 import { colors } from "../colors";
+import { shadow } from "./particles";
 import { Sprite } from "../../../engine/components/sprite";
 
 export const sign: Sprite = {
@@ -25,20 +26,42 @@ export const housePlate: Sprite = {
   ],
 };
 
-export const houseDruid: Sprite = {
-  id: "house_druid",
-  name: "house_druid",
-  terminal: {
-    layers: [
-      { char: "█", color: colors.silver },
-      { char: "+", color: colors.black },
-    ],
-  },
-  layers: [
-    { char: "█", color: colors.grey },
-    { char: "+", color: colors.silver },
-  ],
-};
+function workshopPlates(role: string, char: string): [Sprite, Sprite] {
+  const house = "house_" + role;
+  const igloo = "igloo_" + role;
+  const letter = { char, color: colors.teal };
+  return [
+    {
+      id: house,
+      name: house,
+      terminal: {
+        layers: [
+          { char: "█", color: colors.silver },
+          { char, color: colors.black },
+        ],
+      },
+      layers: [
+        { char: "█", color: colors.grey },
+        { char, color: colors.silver },
+      ],
+    },
+    {
+      id: igloo,
+      name: igloo,
+      terminal: { layers: [{ char: "█", color: colors.aqua }, letter] },
+      layers: [
+        { char: "█", color: colors.aqua },
+        { char: "░", color: colors.teal },
+        ...shadow.layers.map(({ char }) => ({ char, color: colors.aqua })),
+        letter,
+      ],
+    },
+  ];
+}
+
+export const [houseTrader, iglooTrader] = workshopPlates("trader", "$");
+export const [houseSmith, iglooSmith] = workshopPlates("smith", "ƒ");
+export const [houseDruid, iglooDruid] = workshopPlates("druid", "Σ");
 
 export const houseMage: Sprite = {
   id: "house_mage",
@@ -54,38 +77,6 @@ export const houseMage: Sprite = {
     { char: "\u0103", color: colors.white },
     { char: "\u011c", color: colors.silver },
     { char: "-", color: colors.white },
-  ],
-};
-
-export const houseSmith: Sprite = {
-  id: "house_smith",
-  name: "house_smith",
-  terminal: {
-    layers: [
-      { char: "█", color: colors.silver },
-      { char: "x", color: colors.black },
-    ],
-  },
-  layers: [
-    { char: "█", color: colors.grey },
-    { char: "*", color: colors.silver },
-    { char: "─", color: colors.grey },
-    { char: "·", color: colors.silver },
-  ],
-};
-
-export const houseTrader: Sprite = {
-  id: "house_trader",
-  name: "house_trader",
-  terminal: {
-    layers: [
-      { char: "█", color: colors.silver },
-      { char: "°", color: colors.black },
-    ],
-  },
-  layers: [
-    { char: "█", color: colors.grey },
-    { char: "\u0108", color: colors.silver },
   ],
 };
 
@@ -565,6 +556,68 @@ export const fortressRoofUpInside: Sprite = {
   ],
 };
 
+const fortressRoofWall = [
+  { char: "▄", color: colors.grey },
+  { char: "≡", color: colors.black },
+  { char: "_", color: colors.black },
+  { char: "▀", color: colors.olive },
+];
+
+function fortressBend(
+  id: string,
+  corner: "┌" | "┐" | "└" | "┘",
+  line: string
+): [Sprite, Sprite] {
+  const left = corner === "┌" || corner === "└";
+  const top = corner === "┌" || corner === "┐";
+  const roof = top
+    ? fortressRoofWall
+    : [
+        { char: left ? "▐" : "▌", color: colors.black },
+        { char: "▄", color: colors.olive },
+      ];
+  const join = left ? "├" : "┤";
+  const terminal = {
+    layers: [
+      { char: "█", color: colors.silver },
+      { char: line, color: colors.maroon },
+    ],
+  };
+  return [
+    {
+      id,
+      name: id,
+      terminal,
+      layers: [
+        ...roof,
+        { char: left ? "▌" : "▐", color: colors.olive },
+        { char: left ? "╙" : "╜", color: colors.silver },
+        { char: top ? join : corner, color: colors.silver },
+      ],
+    },
+    {
+      id: id + "_inside",
+      name: id + "_inside",
+      terminal,
+      layers: [
+        { char: left ? "▐" : "▌", color: colors.grey },
+        { char: top ? "▀" : "▄", color: colors.black },
+        { char: "≡", color: colors.black },
+        { char: corner, color: colors.silver },
+      ],
+    },
+  ];
+}
+
+export const [fortressBendLeft, fortressBendLeftInside] =
+  fortressBend("fortress_bend_left", "└", "╚");
+export const [fortressBendRight, fortressBendRightInside] =
+  fortressBend("fortress_bend_right", "┘", "╝");
+export const [fortressCourtLeft, fortressCourtLeftInside] =
+  fortressBend("fortress_court_left", "┌", "╔");
+export const [fortressCourtRight, fortressCourtRightInside] =
+  fortressBend("fortress_court_right", "┐", "╗");
+
 export const fortressRoofUpRight: Sprite = {
   id: "fortress_roof_up_right",
   name: "fortress_roof_up_right",
@@ -633,11 +686,7 @@ export const fortressRoofDown: Sprite = {
     ],
   },
   layers: [
-    { char: "▄", color: colors.grey },
-    { char: "≡", color: colors.black },
-    { char: "─", color: colors.black },
-    { char: "_", color: colors.black },
-    { char: "▀", color: colors.olive },
+    ...fortressRoofWall,
     { char: "╨", color: colors.silver },
     { char: "┴", color: colors.silver },
   ],

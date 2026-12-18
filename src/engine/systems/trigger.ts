@@ -158,7 +158,7 @@ import { DROPPABLE } from "../components/droppable";
 import { FOG } from "../components/fog";
 import { getHarvestConfig } from "../../game/balancing/harvesting";
 import { HARVESTABLE } from "../components/harvestable";
-import { getBuildingDeal } from "./build";
+import { canPlot, getBuildingDeal } from "./build";
 
 export const canWarp = (world: World, entity: TypedEntity, warp: TypedEntity) => {
   const currentLevel = world.metadata.gameEntity[LEVEL].name;
@@ -1402,6 +1402,7 @@ export default function setupTrigger(world: World) {
             orientationPoints[orientation]
           );
 
+          if (!canPlot(world, entity, target)) continue;
           const missingItem = missingFunds(
             world,
             entity,

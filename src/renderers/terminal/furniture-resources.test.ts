@@ -13,6 +13,9 @@ import {
   houseSmith,
   houseTrader,
   houseHunter,
+  iglooDruid,
+  iglooSmith,
+  iglooTrader,
   houseLeft,
   houseRight,
   basementLeftInside,
@@ -128,10 +131,20 @@ it("uses mirrored bed feet and black role plates and windows", () => {
   ] as const)
     expect(projectSprite(sprite)).toEqual({ char, foreground: colors.maroon });
   for (const [sprite, char] of [
-    [houseDruid, "+"],
+    [iglooDruid, "Σ"],
+    [iglooSmith, "ƒ"],
+    [iglooTrader, "$"],
+  ] as const)
+    expect(projectSprite(sprite)).toEqual({
+      char,
+      foreground: colors.teal,
+      background: colors.aqua,
+    });
+  for (const [sprite, char] of [
+    [houseDruid, "Σ"],
     [houseMage, "♦"],
-    [houseSmith, "x"],
-    [houseTrader, "°"],
+    [houseSmith, "ƒ"],
+    [houseTrader, "$"],
     [houseHunter, "»"],
     [window, "■"],
     [windowInside, "■"],

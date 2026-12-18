@@ -1,6 +1,6 @@
 # WFC
 
-Generates weighted tile layouts by collapsing choices and propagating tag constraints to neighboring cells. Town and haven generation use this solver; it does not generate the Island terrain noise.
+Generates weighted tile layouts by collapsing choices and propagating tag constraints to neighboring cells. Earth Town uses this solver for houses and streets.
 
 | Wave method             | Contract                                                 |
 | ----------------------- | -------------------------------------------------------- |

@@ -201,9 +201,11 @@ export default function upgrade(save: SaveGame, earned?: Set<Unlock>): SaveGame 
         world,
         resident,
         npc,
-        { x: normalize(left, level.size), y },
-        { x: normalize(right, level.size), y: normalize(bottom, level.size) },
         station,
+        {
+          topLeft: { x: normalize(left, level.size), y },
+          bottomRight: { x: normalize(right, level.size), y: normalize(bottom, level.size) },
+        },
         stock
       );
       break;

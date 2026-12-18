@@ -1,6 +1,5 @@
 import "../../../engine";
 import { seedRandom } from "../../../testing/env";
-import { aspectRatio } from "../../../renderers/interface/dimensions";
 import { iterateMatrix } from "../../math/matrix";
 import * as path from "../../math/path";
 import { pixelCircle } from "../../math/tracing";
@@ -39,10 +38,11 @@ it.each([
   }
 );
 
-it("connects every quadrant and the glacier-facing opening to the village center", () => {
-  let supplyCells = 0,
+it("connects all five igloos and the glacier-facing opening to the village center", () => {
+  let filled = 0,
     pots = 0,
-    chests = 0;
+    wood = 0,
+    boxes = 0;
   for (let seed = 0; seed < 400; seed++) {
     seedRandom(seed);
     const angle = (seed * Math.PI) / 64;
@@ -64,17 +64,16 @@ it("connects every quadrant and the glacier-facing opening to the village center
       expect(objects[point.x][point.y]).toBe(inGate ? "palisade_door" : "rock");
       expect(matrix[point.x][point.y]).toBe("sand");
     }
-    expect(
-      new Set(
-        houses.map((h) =>
-          [
-            Math.sign(h.center.x - plaza.x),
-            Math.sign(h.center.y - plaza.y),
-          ].join()
-        )
-      ).size
-    ).toBe(4);
-    const traderDoor = houses.find(house => house.npc === "waterTrader")!.entrance;
+    expect(houses.map((house) => house.npc).sort()).toEqual([
+      "supplies",
+      "waterChief",
+      "waterDruid",
+      "waterSmith",
+      "waterTrader",
+    ]);
+    const traderDoor = houses.find(
+      (house) => house.npc === "waterTrader"
+    )!.entrance;
     const signs: Point[] = [];
     iterateMatrix(objects, (x, y, obj) => {
       if (obj === "help_sign") signs.push({ x, y });
@@ -83,53 +82,54 @@ it("connects every quadrant and the glacier-facing opening to the village center
     const [sign] = signs;
     expect(matrix[sign.x][sign.y]).toBe("rubble");
     expect(sign.y).toBeGreaterThan(traderDoor.y);
-    expect(Math.max(Math.abs(sign.x - traderDoor.x), sign.y - traderDoor.y)).toBeGreaterThan(2);
+    expect(
+      Math.max(Math.abs(sign.x - traderDoor.x), sign.y - traderDoor.y)
+    ).toBeGreaterThan(2);
+    const store = houses.find((house) => house.npc === "supplies")!;
+    const supplies = objects
+      .slice(store.topLeft.x, store.bottomRight.x + 1)
+      .flatMap((col) =>
+        col.slice(store.topLeft.y, store.bottomRight.y + 1).filter(Boolean)
+      );
+    expect(supplies.filter((cell) => cell === "goldChest")).toHaveLength(1);
+    filled += supplies.length - 1;
+    pots += supplies.filter((cell) => cell === "pot").length;
+    wood += supplies.filter((cell) => cell === "woodChest").length;
+    boxes += supplies.filter((cell) => cell === "box").length;
+
     const chief = houses.find((house) => house.npc === "waterChief")!;
-    expect(Math.sign(plaza.x - center.x)).toBe(
-      Math.sign(chief.center.x - center.x)
-    );
-    expect(Math.sign(plaza.y - center.y)).toBe(
-      Math.sign(chief.center.y - center.y)
-    );
-    expect(matrix.flat()).toContain("rubble");
-    for (const { entrance, resident, station, topLeft, bottomRight } of houses.filter(
-      (house) => house.npc !== "waterChief"
-    )) {
-      const top = resident.y;
-      let left = resident.x;
-      while (matrix[left - 1][top] === "igloo") left--;
-      let right = resident.x;
-      while (matrix[right + 1][top] === "igloo") right++;
-      expect((right - left + 3) * aspectRatio).toBeGreaterThan(
-        entrance.y - top + 2
-      );
-      expect(objects[left + 1][top]).toBeUndefined();
-      expect(objects[right - 1][top]).toBeUndefined();
-      expect(station).toEqual({ x: resident.x === left ? right : left, y: top });
-      expect(objects[station.x][station.y]).toBeUndefined();
-      expect(topLeft).toEqual({ x: left, y: top });
-      expect(bottomRight).toEqual({ x: right, y: entrance.y - 1 });
-      supplyCells += right - left - 3;
-      for (let x = left; x <= right; x++) {
-        for (let y = top; y < entrance.y; y++) {
-          const object = objects[x][y];
-          if (object !== "ironChest" && object !== "pot") continue;
-          expect(y).toBe(top);
-          expect(x).toBeGreaterThan(left);
-          expect(x).toBeLessThan(right);
-          if (object === "ironChest") chests++;
-          else pots++;
-        }
-      }
-    }
-    for (const { entrance, resident } of houses) {
+    const { x: left, y: top } = chief.topLeft;
+    const { x: right, y: bottom } = chief.bottomRight;
+    expect([left, right]).toContain(chief.resident.x);
+    expect(chief.resident.y).toBe(top);
+    expect(objects[chief.resident.x][top]).toBeUndefined();
+    const table = chief.resident.x === left ? left + 1 : right - 1;
+    expect(
+      objects.slice(table - 1, table + 2).map((col) => col[bottom])
+    ).toEqual(["chair_left", "table", "chair_right"]);
+    const beds = chief.resident.x === left ? right - 1 : left + 1;
+    expect(Math.abs(beds - chief.entrance.x)).toBeGreaterThan(1);
+    expect(bottom - top + 1).toBe(3);
+    const bed = chief.resident.x === left ? "bed_left" : "bed_right";
+    expect(objects[beds].slice(top, bottom + 1)).toEqual([bed, bed, bed]);
+
+    for (const house of houses) {
+      const { entrance, resident, station, topLeft, bottomRight } = house;
+      expect(objects[entrance.x][bottomRight.y]).toBeUndefined();
       const doorstep = { x: entrance.x, y: entrance.y + 1 };
-      expect(path.findPathSimple(boardwalk, plaza, doorstep)).toContainEqual(
-        doorstep
-      );
+      expect([
+        plaza,
+        ...path.findPathSimple(boardwalk, plaza, doorstep),
+      ]).toContainEqual(doorstep);
       expect(matrix[entrance.x][entrance.y]).toBe("wood_frame");
-      expect(objects[entrance.x][entrance.y - 1]).toBeUndefined();
+      if (house === store || house === chief) continue;
+      expect(bottomRight).toEqual({ x: topLeft.x + 3, y: topLeft.y });
+      expect([topLeft.x + 1, topLeft.x + 2]).toContain(entrance.x);
+      expect([resident, station]).toEqual(
+        expect.arrayContaining([topLeft, bottomRight])
+      );
       expect(objects[resident.x][resident.y]).toBeUndefined();
+      expect(objects[station.x][station.y]).toBeUndefined();
     }
     expect(fence).toContainEqual(gate);
     const sides = guards.map((post) => {
@@ -141,15 +141,19 @@ it("connects every quadrant and the glacier-facing opening to the village center
       );
     });
     expect(sides.sort()).toEqual([-1, 1]);
-    expect(path.findPathSimple(boardwalk, plaza, clearing.inside)).toContainEqual(
-      clearing.inside
-    );
+    expect(
+      path.findPathSimple(boardwalk, plaza, clearing.inside)
+    ).toContainEqual(clearing.inside);
   }
-  expect(Math.abs(pots / supplyCells - 0.3)).toBeLessThan(0.02);
-  expect(Math.abs(chests / supplyCells - 0.2)).toBeLessThan(0.02);
+  // Each store has 16 random spots besides the gold chest and clear entry.
+  const spots = 400 * 16;
+  expect(Math.abs(filled / spots - 0.42)).toBeLessThan(0.03);
+  expect(Math.abs(pots / spots - 0.14)).toBeLessThan(0.02);
+  expect(Math.abs(wood / spots - 0.07)).toBeLessThan(0.02);
+  expect(Math.abs(boxes / spots - 0.07)).toBeLessThan(0.02);
 });
 
-it("fits all four houses beside a diagonal opening in the nine-cell radius", () => {
+it("fits all five houses beside a diagonal opening in the nine-cell radius", () => {
   seedRandom(33678);
   const angle = (33678 * Math.PI) / 64;
   const village = villageAt({
@@ -157,30 +161,7 @@ it("fits all four houses beside a diagonal opening in the nine-cell radius", () 
     y: Math.sin(angle),
   });
   expect(village.center.y - 1).toBe(9);
-  expect(village.houses).toHaveLength(4);
-});
-
-it("uses both inner and outer sites in the same quadrant", () => {
-  const clearances = new Set<number>();
-  for (let seed = 0; seed < 100; seed++) {
-    seedRandom(seed);
-    const { houses, center, plaza } = villageAt({ x: 1, y: 0 });
-    const chief = houses.find((h) => h.npc === "waterChief")!;
-    if (chief.center.x < plaza.x || chief.center.y < plaza.y) continue;
-    const fence = pixelCircle(center, iglooRadius);
-    clearances.add(
-      Math.min(
-        ...fence.map((p) =>
-          Math.max(
-            Math.abs(p.x - chief.center.x) - 2,
-            Math.abs(p.y - chief.center.y) - 1
-          )
-        )
-      )
-    );
-  }
-  expect(clearances.has(1)).toBe(true);
-  expect(Math.max(...Array.from(clearances))).toBeGreaterThan(1);
+  expect(village.houses).toHaveLength(5);
 });
 
 it("prefers a gap below the front wall and allows crossing it", () => {
@@ -190,7 +171,7 @@ it("prefers a gap below the front wall and allows crossing it", () => {
     const { matrix } = villageAt({ x: 1, y: 0 });
     let crossed = false;
     iterateMatrix(matrix, (x, y, cell) => {
-      if (cell === "igloo_wall" || cell?.startsWith("igloo_basement")) {
+      if (cell?.startsWith("igloo_wall") || cell?.startsWith("igloo_basement")) {
         crossed ||= matrix[x][y + 1]?.startsWith("jetty_") ?? false;
       }
     });
@@ -203,7 +184,7 @@ it("retries a disconnected layout up to five times", () => {
   const route = jest.spyOn(path, "findPathSimple");
   try {
     route.mockReturnValueOnce([]);
-    expect(villageAt({ x: 1, y: 0 }).houses).toHaveLength(4);
+    expect(villageAt({ x: 1, y: 0 }).houses).toHaveLength(5);
     route.mockClear().mockReturnValue([]);
     expect(() => villageAt({ x: 1, y: 0 })).toThrow(
       "Could not generate igloo village"
