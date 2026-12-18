@@ -8,7 +8,9 @@ popup equip:spell
 
 Each cast requires mana.
 
-[Elements](elements.md) change spell and equipment effects.
+[Elements](elements.md) change spell and equipment effects. A second Earth spirit adds its bonus without reducing damage again.
+
+[[item:dash]] can pass through your pet and totems if you have room to land.
 
 A cast can hit several targets. [[item:beam]] can hit the same target repeatedly while it lasts. Friendly relationships and immunity can prevent an effect.
 

@@ -168,7 +168,7 @@ export const hasTrap = (world: World, position: Position) =>
     (entity) => getSequence(world, entity, "aura")?.name === "trapAura"
   );
 
-// Dash can cross enemies and loot, but needs a free cell to land on.
+// Dash can cross enemies, pets, totems and loot, but needs a free cell to land on.
 export const getDashDistance = (world: World, entity: TypedEntity, range: number) => {
   const size = world.metadata.gameEntity[LEVEL].size;
   const delta = orientationPoints[entity[ORIENTABLE]?.facing || "up"];
@@ -181,6 +181,8 @@ export const getDashDistance = (world: World, entity: TypedEntity, range: number
       continue;
     }
     const attackable = getAttackable(world, position);
+    if (attackable && (attackable.TAMEABLE || getSequence(world, attackable, "aura")?.name === "totemAura"))
+      continue;
     if ((!attackable || isFriendlyFire(world, entity, attackable)) && !getLootable(world, position))
       break;
   }

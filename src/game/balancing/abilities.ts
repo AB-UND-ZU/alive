@@ -281,7 +281,7 @@ export const abilityElements: Partial<
   wave: spellElements(2, 4, rank => ({ magic: -rank, drain: 1 })),
   beam: spellElements(2, 3, rank => ({ magic: -rank, heal: 1 })),
   trap: spellElements(2, 4, () => ({ magic: -1, heal: 3 })),
-  dash: spellElements(2, 4, () => ({ drain: 2 })),
+  dash: spellElements(2, 4, rank => ({ magic: -rank, drain: 2 })),
   wand: spellElements(3, 3, () => ({ drain: 2 })),
 };
 
@@ -301,9 +301,11 @@ export const getAbilityStats = (
   if (override) return { ...stats, ...override };
   if (!kind || !rank) return stats;
   const elemental = skill === "wand" ? element3 : undefined;
-  for (const enchantment of [element, element2]) {
-    if (keepsWeaponEnchantment(enchantment, elemental))
-      addItemStats(stats, abilityElements[kind]?.[enchantment](rank));
+  for (const [index, enchantment] of [element, element2].entries()) {
+    if (!keepsWeaponEnchantment(enchantment, elemental)) continue;
+    const bonus = abilityElements[kind]?.[enchantment](rank);
+    if (index && element === "earth" && enchantment === "earth" && bonus) delete bonus.magic;
+    addItemStats(stats, bonus);
   }
   return elemental
     ? { ...elementalWeaponStats(stats, elemental, rank), range: stats.range }

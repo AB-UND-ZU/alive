@@ -28,9 +28,21 @@ it("adds ordinary enchantments in either order and preserves existing mob overri
   expect(airWater).toEqual(getAbilityStats({ ...wave, element: "water", element2: "air" }));
   expect(airWater).toMatchObject({ magic: 6, wisdom: 1, freeze: 4 });
   expect(getAbilityStats({ ...wave, element: "earth", element2: "earth" }))
-    .toMatchObject({ magic: 2, drain: 2 });
+    .toMatchObject({ magic: 4, drain: 2 });
   expect(getAbilityStats({ spell: "trap", material: "iron", element: "water" }, "banditMage"))
     .toMatchObject({ magic: 3, freeze: 3, delay: 10 });
+});
+
+it.each([
+  ["wave", 4, "drain", 1],
+  ["beam", 2, "heal", 1],
+  ["trap", 7, "heal", 3],
+  ["dash", 4, "drain", 2],
+] as const)("charges the earth damage penalty only once on iron %s", (spell, magic, stat, bonus) => {
+  const item = { spell, material: "iron", element: "earth" } as const;
+  expect(getAbilityStats(item)).toMatchObject({ magic, [stat]: bonus });
+  expect(getAbilityStats({ ...item, element2: "earth" })).toMatchObject({ magic, [stat]: 2 * bonus });
+  expect(getAbilityStats({ ...item, element: "air", element2: "earth" })).toMatchObject({ magic, [stat]: bonus });
 });
 
 it("gives the elemental shield, ring, and amulet their equipment bonuses", () => {

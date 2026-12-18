@@ -1,9 +1,10 @@
+import { getDashDistance, summonTotem } from "../../engine/systems/magic";
 import { MOVABLE } from "../../engine/components/movable";
 import { REFERENCE } from "../../engine/components/reference";
 import { POSITION } from "../../engine/components/position";
 import { setMovementOrientations } from "../../engine/systems/movement";
 import { getAbilityStats } from "../../game/balancing/abilities";
-import { advanceUntil, FRAME, step } from "../../testing/harness";
+import { advanceUntil, face, FRAME, giveItems, step } from "../../testing/harness";
 import {
   cast,
   castAs,
@@ -141,6 +142,27 @@ describe("dash spell", () => {
 
     expect(hero[POSITION]).toEqual({ x: 1, y: 1 });
     expect(hero[MOVABLE]).toBeDefined();
+  });
+
+  it("crosses a pet and a totem but cannot land on either", () => {
+    const { world, hero } = createSpellWorld("| ♀ P     |", dash, { legend: { P: "pet" } });
+    const pet = world.getEntity(["TAMEABLE", "BELONGABLE"])!;
+    pet.TAMEABLE.owner = world.getEntityId(hero);
+    pet.BELONGABLE.faction = hero.BELONGABLE!.faction;
+    const [totem] = giveItems(world, hero, [
+      { skill: "totem", material: "wood", amount: 1 },
+      { stackable: "charge", amount: 1 },
+    ]);
+    face(world, "right");
+    summonTotem(world, hero, totem);
+    step(world, 1);
+    expect(getDashDistance(world, hero, 2)).toBe(0);
+    expect(getDashDistance(world, hero, 3)).toBe(3);
+    const hp = pet.STATS!.hp;
+    cast(world, "right");
+    waitForSpell(world, hero);
+    expect(hero.POSITION.x).toBe(1 + range);
+    expect(pet.STATS!.hp).toBe(hp);
   });
 
   it("stops in front of friendly units without harming them", () => {
