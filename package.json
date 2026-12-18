@@ -1,8 +1,8 @@
 {
   "name": "alive.game",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "license": "MIT",
-  "releaseDate": "20261216",
+  "releaseDate": "20261219",
   "description": "A DOS-style adventure game for your terminal and browser",
   "homepage": "https://alive.game/",
   "repository": {
