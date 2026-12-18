@@ -108,8 +108,8 @@ function itemWeight(item: Item) {
   return Math.max(price, important ? 50 : 1) * Math.max(1, item.amount);
 }
 
-const isGiant = (entity: TypedEntity) =>
-  entity.NPC?.type === "golem" &&
+const isEnragedGolem = (entity: TypedEntity) =>
+  (entity.NPC?.type === "golem" || entity.NPC?.type === "goldGolem") &&
   entity.BEHAVIOUR?.patterns.some(
     (pattern) => pattern.name === "golem" && pattern.memory.phase >= 5
   );
@@ -307,8 +307,8 @@ export function sceneMusic(world: World): MusicMix {
         if (entity.COVERABLE || entity.FREEZABLE?.frozen) covered = true;
         if (entity.NPC && !isDead(world, entity)) {
           const hostile = isEnemy(world, entity) && !isNeutral(world, entity);
-          const layer = isGiant(entity)
-            ? "bandits"
+          const layer = isEnragedGolem(entity) || (entity.NPC.type === "fireNomad" && hostile)
+            ? "fairy"
             : mobMusicGroups[entity.NPC.type];
           if (layer && (entity.NPC.type !== "ilexElite" || hostile))
             mobScores[layer] =
@@ -419,21 +419,19 @@ export function sceneMusic(world: World): MusicMix {
       !(
         type.endsWith("Boss") ||
         type.endsWith("Elite") ||
-        type === "fireNomad" ||
-        type === "golem"
+        type === "fireNomad"
       )
     )
       continue;
     if (!largeGiant && !within(topLeft, bottomRight, entity.POSITION, level.size)) continue;
     if (isDead(world, entity)) continue;
     if (!isEnemy(world, entity) || isNeutral(world, entity)) continue;
-    if (type === "golem" && !isGiant(entity)) continue;
     const position =
       type === "ilexElite"
         ? { x: entity.POSITION.x, y: entity.POSITION.y + 1 }
         : entity.POSITION;
     const distance = getDistance(position, hero.POSITION, level.size);
-    const range = type === "fireNomad" ? 15 : type === "golem" ? 7 : 10;
+    const range = type === "fireNomad" ? 15 : 10;
     if ((!largeGiant && distance > range) || distance >= nearestDistance) continue;
 
     const fraction = entity.STATS.hp / entity.STATS.maxHp;

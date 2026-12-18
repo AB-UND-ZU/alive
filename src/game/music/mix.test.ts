@@ -321,17 +321,18 @@ it("selects one heartbeat pattern as health falls and clears it on death", () =>
   }
 });
 
-it("switches from Golem toms to Bandit percussion when the Giant unfolds", () => {
+it.each(["golem", "goldGolem"] as const)("switches %s to the fairy piano without boss HP music", type => {
   const { world } = arena();
-  const unit = createNpc(world, "golem", { x: 63, y: 0 });
+  const unit = createNpc(world, type, { x: 63, y: 0 });
   registerEntity(world, unit);
   unit.FOG!.visibility = "visible";
 
   expect(sceneMusic(world).golem).toBe(1);
-  expect(sceneMusic(world).bandits).toBeUndefined();
+  expect(sceneMusic(world).fairy).toBeUndefined();
   unit.BEHAVIOUR.patterns = [{ name: "golem", memory: { phase: 5 } }];
   expect(sceneMusic(world).golem).toBeUndefined();
-  expect(sceneMusic(world).bandits).toBe(1);
+  expect(sceneMusic(world).fairy).toBe(1);
+  expect(bossLayers.some(layer => sceneMusic(world)[layer])).toBe(false);
 });
 
 it.each<NpcType>([
@@ -339,17 +340,12 @@ it.each<NpcType>([
   "ilexElite",
   "fireNomad",
   "chestBoss",
-  "golem",
 ])("gates the %s piano by proximity, encounter state and death", (type) => {
   const { world, hero } = arena();
   const unit = createNpc(world, type, { x: 63, y: 0 });
   unit.BELONGABLE.faction = "unit";
   expect(sceneMusic(world).bossD3).toBeUndefined();
   unit.BELONGABLE.faction = type === "fireNomad" ? "hostile" : "wild";
-  expect(sceneMusic(world).bossD3).toBe(type === "golem" ? undefined : 1);
-  if (type === "golem") {
-    unit.BEHAVIOUR.patterns = [{ name: "golem", memory: { phase: 5 } }];
-  }
   expect(sceneMusic(world).bossD3).toBe(1);
   unit.STATS.maxHp = 100;
   for (const [hp, pitch] of [
@@ -407,7 +403,7 @@ it("uses the closer boss when two encounters are in range", () => {
   expect(bossLayers.filter((layer) => mix[layer] === 1)).toEqual(["bossD6"]);
 });
 
-it.each(["tutorialBoss", "ilexElite"] as const)("gives %s both the fairy melody and HP cue", type => {
+it.each(["tutorialBoss", "ilexElite", "fireNomad"] as const)("gives %s both the fairy melody and HP cue", type => {
   const { world } = arena();
   const house = world.assertComponents(
     createCell(world, { x: 2, y: 0 }, "house", "visible").cell,
@@ -421,8 +417,8 @@ it.each(["tutorialBoss", "ilexElite"] as const)("gives %s both the fairy melody 
   const boss = createNpc(world, type, { x: 1, y: 0 });
   boss.FOG!.visibility = "visible";
   registerEntity(world, boss);
-  expect(sceneMusic(world).fairy).toBe(type === "ilexElite" ? undefined : 1);
-  boss.BELONGABLE.faction = "wild";
+  expect(sceneMusic(world).fairy).toBe(type === "tutorialBoss" ? 1 : undefined);
+  boss.BELONGABLE.faction = type === "fireNomad" ? "hostile" : "wild";
   expect(sceneMusic(world)).toMatchObject({
     backing: "tutorial", fairy: 1, houses: 1, bossD3: 1,
   });
