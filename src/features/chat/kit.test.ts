@@ -213,6 +213,9 @@ it.each([
   expect(chat("give " + name)).toBeUndefined();
   expect(hero.STATS?.level).toBe(level);
   expect(countItems(world, hero, { stackable: "coin" })).toBe(coins);
+  const roasts = ["fire_nomad", "worm_boss", "glacier_igloo"].includes(name) ? 10 : 0;
+  expect(countItems(world, hero, { stackable: "meat" })).toBe(roasts);
+  expect(countItems(world, hero, { stackable: "raw" })).toBe(0);
   expect(getDrops(world)).toHaveLength(0);
 });
 

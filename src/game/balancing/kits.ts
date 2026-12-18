@@ -1,7 +1,7 @@
 const earlyGear = ["sword", "potion 10 wood hp"];
 const earlyTool = "axe|shovel|hook";
 const ammo = ["charge 10", "arrow 10"];
-const supplies = ["meat 10", "cod 10", "wood 10"];
+const supplies = ["roast 10", "cod 10", "wood 10"];
 
 export const builtInKits = {
   bandit_boss: [...earlyGear, "xp 7", "level 1", "apple 3", "banana 2", "coin 6"],

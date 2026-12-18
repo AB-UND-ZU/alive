@@ -213,7 +213,7 @@ export default function setupLeveling(world: World) {
         );
 
         queueMessage(world, entity, {
-          line: createText("Level up!", colors.black, colors.lime),
+          line: createText(`Level ${level}!`, colors.black, colors.lime),
           orientation: "up",
           fast: false,
           delay: 0,

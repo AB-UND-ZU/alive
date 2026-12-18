@@ -1,4 +1,4 @@
-import { advanceUntil, giveItems, step, walk } from "../../testing/harness";
+import { advanceUntil, getMessages, giveItems, step, walk } from "../../testing/harness";
 import { STATS } from "../../engine/components/stats";
 import { SPAWNABLE } from "../../engine/components/spawnable";
 import { PLAYER } from "../../engine/components/player";
@@ -34,6 +34,8 @@ describe("leveling", () => {
     const { maxHp, maxMp } = hero[STATS];
     hero[STATS].xp = 12;
 
+    advanceUntil(world, () => getMessages(world, hero).length > 0);
+    expect(getMessages(world, hero)).toContain("Level 2!");
     advanceUntil(world, () => hero[STATS].maxXp === 15);
     step(world, 60);
 
