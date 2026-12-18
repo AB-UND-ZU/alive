@@ -15,6 +15,7 @@ it("formats patch numbers without padding and can hide them in the menu", () => 
 it("offers every release newest first with readable 17-cell rows", () => {
   const updates = getUpdates();
   expect(updates.map((update) => update.title)).toEqual([
+    "V1x02",
     "V1x01",
     "V1x00",
     "V0x0B",

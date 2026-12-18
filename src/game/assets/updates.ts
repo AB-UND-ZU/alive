@@ -100,6 +100,28 @@ let history: Dialog[] | undefined;
 // Build once after game modules initialize; the history uses the normal popup labels.
 export const getUpdates = (): Dialog[] =>
   (history ||= [
+    update("1x02", "20261219", [
+      ...change(
+        ["Add a quick bar"],
+        ["with ", createSpriteButton(
+          underline(createText("10", colors.black), colors.black),
+          4, false, false, false, "yellow"
+        ), " slots"]
+      ),
+      ...change(
+        [createButton("USE", 5, false, false, false, "lime"), ", ",
+          createButton("DROP", 6, false, false, false, "red"), " or"],
+        [createButton("STASH", 7, false, false, false, "red"), " items"],
+        ["with one click"]
+      ),
+      ...change(
+        ["New layouts for"],
+        [label(spirit.wood.earth, "Earth Town", colors.lime), ","],
+        [label(spirit.wood.fire, "Fire Haven", colors.red), " and"],
+        [label(spirit.wood.water, "Water Town", colors.blue)]
+      ),
+      ...change(["Better ", label(quest, "Quests", colors.lime)], ["and bug fixes"]),
+    ]),
     update("1x01", "20261216", [
       ...change(
         ["Now on ", accent("npm"), ", run:"],
