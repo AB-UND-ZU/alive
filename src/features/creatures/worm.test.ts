@@ -210,6 +210,24 @@ describe("worm cave encounter", () => {
     expect(room[VIEWABLE].active).toBe(false);
   });
 
+  it("keeps the bait in its roaming area when a gust pushes toward the lake", () => {
+    const { world, bait } = setup();
+    const origin = { ...bait.POSITION! };
+    knockEntity(world, bait, "down", 3);
+    expect(bait.POSITION).toEqual(origin);
+    advanceUntil(world, () => bait.POSITION!.x !== origin.x || bait.POSITION!.y !== origin.y);
+  });
+
+  it("resumes roaming when displaced to the other shore of the cave lake", () => {
+    const { world, room, bait } = setup();
+    const worm = world.assertComponents(bait, [POSITION, BEHAVIOUR]);
+    advanceUntil(world, () => !!worm.BEHAVIOUR.patterns[0].memory.origin);
+    const shore = { x: room.POSITION.x, y: room.POSITION.y + 3 };
+    moveEntity(world, worm, shore);
+    expect(isImmersible(world, shore)).toBe(false);
+    advanceUntil(world, () => worm.POSITION.x !== shore.x, 10000);
+  });
+
   it("returns to dry ground when displaced into the cave lake", () => {
     const { world, room, bait } = setup();
     const worm = world.assertComponents(bait, [POSITION]);

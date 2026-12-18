@@ -744,6 +744,7 @@ export const knockEntity = (
   if (
     source?.[LAYER]?.structure !== entity[LAYER]?.structure ||
     entity[BELONGABLE]?.faction === "fire" ||
+    entity[IDENTIFIABLE]?.name === "worm_bait" ||
     entity[NPC]?.type === "wormTower" ||
     entity[NPC]?.type === "giantTower"
   )

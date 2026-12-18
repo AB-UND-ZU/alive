@@ -858,6 +858,10 @@ export default function setupAi(world: World) {
             rerenderEntity(world, wormItem);
             entity[MOVABLE].orientations = [orientation];
             pattern.memory.wait = choice(1, 3);
+          } else if (distance > 3 && immersible) {
+            // After washing ashore, roam here instead of trying to cross the lake.
+            delete pattern.memory.origin;
+            entity[MOVABLE].orientations = [];
           }
         } else if (pattern.name === "fish") {
           const fishItem = world.getEntityById(entity[INVENTORY]?.items[0]);
