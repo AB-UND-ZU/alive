@@ -1,9 +1,7 @@
 import { customSprite, resolveSprite } from "../../game/assets/spriteIds";
 import { World } from "../../engine";
 import { TypedEntity } from "../../engine/entities";
-import { FOCUSABLE } from "../../engine/components/focusable";
 import { ORIENTABLE } from "../../engine/components/orientable";
-import { invertOrientation } from "../../game/math/path";
 import { PLAYER } from "../../engine/components/player";
 import { isActionable } from "../../engine/systems/freeze";
 import {
@@ -17,13 +15,11 @@ import { ITEM, Item, rechargables } from "../../engine/components/item";
 import { CONDITIONABLE } from "../../engine/components/conditionable";
 import { INVENTORY } from "../../engine/components/inventory";
 import { EQUIPPABLE } from "../../engine/components/equippable";
-import { Sprite, SPRITE } from "../../engine/components/sprite";
+import { SPRITE } from "../../engine/components/sprite";
 import { STATS } from "../../engine/components/stats";
 import { getItemSprite, getQuickItemSprite } from "../../game/assets/utils";
 import { harvestConditions } from "../../game/balancing/harvesting";
 import {
-  focusPointers,
-  getOrientedSprite,
   addBackground,
   createText,
   underline,
@@ -38,34 +34,23 @@ import {
   none,
 } from "../../game/assets/sprites";
 
-const focusLabels = { quest: "Quest", enemy: "Enemy", tombstone: "Grave" };
-
 export const getEquipmentRows = (
   world: World | null,
   hero: TypedEntity | null,
-  focus: TypedEntity | undefined,
   flipped = false
 ) => {
-  const rows: Sprite[][] = [];
-  const add = (sprite: Sprite, name: string) => {
-    const text = createText(name, colors.grey);
-    const padding = repeat(none, 7 - text.length);
-    rows.push(flipped ? [...padding, ...text, sprite] : [sprite, ...text, ...padding]);
-  };
+  const empty = repeat(none, 8);
   const compass = world?.getEntityByIdAndComponents(hero?.[EQUIPPABLE]?.compass, [ITEM]);
-  if (compass) {
-    const sprite = getItemSprite(compass[ITEM], "display", compass[ORIENTABLE]?.facing);
-    add(sprite, sprite.name ?? "Compass");
-  }
-  const highlight = focus?.[FOCUSABLE]?.highlight;
-  const facing = focus?.[ORIENTABLE]?.facing;
-  if (highlight && focus?.[FOCUSABLE]?.target && facing) {
-    add(getOrientedSprite(focusPointers[highlight], invertOrientation(facing)), focusLabels[highlight]);
-  }
-  return [...rows, ...repeat(repeat(none, 8), 2 - rows.length)];
+  if (!compass) return [empty, empty];
+
+  const sprite = getItemSprite(compass[ITEM], "display", compass[ORIENTABLE]?.facing);
+  const text = createText(sprite.name ?? "Compass", colors.grey);
+  const padding = repeat(none, 7 - text.length);
+  return [flipped ? [...padding, ...text, sprite] : [sprite, ...text, ...padding], empty];
 };
 
 export const quickBarWidth = 21;
+export const quickBlinkMs = 350;
 const separator = createText("│", colors.silver)[0];
 const markerColors = [colors.purple, colors.green, colors.teal, colors.yellow, colors.grey];
 const emptySlot = [
@@ -151,7 +136,12 @@ const quickSeparator = (left?: string, right?: string) => {
   });
 };
 
-export const getQuickBar = (world: World, hero: TypedEntity<"PLAYER">, paused = false) => {
+export const getQuickBar = (
+  world: World,
+  hero: TypedEntity<"PLAYER">,
+  paused = false,
+  blink = Math.floor(world.metadata.elapsed / quickBlinkMs) % 2 === 1
+) => {
   const popup = getActivePopup(world, hero);
   const selections = popup && getTab(world, popup) === "use"
     ? getTabSelections(world, popup)
@@ -169,7 +159,7 @@ export const getQuickBar = (world: World, hero: TypedEntity<"PLAYER">, paused = 
     const selected = selections?.[1] === key;
     if (paused || selected || (!item && (editing || selections?.length === 0))) {
       if (selected && !paused) {
-        background = world.metadata.gameEntity.RENDERABLE.generation % 2 ? "blink" : "selected";
+        background = blink ? "blink" : "selected";
       } else {
         background = editing && !paused ? "edit" : "empty";
       }

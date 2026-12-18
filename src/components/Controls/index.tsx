@@ -12,12 +12,11 @@ import { MOVABLE } from "../../engine/components/movable";
 import { setMovementOrientations } from "../../engine/systems/movement";
 import {
   useHero,
-  useRenderable,
   useViewpoint,
   useWorld,
 } from "../../renderers/interface/hooks";
 import { REFERENCE } from "../../engine/components/reference";
-import { ORIENTABLE, Orientation } from "../../engine/components/orientable";
+import { Orientation } from "../../engine/components/orientable";
 import { degreesToOrientations, pointToDegree } from "../../game/math/tracing";
 import Row from "../Row";
 import { none } from "../../game/assets/sprites";
@@ -51,7 +50,6 @@ import { credits } from "../../game/assets/credits";
 import { isActionable, isInteractable } from "../../engine/systems/freeze";
 import { POPUP } from "../../engine/components/popup";
 import { requireComponent, TypedEntity } from "../../engine/entities";
-import { FOCUSABLE } from "../../engine/components/focusable";
 import { PLAYER } from "../../engine/components/player";
 import { ensureAudio } from "../../game/sound/resumable";
 import { play } from "../../game/sound";
@@ -83,6 +81,7 @@ import {
   getActionActivations,
   getActionName,
   getQuickBar,
+  quickBlinkMs,
   getEquipmentRows,
   getQuickKey,
 } from "../../renderers/interface/actions";
@@ -263,6 +262,16 @@ export default function Controls({
 
   spellRef.current = spellAction;
   skillRef.current = skillOrToolAction;
+
+  const selectingSlot = !compact && !paused && ecs && popup &&
+    popupTab === "use" && getTabSelections(ecs, popup)[1] !== undefined;
+  const [blink, setBlink] = useState(false);
+  useEffect(() => {
+    if (!selectingSlot) return;
+    setBlink(false);
+    const timer = setInterval(() => setBlink(value => !value), quickBlinkMs);
+    return () => clearInterval(timer);
+  }, [selectingSlot]);
 
   // rotate button shadow
   useEffect(() => {
@@ -1211,8 +1220,7 @@ export default function Controls({
   const skillActivation =
     skill?.activation || skillOrToolAction?.activation || emptyActivation;
 
-  const [focus] = useRenderable([FOCUSABLE, ORIENTABLE]);
-  const equipmentRows = getEquipmentRows(ecs, hero, focus, flipped);
+  const equipmentRows = getEquipmentRows(ecs, hero, flipped);
 
   return (
     <footer
@@ -1337,7 +1345,7 @@ export default function Controls({
           {!compact && ecs && hero && !inMenu && (
             <Row
               className="QuickBar"
-              cells={getQuickBar(ecs, hero, paused)}
+              cells={getQuickBar(ecs, hero, paused, blink)}
               onClick={(event) => {
                 const first = event.currentTarget.firstElementChild!;
                 const { left, width } = first.getBoundingClientRect();

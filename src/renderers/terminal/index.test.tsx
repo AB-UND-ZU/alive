@@ -65,7 +65,7 @@ it("shows current and maximum player stats without exposing an infinite XP limit
   expect(frame.every((row) => row.length === 80)).toBe(true);
 });
 
-it("shows focus in place of a compass or on the line below it", () => {
+it("keeps focus hints out of the controls with and without a compass", () => {
   const { world, hero } = setup();
   const target = world.createEntity();
   world.addComponentToEntity(target, "POSITION", { x: 6, y: 1 });
@@ -76,16 +76,14 @@ it("shows focus in place of a compass or on the line below it", () => {
     return frameToText(frame.slice(top + height + 1, top + height + 3)).split("\n");
   };
   setHighlight(world, "quest", target);
-  expect(rows()[0]).toContain("Quest");
+  expect(rows().join("")).not.toContain("Quest");
   giveItems(world, hero, [{ accessory: "compass", material: "iron", amount: 1 }]);
   setHighlight(world, "enemy", target);
   const [first, second] = rows();
   expect(first).toContain("Compass");
-  expect(second).toContain("Enemy");
+  expect(second).not.toContain("Enemy");
   setHighlight(world, "tombstone", target);
-  expect(rows()[1]).toContain("Grave");
-  setHighlight(world);
-  expect(rows()[1]).not.toContain("Grave");
+  expect(rows().join("")).not.toContain("Grave");
 });
 
 it("keeps the hero visible in its own cell without lights or shadows", () => {

@@ -16,7 +16,6 @@ import { INVENTORY } from "../../engine/components/inventory";
 import { POSITION } from "../../engine/components/position";
 import { ACTIONABLE } from "../../engine/components/actionable";
 import { ITEM } from "../../engine/components/item";
-import { ORIENTABLE } from "../../engine/components/orientable";
 import { SPRITE, Sprite } from "../../engine/components/sprite";
 import { getEntityStats } from "../../engine/systems/damage";
 import { castableSpell, castableSkill, getSkillSlot } from "../../engine/systems/action";
@@ -42,7 +41,6 @@ import {
   pauseInvert,
   pauseInvertPressed,
 } from "../../game/assets/sprites";
-import { FOCUSABLE } from "../../engine/components/focusable";
 import { colors, orderedColors } from "../../game/assets/colors";
 import { padCenter } from "../../game/math/std";
 import { getActionActivations, getActionName, getEquipmentRows, getQuickBar } from "../interface/actions";
@@ -302,9 +300,7 @@ export const getTerminalFrame = (
       };
       const skill = action(getSkillSlot(hero), "^S");
       const spell = action("spell", "SPACE");
-      const [first, second] = getEquipmentRows(
-        world, hero, world.getEntity([FOCUSABLE, ORIENTABLE]), session.flipped
-      );
+      const [first, second] = getEquipmentRows(world, hero, session.flipped);
       line(
         session.flipped
           ? [...first, none, ...spell.button, ...skill.button]

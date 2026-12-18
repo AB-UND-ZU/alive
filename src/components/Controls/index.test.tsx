@@ -898,6 +898,8 @@ describe("equipment display", () => {
 });
 
 describe.each([false, true])("quick bar with flipped=%s", (flipped) => {
+  afterEach(() => jest.useRealTimers());
+
   it("numbers only empty quick slots in Use and keeps assigned sprites in place", () => {
     const { container, world, hero, tick } = setup([], { flipped });
     const apple = { stackable: "apple" } as const;
@@ -960,6 +962,7 @@ describe.each([false, true])("quick bar with flipped=%s", (flipped) => {
   });
 
   it.each(["bar", "number", "dialog"])("uses, clears and reassigns slot 0 via %s", (input) => {
+    jest.useFakeTimers();
     const apple = { stackable: "apple" } as const;
     const { container, world, hero, tick } = setup(
       [{ ...apple, amount: 2 }],
@@ -998,10 +1001,7 @@ describe.each([false, true])("quick bar with flipped=%s", (flipped) => {
     select();
     expect(getTabSelections(world, getMenu(world))).toEqual([0, 0]);
     expect(readRow(row).match(/[0-9]/g)).toEqual(["0"]);
-    const game = world.metadata.gameEntity;
-    for (let i = 0; i < 3; i++) {
-      const generation = game.RENDERABLE.generation;
-      const on = generation % 2 === 0;
+    for (const on of [true, false, true]) {
       const ink = on ? colors.black : colors.lime;
       expect(showsLayers(cells()[19].element, [
         { char: "█", color: on ? colors.lime : colors.black },
@@ -1014,7 +1014,7 @@ describe.each([false, true])("quick bar with flipped=%s", (flipped) => {
           { char: "│", color: colors.silver },
         ])).toBe(true);
       }
-      runUntil(world, () => generation !== game.RENDERABLE.generation);
+      act(() => { jest.advanceTimersByTime(350); });
     }
     press("Enter");
     tick(20);
