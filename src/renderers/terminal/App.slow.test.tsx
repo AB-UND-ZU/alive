@@ -158,14 +158,12 @@ it("waits for parent visibility in preview mode and keeps unfocused autoplay mut
   expect(mockContext.paused).toBe(true);
 });
 
-it("uses the shared browser cell size without shrinking to a minimum terminal grid", async () => {
+it("fits all 13 world rows and the quick bar in the browser terminal", async () => {
   await boot();
-  const dimensions = calculateDimensions();
+  const dimensions = calculateDimensions({ visibleRows: 21 });
   expect(mockPreviewProps.cellHeight).toBe(dimensions.cellHeight);
   expect(mockPreviewProps.columns).toBe(
     Math.max(1, Math.floor(dimensions.screenWidth / mockPreviewProps.cellWidth))
   );
-  expect(mockPreviewProps.rows).toBe(
-    dimensions.rows
-  );
+  expect(mockPreviewProps.rows).toBe(dimensions.rows);
 });

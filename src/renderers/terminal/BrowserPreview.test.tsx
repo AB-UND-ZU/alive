@@ -71,8 +71,11 @@ it("maps quick-bar clicks to the number keys on the centered terminal row", () =
   const { top, height } = terminalScreen.getTerminalLayout(46, 30);
   const row = top + height + 3;
   const clientY = (row + 0.5) * 16;
-  expect(terminalScreen.getTerminalFrame(world, 46, 30)[row][31].background)
-    .toBe(colors.red);
+  const bar = terminalScreen.getTerminalFrame(world, 46, 30)[row];
+  expect(bar[31].background).toBe(colors.black);
+  for (const divider of [bar[30], bar[32]]) {
+    expect(divider).toMatchObject({ char: "│", foreground: colors.red });
+  }
   fireEvent.click(terminal, { clientX: 30.5 * 9, clientY });
   expect(hero[PLAYER].actionTriggered).toBeUndefined();
   fireEvent.click(terminal, { clientX: 31.5 * 9, clientY });
