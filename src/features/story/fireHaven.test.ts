@@ -1,4 +1,5 @@
 import { createNpc } from "../../bindings/creation";
+import { startWorkshopQuest } from "../../game/levels/island/quests";
 import { placeTownSpawn } from "../../game/levels/island";
 import { saveAndLoad } from "../../testing/saves";
 import { entities } from "../../engine";
@@ -67,6 +68,19 @@ describe("fire haven", () => {
 });
 
 describe("Water Town", () => {
+  it("removes old workstation focuses on upgrade while preserving the build area", () => {
+    const island = createAreaWorld(area, { level: "LEVEL_ISLAND" });
+    const station = { x: 6, y: 1 };
+    const bounds = { topLeft: station, bottomRight: { x: 9, y: 2 } };
+    const smith = createNpc(island, "waterSmith", { x: 9, y: 1 });
+    startWorkshopQuest(island, smith, "waterSmith", station, bounds);
+    smith.POPUP!.focuses = [{ position: station, highlight: "quest" }];
+    const loaded = saveAndLoad(saveAndLoad(island, "1.1.0"));
+    const popup = assertIdentifier(loaded, "waterSmith").POPUP!;
+    expect(popup.focuses).toEqual([]);
+    expect(popup.builds).toEqual({ component: "FORGABLE", ...bounds });
+  });
+
   it.each(["new", "1.1.0", "1.1.0 without guards"])("sets the spawn once on first entry (%s)", scenario => {
     const island = createAreaWorld(area, { level: "LEVEL_ISLAND", size: 48 });
     const center = { x: 22, y: 1 };

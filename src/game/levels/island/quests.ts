@@ -135,7 +135,6 @@ export function startWorkshopQuest(
   createPopup(world, entity, {
     tabs: ["quest"],
     builds: { component, ...bounds },
-    focuses: [{ position: station, highlight: "quest" }],
     deals: questRewards(3),
     lines: [
       [

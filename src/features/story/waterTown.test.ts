@@ -112,7 +112,7 @@ it.each(["waterTrader", "waterSmith", "waterDruid"] as const)(
     const { world, hero } = setup(area);
     const owner = addNpc(world, npc, resident);
     const station = { x: 7, y: 1 };
-    const floor = addCell(world, station, "igloo")!;
+    addCell(world, station, "igloo");
     const { cell } = waterWorkshops[npc];
     startWorkshopQuest(world, owner, npc, station);
     const plot = placePlot(world, getConstruction(cell), station);
@@ -120,8 +120,8 @@ it.each(["waterTrader", "waterSmith", "waterDruid"] as const)(
     refresh(world);
     expect(isQuestCompleted(world, hero, owner)).toBe(false);
     interact(world, 30);
-    press(world, "right");
-    expect(getFocus(world).target).toBe(world.getEntityId(floor));
+    expect(owner.POPUP.focuses).toEqual([]);
+    press(world, "close");
     plot.STATS.hp = plot.STATS.maxHp;
     advanceUntil(world, () => isQuestCompleted(world, hero, owner), 1000);
     revisit(world);

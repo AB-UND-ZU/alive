@@ -39,7 +39,8 @@ test("restores a generated island and continues playing at the saved position", 
   for (const npc of ["waterTrader", "waterSmith", "waterDruid"] as const) {
     const owner = getIdentifierAndComponents(loaded, npc, [POPUP, POSITION])!;
     const { cell, component } = waterWorkshops[npc];
-    const station = owner.POPUP.focuses[0].position!;
+    expect(owner.POPUP.focuses).toEqual([]);
+    const station = owner.POPUP.builds!.topLeft;
     const plan = getConstruction(cell);
     use.verticalIndezes[use.tabs.indexOf("build")] = buildConstructions.indexOf(plan) + 1;
     const size = loaded.metadata.gameEntity[LEVEL].size;

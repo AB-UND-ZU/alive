@@ -37,6 +37,10 @@ function upgradeIsland(world: World) {
       coins.SPRITE = spriteRef(getItemBaseSprite(coins.ITEM));
     }
   }
+  for (const name of ["waterTrader", "waterSmith", "waterDruid"]) {
+    const quest = getIdentifier(world, name)?.POPUP;
+    if (quest?.builds) quest.focuses = [];
+  }
   const offer = getIdentifier(world, "fireNomad")?.POPUP;
   const lines = offer?.lines[offer.tabs.indexOf("quest")];
   if (offer?.deals[0]?.item.stackable === "schema" && lines?.length &&

@@ -203,7 +203,7 @@ export default function generateHaven(
       return {
         ...shop,
         door: { x: x + door, y: bottom + 1 },
-        position: { x: x + middle, y: bottom - 1 },
+        position: { x: x + middle, y: bottom - 2 },
         resident,
         station,
       };

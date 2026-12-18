@@ -376,10 +376,10 @@ export const describeIslandSeeds = (seeds: number[]) =>
         expect(level.cells[outside.x][outside.y]).toBe("path");
         expect(isWalkable(world, combine(level.size, door, { x: 0, y: -1 }))).toBe(true);
 
-        const center = world.assertByIdAndComponents(id, [POSITION]).POSITION;
-        const point = (x: number, y: number) => combine(level.size, center, { x, y });
-        const single = getFragment(world, point(0, -3))?.FRAGMENT.structure === id;
-        const twin = getFragment(world, point(-3, -3))?.FRAGMENT.structure === id;
+        const view = world.assertByIdAndComponents(id, [POSITION]).POSITION;
+        const point = (x: number, y: number) => combine(level.size, view, { x, y });
+        const single = getFragment(world, point(0, -2))?.FRAGMENT.structure === id;
+        const twin = getFragment(world, point(-3, -2))?.FRAGMENT.structure === id;
         shapes.add(single ? "one" : twin ? "two" : "normal");
         const contents = parts.flatMap(({ POSITION: p }) => level.objects[p.x][p.y] || []);
         expect(contents).not.toContain("woodChest");
@@ -387,17 +387,17 @@ export const describeIslandSeeds = (seeds: number[]) =>
         const work = assertIdentifierAndComponents(world, station, [POSITION]).POSITION;
         expect(getFragment(world, work)!.FRAGMENT.structure).toBe(id);
         if (single) {
-          expect(resident).toEqual(point(0, -2));
-          expect([point(-3, -1), point(3, -1)]).toContainEqual(work);
+          expect(resident).toEqual(point(0, -1));
+          expect([point(-3, 0), point(3, 0)]).toContainEqual(work);
           continue;
         }
-        if (twin) expect([resident, work]).toEqual(expect.arrayContaining([point(-3, -2), point(3, -2)]));
+        if (twin) expect([resident, work]).toEqual(expect.arrayContaining([point(-3, -1), point(3, -1)]));
         const supplies = parts.filter(({ POSITION: p }) =>
           level.objects[p.x][p.y]?.some(cell => cell === "pot" || cell === "ironChest")
         );
         expect([2, 3]).toContain(supplies.length);
         for (const { POSITION: p } of supplies) {
-          expect(p.y).toBe(point(0, twin ? 1 : -1).y);
+          expect(p.y).toBe(point(0, twin ? 2 : 0).y);
           if (twin) expect(getDistance(p, door, level.size, 1, false)).toBeGreaterThan(1);
         }
       }
@@ -427,7 +427,8 @@ export const describeIslandSeeds = (seeds: number[]) =>
         const { cell, component } = waterWorkshops[name];
         const popup = npc.POPUP!;
         expect(popup.tabs).toEqual(["quest"]);
-        const station = popup.focuses[0].position!;
+        expect(popup.focuses).toEqual([]);
+        const station = popup.builds!.topLeft;
         expect(popup.builds).toEqual({ component, topLeft: station, bottomRight: station });
         const contents = getCellEntities(world, station);
         expect(contents.some(entity => entity.FRAGMENT?.structure === id)).toBe(true);
