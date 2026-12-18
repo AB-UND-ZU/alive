@@ -42,6 +42,21 @@ describe("tp command", () => {
     expect(getDialog(hero)).toEqual([]);
   });
 
+  it("takes the hero's pet along and leaves wild pets in place", () => {
+    const world = createAreaWorld("| ♀ P P  |", { size: 16, legend: { P: "pet" } });
+    const hero = setupHero(world);
+    const [pet, wild] = world.getEntities(["TAMEABLE", POSITION, "MOVABLE"]);
+    pet.TAMEABLE.owner = world.getEntityId(hero);
+    pet.MOVABLE.orientations = ["right"];
+    const start = { ...wild.POSITION };
+
+    executeCommand(world, hero, { handler: "tp", args: ["-2,7"] });
+
+    expect(pet.POSITION).toEqual({ x: 14, y: 7 });
+    expect(pet.MOVABLE.orientations).toEqual([]);
+    expect(wild.POSITION).toEqual(start);
+  });
+
   it("wraps negative locations around the map", () => {
     const { world, hero } = setup();
 

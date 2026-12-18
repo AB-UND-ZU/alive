@@ -1,3 +1,4 @@
+import { bringPetsToHero } from "../levels/tutorial/barrier";
 import { hasTrap } from "../../engine/systems/magic";
 import { getEntityEquipmentStats } from "../../engine/systems/damage";
 import { commandItems, extraElementOptions, itemArgumentCount, parseGiveItem } from "./commandItems";
@@ -315,6 +316,7 @@ const executeTp = (world: World, entity: TypedEntity, idOrLoc?: string) => {
   }
 
   moveEntity(world, entity, position, false);
+  bringPetsToHero(world, position);
   world.metadata.cameraTeleport = entity;
 };
 

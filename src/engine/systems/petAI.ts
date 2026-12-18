@@ -750,7 +750,7 @@ export function updatePet(
     if (tame.thirsty || memory.playSince !== undefined) {
       delete tame.requestedFood;
       if (memory.asks === 3) {
-        const duration = Math.ceil(5000 / world.metadata.gameEntity[REFERENCE].tick);
+        const duration = Math.ceil(8000 / world.metadata.gameEntity[REFERENCE].tick);
         memory.stubbornUntil = tick + duration;
         setPetDialog(world, pet, blocked, duration);
         return;

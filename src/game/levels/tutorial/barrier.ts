@@ -8,19 +8,21 @@ import { add, signedDistance } from "../../math/std";
 import { iterations } from "../../math/tracing";
 import { roomSize } from "./areas";
 
-export function bringPetsToHero(world: World, center: Position, border: Position[]) {
+export function bringPetsToHero(world: World, center: Position, border?: Position[]) {
   const hero = world.getEntity(["PLAYER", "POSITION"]);
   if (!hero || isDead(world, hero)) return;
   const owner = world.getEntityId(hero);
   const size = world.metadata.gameEntity.LEVEL.size;
   for (const pet of world.getEntities(["TAMEABLE", "POSITION", "MOVABLE", "RENDERABLE"])) {
     if (pet.TAMEABLE.owner !== owner) continue;
-    const y = signedDistance(center.y, pet.POSITION.y, size);
-    const x = signedDistance(center.x, pet.POSITION.x, size);
-    const row = border
-      .filter(point => signedDistance(center.y, point.y, size) === y)
-      .map(point => signedDistance(center.x, point.x, size));
-    if (Math.min(...row) < x && x < Math.max(...row) && !row.includes(x)) continue;
+    if (border) {
+      const y = signedDistance(center.y, pet.POSITION.y, size);
+      const x = signedDistance(center.x, pet.POSITION.x, size);
+      const row = border
+        .filter(point => signedDistance(center.y, point.y, size) === y)
+        .map(point => signedDistance(center.x, point.x, size));
+      if (Math.min(...row) < x && x < Math.max(...row) && !row.includes(x)) continue;
+    }
     pet.MOVABLE.orientations = [];
     delete pet.MOVABLE.pendingOrientation;
     moveEntity(world, pet, hero.POSITION, false);

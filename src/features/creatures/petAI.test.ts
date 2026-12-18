@@ -464,7 +464,7 @@ it("wakes and follows when its owner travels out of range", () => {
   expect(sleeping()).toBe(false);
 });
 
-it.each(["Water", "Stick"])("asks three times for %s, waits five seconds, then follows again", name => {
+it.each(["Water", "Stick"])("asks three times for %s, waits eight seconds, then follows again", name => {
   const { world, pet, hero } = setup("|              |\n|   P  ♀       |\n|              |");
   pet[TAMEABLE].attributes = { vocal: name === "Water" };
   const speaking = (spriteName: string) => pet[TOOLTIP].override === "visible" &&
@@ -479,7 +479,7 @@ it.each(["Water", "Stick"])("asks three times for %s, waits five seconds, then f
     expect(speaking("Blocked")).toBe(true);
     const waiting = { ...pet[POSITION] };
     moveEntity(world, hero, { x: hero[POSITION].x + 6, y: hero[POSITION].y });
-    advance(world, 4500);
+    advance(world, 7500);
     expect(pet[POSITION]).toEqual(waiting);
     expect(speaking("Blocked")).toBe(true);
     advanceUntil(world, () => distanceBetween(world, pet[POSITION], waiting) > 0, 1500);

@@ -733,25 +733,30 @@ it("leaves permanent stat pickups in single units", () => {
   expect(drops().map(drop => countItems(world, drop, { stat: "power" }))).toEqual([1, 1, 1]);
 });
 
-it("collects an adjacent coin during a desert fight without dropping its opponent", () => {
-  const { world, pet } = setup(
+it("returns charges to the hero while still fighting a golem", () => {
+  const { world, hero, pet } = setup(
     "|                  |\n| ♀  P G   O     R |\n|                  |",
     ["collect", "attack"]
   );
   const enemy = getCreature(world, "golem");
   enemy.BEHAVIOUR.patterns = [];
   pet.TAMEABLE.attributes.aggression = true;
-  const coin = { stackable: "coin", amount: 1 } as const;
+  const charges = { stackable: "charge", amount: 3 } as const;
   createItemAsDrop(
     world,
     { x: pet.POSITION.x, y: pet.POSITION.y + 1 },
     entities.createItem,
     {
-      ITEM: coin,
-      SPRITE: getItemSprite(coin),
+      ITEM: charges,
+      SPRITE: getItemSprite(charges),
     }
   );
-  advanceUntil(world, () => countItems(world, pet, coin) > 0, 2000);
+  advanceUntil(world, () => countItems(world, pet, charges) > 0, 2000);
+  advanceUntil(world, () => world.getEntities([LOOTABLE, INVENTORY, POSITION]).some(drop =>
+    drop[LOOTABLE].droppedBy === world.getEntityId(pet) &&
+    getDistance(hero[POSITION], drop[POSITION], world.metadata.gameEntity.LEVEL.size, 1) === 1 &&
+    countItems(world, drop, charges) === 3
+  ), 3000);
   expect(enemy.STATS.hp).toBeGreaterThan(0);
 });
 

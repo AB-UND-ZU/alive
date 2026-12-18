@@ -422,10 +422,11 @@ export const runPetForaging = (
       return true;
     }
   }
-  if (mode === "combat" || tame.ghost || (resting && !memory.delivering)) return false;
+  if (tame.ghost || (resting && !memory.delivering) || (mode === "combat" && !wantLoot)) return false;
 
   reserve.clear();
   for (const item of cargo) {
+    if (memory.fetch && item[ITEM].stackable === "stick") continue;
     if (!canGather && item[ITEM].stackable !== "stick") continue;
     const stat = foodStat(item);
     let keep = 0;
@@ -448,7 +449,7 @@ export const runPetForaging = (
   }
   delete memory.delivering;
 
-  if (!tame.skills.includes("harvest") || memory.nextHarvest > generation)
+  if (mode === "combat" || !tame.skills.includes("harvest") || memory.nextHarvest > generation)
     return false;
   delete memory.dug;
   memory.nextHarvest = generation + random(36, 75);
