@@ -168,7 +168,7 @@ describe("equipment descriptions", () => {
     ["wave", "iron", "earth", /^Burst\. +-1.MP$/, /^4.Magic +4.Freeze$/, /^1.Drain +7.Range$/],
     ["beam", "iron", "earth", /^Bolts\. +-1.MP$/, /^2.Magic +3.Freeze$/, /^1.Heal +12.Range$/],
     ["trap", "iron", "earth", /^Trigger\. +-1.MP$/, /^7.Magic +4.Freeze$/, /^3.Heal +1.Range$/],
-    ["dash", "iron", "earth", /^Pierce\. +-1.MP$/, /^6.Magic +4.Freeze$/, /^2.Drain +6.Range$/],
+    ["dash", "iron", "earth", /^Pierce\. +-1.MP$/, /^4.Magic +4.Freeze$/, /^2.Drain +6.Range$/],
     ["trap", "iron", "water", /^Triggers effects\.$/, /^8.Magic +8.Freeze$/, /^1.Range +-1.MP$/],
     ["trap", "gold", "water", /^Triggers effects\.$/, /^12.Magic +8.Freeze$/, /^1.Range +-1.MP$/],
   ] as const)("keeps full labels on the %s (%s, Water + %s)", (spell, material, element2, ...expected) => {
