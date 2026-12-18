@@ -1,7 +1,6 @@
 import { saveAndLoad } from "../../testing/saves";
 import { submitChat } from "../../engine/systems/popup";
 import { getDistance } from "../../game/math/std";
-import { sleep1, sleep2 } from "../../game/assets/ui";
 import { getHarvestable } from "../../engine/systems/harvest";
 import { recordPetOpponent } from "../../engine/systems/petSkills";
 import { gainPetXp } from "../../engine/systems/petCare";
@@ -46,6 +45,7 @@ const setup = (area: string, skills: PetSkill[]) => {
     W: "water",
     D: "water_deep",
     A: "sand",
+    L: "beach",
     E: "prism",
     F: "fence",
     G: "golem",
@@ -200,6 +200,37 @@ it("banks a healing hit at full health and spends it when the hero is injured", 
   expect(getMessages(world, hero)).toContain("+1");
 });
 
+it("keeps shooting up close and changes disc targets on either side of a fight", () => {
+  const { world, hero, pet } = setup("| ♀PE E   |", ["disc"]);
+  const [first, second] = world.getEntities(["NPC", POSITION, BEHAVIOUR, STATS])
+    .filter(unit => unit.NPC.type === "prism");
+  for (const enemy of [first, second]) {
+    enemy[BEHAVIOUR].patterns = [];
+    enemy[STATS].hp = enemy[STATS].maxHp = 100;
+  }
+  const nextShot = (enemy: typeof first) => {
+    const shot = () => world.getEntities([HOMING, "CASTABLE"])
+      .find(disc => disc[HOMING].target === world.getEntityId(enemy));
+    advanceUntil(world, () => !!shot(), 3000);
+    expect(shot()!.CASTABLE.magic).toBe(4);
+    advanceUntil(world, () => !shot());
+  };
+  pet[TAMEABLE].attributes.aggression = false;
+  recordPetOpponent(world, hero, first);
+  nextShot(first);
+  nextShot(first);
+  pet[TAMEABLE].attributes.aggression = undefined;
+  recordPetOpponent(world, second, hero);
+  nextShot(second);
+  const start = { ...hero.POSITION };
+  moveEntity(world, hero, { x: 15, y: start.y });
+  advanceTicks(world, 7);
+  expect(pet.BEHAVIOUR.patterns.find(pattern => pattern.name === "pet")!.memory.target).toBeUndefined();
+  moveEntity(world, hero, start);
+  recordPetOpponent(world, hero, first);
+  nextShot(first);
+});
+
 it("does not shoot discs at a fence the hero attacks", () => {
   const { world, hero } = setup("| P   ♀F  |", ["disc"]);
   const fence = findEntityAt(world, { x: hero[POSITION].x + 1, y: hero[POSITION].y }, ["ATTACKABLE", STATS])!;
@@ -288,6 +319,18 @@ it("lets a newly tamed healer scratch grass without digging up grain", () => {
   } finally {
     random.mockRestore();
   }
+});
+
+it("digs sand and leaves beach intact", () => {
+  const { world, pet } = setup("| ♀AP L |", ["harvest"]);
+  const sand = { x: pet.POSITION.x - 1, y: pet.POSITION.y };
+  advanceUntil(world, () => !getHarvestable(world, sand), 1200);
+  const memory = pet.BEHAVIOUR.patterns.find(pattern => pattern.name === "pet")!.memory;
+  expect(memory.nextHarvest).toBeGreaterThanOrEqual(49);
+  advanceUntil(world, () => world.getEntities([ITEM]).some(item => item.ITEM.stackable === "sand"));
+  const shore = setup("| ♀PL   |", ["harvest"]);
+  advanceTicks(shore.world, 4);
+  expect(getHarvestable(shore.world, { x: 3, y: 0 })?.HARVESTABLE.resource).toBe("beach");
 });
 
 it("digs out a stump and brings its stick even without the collecting skill", () => {
@@ -483,11 +526,6 @@ it("leaves nearby chat drops for its owner and delivers them from the near side 
     ["collect"]
   );
   face(world, "left");
-  advanceUntil(
-    world,
-    () => [sleep1, sleep2].some((sprite) => sprite === pet.TOOLTIP?.idle),
-    30000
-  );
   for (const line of ["/give sword", "/give arrow 5", "/give worm"]) {
     submitChat(world, world.assertComponents(hero, ["PLAYER"]), line);
   }

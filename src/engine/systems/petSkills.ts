@@ -1,11 +1,7 @@
 import { getAbilityStats } from "../../game/balancing/abilities";
 import { BuffStats, CASTABLE, emptyBuffStats, getEmptyCastable } from "../components/castable";
 import { AuraSequence } from "../components/sequencable";
-import {
-  getHarvestConfig,
-  harvestTools,
-  trenchResources,
-} from "../../game/balancing/harvesting";
+import { getHarvestConfig, harvestTools } from "../../game/balancing/harvesting";
 import { add, combine, getDistance, random, shuffle } from "../../game/math/std";
 import { iterations } from "../../game/math/tracing";
 import { BEHAVIOUR } from "../components/behaviour";
@@ -130,7 +126,8 @@ export const recordPetOpponent = (
   for (const pet of world.getEntities([TAMEABLE, BEHAVIOUR])) {
     if (pet[TAMEABLE].owner !== world.getEntityId(hero) || pet[TAMEABLE].ghost)
       continue;
-    if ((pet[TAMEABLE].attributes.aggression === false) !== defending) continue;
+    if (!pet[TAMEABLE].skills.includes("disc") &&
+      (pet[TAMEABLE].attributes.aggression === false) !== defending) continue;
     const memory = petMemory(pet);
     if (memory) memory.opponent = world.getEntityId(enemy);
   }
@@ -173,25 +170,17 @@ export const shootPetDisc = (
   pet: Pet,
   target: TypedEntity<"POSITION">
 ) => {
-  if (!pet[TAMEABLE].skills.includes("disc")) return false;
   const memory = petMemory(pet);
   const generation = world.metadata.gameEntity[RENDERABLE].generation;
-  if (!memory || memory.nextDisc > generation) return false;
-  const distance = getDistance(
-    pet[POSITION],
-    target[POSITION],
-    world.metadata.gameEntity[LEVEL].size,
-    1
-  );
-  if (distance < 3 && pet[STATS].hp >= pet[STATS].maxHp / 2) return false;
+  if (!memory || memory.nextDisc > generation) return;
   const disc = shootHoming(world, pet, {
     type: "goldDisc",
     target: world.getEntityId(target),
     positions: [],
   });
   disc[BELONGABLE].faction = pet[BELONGABLE]!.faction;
+  disc[CASTABLE].magic = 4;
   memory.nextDisc = generation + 6;
-  return true;
 };
 
 const foodStat = (item: TypedEntity<"ITEM">) => {
@@ -452,7 +441,7 @@ export const runPetForaging = (
   if (mode === "combat" || !tame.skills.includes("harvest") || memory.nextHarvest > generation)
     return false;
   delete memory.dug;
-  memory.nextHarvest = generation + random(36, 75);
+  memory.nextHarvest = generation + random(49, 101);
   for (const facing of orientations) {
     const position = combine(
       level.size,
@@ -469,7 +458,7 @@ export const runPetForaging = (
       addToInventory(world, pet, { [ITEM]: { stackable: tree ? "stick" : "ore", amount: 1 } }, 1);
     } else if (
       harvestTools[resource] === "shovel" &&
-      !trenchResources.includes(resource) &&
+      resource !== "beach" &&
       getHarvestConfig(resource).yields.length
     ) {
       harvestResource(world, target, 1);

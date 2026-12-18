@@ -78,7 +78,7 @@ type Memory = {
   door?: Position;
   structure?: number;
   position?: Position;
-  neighbors?: string;
+  neighbors?: string[];
   idle?: number;
   sleeping?: number;
   nextRecovery?: number;
@@ -349,6 +349,22 @@ export function updatePet(
   if (tame.expressionUntil !== undefined && tick >= tame.expressionUntil)
     setPetDialog(world, pet);
 
+  const neighbors = near.flatMap(p => getCellEntities(world, p)
+    .filter(unit => unit[MOVABLE] && (unit[NPC] || unit[PLAYER]))
+    .map(unit => `${world.getEntityId(unit)}@${p.x},${p.y}`));
+  const stirred = neighbors.some(key => !memory.neighbors?.includes(key));
+  const moved = memory.position && distance(position, memory.position) > 0;
+  memory.position = { ...position };
+  memory.neighbors = neighbors;
+  memory.idle = moved || stirred ? 0 : (memory.idle ?? 0) + 1;
+  if (memory.sleeping !== undefined && !memory.waitingAshore && !tame.ghost) {
+    if (!stirred && (!hero || distance(position, hero[POSITION]) < 10)) {
+      rest(tame.expressionUntil === undefined);
+      return;
+    }
+    wake();
+  }
+
   const mount = hero?.[PLAYER]?.mount;
   const boat = world.getEntityByIdAndComponents(mount, ["MOUNTABLE", POSITION]);
   if (memory.waitingAshore && hero && (!boat ||
@@ -512,24 +528,6 @@ export function updatePet(
     return;
   }
 
-  const neighbors = [position, ...near]
-    .concat(
-      [-1, 1].flatMap((x) =>
-        [-1, 1].map((y) => combine(size, position, { x, y }))
-      )
-    )
-    .flatMap((p) =>
-      getCellEntities(world, p)
-        .filter((unit) => unit !== pet && !!unit[MOVABLE])
-        .map((unit) => `${world.getEntityId(unit)}@${p.x},${p.y}`)
-    )
-    .join(";");
-  const moved = memory.position && distance(position, memory.position) > 0;
-  const stirred =
-    neighbors !== memory.neighbors && memory.neighbors !== undefined;
-  memory.position = { ...position };
-  memory.neighbors = neighbors;
-  memory.idle = moved || stirred ? 0 : (memory.idle ?? 0) + 1;
   const needsHealing = hero && tame.healingHits && hero[STATS].hp < hero[STATS].maxHp;
   const farFromOwner = hero && (!inside || shelter) &&
     stepsBetween(position, hero[POSITION]) > preference + 2;
@@ -557,22 +555,20 @@ export function updatePet(
   const canFocus = (unit: TypedEntity<"POSITION">) =>
     isAffectable(world, unit) && (!hero || distance(hero[POSITION], unit[POSITION]) <= 5);
   const fairy = enemies.find(unit => unit[NPC]?.type === "fairy" && canFocus(unit));
+  const disc = tame.skills.includes("disc");
   let target = fairy;
-  if (!target && hero && (tame.skills.includes("attack") || tame.skills.includes("disc"))) {
+  if (hero && (tame.skills.includes("attack") || disc)) {
     const opponent = (id?: number) => {
       const unit = world.getEntityByIdAndComponents(id, [POSITION]);
       return unit && canFocus(unit) && unit[LAYER]?.structure === pet[LAYER]?.structure &&
         isFightable(world, unit) && !isFriendlyFire(world, hero, unit) &&
-        (inSight.includes(unit) || getSightCells(hero).some(({ x, y }) =>
+        (disc || inSight.includes(unit) || getSightCells(hero).some(({ x, y }) =>
           x === unit[POSITION].x && y === unit[POSITION].y))
         ? unit : undefined;
     };
-    target = opponent(memory.target);
-    if (!target) {
-      target = opponent(memory.opponent) ??
-        (tame.attributes.aggression === true ? enemies.find(canFocus) : undefined);
-      delete memory.opponent;
-    }
+    target = opponent(memory.opponent) ?? opponent(memory.target) ?? fairy ??
+      (tame.attributes.aggression === true ? enemies.find(canFocus) : undefined);
+    delete memory.opponent;
   }
   memory.target = target && world.getEntityId(target);
   const hit = stats.hp < (memory.hp ?? stats.hp);
@@ -603,17 +599,12 @@ export function updatePet(
     runPetForaging(world, pet, hero, () => false, "resting");
     return;
   }
+  if (target && disc) shootPetDisc(world, pet, target);
   const supporting = !dodge && hero && inside === pet[LAYER]?.structure && !isDead(world, hero) &&
     (!danger || stats.hp > stats.maxHp * retreatAt) &&
     ((needsHealing && moveTo(hero[POSITION])) || providePetSupplies(world, pet, hero, moveTo));
-  const offering = !supporting && memory.sleeping !== undefined && !danger && observer &&
-    runPetForaging(world, pet, observer, moveTo, "resting");
-  if (memory.sleeping !== undefined && (stirred || moved || farFromOwner || danger || offering || supporting || needsHealing)) {
-    wake();
-  }
-  if (supporting || offering) return;
-  if (memory.sleeping !== undefined ||
-    (!farFromOwner && !danger && !needsHealing && !memory.asks && memory.idle >= napAfter)) {
+  if (supporting) return;
+  if (!farFromOwner && !danger && !needsHealing && !memory.asks && memory.idle >= napAfter) {
     rest(!showingExpression);
     return;
   }
@@ -629,9 +620,7 @@ export function updatePet(
     const sight = stats.hp <= stats.maxHp * retreatAt ? [position, ...near] : getSightCells(hero);
     if (runPetForaging(world, pet, hero, moveTo, "combat", sight)) return;
   }
-  if (threat && !fairy && (!target || stats.hp <= stats.maxHp * retreatAt)) {
-    if (target && tame.skills.includes("disc"))
-      shootPetDisc(world, pet, target);
+  if (threat && threat !== fairy && (!target || stats.hp <= stats.maxHp * retreatAt)) {
     if (distance(position, threat[POSITION]) <= 3 || (attacker && tick < (memory.fleeUntil ?? 0))) {
       const steps = orientations.filter(openStep);
       if (hero) {
@@ -652,7 +641,7 @@ export function updatePet(
     if (target || attacker) { follow(); return; }
   } else if (target) {
     memory.idle = 0;
-    if (fairy) {
+    if (target === fairy) {
       ensurePetWeapon(world, pet);
       moveTo(fairy[POSITION]);
       return;
@@ -666,12 +655,6 @@ export function updatePet(
       memory.refuseUntil = tick + 3;
     }
     if (tick < (memory.refuseUntil ?? 0)) return;
-    if (
-      tame.skills.includes("disc") &&
-      distance(position, target[POSITION]) > 1 &&
-      shootPetDisc(world, pet, target)
-    )
-      return;
     if (tame.skills.includes("attack")) moveTo(target[POSITION]);
     return;
   }

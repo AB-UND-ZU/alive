@@ -136,7 +136,7 @@ it("collects all feeding XP before boarding its owner’s boat", () => {
 });
 
 it("walks visibly onto a waiting boat, travels aboard through a save and walks ashore", () => {
-  const start = createCreatureWorld("|         ≈≈≈≈≈≈≈≈ |\n|  P      ♀≈≈≈≈≈≈≈ |\n|         ≈≈≈≈≈≈≈≈ |\n|                  |", { P: "pet" });
+  const start = createCreatureWorld("|         ≈≈≈≈≈≈≈≈ |\n|P        ♀≈≈≈≈≈≈≈ |\n|         ≈≈≈≈≈≈≈≈ |\n|                  |", { P: "pet" });
   let world = start.world;
   const pet = world.getEntities([TAMEABLE, POSITION, "BEHAVIOUR", "TOOLTIP"])[0];
   const id = world.getEntityId(pet);

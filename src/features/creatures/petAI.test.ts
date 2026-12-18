@@ -454,12 +454,31 @@ it.each([false, true])("only occasionally scratches an adjacent chick (tamed %s)
   }
 });
 
+it("sleeps through nearby loot and a passing mob until it steps beside the pet", () => {
+  const { world, hero, pet } = setup("|    P  ♀      C   |");
+  const chick = world.getEntities(["NPC", POSITION]).find(unit => unit.NPC.type === "chick")!;
+  chick.BEHAVIOUR!.patterns = [];
+  pet[TAMEABLE].attributes.movement = false;
+  const sleeping = () => [sleep1, sleep2].includes(pet[TOOLTIP].idle!);
+  advanceUntil(world, sleeping, 15000);
+  const [apple] = giveItems(world, hero, [{ stackable: "apple", amount: 1 }]);
+  dropBagItem(world, hero, apple, { x: pet.POSITION.x - 1, y: pet.POSITION.y });
+  moveEntity(world, chick, { x: pet.POSITION.x + 2, y: pet.POSITION.y });
+  advanceTicks(world, 3);
+  expect(sleeping()).toBe(true);
+  moveEntity(world, chick, { x: pet.POSITION.x + 1, y: pet.POSITION.y });
+  advanceUntil(world, () => !sleeping(), 1000);
+});
+
 it("wakes and follows when its owner travels out of range", () => {
   const { world, hero, pet } = setup("|   P  ♀             |");
   pet[TAMEABLE].attributes.movement = false;
   const sleeping = () => [sleep1, sleep2].includes(pet[TOOLTIP].idle!);
   advanceUntil(world, sleeping, 15000);
-  moveEntity(world, hero, { x: hero[POSITION].x + 8, y: hero[POSITION].y });
+  moveEntity(world, hero, { x: pet[POSITION].x + 9, y: hero[POSITION].y });
+  advanceTicks(world, 3);
+  expect(sleeping()).toBe(true);
+  moveEntity(world, hero, { x: pet[POSITION].x + 10, y: hero[POSITION].y });
   advanceUntil(world, () => distanceBetween(world, pet[POSITION], hero[POSITION]) <= 3);
   expect(sleeping()).toBe(false);
 });
