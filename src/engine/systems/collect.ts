@@ -123,6 +123,9 @@ export const isEmpty = (world: World, entity: TypedEntity) =>
   entity[INVENTORY].items.length === 0 &&
   !isCollecting(world, entity);
 
+const makesSword = (entity: TypedEntity, stackable: Item["stackable"]) =>
+  stackable === "stick" && entity[MELEE] && !entity[TAMEABLE] && !entity[EQUIPPABLE]?.weapon;
+
 export const collectItem = (
   world: World,
   entity: TypedEntity,
@@ -189,15 +192,16 @@ export const collectItem = (
       { origin: position, itemId: collectedId, drop: false, amount: collectAmount }
     );
 
-    // initiate collecting animation on player
-    if (orientation && !(stat && !material)) {
+    // The first stick is announced as the sword it becomes.
+    const stored = makesSword(entity, stackable) ? collectAmount - 1 : collectAmount;
+    if (orientation && stored > 0 && !(stat && !material)) {
       const sprite = getItemSprite(itemEntity[ITEM]);
       const textColor = isEquipment ? colors.black : colors.silver;
       const backgroundColor = isEquipment ? colors.silver : colors.black;
 
       queueMessage(world, entity, {
         line: [
-          ...createText(`${collectAmount}`, textColor, backgroundColor),
+          ...createText(String(stored), textColor, backgroundColor),
           ...addBackground(
             [
               recolorSprite(times, {
@@ -355,7 +359,7 @@ export const equipItem = (
       queueMessage(world, entity, {
         line: [...createText("Equipped ", colors.yellow), ...createItemName(itemEntity[ITEM])],
         orientation: "up",
-        fast: false,
+        fast: !!getSequence(world, entity, "collect") && !getSequence(world, entity, "message"),
         delay,
       });
     }
@@ -394,6 +398,17 @@ export const stashItem = (world: World, hero: TypedEntity, item: TypedEntity<"IT
   });
 };
 
+const addEquipment = (
+  world: World,
+  entity: TypedEntity,
+  item: TypedEntity<"ITEM">,
+  delay: number
+) => {
+  attemptEquipItem(world, entity, item, delay);
+  if (entity[PLAYER]) assignQuickItem(world, entity, item[ITEM]);
+  requireComponent(entity, INVENTORY).items.push(world.getEntityId(item));
+};
+
 export const addToInventory = (
   world: World,
   entity: TypedEntity,
@@ -401,19 +416,13 @@ export const addToInventory = (
   amount: number
 ) => {
   const entityId = world.getEntityId(entity);
-  let isEquipment = slots.some((slot) => itemEntity[ITEM][slot]);
-  let targetStat = itemEntity[ITEM].stat;
-  let targetMaterial = itemEntity[ITEM].material;
-  let targetConsume = itemEntity[ITEM].consume;
-  let targetStackable = itemEntity[ITEM].stackable;
-  let targetItem = itemEntity;
+  const isEquipment = slots.some((slot) => itemEntity[ITEM][slot]);
+  const targetStat = itemEntity[ITEM].stat;
+  const targetMaterial = itemEntity[ITEM].material;
+  const targetConsume = itemEntity[ITEM].consume;
+  const targetStackable = itemEntity[ITEM].stackable;
 
-  // if no sword is equipped, use wood as stick
-  if (
-    entity[MELEE] && !entity[TAMEABLE] &&
-    !requireComponent(entity, EQUIPPABLE).weapon &&
-    targetStackable === "stick"
-  ) {
+  if (makesSword(entity, targetStackable)) {
     const itemData = {
       amount: 1,
       weapon: "sword",
@@ -429,18 +438,14 @@ export const addToInventory = (
       [SPRITE]: getItemBaseSprite(itemData),
     });
 
-    addToInventory(world, entity, woodSword, 1);
+    addEquipment(world, entity, woodSword, 0);
     amount -= 1;
   }
-
-  const targetId = world.getEntityId(targetItem);
 
   if (amount === 0) {
     // empty block
   } else if (isEquipment) {
-    attemptEquipItem(world, entity, itemEntity, 400);
-    if (entity[PLAYER]) assignQuickItem(world, entity, itemEntity[ITEM]);
-    requireComponent(entity, INVENTORY).items.push(targetId);
+    addEquipment(world, entity, itemEntity, 400);
   } else if (targetStat && !targetMaterial && !entity[TAMEABLE]) {
     const maxStat = getMaxCounter(targetStat);
     const maximum =

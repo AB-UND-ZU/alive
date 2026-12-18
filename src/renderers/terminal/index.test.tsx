@@ -667,6 +667,19 @@ it.each([
   expect(top + height).toBeLessThan(rows - 2);
 });
 
+it.each(["bow", "slash", "block", "zap", "totem"] as const)(
+  "marks an equipped %s with grey dividers",
+  skill => {
+    const { world, hero } = setup();
+    const item = { skill, material: "wood" } as const;
+    giveItems(world, hero, [{ ...item, amount: 1 }]);
+    hero.PLAYER.quickItems = { 1: item };
+    const bar = getTerminalFrame(world, 33, 21)[20];
+    expect(bar[6]).toMatchObject({ char: "├", foreground: colors.grey });
+    expect(bar[8]).toMatchObject({ char: "┤", foreground: colors.grey });
+  }
+);
+
 it("points colored dividers inward for adjacent equipped slots", () => {
   const { world, hero } = setup();
   const sword = { weapon: "sword", material: "iron" } as const;

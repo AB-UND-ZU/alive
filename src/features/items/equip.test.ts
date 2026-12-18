@@ -1,5 +1,9 @@
 import {
+  act,
+  advanceUntil,
   countItems,
+  getMessages,
+  holdMove,
   createAreaWorld,
   getItems,
   giveItems,
@@ -11,6 +15,7 @@ import { EQUIPPABLE } from "../../engine/components/equippable";
 import { ACTIONABLE } from "../../engine/components/actionable";
 import { PLAYER } from "../../engine/components/player";
 import { INVENTORY } from "../../engine/components/inventory";
+import { getSequence } from "../../engine/systems/sequence";
 import { equipItem } from "../../engine/systems/collect";
 import {
   findItem,
@@ -66,6 +71,24 @@ describe("sticks as weapon", () => {
     expect(sword[ITEM]).toMatchObject({ weapon: "sword", material: "wood" });
     expect(hero[PLAYER].quickItems[1]).toEqual({ weapon: "sword", material: "wood" });
     expect(countItems(world, hero, { stackable: "stick" })).toBe(0);
+  });
+
+  it("shows the first sword and its stash without queuing a spare stick", () => {
+    const { world, hero } = setup();
+    placeDrop(world, ground, [{ stackable: "stick", amount: 1 }]);
+    holdMove(world, ["right"]);
+    advanceUntil(world, () => !!getSequence(world, hero, "collect"));
+    holdMove(world, []);
+    advanceUntil(world, () => !!hero[EQUIPPABLE].weapon);
+    expect(getMessages(world, hero)).toEqual(["Equipped /Sword"]);
+
+    hero[PLAYER].contentTriggered = 1;
+    act(world, "use");
+    expect(hero[EQUIPPABLE].weapon).toBeUndefined();
+    advanceUntil(world, () =>
+      getSequence(world, hero, "message")?.args.messages[1]?.stack !== undefined, 250
+    );
+    expect(getMessages(world, hero)).toEqual(["Equipped /Sword", "Stashed /Sword"]);
   });
 
   it("keeps the remaining sticks of a stack after making a sword", () => {

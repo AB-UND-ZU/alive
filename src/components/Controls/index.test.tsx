@@ -998,14 +998,24 @@ describe.each([false, true])("quick bar with flipped=%s", (flipped) => {
     select();
     expect(getTabSelections(world, getMenu(world))).toEqual([0, 0]);
     expect(readRow(row).match(/[0-9]/g)).toEqual(["0"]);
-    expect(showsLayers(cells()[18].element, [
-      { char: "▐", color: colors.lime }, { char: "│", color: colors.silver },
-    ])).toBe(true);
-    expect(showsLayers(cells()[19].element, [
-      { char: "█", color: colors.lime },
-      { char: "_", color: colors.black },
-      { char: "0", color: colors.black },
-    ])).toBe(true);
+    const game = world.metadata.gameEntity;
+    for (let i = 0; i < 3; i++) {
+      const generation = game.RENDERABLE.generation;
+      const on = generation % 2 === 0;
+      const ink = on ? colors.black : colors.lime;
+      expect(showsLayers(cells()[19].element, [
+        { char: "█", color: on ? colors.lime : colors.black },
+        { char: "_", color: ink },
+        { char: "0", color: ink },
+      ])).toBe(true);
+      for (const side of [18, 20]) {
+        expect(showsLayers(cells()[side].element, [
+          ...(on ? [{ char: side === 18 ? "▐" : "▌", color: colors.lime }] : []),
+          { char: "│", color: colors.silver },
+        ])).toBe(true);
+      }
+      runUntil(world, () => generation !== game.RENDERABLE.generation);
+    }
     press("Enter");
     tick(20);
     expect(hero[PLAYER].quickItems[0]).toEqual(apple);
