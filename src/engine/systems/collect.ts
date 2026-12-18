@@ -357,7 +357,7 @@ export const equipItem = (
     } else {
       play(world, undefined, "equip", { notes: 4, spacing: 45, delay });
       queueMessage(world, entity, {
-        line: [...createText("Equipped ", colors.yellow), ...createItemName(itemEntity[ITEM])],
+        line: [...createText("Equipped ", colors.silver), ...createItemName(itemEntity[ITEM])],
         orientation: "up",
         fast: !!getSequence(world, entity, "collect") && !getSequence(world, entity, "message"),
         delay,
@@ -391,7 +391,7 @@ export const stashItem = (world: World, hero: TypedEntity, item: TypedEntity<"IT
   unequipItem(world, hero, item);
   play(world, undefined, "back");
   queueMessage(world, hero, {
-    line: [...createText("Stashed ", colors.red), ...createItemName(item[ITEM])],
+    line: [...createText("Stashed ", colors.silver), ...createItemName(item[ITEM])],
     orientation: "up",
     fast: false,
     delay: 0,
