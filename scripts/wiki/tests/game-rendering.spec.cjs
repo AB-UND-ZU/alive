@@ -164,9 +164,7 @@ for (const scene of featureScenes) {
       await expect(page.locator("canvas")).toBeVisible();
       await playPreview(page);
       await expect(page.locator(".Paused")).toHaveCount(0);
-      await expect(
-        page.locator("footer > .Row").last().locator(".Cell")
-      ).not.toHaveCount(0);
+      await expect(page.locator("footer > .ActionButtons")).toBeAttached();
       await page.locator("canvas").click({ position: { x: 4, y: 4 } });
       if (scene !== "chat") {
         const content = page.locator("#content");
