@@ -556,7 +556,7 @@ export function updateGiant(
       return;
     case "maze_intro": {
       if (!inside) return;
-      if (boss.POSITION.y <= center.y && Math.abs(boss.POSITION.x - center.x) <= 1) {
+      if (boss.POSITION.y === center.y && Math.abs(boss.POSITION.x - center.x) <= 1) {
         clearGiantPassage(world, center, door.POSITION, outside);
         if (at(hero.POSITION, outside)) knockEntity(world, hero, "down", 1);
         passDoor(true);
@@ -571,8 +571,7 @@ export function updateGiant(
       clearGiantPassage(world, center, door.POSITION, outside);
       for (const entity of getCellEntities(world, stance))
         if (entity.PLAYER || entity.NPC) knockEntity(world, entity, "down", 1);
-      const next = findPath(level.walkable, boss.POSITION, stance, false, true)[0];
-      if (next) boss.MOVABLE.orientations = relativeOrientations(world, boss.POSITION, next, 1);
+      walk(stance);
       return;
     }
     case "maze_charge": {

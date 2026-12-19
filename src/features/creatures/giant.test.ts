@@ -438,6 +438,20 @@ it("ramps lighter ice rain and two staggered tornadoes over ninety seconds while
   expect(prisms().length).toBeGreaterThan(2);
 });
 
+it.each([47, 48, 49])("starts the disc maze from north of the locked igloo at x=%i after reloading", x => {
+  const { world, hero, boss, memory } = fleeing();
+  moveEntity(world, hero, { x, y: 40 });
+  moveEntity(world, boss, { x, y: 46 });
+  advanceUntil(world, () => !!memory.hazards);
+  memory.hazards.started -= Math.ceil(90000 / getTick(world));
+  advanceUntil(world, () => memory.phase === "maze_intro");
+
+  const loaded = saveAndLoad(world);
+  advanceUntil(loaded, () => loaded.getEntities(["HOMING"]).some(shot => shot.HOMING.type === "goldDisc"), 15000);
+  expect(assertIdentifierAndComponents(loaded, "giantBoss", ["POSITION"]).POSITION).toEqual({ x: 48, y: 51 });
+  expect(assertIdentifierAndComponents(loaded, "giant_door", ["LOCKABLE"]).LOCKABLE.locked).toBe(true);
+});
+
 it("keeps arena prisms out of an open igloo even when knocked toward the door", () => {
   const { world, door, memory } = fleeing();
   advanceUntil(world, () => !!memory.hazards?.sites.length);
