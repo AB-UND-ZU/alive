@@ -57,7 +57,7 @@ import { BURNABLE } from "../components/burnable";
 import { DISPLACABLE } from "../components/displacable";
 import { EQUIPPABLE } from "../components/equippable";
 import { ACTIONABLE } from "../components/actionable";
-import { orderNativeAttempts } from "../network/nativeOrder";
+import { orderNativeAttempts, reportNativeMotion } from "../network/nativeOrder";
 
 const chatHaste = -1001;
 const popupHaste = -1002;
@@ -510,6 +510,7 @@ export default function setupMovement(world: World) {
       }
 
       // preserve momentum before suspending frame
+      reportNativeMotion(world, entity, entityReference, movedOrientation ? "moved" : "blocked");
       freezeMomentum(world, entity, movedOrientation);
 
       // mark as interacted but keep pending movement

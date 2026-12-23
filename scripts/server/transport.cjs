@@ -1,6 +1,7 @@
 const { isDeepStrictEqual } = require("node:util");
 const { createAdministration } = require("./administration.cjs");
 const { WebSocketServer, WebSocket } = require("ws");
+const { createWirePeer } = require("./wire.cjs");
 const {
   createCredential,
   verifyCredential,
@@ -16,7 +17,10 @@ exports.createGameServer = async ({
   adminIds = [],
   onPlayer,
   transient = false,
+  wireVersion = 1,
+  clock = () => performance.now(),
 }) => {
+  const commandWire = wireVersion === 2;
   if (transient && (host !== "127.0.0.1" || adminIds.length))
     throw new Error("Transient servers require IPv4 loopback and no admins");
   const persistence = transient ? undefined : createPersistence(file);
@@ -31,12 +35,14 @@ exports.createGameServer = async ({
   const joins = new Map();
   const pauses = new Map();
   const detaches = new Set();
+  const ledgers = new Map();
   const claimRetentionMs = 10 * 60 * 1000;
   const server = new WebSocketServer({
     host,
     port,
     maxPayload: 4096,
-    perMessageDeflate: { threshold: 1024 },
+    perMessageDeflate: { threshold: 1024, serverNoContextTakeover: true,
+      clientNoContextTakeover: true, concurrencyLimit: 2 },
   });
   await new Promise((resolve, reject) => {
     server.once("listening", resolve);
@@ -44,7 +50,9 @@ exports.createGameServer = async ({
   });
   let closing = false,
     restarting = false,
-    receiveOrdinal = 0;
+    receiveOrdinal = 0,
+    connectionNumber = 0,
+    viewNumber = 0;
   const save = async () => {
     if (!persistence) return;
     await persistence.save({
@@ -84,15 +92,19 @@ exports.createGameServer = async ({
   administration.sync();
   const step = () => {
     if (restarting) return;
-    if (transient) {
+    if (transient || commandWire) {
       let changed = detaches.size > 0;
-      for (const id of detaches) simulation.disconnect(id);
+      const now = clock();
+      for (const id of detaches) {
+        if (commandWire) simulation.closeCommands(id, now);
+        simulation.disconnect(id);
+      }
       detaches.clear();
-      const now = performance.now();
       for (const [id, account] of accounts)
-        if (account.detachedAt !== undefined && now - account.detachedAt >= claimRetentionMs) {
+        if (transient && account.detachedAt !== undefined && now - account.detachedAt >= claimRetentionMs) {
           simulation.forget(id);
           accounts.delete(id);
+          ledgers.delete(id);
           changed = true;
         }
       if (changed) administration.sync();
@@ -103,7 +115,9 @@ exports.createGameServer = async ({
         if (socket.readyState === WebSocket.OPEN) pause.apply();
       pauses.clear();
     }
-    simulation.step();
+    simulation.step(clock());
+    if (commandWire) for (const client of clients.values())
+      if (client.account) client.wire?.afterStep();
     void administration.flush();
   };
   const send = (socket, message) => {
@@ -116,6 +130,10 @@ exports.createGameServer = async ({
   const publish = () => {
     if (!clients.size) return;
     for (const [socket, client] of clients) {
+      if (commandWire) {
+        if (client.account) client.wire?.publish();
+        continue;
+      }
       if (
         client.account &&
         client.pendingState === undefined &&
@@ -197,6 +215,7 @@ exports.createGameServer = async ({
       window: Date.now(),
       alive: Date.now(),
       applicationTime: Date.now(),
+      budget: commandWire ? engine.createBudget(120, 40) : undefined,
     };
     clients.set(socket, client);
     socket.on("error", () => socket.terminate());
@@ -207,9 +226,9 @@ exports.createGameServer = async ({
       clients.delete(socket);
       joins.delete(socket);
       pauses.delete(socket);
-      if (transient) {
+      if (transient || commandWire) {
         if (client.account) {
-          client.account.detachedAt = performance.now();
+          if (transient) client.account.detachedAt = clock();
           detaches.add(client.account.id);
           client.account = undefined;
         }
@@ -288,11 +307,11 @@ exports.createGameServer = async ({
             const credential = createCredential();
             token = credential.token;
             account = { id: credential.id, hash: credential.hash };
-            if (persistence) simulation.join(account.id);
+            if (persistence && !commandWire) simulation.join(account.id);
             accounts.set(account.id, account);
             createdAccount = account.id;
             client.claimingId = account.id;
-            if (persistence) await save();
+            if (persistence && !commandWire) await save();
           }
           if (
             socket.readyState !== WebSocket.OPEN ||
@@ -315,14 +334,24 @@ exports.createGameServer = async ({
           if (!account.username)
             simulation.requestUsername(account.id, nameError);
           client.joining = false;
-          send(socket, {
+          if (commandWire) {
+            let ledger = ledgers.get(account.id);
+            if (!ledger) {
+              ledger = engine.createCommandLedger();
+              ledgers.set(account.id, ledger);
+            }
+            client.wire = createWirePeer({ socket, simulation, id: account.id,
+              conn: ++connectionNumber, ledger, engine, clock,
+              nextView: () => ++viewNumber, reason: token ? "join" : "resume" });
+            client.wire.welcome(token);
+          } else send(socket, {
             type: "welcome",
             id: account.id,
             token,
             username: account.username,
             actorId: simulation.actorId(account.id),
           });
-          if (!transient) publish();
+          if (!transient && !commandWire) publish();
         } else if (message.type === "input") {
           if (
             !client.account ||
@@ -400,12 +429,13 @@ exports.createGameServer = async ({
       if (receiveOrdinal === Number.MAX_SAFE_INTEGER) return reject(socket);
       const ordinal = ++receiveOrdinal;
       const now = Date.now();
+      const arrival = clock();
       client.applicationTime = now;
       if (now - client.window >= 1000) {
         client.window = now;
         client.messages = 0;
       }
-      if (binary || ++client.messages > 120) return reject(socket);
+      if (binary || (commandWire ? !client.budget(arrival) : ++client.messages > 120)) return reject(socket);
       let message;
       try {
         message = JSON.parse(bytes.toString());
@@ -414,6 +444,21 @@ exports.createGameServer = async ({
       }
       if (!message || typeof message !== "object" || Array.isArray(message))
         return reject(socket);
+      if (commandWire) {
+        const parsed = engine.parseClientMessage(message);
+        if (!parsed) {
+          send(socket, { v: 2, type: "error", code: message.v !== 2 ? "version" : "protocol" });
+          return reject(socket);
+        }
+        if (parsed.type !== "join") {
+          if (!client.account || !client.wire) return reject(socket);
+          client.wire.receive(parsed, ordinal, arrival);
+          return;
+        }
+        if (client.account || joins.has(socket)) return reject(socket);
+        joins.set(socket, () => void handle({ type: "join", ...parsed.claim, username: parsed.username }, ordinal));
+        return;
+      }
       if (transient && message.type === "join") {
         if (client.account || joins.has(socket)) return reject(socket);
         // One queued attach per socket; the socket cap also bounds this queue.

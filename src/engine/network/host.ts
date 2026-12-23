@@ -54,6 +54,7 @@ import { levelConfig } from "../../game/levels";
 import { createPlayerInput } from "./input";
 import { prepareNativeOrder, withNativeOrder } from "./nativeOrder";
 import { grantNativePermits } from "./nativePermits";
+import { createCommandSession } from "./commandSession";
 import { ensurePlayerInterface } from "../../bindings/interface";
 import { createCell, populateItems } from "../../bindings/creation";
 import { ClassKey } from "../../game/balancing/classes";
@@ -151,6 +152,14 @@ export const createHost = (saved?: HostedWorld) => {
   let elapsed = saved?.elapsed || 0;
   let sequence = 0;
   let receiveOrdinal = 0;
+  let scopeCounter = 0;
+  let seatCounter = 0;
+  const seats = new Map<string, number>();
+  let wallNow = 0;
+  const commandSessions = new Map<string, ReturnType<typeof createCommandSession>>();
+  const observeOrdinal = (ordinal: number) => {
+    receiveOrdinal = Math.max(receiveOrdinal, ordinal);
+  };
   const realms = new Map<LevelName, Realm>();
   const transfers = new Map<string, Transfer>();
   let soundId = 0;
@@ -170,7 +179,7 @@ export const createHost = (saved?: HostedWorld) => {
     }, run);
   const inputs = new Map<
     string,
-    { world: World; id: number; input: ReturnType<typeof createPlayerInput> }
+    { world: World; id: number; seat: number; input: ReturnType<typeof createPlayerInput> }
   >();
   const actor = (accountId: string) => {
     for (const realm of realms.values()) {
@@ -275,10 +284,14 @@ export const createHost = (saved?: HostedWorld) => {
     const { world, player } = current;
     const id = world.getEntityId(player);
     if (previous?.id === id && previous.world === world) return previous.input;
-    previous?.input.release();
+    if (previous && commandSessions.has(accountId))
+      commandSessions.get(accountId)!.invalidate(previous.input, "transfer", wallNow);
+    else previous?.input.release();
     ensurePlayerInterface(world, player);
     const input = createPlayerInput(world, id);
-    inputs.set(accountId, { world, id, input });
+    const seat = seats.get(accountId) ?? ++seatCounter;
+    seats.set(accountId, seat);
+    inputs.set(accountId, { world, id, seat, input });
     return input;
   };
   const createActor = (
@@ -393,7 +406,9 @@ export const createHost = (saved?: HostedWorld) => {
     ]);
     if (!donor || donor[PLAYER].ghost || donor[STATS].hp <= 0) return;
     checkUnlocks(current.world, undefined, donor);
-    release(transfer.accountId);
+    const commands = commandSessions.get(transfer.accountId);
+    if (commands) commands.invalidate(inputs.get(transfer.accountId)?.input, "transfer", wallNow);
+    else release(transfer.accountId);
     const destination = getRealm(transfer.level);
     const player = createActor(
       destination,
@@ -413,14 +428,18 @@ export const createHost = (saved?: HostedWorld) => {
     inputs.delete(transfer.accountId);
     getInput(transfer.accountId);
   };
-  const step = () => {
+  const step = (now = performance.now()) => {
     const tick = sequence + 1;
+    // Nothing received after this cutoff can precede this tick's native attempts.
+    const cutoff = receiveOrdinal;
+    wallNow = now;
     for (const accountId of inputs.keys()) {
       const current = actor(accountId);
       if (current) {
         const { world, player } = current;
         const input = getInput(accountId);
         if (!input) continue;
+        commandSessions.get(accountId)?.drain(input, tick, now, cutoff);
         capture(world, () =>
           withSoundSource(
             soundSource(world, player, true),
@@ -441,7 +460,7 @@ export const createHost = (saved?: HostedWorld) => {
               "ACTIONABLE",
             ]);
             if (!actor) return [];
-            const intents = slot.input.nativeIntents(tick);
+            const intents = slot.input.nativeIntents(tick, cutoff + slot.seat);
             return intents.length ? [{ actor, intents }] : [];
           });
           return grantNativePermits(world, actors);
@@ -449,7 +468,10 @@ export const createHost = (saved?: HostedWorld) => {
         () => capture(world, () => world.update(1000 / 30))
       );
     }
-    for (const { input } of inputs.values()) input.finishStep();
+    for (const { input } of inputs.values()) {
+      input.finishStep();
+      input.finishNative();
+    }
     elapsed += 1000 / 30;
     for (const transfer of transfers.values()) transferPlayer(transfer);
     transfers.clear();
@@ -564,12 +586,32 @@ export const createHost = (saved?: HostedWorld) => {
     get serverTime() {
       return elapsed;
     },
+    get tick() { return sequence; },
+    openCommands(accountId: string, conn: number, ledger: Parameters<typeof createCommandSession>[2], send: Parameters<typeof createCommandSession>[3]) {
+      const session = createCommandSession(conn, () => ++scopeCounter, ledger, send, () => sequence + 1);
+      commandSessions.get(accountId)?.invalidate(inputs.get(accountId)?.input, "disconnect", wallNow);
+      commandSessions.set(accountId, session);
+      return {
+        ...session,
+        get scope() { return session.scope; },
+        get axesEpoch() { return session.axesEpoch; },
+        receive(...args: Parameters<typeof session.receive>) {
+          observeOrdinal(args[1]);
+          return session.receive(...args);
+        },
+      };
+    },
+    closeCommands(accountId: string, now: number) {
+      commandSessions.get(accountId)?.invalidate(inputs.get(accountId)?.input, "disconnect", now);
+      commandSessions.delete(accountId);
+    },
     join,
     forget(accountId: string) {
       release(accountId);
       const current = actor(accountId);
       if (current) removeActor(current.world, current.player);
       inputs.delete(accountId);
+      seats.delete(accountId);
     },
     step,
     release,
@@ -591,7 +633,8 @@ export const createHost = (saved?: HostedWorld) => {
     },
     worldFor: (accountId: string) => actor(accountId)?.world,
     receive: (accountId: string, message: unknown, ordinal = receiveOrdinal + 1) => {
-      receiveOrdinal = Math.max(receiveOrdinal, ordinal);
+      observeOrdinal(ordinal);
+      if (commandSessions.has(accountId)) return false;
       return inputs.get(accountId)?.input.receive(message, ordinal) || false;
     },
     frame: (accountId?: string, nearby = false) => {
@@ -608,6 +651,7 @@ export const createHost = (saved?: HostedWorld) => {
         movementSequence: accountId
           ? inputs.get(accountId)?.input.movementSequence
           : undefined,
+        motion: accountId ? inputs.get(accountId)?.input.motion ?? null : null,
         realm: world.metadata.gameEntity[LEVEL].name,
         snapshot,
         cells: view?.cells,

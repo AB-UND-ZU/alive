@@ -1,7 +1,7 @@
 import { spriteRef } from "../../game/assets/spriteIds";
 import { withSoundSource, soundSource } from "../../game/sound/events";
 import { serverUrl } from "../network/url";
-import { orderNativeAttempts } from "../network/nativeOrder";
+import { observePopupResult, orderNativeAttempts, reportNativeMotion } from "../network/nativeOrder";
 import { SEQUENCABLE } from "../components/sequencable";
 import { BREWABLE } from "../components/brewable";
 import { WARPABLE } from "../components/warpable";
@@ -1446,6 +1446,12 @@ export const updatePopupSelection = (
   return boundIndex;
 };
 
+export const isStrikingAnvil = (world: World, entity: TypedEntity<"PLAYER" | "ACTIONABLE">) => {
+  if (entity[PLAYER].actionTriggered !== "right") return false;
+  const anvil = world.getEntityByIdAndComponents(entity[ACTIONABLE].use, [FORGABLE]);
+  return !!anvil && anvil[FORGABLE].lastAction === "swing" && !forgingCompleted(anvil);
+};
+
 export default function setupPopup(world: World) {
   const generations = new WeakMap<TypedEntity, number>();
   const updatePlayer = (
@@ -1468,13 +1474,7 @@ export default function setupPopup(world: World) {
     const generation = referenceGeneration + heroEntity[RENDERABLE].generation;
 
     // Sample an anvil strike on the input frame so every hammer position is reachable.
-    const anvil =
-      heroEntity[PLAYER].actionTriggered === "right" &&
-      world.getEntityByIdAndComponents(heroEntity[ACTIONABLE].use, [FORGABLE]);
-    const striking =
-      anvil &&
-      anvil[FORGABLE].lastAction === "swing" &&
-      !forgingCompleted(anvil);
+    const striking = isStrikingAnvil(world, heroEntity);
     if (!striking && generations.get(heroEntity) === generation) return;
 
     generations.set(heroEntity, generation);
@@ -1538,6 +1538,7 @@ export default function setupPopup(world: World) {
     ) {
       if (targetOrientation || heroEntity[PLAYER].actionTriggered) {
         updateSpriteBuilder(world, heroEntity, popupEntity, targetOrientation);
+        if (targetOrientation) reportNativeMotion(world, heroEntity, referenceGeneration, "idle");
         heroEntity[MOVABLE].pendingOrientation = undefined;
         heroEntity[MOVABLE].lastInteraction = referenceGeneration;
         rerenderEntity(world, popupEntity);
@@ -2288,6 +2289,7 @@ export default function setupPopup(world: World) {
     }
 
     // mark as interacted
+    if (targetOrientation) reportNativeMotion(world, heroEntity, referenceGeneration, "idle");
     heroEntity[MOVABLE].pendingOrientation = undefined;
     heroEntity[MOVABLE].lastInteraction = referenceGeneration;
 
@@ -2335,7 +2337,9 @@ export default function setupPopup(world: World) {
       TOOLTIP,
     ]);
     for (const player of orderNativeAttempts(world, players, "popup"))
-      withSoundSource(soundSource(world, player, true), () => updatePlayer(player));
+      withSoundSource(soundSource(world, player, true), () =>
+        observePopupResult(world, player, () => updatePlayer(player))
+      );
   };
   return { onUpdate };
 }

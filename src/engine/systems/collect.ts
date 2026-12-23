@@ -58,7 +58,7 @@ import { calculateHealing, isNpc } from "./damage";
 import { showStatGain } from "./magic";
 import { assignQuickItem } from "./popup";
 import { getSkillSlot } from "./action";
-import { orderNativeAttempts } from "../network/nativeOrder";
+import { orderNativeAttempts, reportNativeMotion } from "../network/nativeOrder";
 
 export const isLootable = (world: World, entity: TypedEntity) =>
   hasComponent(entity, LOOTABLE) &&
@@ -628,6 +628,7 @@ export default function setupCollect(world: World) {
       // mark as interacted
       entity[MOVABLE].pendingOrientation = undefined;
       entity[MOVABLE].lastInteraction = entityReference;
+      reportNativeMotion(world, entity, entityReference, collected ? "idle" : "blocked");
     }
   };
 

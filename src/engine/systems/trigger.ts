@@ -4,7 +4,7 @@ import { resolveSprite, spriteRef } from "../../game/assets/spriteIds";
 import { SPAWNABLE } from "../components/spawnable";
 import type { Destination } from "../../game/levels/generation";
 import { World } from "../ecs";
-import { orderNativeAttempts } from "../network/nativeOrder";
+import { observePopupResult, orderNativeAttempts, reportNativeVerb } from "../network/nativeOrder";
 import { isTestMode } from "../mode";
 import { synchronizeRewards, shareQuestRewards } from "./cooperation";
 import { grantInventoryItem } from "./collect";
@@ -1030,19 +1030,19 @@ export const castSpell = (
 
 export const castSkill = (world: World, entity: TypedEntity, skill: TypedEntity<"ITEM">) => {
   if (skill[ITEM].skill === "bow") {
-    shootArrow(world, entity, skill);
+    return shootArrow(world, entity, skill);
   } else if (skill[ITEM].skill === "spear") {
-    triggerSpear(world, entity, skill, entity[ORIENTABLE]?.facing);
+    return triggerSpear(world, entity, skill, entity[ORIENTABLE]?.facing);
   } else if (skill[ITEM].skill === "wand") {
-    castSpell(
+    return castSpell(
       world,
       entity as TypedEntity<"POSITION">,
       skill as TypedEntity<"ITEM">
     );
   } else if (skill[ITEM].skill === "slash") {
-    chargeSlash(world, entity, skill);
+    return chargeSlash(world, entity, skill);
   } else if (skill[ITEM].skill === "totem") {
-    summonTotem(world, entity, skill);
+    return summonTotem(world, entity, skill);
   }
 };
 
@@ -1308,6 +1308,7 @@ export default function setupTrigger(world: World) {
               pushTabSelection(world, useEntity, hotKey);
               play(world, undefined, "confirm", { actor: entity });
             }
+            reportNativeVerb(world, entity);
             continue;
           }
 
@@ -1331,19 +1332,21 @@ export default function setupTrigger(world: World) {
             });
             continue;
           }
-          if (item.type === "drop") {
-            dropBagItem(
-              world,
-              world.assertComponents(entity, [INVENTORY, POSITION]),
-              world.assertComponents(owned, [ITEM, SPRITE])
-            );
-            play(world, undefined, "back");
-          } else {
-            const consumption = getItemConsumption(owned);
-            if (consumption) consumeItem(world, entity, consumption);
-            else if (selected) stashItem(world, entity, owned);
-            else equipItem(world, entity, owned);
-          }
+          observePopupResult(world, entity, () => {
+            if (item.type === "drop") {
+              dropBagItem(
+                world,
+                world.assertComponents(entity, [INVENTORY, POSITION]),
+                world.assertComponents(owned, [ITEM, SPRITE])
+              );
+              play(world, undefined, "back");
+            } else {
+              const consumption = getItemConsumption(owned);
+              if (consumption) consumeItem(world, entity, consumption);
+              else if (selected) stashItem(world, entity, owned);
+              else equipItem(world, entity, owned);
+            }
+          });
           rerenderEntity(world, useEntity);
           continue;
         }
@@ -1424,6 +1427,8 @@ export default function setupTrigger(world: World) {
           }
         }
 
+        if (entity[PLAYER].popup !== undefined || currentPopup)
+          reportNativeVerb(world, entity);
         entity[MOVABLE].lastInteraction = entityReference;
       } else if (entity[ACTIONABLE].interactTriggered) {
         entity[ACTIONABLE].interactTriggered = false;
@@ -1470,6 +1475,7 @@ export default function setupTrigger(world: World) {
               target,
               buildCondition.modifier
             );
+            reportNativeVerb(world, entity);
           }
           if (entity[PLAYER]) {
             getInteraction(world, entity).last = world.getEntityId(entity);
@@ -1480,12 +1486,18 @@ export default function setupTrigger(world: World) {
           canRevive(world, spawnEntity, entity)
         ) {
           reviveEntity(world, spawnEntity, entity);
+          reportNativeVerb(world, entity, getSequence(world, spawnEntity, "revive")?.reference);
           if (entity[PLAYER]) {
             getInteraction(world, entity).last = world.getEntityId(spawnEntity);
           }
         } else if (unlockEntity) {
           if (canUnlock(world, entity, unlockEntity)) {
             unlockDoor(world, entity, unlockEntity);
+            if (!unlockEntity[LOCKABLE].locked) reportNativeVerb(world, entity);
+            else {
+              const animation = getSequence(world, unlockEntity, "unlock");
+              if (animation) reportNativeVerb(world, entity, animation.reference);
+            }
             if (entity[PLAYER]) {
               getInteraction(world, entity).last =
                 world.getEntityId(unlockEntity);
@@ -1545,6 +1557,7 @@ export default function setupTrigger(world: World) {
               add(viewable[POSITION], { x: 0, y: (frameHeight + 1) / 2 })
             );
             openPopup(world, entity, useEntity, true);
+            if (entity[PLAYER]?.popup === world.getEntityId(useEntity)) reportNativeVerb(world, entity);
             if (entity[PLAYER]) {
               getInteraction(world, entity).last =
                 world.getEntityId(plantEntity);
@@ -1572,11 +1585,12 @@ export default function setupTrigger(world: World) {
           }
         } else if (mountEntity) {
           mountVessel(world, entity, mountEntity);
+          if (entity[PLAYER]?.mount === world.getEntityId(mountEntity)) reportNativeVerb(world, entity);
           if (entity[PLAYER]) {
             getInteraction(world, entity).last = world.getEntityId(mountEntity);
           }
         } else if (popupEntity && isPopupAvailable(world, popupEntity)) {
-          openPopup(world, entity, popupEntity);
+          if (openPopup(world, entity, popupEntity) !== false) reportNativeVerb(world, entity);
           if (entity[PLAYER]) {
             getInteraction(world, entity).last = world.getEntityId(popupEntity);
           }
@@ -1599,7 +1613,8 @@ export default function setupTrigger(world: World) {
               spellEntity
             )
           ) {
-            castSpell(world, entity, spellEntity);
+            const effect = castSpell(world, entity, spellEntity);
+            reportNativeVerb(world, entity, world.getEntityId(effect));
           } else if (!isInPopup(world, entity)) {
             if (entity[PLAYER]) play(world, undefined, "deny", { actor: entity });
             queueMessage(world, entity, {
@@ -1682,9 +1697,10 @@ export default function setupTrigger(world: World) {
             skillEntity[ITEM].skill === "zap" ||
             skillEntity[ITEM].skill === "block"
           ) {
-            castConditionable(world, entity, skillEntity);
+            observePopupResult(world, entity, () => castConditionable(world, entity, skillEntity));
           } else if (skillEntity[ITEM].skill) {
-            castSkill(world, entity, skillEntity);
+            const effect = castSkill(world, entity, skillEntity);
+            if (effect) reportNativeVerb(world, entity, world.getEntityId(effect));
           }
         } else if (toolEntity && entity[ACTIONABLE].toolEquipped) {
           if (
@@ -1725,9 +1741,9 @@ export default function setupTrigger(world: World) {
             toolEntity[ITEM].tool === "hook" ||
             toolEntity[ITEM].tool === "hammer"
           ) {
-            castConditionable(world, entity, toolEntity);
+            observePopupResult(world, entity, () => castConditionable(world, entity, toolEntity));
           } else if (toolEntity[ITEM].tool === "shovel") {
-            digShovel(world, entity, toolEntity);
+            observePopupResult(world, entity, () => digShovel(world, entity, toolEntity));
           }
         }
       }

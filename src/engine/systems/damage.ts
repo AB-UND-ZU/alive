@@ -203,6 +203,7 @@ export const triggerSpear = (
       exertables: [],
     }
   );
+  return spellEntity;
 };
 
 export const isFriendlyFire = (

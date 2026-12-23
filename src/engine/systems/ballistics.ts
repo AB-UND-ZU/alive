@@ -174,6 +174,7 @@ export const shootArrow = (
       caster: world.getEntityId(origin),
     }
   );
+  return shotEntity;
 };
 
 export default function setupBallistics(world: World) {

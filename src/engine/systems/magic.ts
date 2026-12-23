@@ -386,6 +386,7 @@ export const summonTotem = (world: World, entity: TypedEntity, totem: TypedEntit
     }
   );
   play(world, totemEntity, "totem", { actor: entity });
+  return totemEntity;
 };
 
 export const hasTriggered = (

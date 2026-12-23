@@ -16,6 +16,7 @@ import { PLAYER } from "../components/player";
 import { POSITION } from "../components/position";
 import { placeDrop } from "../../features/items/helpers";
 import { getSequence } from "../systems/sequence";
+import { createCommandLedger, CommandOutcome, CommandReceipt } from "./commandLedger";
 
 const stageContest = () => {
   const host = createHost();
@@ -76,6 +77,110 @@ it.each(["first", "second"])(
     expect(getSequence(world, other, "collect")).toBeUndefined();
   }
 );
+
+it.each([
+  ["first", true, "first"],
+  ["second", true, "second"],
+  ["second", false, "first"],
+] as const)("orders held loot: %s arrives first, ready=%s, winner=%s", (early, ready, winner) => {
+  const { host, world, first, second, target } = stageContest();
+  const actors = { first, second };
+  for (const [seat, actor] of Object.entries(actors)) {
+    const { REFERENCE: clock } = world.assertByIdAndComponents(actor.MOVABLE.reference, ["REFERENCE"]);
+    clock.delta = seat === early && !ready ? 0 : clock.tick;
+    clock.suspended = true;
+  }
+  const drop = placeDrop(world, target, [{ accessory: "boots", material: "iron", amount: 1 }]);
+  const [id] = drop.INVENTORY.items;
+  for (const seat of [early, early === "first" ? "second" : "first"]) {
+    expect(host.receive(seat, { sequence: 0, move: [seat === "first" ? "right" : "left"] })).toBe(true);
+  }
+  expect(drop.INVENTORY.items).toEqual([id]);
+  host.step();
+  expect(world.assertByIdAndComponents(id, ["ITEM"]).ITEM.carrier).toBe(world.getEntityId(actors[winner]));
+});
+
+it.each(["first", "second"] as const)("latches ordered v2 held edges at the native loot gate: %s", (winner) => {
+  const { host, world, first, second, target } = stageContest();
+  const actors = { first, second };
+  const messages: (CommandOutcome | CommandReceipt)[] = [];
+  const sessions = Object.fromEntries((["first", "second"] as const).map((seat, index) => {
+    const session = host.openCommands(seat, index + 1, createCommandLedger(), (message) => messages.push(message));
+    session.setReady(true);
+    const { REFERENCE: clock } = world.assertByIdAndComponents(actors[seat].MOVABLE.reference, ["REFERENCE"]);
+    clock.delta = clock.tick;
+    clock.suspended = true;
+    return [seat, session] as const;
+  }));
+  const drop = placeDrop(world, target, [{ accessory: "boots", material: "iron", amount: 1 }]);
+  const [id] = drop.INVENTORY.items;
+  [winner, winner === "first" ? "second" : "first"].forEach((seat, index) => {
+    const session = sessions[seat];
+    expect(session.receive({ v: 2, type: "cmd", scope: session.scope, seq: 0, verb: {
+      kind: "axes", mode: "edge", axesEpoch: session.axesEpoch, dirs: [seat === "first" ? "right" : "left"],
+    }}, index + 1, 100 + index)).toBe(true);
+  });
+  expect(messages.map((message) => message.type)).toEqual(["receipt", "receipt"]);
+  expect(drop.INVENTORY.items).toEqual([id]);
+  host.step(120);
+  expect(world.assertByIdAndComponents(id, ["ITEM"]).ITEM.carrier).toBe(world.getEntityId(actors[winner]));
+  const outcomes = messages.filter((message): message is CommandOutcome => message.type === "outcome");
+  expect(outcomes.map(({ status, commitTick }) => [status, commitTick])).toEqual([["applied", 11], ["applied", 11]]);
+});
+
+it("reports Stats then Map only after each native tab changes, without replaying duplicate Stats", () => {
+  const { host, world, first } = stageContest();
+  const [map] = giveItems(world, first, [{ accessory: "map", material: "gold", amount: 1 }]);
+  first.EQUIPPABLE!.map = world.getEntityId(map);
+  const applied: [number, string | undefined, number | null][] = [];
+  const session = host.openCommands("first", 1, createCommandLedger(), (message) => {
+    if (message.type !== "outcome" || message.status !== "applied") return;
+    const popup = world.getEntityById(first.PLAYER?.popup)?.POPUP;
+    applied.push([message.seq, popup?.tabs[popup.horizontalIndex], message.commitTick]);
+  });
+  session.setReady(true);
+  const stats = { v: 2, type: "cmd", seq: 0, scope: session.scope, verb: { kind: "stats" } } as const;
+  expect(session.receive(stats, 1, 100)).toBe(true);
+  expect(session.receive(stats, 2, 101)).toBe(true);
+  expect(session.receive({ ...stats, seq: 1, verb: { kind: "map" } }, 3, 102)).toBe(true);
+  expect(applied).toEqual([]);
+  for (let frame = 0; frame < 20; frame++) host.step(120 + frame * 30);
+  expect(applied).toEqual([[0, "stats", expect.any(Number)], [1, "map", expect.any(Number)]]);
+  expect(applied[0][2]!).toBeLessThan(applied[1][2]!);
+});
+
+it("links a spell outcome to the native cast and rejects the same cast without mana", () => {
+  const { host, world, first } = stageContest();
+  const [book] = giveItems(world, first, [{ spell: "bolt", material: "wood", amount: 1 }]);
+  const id = world.getEntityId(first);
+  first.ACTIONABLE!.spell = world.getEntityId(book);
+  first.EQUIPPABLE!.spell = world.getEntityId(book);
+  first.STATS!.mp = 1;
+  const outcomes: CommandOutcome[] = [];
+  const session = host.openCommands("first", 1, createCommandLedger(), (message) => {
+    if (message.type === "outcome") outcomes.push(message);
+  });
+  session.setReady(true);
+  let now = 100;
+  const send = (seq: number) => session.receive({ v: 2, type: "cmd",
+    seq, scope: session.scope, verb: { kind: "spell" },
+  }, seq + 1, now);
+  const advance = (count: number) => {
+    for (let frame = 0; frame < 20 && outcomes.length < count; frame++) host.step(now += 34);
+  };
+  send(0);
+  expect(outcomes).toEqual([]);
+  expect(first.STATS!.mp).toBe(1);
+  advance(1);
+  const effect = outcomes[0];
+  expect(effect).toMatchObject({ status: "started", effectId: expect.any(Number) });
+  expect(first.STATS!.mp).toBe(0);
+  expect(world.getEntityById("effectId" in effect ? effect.effectId : undefined)?.CASTABLE?.caster).toBe(id);
+  send(1);
+  advance(2);
+  expect(outcomes[1]).toMatchObject({ status: "blocked", commitTick: null });
+  expect(first.STATS!.mp).toBe(0);
+});
 
 it("resolves native moves in receive order without blocking overlapping players", () => {
   const { host, world, first, second, target, send } = stageContest();
@@ -150,14 +255,28 @@ it.each(["first", "second"])(
         .POPUP.source).toBe(world.getEntityId(shop));
     }
     for (let frame = 0; frame < 20; frame++) host.step();
+    for (const actor of [first, second]) {
+      const { REFERENCE: ref } = world.assertByIdAndComponents(actor.MOVABLE.reference, ["REFERENCE"]);
+      ref.delta = ref.tick;
+      ref.suspended = true;
+    }
+    const outcomes: [string, string, number][] = [];
     const order = [winner, winner === "first" ? "second" : "first"];
-    for (const seat of order)
-      expect(host.receive(seat, { sequence: 0, action: { kind: "right" } })).toBe(true);
+    order.forEach((seat, index) => {
+      const session = host.openCommands(seat, index + 1, createCommandLedger(), (message) => {
+        if (message.type === "outcome") outcomes.push([seat, message.status, shop.POPUP.deals[0].stock]);
+      });
+      session.setReady(true);
+      expect(session.receive({ v: 2, type: "cmd", scope: session.scope,
+        seq: 0, verb: { kind: "right" } }, index + 1, 100 + index)).toBe(true);
+    });
     expect(shop.POPUP.deals[0].stock).toBe(1);
-    for (let frame = 0; frame < 20; frame++) host.step();
+    expect(outcomes).toEqual([]);
+    for (let frame = 0; frame < 20; frame++) host.step(120 + frame * 30);
     expect(shop.POPUP.deals[0].stock).toBe(0);
     expect(countItems(world, first, item)).toBe(winner === "first" ? 1 : 0);
     expect(countItems(world, second, item)).toBe(winner === "second" ? 1 : 0);
+    expect(outcomes).toEqual([[winner, "applied", 0], [order[1], "blocked", 0]]);
   }
 );
 

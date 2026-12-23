@@ -54,6 +54,7 @@ const conflicts = (first: Candidate, next: Candidate) => {
   if (first.box !== undefined && first.box === next.box) return true;
   if (
     first.phase === next.phase && first.phase !== "mixed" &&
+    first.phase !== "movement" &&
     first.box === undefined && next.box === undefined
   ) return false;
   if (first.cells?.length === 0 || next.cells?.length === 0)
@@ -81,6 +82,8 @@ export const grantNativePermits = (
     granted.push(candidate);
     const ranks = order.get(id) || {};
     ranks[intent.kind === "motion" ? "movement" : "action"] = intent.rank;
+    if (intent.kind === "motion") ranks.motion = intent.resolve;
+    else ranks.verb = intent.resolve;
     order.set(id, ranks);
   }
   return order;
