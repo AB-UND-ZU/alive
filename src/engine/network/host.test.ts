@@ -3,15 +3,233 @@ import {
   keyboardSize,
   keyboardColumns,
 } from "../../components/Keyboard";
-import { moveEntity } from "../systems/map";
+import { countItems, giveItems } from "../../testing/harness";
+import { createCell } from "../../bindings/creation";
+import { moveEntity, registerEntity } from "../systems/map";
 import { isWalkable } from "../systems/movement";
-import { getClosestPlayer } from "../players";
+import { getClosestPlayer, getInteraction } from "../players";
 import { submitChat } from "../systems/popup";
-import { openPopup } from "../systems/popup";
+import { createPopup, openPopup } from "../systems/popup";
 import { POPUP } from "../components/popup";
 import { createHost } from "./host";
 import { PLAYER } from "../components/player";
 import { POSITION } from "../components/position";
+import { placeDrop } from "../../features/items/helpers";
+import { getSequence } from "../systems/sequence";
+
+const stageContest = () => {
+  const host = createHost();
+  const { world } = host;
+  const first = world.assertByIdAndComponents(host.join("first"), [
+    POSITION,
+    "MOVABLE",
+    "INVENTORY",
+  ]);
+  const second = world.assertByIdAndComponents(host.join("second"), [
+    POSITION,
+    "MOVABLE",
+    "INVENTORY",
+  ]);
+  for (let frame = 0; frame < 10; frame++) host.step();
+  const size = world.metadata.gameEntity.LEVEL.size;
+  const target = Array.from({ length: size * size }, (_, i) => ({
+    x: Math.floor(i / size),
+    y: i % size,
+  })).find(
+    ({ x, y }) =>
+      x > 1 && x < size - 1 && y > 0 && y < size - 2 &&
+      [{ x, y }, { x: x - 1, y }, { x: x + 1, y },
+        { x, y: y - 1 }, { x, y: y + 1 }, { x: x - 2, y },
+        { x, y: y + 2 }].every((position) =>
+        isWalkable(world, position, first))
+  )!;
+  expect(target).toBeDefined();
+  moveEntity(world, first, { x: target.x - 1, y: target.y });
+  moveEntity(world, second, { x: target.x + 1, y: target.y });
+  const send = (seat: string) =>
+    expect(host.receive(seat, {
+      sequence: 0,
+      step: [seat === "first" ? "right" : "left"],
+    })).toBe(true);
+  return { host, world, first, second, target, send };
+};
+
+it.each(["first", "second"])(
+  "starts the native collection for %s when that seat reaches the host first",
+  (winner) => {
+    const { host, world, first, second, target, send } = stageContest();
+    const drop = placeDrop(world, target, [
+      { accessory: "boots", material: "iron", amount: 1 },
+    ]);
+    const [item] = drop.INVENTORY.items;
+    const boots = world.assertByIdAndComponents(item, ["ITEM"]);
+    const recipient = winner === "first" ? first : second;
+    const other = recipient === first ? second : first;
+    send(winner);
+    send(winner === "first" ? "second" : "first");
+    expect(drop.INVENTORY.items).toEqual([item]);
+    for (let frame = 0; frame < 20 && drop.INVENTORY.items.length; frame++)
+      host.step();
+    expect(drop.INVENTORY.items).toEqual([]);
+    expect(boots.ITEM.carrier).toBe(world.getEntityId(recipient));
+    expect(getSequence(world, recipient, "collect")?.args.itemId).toBe(item);
+    expect(getSequence(world, other, "collect")).toBeUndefined();
+  }
+);
+
+it("resolves native moves in receive order without blocking overlapping players", () => {
+  const { host, world, first, second, target, send } = stageContest();
+  const ids: number[] = [second, first].map((player) => world.getEntityId(player));
+  send("second");
+  send("first");
+  for (let frame = 0; frame < 20; frame++) host.step();
+  expect(second.POSITION).toEqual(target);
+  expect(first.POSITION).toEqual(target);
+  expect(host.frame().sounds.filter((event) => event.preset === "move")
+    .map((event) => event.source?.entity)
+    .filter((id) => id !== undefined && ids.includes(id))).toEqual(ids);
+});
+
+it("captures a completed movement reference without mutating actor controls", () => {
+  const { host, first, target, send } = stageContest();
+  send("first");
+  for (let frame = 0; frame < 20 && first.POSITION.x !== target.x; frame++)
+    host.step();
+  expect(first.POSITION).toEqual(target);
+  const before = { ...first.MOVABLE, orientations: [...first.MOVABLE.orientations] };
+  expect(host.frame("first", true).movementSequence).toBe(0);
+  expect(first.MOVABLE).toEqual(before);
+});
+
+it.each(["first", "second"])(
+  "moves the shared box in the direction of %s when received first",
+  (winner) => {
+    const { host, world, second, target, send } = stageContest();
+    const { x, y } = target;
+    moveEntity(world, second, { x, y: y + 1 });
+    const box = world.assertComponents(
+      createCell(world, target, "box_empty", "visible", false).cell,
+      [POSITION, "MOVABLE", "DISPLACABLE"]
+    );
+    registerEntity(world, box);
+    const sendUp = () => expect(host.receive("second", {
+      sequence: 0,
+      step: ["up"],
+    })).toBe(true);
+    if (winner === "first") {
+      send("first");
+      sendUp();
+    } else {
+      sendUp();
+      send("first");
+    }
+    for (let frame = 0; frame < 20 && box.POSITION.x === x && box.POSITION.y === y; frame++)
+      host.step();
+    expect(box.POSITION).toEqual(winner === "first" ? { x: x + 1, y } : { x, y: y - 1 });
+  }
+);
+
+it.each(["first", "second"])(
+  "gives the last item of shared stock to %s when received first",
+  (winner) => {
+    const { host, world, first, second } = stageContest();
+    const shop = world.getEntities([POPUP, POSITION]).find((stock) =>
+      stock[POPUP].tabs.includes("info")
+    )!;
+    expect(shop).toBeDefined();
+    const item = { accessory: "boots", material: "iron", amount: 1 } as const;
+    const price = { stackable: "coin", amount: 1 } as const;
+    createPopup(world, shop, {
+      tabs: ["buy"],
+      deals: [{ item, stock: 1, prices: [price] }],
+    });
+    for (const actor of [first, second]) {
+      giveItems(world, actor, [price]);
+      expect(openPopup(world, actor, shop, true)).not.toBe(false);
+      expect(world.assertByIdAndComponents(actor.PLAYER!.popup, [POPUP])
+        .POPUP.source).toBe(world.getEntityId(shop));
+    }
+    for (let frame = 0; frame < 20; frame++) host.step();
+    const order = [winner, winner === "first" ? "second" : "first"];
+    for (const seat of order)
+      expect(host.receive(seat, { sequence: 0, action: { kind: "right" } })).toBe(true);
+    expect(shop.POPUP.deals[0].stock).toBe(1);
+    for (let frame = 0; frame < 20; frame++) host.step();
+    expect(shop.POPUP.deals[0].stock).toBe(0);
+    expect(countItems(world, first, item)).toBe(winner === "first" ? 1 : 0);
+    expect(countItems(world, second, item)).toBe(winner === "second" ? 1 : 0);
+  }
+);
+
+it.each(["first", "second"])(
+  "lets %s move their box first when the push destinations contend",
+  (winner) => {
+    const { host, world, first, second, target, send } = stageContest();
+    const { x, y } = target;
+    const placeBox = (position: { x: number; y: number }) => {
+      const box = world.assertComponents(
+        createCell(world, position, "box_empty", "visible", false).cell,
+        [POSITION, "MOVABLE", "DISPLACABLE"]
+      );
+      registerEntity(world, box);
+      return box;
+    };
+    moveEntity(world, first, { x: x - 2, y });
+    moveEntity(world, second, { x, y: y + 2 });
+    const left = placeBox({ x: x - 1, y });
+    const below = placeBox({ x, y: y + 1 });
+    const sendUp = () => expect(host.receive("second", { sequence: 0, step: ["up"] })).toBe(true);
+    if (winner === "first") { send("first"); sendUp(); }
+    else { sendUp(); send("first"); }
+    for (let frame = 0; frame < 20; frame++) host.step();
+    expect((winner === "first" ? left : below).POSITION).toEqual(target);
+    expect((winner === "first" ? below : left).POSITION).not.toEqual(target);
+  }
+);
+
+it.each(["walk", "open"])(
+  "honors %s when it arrives first across native trigger and movement phases",
+  (winner) => {
+    const { host, world, first, second, target, send } = stageContest();
+    const origin = { ...first.POSITION };
+    const gate = world.assertComponents(
+      createCell(world, target, "palisade_door", "visible", false).cell,
+      [POSITION, "LOCKABLE"]
+    );
+    registerEntity(world, gate);
+    for (let frame = 0; frame < 10; frame++) host.step();
+    const id = world.getEntityId(gate);
+    expect(second.ACTIONABLE?.unlock).toBe(id);
+    expect(getInteraction(world, second).active).toBe(id);
+    expect(gate.LOCKABLE.locked).toBe(true);
+    for (const actor of [first, second]) {
+      const { REFERENCE: reference } = world.assertByIdAndComponents(
+        actor.MOVABLE.reference, ["REFERENCE"]
+      );
+      reference.delta = reference.tick;
+      reference.suspended = true;
+    }
+    const open = () => expect(host.receive("second", {
+      sequence: 0,
+      action: { kind: "interact" },
+    })).toBe(true);
+    if (winner === "walk") { send("first"); open(); }
+    else { open(); send("first"); }
+    let walked: number | undefined, opened: number | undefined;
+    for (let frame = 0; frame < 20; frame++) {
+      host.step();
+      if (!gate.LOCKABLE.locked) opened ??= frame;
+      if (host.frame("first").movementSequence === 0) walked ??= frame;
+    }
+    expect(gate.LOCKABLE.locked).toBe(false);
+    expect(walked).toBeDefined();
+    expect(opened).toBeDefined();
+    expect(winner === "open" ? opened : walked).toBeLessThan(
+      (winner === "open" ? walked : opened)!
+    );
+    expect(first.POSITION).toEqual(winner === "open" ? target : origin);
+  }
+);
 
 it("owns independent actors and keeps them available for authenticated reconnects", () => {
   const host = createHost();

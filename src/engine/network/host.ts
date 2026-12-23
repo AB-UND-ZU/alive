@@ -52,6 +52,8 @@ import { restorePlayerConsumption } from "../systems/consume";
 import { calculateVision } from "../systems/visibility";
 import { levelConfig } from "../../game/levels";
 import { createPlayerInput } from "./input";
+import { prepareNativeOrder, withNativeOrder } from "./nativeOrder";
+import { grantNativePermits } from "./nativePermits";
 import { ensurePlayerInterface } from "../../bindings/interface";
 import { createCell, populateItems } from "../../bindings/creation";
 import { ClassKey } from "../../game/balancing/classes";
@@ -148,6 +150,7 @@ export const createHost = (saved?: HostedWorld) => {
   > = [];
   let elapsed = saved?.elapsed || 0;
   let sequence = 0;
+  let receiveOrdinal = 0;
   const realms = new Map<LevelName, Realm>();
   const transfers = new Map<string, Transfer>();
   let soundId = 0;
@@ -227,7 +230,7 @@ export const createHost = (saved?: HostedWorld) => {
         if (popup) closePopup(world, player, popup);
         player[PLAYER].popup = undefined;
       }
-    createSystems(world);
+    createSystems(world, () => prepareNativeOrder(world));
     world.metadata.initial = false;
     bindRealm({ world, spawn: data.spawn });
     preloadLevel(world);
@@ -238,7 +241,7 @@ export const createHost = (saved?: HostedWorld) => {
     const world = createWorld();
     world.metadata.elapsed = elapsed;
     createLevel(world, name, levelConfig[name].size);
-    createSystems(world);
+    createSystems(world, () => prepareNativeOrder(world));
     const generation = levelConfig[name].generator(world);
     while (!generation.next().done) { /* fully generate the hosted realm */ }
     world.metadata.initial = false;
@@ -411,23 +414,47 @@ export const createHost = (saved?: HostedWorld) => {
     getInput(transfer.accountId);
   };
   const step = () => {
+    const tick = sequence + 1;
     for (const accountId of inputs.keys()) {
       const current = actor(accountId);
-      if (current)
-        capture(current.world, () =>
+      if (current) {
+        const { world, player } = current;
+        const input = getInput(accountId);
+        if (!input) continue;
+        capture(world, () =>
           withSoundSource(
-            soundSource(current.world, current.player, true),
-            () => getInput(accountId)?.onUpdate()
+            soundSource(world, player, true),
+            input.onUpdate
           )
         );
+      }
     }
-    for (const { world } of [...realms.values()])
-      capture(world, () => world.update(1000 / 30));
+    for (const { world } of [...realms.values()]) {
+      withNativeOrder(
+        world,
+        () => {
+          const actors = [...inputs.values()].flatMap((slot) => {
+            if (slot.world !== world) return [];
+            const actor = world.getEntityByIdAndComponents(slot.id, [
+              POSITION,
+              PLAYER,
+              "ACTIONABLE",
+            ]);
+            if (!actor) return [];
+            const intents = slot.input.nativeIntents(tick);
+            return intents.length ? [{ actor, intents }] : [];
+          });
+          return grantNativePermits(world, actors);
+        },
+        () => capture(world, () => world.update(1000 / 30))
+      );
+    }
+    for (const { input } of inputs.values()) input.finishStep();
     elapsed += 1000 / 30;
     for (const transfer of transfers.values()) transferPlayer(transfer);
     transfers.clear();
     for (const accountId of inputs.keys()) getInput(accountId);
-    sequence += 1;
+    sequence = tick;
   };
   return {
     configure(
@@ -563,8 +590,10 @@ export const createHost = (saved?: HostedWorld) => {
       return current && current.world.getEntityId(current.player);
     },
     worldFor: (accountId: string) => actor(accountId)?.world,
-    receive: (accountId: string, message: unknown) =>
-      getInput(accountId)?.receive(message) || false,
+    receive: (accountId: string, message: unknown, ordinal = receiveOrdinal + 1) => {
+      receiveOrdinal = Math.max(receiveOrdinal, ordinal);
+      return inputs.get(accountId)?.input.receive(message, ordinal) || false;
+    },
     frame: (accountId?: string, nearby = false) => {
       const current = accountId ? actor(accountId) : undefined;
       const world = current?.world || menu.world;

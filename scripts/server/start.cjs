@@ -6,6 +6,12 @@ const { buildServer } = require("./build.cjs");
 const { createGameServer } = require("./transport.cjs");
 
 (async () => {
+  const args = process.argv.slice(2);
+  const transient = args.includes("--transient");
+  const adminIds = parseAdmins(args.filter((arg) => arg !== "--transient"));
+  const host = process.env.HOST || (transient ? "127.0.0.1" : "0.0.0.0");
+  if (transient && (host !== "127.0.0.1" || adminIds.length))
+    throw new Error("Transient servers require IPv4 loopback and no admins");
   const directory = await mkdtemp(path.join(tmpdir(), "alive-server-"));
   let server;
   try {
@@ -19,25 +25,29 @@ const { createGameServer } = require("./transport.cjs");
       },
       outfile,
     });
-    const file = path.resolve(
+    const file = transient ? undefined : path.resolve(
       process.env.ALIVE_SERVER_SAVE ||
         path.join(homedir(), ".alive", "server.save")
     );
     server = await createGameServer({
       engine: require(outfile),
-      adminIds: parseAdmins(process.argv.slice(2)),
+      adminIds,
       onPlayer: ({ id, username }) =>
         console.log(`Player: ${username} (${id})`),
       file,
-      host: process.env.HOST || "0.0.0.0",
+      host,
       port: Number(process.env.PORT || 3001),
+      transient,
     });
-    console.log(`Alive server: ws://localhost:${server.address.port}`);
-    for (const addresses of Object.values(networkInterfaces()))
-      for (const address of addresses || [])
-        if (address.family === "IPv4" && !address.internal)
-          console.log(`LAN: ws://${address.address}:${server.address.port}`);
-    console.log(`Server save: ${file}`);
+    console.log(`Alive server: ws://${transient ? "127.0.0.1" : "localhost"}:${server.address.port}`);
+    if (transient) console.log("Transient session: no server save");
+    else {
+      for (const addresses of Object.values(networkInterfaces()))
+        for (const address of addresses || [])
+          if (address.family === "IPv4" && !address.internal)
+            console.log(`LAN: ws://${address.address}:${server.address.port}`);
+      console.log(`Server save: ${file}`);
+    }
     let closing = false;
     const close = async () => {
       if (closing) return;

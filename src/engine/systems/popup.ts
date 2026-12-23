@@ -1,6 +1,7 @@
 import { spriteRef } from "../../game/assets/spriteIds";
 import { withSoundSource, soundSource } from "../../game/sound/events";
 import { serverUrl } from "../network/url";
+import { orderNativeAttempts } from "../network/nativeOrder";
 import { SEQUENCABLE } from "../components/sequencable";
 import { BREWABLE } from "../components/brewable";
 import { WARPABLE } from "../components/warpable";
@@ -2323,7 +2324,7 @@ export default function setupPopup(world: World) {
       )
         moveEntity(world, view, source[POSITION]);
     }
-    for (const player of world.getEntities([
+    const players = world.getEntities([
       ACTIONABLE,
       EQUIPPABLE,
       MOVABLE,
@@ -2332,7 +2333,8 @@ export default function setupPopup(world: World) {
       RENDERABLE,
       INVENTORY,
       TOOLTIP,
-    ]))
+    ]);
+    for (const player of orderNativeAttempts(world, players, "popup"))
       withSoundSource(soundSource(world, player, true), () => updatePlayer(player));
   };
   return { onUpdate };

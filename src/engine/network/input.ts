@@ -17,6 +17,7 @@ import { PLAYER } from "../components/player";
 import { REFERENCE } from "../components/reference";
 import { RENDERABLE } from "../components/renderable";
 import { Orientation, orientations } from "../components/orientable";
+import type { NativeRank } from "./nativeOrder";
 
 export const inputActions = [
   "text",
@@ -56,6 +57,12 @@ export type PlayerInput = {
   step?: Orientation[];
   action?: InputAction;
 };
+
+type QueuedAction = { action: InputAction; ordinal?: number; eligible?: number };
+export type NativeIntent = { rank: NativeRank; defer: () => void } & (
+  | { kind: "motion"; dirs: Orientation[] }
+  | { kind: "verb"; verb: InputAction["kind"] }
+);
 
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
@@ -142,7 +149,13 @@ export const isPlayerInput = (value: unknown): value is PlayerInput => {
 export const createPlayerInput = (world: World, playerId: number) => {
   let movementSequence = -1;
   let step:
-    | { sequence: number; move: Orientation[]; generation?: number }
+    | {
+        sequence: number;
+        move: Orientation[];
+        ordinal?: number;
+        generation?: number;
+        eligible?: number;
+      }
     | undefined;
   const finishStep = () => {
     if (!step || step.generation === undefined) return;
@@ -161,13 +174,16 @@ export const createPlayerInput = (world: World, playerId: number) => {
   let received = -1;
   let move: Orientation[] = [];
   let tap: Orientation | undefined;
-  let pending: InputAction | undefined;
-  const text: InputAction[] = [];
+  const actions: QueuedAction[] = [];
+  let activeAction: QueuedAction | undefined;
+  let beforeTick: number | undefined;
   let lastActionGeneration = -1;
   let lastMessageTime = -Infinity;
 
-  const receive = (message: unknown) => {
+  const receive = (message: unknown, ordinal?: number) => {
     if (!isPlayerInput(message) || message.sequence <= received) return false;
+    if (message.action && actions.length + Number(!!activeAction) >= 16)
+      return false;
     const player = world.getEntityByIdAndComponents(playerId, [PLAYER]);
     if (
       player?.[PLAYER].naming &&
@@ -179,9 +195,8 @@ export const createPlayerInput = (world: World, playerId: number) => {
           )))
     )
       return false;
-    finishStep();
     if (message.step && !step)
-      step = { sequence: message.sequence, move: [...message.step] };
+      step = { sequence: message.sequence, move: [...message.step], ordinal };
     received = message.sequence;
     lastMessageTime = world.metadata.elapsed;
     if (message.move) {
@@ -189,30 +204,17 @@ export const createPlayerInput = (world: World, playerId: number) => {
         tap = message.move[0];
       move = [...message.move];
     }
-    // Never build an action backlog, including when a client floods the socket.
-    if (message.action?.kind === "text") {
-      if (text.length < 16)
-        text.push({
+    if (message.action)
+      actions.push({
+        action: {
           ...message.action,
           indices: message.action.indices && [...message.action.indices],
-        });
-    } else if (
-      message.action &&
-      (!pending ||
-        (pending.kind === "scroll" && message.action.kind === "scroll"))
-    )
-      pending = { ...message.action };
+        },
+        ordinal,
+      });
     return true;
   };
-  const release = () => {
-    if (step) movementSequence = step.sequence;
-    step = undefined;
-    move = [];
-    tap = undefined;
-    pending = undefined;
-    text.length = 0;
-    lastMessageTime = -Infinity;
-    const player = world.getEntityById(playerId);
+  const clearTriggers = (player = world.getEntityById(playerId)) => {
     if (player?.[ACTIONABLE]) {
       player[ACTIONABLE].spellTriggered = false;
       player[ACTIONABLE].skillTriggered = false;
@@ -224,6 +226,17 @@ export const createPlayerInput = (world: World, playerId: number) => {
       player[PLAYER].contentTriggered = undefined;
       player[PLAYER].offsetTriggered = undefined;
     }
+  };
+  const release = () => {
+    if (step) movementSequence = step.sequence;
+    step = undefined;
+    move = [];
+    tap = undefined;
+    actions.length = 0;
+    activeAction = undefined;
+    lastMessageTime = -Infinity;
+    const player = world.getEntityById(playerId);
+    clearTriggers(player);
     if (player?.[MOVABLE]) {
       player[MOVABLE].orientations = [];
       player[MOVABLE].pendingOrientation = undefined;
@@ -251,10 +264,21 @@ export const createPlayerInput = (world: World, playerId: number) => {
       RENDERABLE,
     ]);
     if (!frame) return;
+    beforeTick = frame[RENDERABLE].generation;
     // A stalled connection must not keep a character walking or replay old actions.
     if (world.metadata.elapsed - lastMessageTime > 1000) release();
-    for (const edit of text.splice(0, 4))
-      typeChat(world, player, edit.indices || edit.index);
+    const triggered = () =>
+      player[ACTIONABLE].spellTriggered ||
+      player[ACTIONABLE].skillTriggered ||
+      player[ACTIONABLE].interactTriggered ||
+      player[PLAYER].actionTriggered;
+    if (!triggered()) {
+      activeAction = undefined;
+      for (let count = 0; count < 4 && actions[0]?.action.kind === "text"; count++) {
+        const { action: edit } = actions.shift()!;
+        typeChat(world, player, edit.indices || edit.index);
+      }
+    }
     if (step) {
       if (step.generation === undefined)
         step.generation = frame[RENDERABLE].generation;
@@ -282,35 +306,27 @@ export const createPlayerInput = (world: World, playerId: number) => {
     }
     if (!isActionable(world, player)) {
       const dead = isDead(world, player);
-      if (!dead || pending?.kind !== "interact") pending = undefined;
+      if (!dead || actions[0]?.action.kind !== "interact") actions.length = 0;
+      if (!dead || !player[ACTIONABLE].interactTriggered) activeAction = undefined;
       player[ACTIONABLE].spellTriggered = false;
       player[ACTIONABLE].skillTriggered = false;
       if (!dead) player[ACTIONABLE].interactTriggered = false;
       player[PLAYER].actionTriggered = undefined;
     }
-    if (
-      pending ||
-      player[PLAYER].actionTriggered ||
-      player[ACTIONABLE].spellTriggered ||
-      player[ACTIONABLE].skillTriggered ||
-      player[ACTIONABLE].interactTriggered
-    ) {
+    if (actions.length || triggered()) {
       if (frame[REFERENCE].suspensionCounter === 0)
         frame[REFERENCE].suspensionCounter = 1;
       frame[REFERENCE].suspended = false;
     }
     if (
-      text.length > 0 ||
-      !pending ||
+      actions[0]?.action.kind === "text" ||
+      !actions.length ||
       lastActionGeneration === frame[RENDERABLE].generation ||
-      player[ACTIONABLE].spellTriggered ||
-      player[ACTIONABLE].skillTriggered ||
-      player[ACTIONABLE].interactTriggered ||
-      player[PLAYER].actionTriggered
+      triggered()
     )
       return;
-    const action = pending;
-    pending = undefined;
+    const next = actions.shift()!;
+    const { action } = next;
     const popup = world.getEntityByIdAndComponents(player[PLAYER].popup, [
       POPUP,
     ]);
@@ -370,18 +386,64 @@ export const createPlayerInput = (world: World, playerId: number) => {
       player[PLAYER].offsetTriggered = action.offset;
       player[PLAYER].tabTriggered = action.tab;
     }
+    if (triggered()) activeAction = next;
     if (frame[REFERENCE].suspensionCounter !== -1)
       frame[REFERENCE].suspensionCounter = 1;
     frame[REFERENCE].suspended = false;
   };
+  const nativeIntents = (tick: number): NativeIntent[] => {
+    const player = world.getEntityByIdAndComponents(playerId, [PLAYER, MOVABLE, ACTIONABLE]);
+    if (!player) return [];
+    const movement = player[MOVABLE];
+    const frame = world.getEntityByIdAndComponents(movement.reference, [RENDERABLE]);
+    const generation = frame?.[RENDERABLE].generation;
+    if (generation === undefined || generation === beforeTick ||
+        generation === movement.lastInteraction) return [];
+    const intents: NativeIntent[] = [];
+    const pending = activeAction;
+    if (pending?.ordinal !== undefined && (
+      isActionable(world, player) ||
+      (pending.action.kind === "interact" && isDead(world, player))
+    ) && (
+      player[ACTIONABLE].spellTriggered || player[ACTIONABLE].skillTriggered ||
+      player[ACTIONABLE].interactTriggered || player[PLAYER].actionTriggered
+    )) {
+      intents.push({
+        kind: "verb",
+        verb: pending.action.kind,
+        rank: { ordinal: pending.ordinal, eligible: pending.eligible ??= tick },
+        defer: () => {
+          clearTriggers(player);
+          activeAction = undefined;
+          actions.unshift(pending);
+        },
+      });
+    }
+    const attempt = step;
+    if (attempt?.ordinal !== undefined && !movement.momentum &&
+        movement.orientations.length && isActionable(world, player)) {
+      intents.push({
+        kind: "motion",
+        dirs: movement.orientations,
+        rank: { ordinal: attempt.ordinal, eligible: attempt.eligible ??= tick },
+        defer: () => {
+          movement.orientations = [];
+          movement.pendingOrientation = undefined;
+          attempt.generation = generation;
+        },
+      });
+    }
+    return intents;
+  };
   return {
     get movementSequence() {
-      finishStep();
       return movementSequence;
     },
+    nativeIntents,
     receive,
     release,
     onUpdate,
+    finishStep,
     get received() {
       return received;
     },

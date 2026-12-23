@@ -21,6 +21,7 @@ import {
   assertHero,
   createAreaWorld,
   giveItems,
+  step,
 } from "../../testing/harness";
 import { INVENTORY } from "../components/inventory";
 import { ACTIONABLE } from "../components/actionable";
@@ -62,17 +63,19 @@ describe("authoritative player input", () => {
   it("does not advance the simulation or cast spells when flooded with messages", () => {
     const { world, hero, input } = setup();
     giveItems(world, hero, [{ spell: "wave", material: "wood", amount: 1 }]);
-    hero[STATS].mp = 5;
-    hero[STATS].maxMp = 5;
+    hero[STATS].mp = 1;
+    hero[STATS].maxMp = 1;
     const time = world.metadata.elapsed;
     for (let sequence = 0; sequence < 500; sequence += 1) {
-      expect(input.receive({ sequence, action: { kind: "spell" } })).toBe(true);
+      expect(input.receive({ sequence, action: { kind: "spell" } })).toBe(
+        sequence < 16
+      );
     }
     expect(world.metadata.elapsed).toBe(time);
-    expect(hero[STATS].mp).toBe(5);
+    expect(hero[STATS].mp).toBe(1);
     advance(world, 900);
-    expect(hero[STATS].mp).toBe(4);
-    expect(input.received).toBe(499);
+    expect(hero[STATS].mp).toBe(0);
+    expect(input.received).toBe(15);
   });
 
   it("rejects duplicate and out-of-order messages", () => {
@@ -266,7 +269,7 @@ it("accepts pasted text as one bounded action and rejects malformed batches", ()
   ).toBe(false);
 });
 
-it("uses the latest scrollbar target received before the server tick", () => {
+it("applies queued scrollbar targets in order", () => {
   const { world, hero, input } = setup();
   const popup = assertIdentifierAndComponents(world, "use", [POPUP]);
   createPopup(world, popup, {
@@ -278,8 +281,13 @@ it("uses the latest scrollbar target received before the server tick", () => {
   input.receive({ sequence: 0, action: { kind: "scroll", index: 0 } });
   input.receive({ sequence: 1, action: { kind: "scroll", index: 0.4 } });
   input.receive({ sequence: 2, action: { kind: "scroll", index: 1 } });
-  advance(world, 500);
-  expect(getVerticalIndex(world, popup)).toBe(31);
+  const observed = [getVerticalIndex(world, popup)];
+  for (let frame = 0; frame < 20; frame++) {
+    step(world);
+    const index = getVerticalIndex(world, popup);
+    if (observed[observed.length - 1] !== index) observed.push(index);
+  }
+  expect(observed).toEqual([0, 12, 31]);
 });
 
 it("commits one movement step through direction floods and acknowledges execution rather than receipt", () => {

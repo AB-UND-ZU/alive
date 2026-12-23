@@ -57,6 +57,7 @@ import { BURNABLE } from "../components/burnable";
 import { DISPLACABLE } from "../components/displacable";
 import { EQUIPPABLE } from "../components/equippable";
 import { ACTIONABLE } from "../components/actionable";
+import { orderNativeAttempts } from "../network/nativeOrder";
 
 const chatHaste = -1001;
 const popupHaste = -1002;
@@ -314,7 +315,8 @@ export default function setupMovement(world: World) {
       } else orderedEntities.push(entity);
     }
     // An idle companion can take the square its owner just vacated on this tick.
-    orderedEntities.push(...world.getEntities([POSITION, MOVABLE, RENDERABLE, PLAYER]), ...waitingPets);
+    const players = world.getEntities([POSITION, MOVABLE, RENDERABLE, PLAYER]);
+    orderedEntities.push(...orderNativeAttempts(world, players, "movement"), ...waitingPets);
 
     for (const entity of orderedEntities) {
       const entityId = world.getEntityId(entity);

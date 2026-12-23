@@ -15,9 +15,12 @@ exports.createGameServer = async ({
   manual = false,
   adminIds = [],
   onPlayer,
+  transient = false,
 }) => {
-  const persistence = createPersistence(file);
-  const saved = await persistence.load();
+  if (transient && (host !== "127.0.0.1" || adminIds.length))
+    throw new Error("Transient servers require IPv4 loopback and no admins");
+  const persistence = transient ? undefined : createPersistence(file);
+  const saved = await persistence?.load();
   if (saved && (!Array.isArray(saved.accounts) || !saved.world))
     throw new Error("Invalid server save");
   let simulation = engine.createHost(saved?.world);
@@ -25,6 +28,10 @@ exports.createGameServer = async ({
     (saved?.accounts || []).map((account) => [account.id, account])
   );
   const clients = new Map();
+  const joins = new Map();
+  const pauses = new Map();
+  const detaches = new Set();
+  const claimRetentionMs = 10 * 60 * 1000;
   const server = new WebSocketServer({
     host,
     port,
@@ -36,12 +43,15 @@ exports.createGameServer = async ({
     server.once("error", reject);
   });
   let closing = false,
-    restarting = false;
-  const save = () =>
-    persistence.save({
+    restarting = false,
+    receiveOrdinal = 0;
+  const save = async () => {
+    if (!persistence) return;
+    await persistence.save({
       accounts: [...accounts.values()],
       world: simulation.save(),
     });
+  };
   const administration = createAdministration({
     accounts,
     clients,
@@ -50,6 +60,7 @@ exports.createGameServer = async ({
     save,
     onPlayer,
     restart: async () => {
+      if (!persistence) return;
       restarting = true;
       try {
         for (const [socket, client] of clients) {
@@ -73,6 +84,25 @@ exports.createGameServer = async ({
   administration.sync();
   const step = () => {
     if (restarting) return;
+    if (transient) {
+      let changed = detaches.size > 0;
+      for (const id of detaches) simulation.disconnect(id);
+      detaches.clear();
+      const now = performance.now();
+      for (const [id, account] of accounts)
+        if (account.detachedAt !== undefined && now - account.detachedAt >= claimRetentionMs) {
+          simulation.forget(id);
+          accounts.delete(id);
+          changed = true;
+        }
+      if (changed) administration.sync();
+      for (const [socket, join] of joins)
+        if (socket.readyState === WebSocket.OPEN) join();
+      joins.clear();
+      for (const [socket, pause] of pauses)
+        if (socket.readyState === WebSocket.OPEN) pause.apply();
+      pauses.clear();
+    }
     simulation.step();
     void administration.flush();
   };
@@ -174,11 +204,21 @@ exports.createGameServer = async ({
       client.alive = Date.now();
     });
     socket.on("close", () => {
-      if (client.account) simulation.disconnect(client.account.id);
       clients.delete(socket);
-      administration.sync();
+      joins.delete(socket);
+      pauses.delete(socket);
+      if (transient) {
+        if (client.account) {
+          client.account.detachedAt = performance.now();
+          detaches.add(client.account.id);
+          client.account = undefined;
+        }
+      } else {
+        if (client.account) simulation.disconnect(client.account.id);
+        administration.sync();
+      }
     });
-    socket.on("message", async (bytes) => {
+    const handle = async (message, ordinal) => {
       let createdAccount;
       const discardUnclaimed = async () => {
         if (
@@ -193,21 +233,6 @@ exports.createGameServer = async ({
         await save();
       };
       try {
-        const now = Date.now();
-        client.applicationTime = now;
-        if (now - client.window >= 1000) {
-          client.window = now;
-          client.messages = 0;
-        }
-        if (++client.messages > 120) {
-          reject(socket);
-          return;
-        }
-        const message = JSON.parse(bytes.toString());
-        if (!message || typeof message !== "object" || Array.isArray(message)) {
-          reject(socket);
-          return;
-        }
         if (message.type === "join") {
           if (
             client.account ||
@@ -263,11 +288,11 @@ exports.createGameServer = async ({
             const credential = createCredential();
             token = credential.token;
             account = { id: credential.id, hash: credential.hash };
-            simulation.join(account.id);
+            if (persistence) simulation.join(account.id);
             accounts.set(account.id, account);
             createdAccount = account.id;
             client.claimingId = account.id;
-            await save();
+            if (persistence) await save();
           }
           if (
             socket.readyState !== WebSocket.OPEN ||
@@ -279,6 +304,7 @@ exports.createGameServer = async ({
           }
           simulation.join(account.id);
           account.reset = false;
+          if (transient) delete account.detachedAt;
           client.account = account;
           client.claimingId = undefined;
           let nameError;
@@ -296,7 +322,7 @@ exports.createGameServer = async ({
             username: account.username,
             actorId: simulation.actorId(account.id),
           });
-          publish();
+          if (!transient) publish();
         } else if (message.type === "input") {
           if (
             !client.account ||
@@ -305,7 +331,7 @@ exports.createGameServer = async ({
           )
             return;
           if (message.input?.sequence <= client.received) return;
-          if (simulation.receive(client.account.id, message.input)) {
+          if (simulation.receive(client.account.id, message.input, ordinal)) {
             client.received = message.input.sequence;
             send(socket, { type: "ack", sequence: client.received });
           }
@@ -368,6 +394,46 @@ exports.createGameServer = async ({
         });
         socket.close(1011, "Server request failed");
       }
+    };
+    socket.on("message", (bytes, binary) => {
+      if (socket.readyState !== WebSocket.OPEN) return;
+      if (receiveOrdinal === Number.MAX_SAFE_INTEGER) return reject(socket);
+      const ordinal = ++receiveOrdinal;
+      const now = Date.now();
+      client.applicationTime = now;
+      if (now - client.window >= 1000) {
+        client.window = now;
+        client.messages = 0;
+      }
+      if (binary || ++client.messages > 120) return reject(socket);
+      let message;
+      try {
+        message = JSON.parse(bytes.toString());
+      } catch {
+        return reject(socket);
+      }
+      if (!message || typeof message !== "object" || Array.isArray(message))
+        return reject(socket);
+      if (transient && message.type === "join") {
+        if (client.account || joins.has(socket)) return reject(socket);
+        // One queued attach per socket; the socket cap also bounds this queue.
+        joins.set(socket, () => void handle(message, ordinal));
+      } else if (transient && message.type === "pause") {
+        if (
+          !client.account || typeof message.paused !== "boolean" ||
+          Object.keys(message).some((key) => !["type", "paused"].includes(key))
+        ) return reject(socket);
+        const release = message.paused || pauses.get(socket)?.release;
+        client.paused = message.paused;
+        pauses.set(socket, {
+          release,
+          apply: () => {
+            if (!client.account) return;
+            if (release) simulation.release(client.account.id);
+            send(socket, { type: "paused", paused: message.paused });
+          },
+        });
+      } else void handle(message, ordinal);
     });
   });
   const timers = [];
@@ -387,19 +453,20 @@ exports.createGameServer = async ({
     );
     timers.push(setInterval(publish, 100));
     let saving = false;
-    timers.push(
-      setInterval(async () => {
-        if (saving) return;
-        saving = true;
-        try {
-          await save();
-        } catch (error) {
-          console.error("Server saving failed:", error);
-        } finally {
-          saving = false;
-        }
-      }, 5000)
-    );
+    if (persistence)
+      timers.push(
+        setInterval(async () => {
+          if (saving) return;
+          saving = true;
+          try {
+            await save();
+          } catch (error) {
+            console.error("Server saving failed:", error);
+          } finally {
+            saving = false;
+          }
+        }, 5000)
+      );
   }
   timers.push(
     setInterval(() => {

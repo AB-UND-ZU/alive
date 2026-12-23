@@ -4,6 +4,7 @@ import { resolveSprite, spriteRef } from "../../game/assets/spriteIds";
 import { SPAWNABLE } from "../components/spawnable";
 import type { Destination } from "../../game/levels/generation";
 import { World } from "../ecs";
+import { orderNativeAttempts } from "../network/nativeOrder";
 import { isTestMode } from "../mode";
 import { synchronizeRewards, shareQuestRewards } from "./cooperation";
 import { grantInventoryItem } from "./collect";
@@ -1059,12 +1060,13 @@ export default function setupTrigger(world: World) {
 
     referenceGenerations = generation;
 
-    for (const entity of world.getEntities([
+    const actionable = world.getEntities([
       ACTIONABLE,
       MOVABLE,
       POSITION,
       RENDERABLE,
-    ])) {
+    ]);
+    for (const entity of orderNativeAttempts(world, actionable, "action")) {
       const entityId = world.getEntityId(entity);
       const entityReference = world.assertByIdAndComponents(
         entity[MOVABLE].reference,

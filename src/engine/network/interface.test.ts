@@ -3,6 +3,8 @@ import {
   assertHero,
   advance,
   advanceUntil,
+  giveItems,
+  step,
 } from "../../testing/harness";
 import { createHero } from "../systems/fate";
 import { registerEntity, moveEntity } from "../systems/map";
@@ -38,6 +40,32 @@ const setup = () => {
   moveEntity(world, second, { x: 10, y: 1 });
   return { world, first, second };
 };
+
+it("applies Stats then Map when both commands are received before a host update", () => {
+  const { world, first } = setup();
+  const [map] = giveItems(world, first, [
+    { accessory: "map", material: "gold", amount: 1 },
+  ]);
+  first.EQUIPPABLE!.map = world.getEntityId(map);
+  const id = world.getEntityId(first);
+  const input = createPlayerInput(world, id);
+  const popup = assertPlayerInterface(world, first, "use", [POPUP]);
+  expect(popup.POPUP.tabs).toEqual(expect.arrayContaining(["stats", "map"]));
+  expect(input.receive({ sequence: 0, action: { kind: "stats" } })).toBe(true);
+  expect(input.receive({ sequence: 1, action: { kind: "map" } })).toBe(true);
+  expect(first[PLAYER].popup).toBeUndefined();
+
+  const observed: string[] = [];
+  for (let frame = 0; frame < 20; frame++) {
+    input.onUpdate();
+    step(world);
+    const { tabs, horizontalIndex } = popup.POPUP;
+    const tab = tabs[horizontalIndex];
+    if (first[PLAYER].popup === world.getEntityId(popup) && observed.at(-1) !== tab)
+      observed.push(tab);
+  }
+  expect(observed).toEqual(["stats", "map"]);
+});
 
 it("opens independent personal tabs from simultaneous authoritative inputs", () => {
   const { world, first, second } = setup();

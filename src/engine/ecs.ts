@@ -380,13 +380,14 @@ export const createLevel = (world: World, name: LevelName, size: number) => {
   return world.metadata.gameEntity;
 };
 
-export const createSystems = (world: World) => {
+export const createSystems = (world: World, beforeActions?: () => void) => {
   // start ordered systems
   world.addSystem(systems.setupInitialize);
   world.addSystem(systems.setupTick);
   world.addSystem(systems.setupFreeze);
   world.addSystem(systems.setupCooperation);
   world.addSystem(systems.setupAi);
+  if (beforeActions) world.addSystem(() => ({ onUpdate: beforeActions }));
   world.addSystem(systems.setupTrigger);
   world.addSystem(systems.setupPopup);
   world.addSystem(systems.setupFishing);

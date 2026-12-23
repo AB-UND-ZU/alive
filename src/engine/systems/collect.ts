@@ -58,6 +58,7 @@ import { calculateHealing, isNpc } from "./damage";
 import { showStatGain } from "./magic";
 import { assignQuickItem } from "./popup";
 import { getSkillSlot } from "./action";
+import { orderNativeAttempts } from "../network/nativeOrder";
 
 export const isLootable = (world: World, entity: TypedEntity) =>
   hasComponent(entity, LOOTABLE) &&
@@ -568,14 +569,15 @@ export default function setupCollect(world: World) {
     referenceGenerations = generation;
 
     // handle units collecting items
-    for (const entity of world.getEntities([
+    const collectors = world.getEntities([
       POSITION,
       COLLECTABLE,
       MOVABLE,
       INVENTORY,
       STATS,
       RENDERABLE,
-    ])) {
+    ]);
+    for (const entity of orderNativeAttempts(world, collectors, "movement")) {
       const entityId = world.getEntityId(entity);
       const entityReference = world.assertByIdAndComponents(
         entity[MOVABLE].reference,

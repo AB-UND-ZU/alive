@@ -1,6 +1,7 @@
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
-const { mkdtemp, rm } = require("node:fs/promises");
+const { once } = require("node:events");
+const { mkdtemp, rm, readFile, writeFile, readdir } = require("node:fs/promises");
 const { tmpdir } = require("node:os");
 const path = require("node:path");
 const { WebSocket } = require("ws");
@@ -16,6 +17,10 @@ before(async () => {
     export {createReplica} from "./src/engine/network/replica";
     export {encodeState,decodeState} from "./src/engine/network/codec";
     export {giveItems} from "./src/testing/harness";
+    export {placeDrop} from "./src/features/items/helpers";
+    export {moveEntity} from "./src/engine/systems/map";
+    export {isWalkable} from "./src/engine/systems/movement";
+    export {getSequence} from "./src/engine/systems/sequence";
     export {submitChat} from "./src/engine/systems/popup";
     export {createServerList} from "./src/engine/network/servers";
     export {getTerminalFrame} from "./src/renderers/terminal/screen"; export {connectTerminalServer,createServerStorage} from "./src/renderers/terminal/network";`,
@@ -86,6 +91,12 @@ const connect = (url, claim = {}, acknowledge = true) => {
 const start = (file) => createGameServer({ engine, file, manual: true });
 const url = (server) => `ws://127.0.0.1:${server.address.port}`;
 
+const delivered = async ({ socket }) => {
+  const pong = once(socket, "pong");
+  socket.ping();
+  await pong;
+};
+
 test("real sockets enqueue bounded intents; only server ticks cast and ownership cannot be forged", async () => {
   const server = await start(path.join(directory, "authority.bin"));
   try {
@@ -102,27 +113,30 @@ test("real sockets enqueue bounded intents; only server ticks cast and ownership
     engine.giveItems(world, hero, [
       { spell: "wave", material: "wood", amount: 1 },
     ]);
-    hero.STATS.mp = 5;
-    hero.STATS.maxMp = 5;
+    hero.STATS.mp = 1;
+    hero.STATS.maxMp = 1;
     const now = world.metadata.elapsed;
     for (let sequence = 0; sequence < 100; sequence++)
       first.send({
         type: "input",
         input: { sequence, action: { kind: "spell" } },
       });
-    for (let sequence = 0; sequence < 100; sequence++) await first.next("ack");
+    for (let sequence = 0; sequence < 16; sequence++)
+      assert.equal((await first.next("ack")).sequence, sequence);
+    first.send({ type: "input", input: { sequence: 100, move: [] } });
+    assert.equal((await first.next("ack")).sequence, 100);
     assert.equal(world.metadata.elapsed, now);
-    assert.equal(hero.STATS.mp, 5);
+    assert.equal(hero.STATS.mp, 1);
     for (let index = 0; index < 15; index++) server.simulation.step();
-    assert.equal(hero.STATS.mp, 4);
+    assert.equal(hero.STATS.mp, 0);
     const other = world.getEntityById(b.actorId);
     const before = { ...other.POSITION };
     first.send({
       type: "input",
-      input: { sequence: 100, playerId: b.actorId, move: ["right"] },
+      input: { sequence: 101, playerId: b.actorId, move: ["right"] },
     });
-    first.send({ type: "input", input: { sequence: 101, move: [] } });
-    await first.next("ack");
+    first.send({ type: "input", input: { sequence: 102, move: [] } });
+    assert.equal((await first.next("ack")).sequence, 102);
     for (let index = 0; index < 15; index++) server.simulation.step();
     assert.deepEqual(other.POSITION, before);
     server.publish();
@@ -136,6 +150,117 @@ test("real sockets enqueue bounded intents; only server ticks cast and ownership
     await server.close();
   }
 });
+
+test("transient seats attach over loopback without reading or writing a save", async () => {
+  const home = await mkdtemp(path.join(directory, "transient-"));
+  const file = path.join(home, "server.save");
+  await writeFile(file, "not an Alive save");
+  const launch = () => createGameServer({ engine, file, transient: true });
+  let server = await launch();
+  try {
+    assert.equal(server.address.address, "127.0.0.1");
+    const first = connect(url(server));
+    const other = connect(url(server));
+    const a = await first.next("welcome");
+    const b = await other.next("welcome");
+    assert.notEqual(a.actorId, b.actorId);
+    await first.next("state");
+    await other.next("state");
+    first.socket.close();
+    await first.closed;
+    const resumed = connect(url(server), { id: a.id, token: a.token });
+    assert.equal((await resumed.next("welcome")).actorId, a.actorId);
+
+    await server.close();
+    server = await launch();
+    const foreign = connect(url(server), { id: a.id, token: a.token });
+    assert.equal(await foreign.closed, 1008);
+    assert.equal(await readFile(file, "utf8"), "not an Alive save");
+    assert.deepEqual(await readdir(home), ["server.save"]);
+  } finally {
+    await server.close();
+  }
+});
+
+test("transient attach, pause and detach only change the world at host ticks", async () => {
+  const server = await createGameServer({ engine, transient: true, manual: true });
+  try {
+    const world = server.simulation.world;
+    const first = connect(url(server));
+    await once(first.socket, "open");
+    await delivered(first);
+    assert.equal(world.getEntities(["PLAYER"]).length, 0);
+    server.step();
+    const { actorId } = await first.next("welcome");
+    const hero = world.getEntityById(actorId);
+    first.send({ type: "input", input: { sequence: 0, move: ["right"] } });
+    await first.next("ack");
+    server.step();
+    assert.deepEqual(hero.MOVABLE.orientations, ["right"]);
+    first.send({ type: "pause", paused: true });
+    await delivered(first);
+    assert.deepEqual(hero.MOVABLE.orientations, ["right"]);
+    server.step();
+    assert.deepEqual(hero.MOVABLE.orientations, []);
+    first.socket.close();
+    await first.closed;
+    assert.equal(hero.PLAYER.connected, true);
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+    server.step();
+    assert.equal(hero.PLAYER.connected, false);
+  } finally {
+    await server.close();
+  }
+});
+
+for (const earlier of [0, 1]) {
+  test(`on real sockets the first native loot attempt wins for seat ${earlier}`, async () => {
+    const server = await createGameServer({ engine, transient: true, manual: true });
+    try {
+      const { world } = server.simulation;
+      const peers = [], actors = [];
+      for (let seat = 0; seat < 2; seat++) {
+        const peer = connect(url(server));
+        peers.push(peer);
+        await once(peer.socket, "open");
+        await delivered(peer);
+        server.step();
+        actors.push(world.getEntityById((await peer.next("welcome")).actorId));
+        await peer.next("state");
+      }
+      for (let tick = 0; tick < 10; tick++) server.simulation.step();
+      const size = world.metadata.gameEntity.LEVEL.size;
+      let target;
+      for (let x = 1; x < size - 1 && !target; x++)
+        for (let y = 0; y < size && !target; y++)
+          if ([-1, 0, 1].every((dx) => engine.isWalkable(world, { x: x + dx, y }, actors[0])))
+            target = { x, y };
+      assert.ok(target);
+      for (const [seat, actor] of actors.entries()) {
+        engine.moveEntity(world, actor, { x: target.x + (seat === 0 ? -1 : 1), y: target.y });
+        const frame = world.getEntityById(actor.MOVABLE.reference);
+        frame.REFERENCE.delta = frame.REFERENCE.tick;
+        frame.REFERENCE.suspended = true;
+      }
+      const ground = engine.placeDrop(world, target, [
+        { accessory: "boots", material: "iron", amount: 1 },
+      ]);
+      const [item] = ground.INVENTORY.items;
+      for (const seat of [earlier, 1 - earlier]) {
+        peers[seat].send({ type: "input", input: { sequence: 0, step: [seat === 0 ? "right" : "left"] } });
+        assert.equal((await peers[seat].next("ack")).sequence, 0);
+      }
+      assert.deepEqual(ground.INVENTORY.items, [item]);
+      server.simulation.step();
+      assert.deepEqual(ground.INVENTORY.items, []);
+      assert.equal(world.getEntityById(item).ITEM.carrier, world.getEntityId(actors[earlier]));
+      assert.equal(engine.getSequence(world, actors[earlier], "collect").args.itemId, item);
+    } finally {
+      await server.close();
+    }
+  });
+}
 
 test("only the authenticated owner can replace an active connection", async () => {
   const server = await start(path.join(directory, "claims.bin"));
