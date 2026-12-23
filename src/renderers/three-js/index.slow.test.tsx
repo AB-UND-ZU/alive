@@ -1,10 +1,13 @@
-import { create } from "@react-three/test-renderer";
+import { act, create } from "@react-three/test-renderer";
 import ThreeJsRenderer from ".";
 import { createWorld } from "../../engine";
+import { connectServer } from "../../engine/network/client";
 
 jest.mock("@react-three/fiber", () => ({
   ...jest.requireActual("@react-three/fiber"),
-  Canvas: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  Canvas: ({ children, frameloop }: { children: React.ReactNode; frameloop?: string }) => (
+    <group userData={{ testCanvas: true, frameloop }}>{children}</group>
+  ),
 }));
 jest.mock("./Camera", () => ({ __esModule: true, default: () => null }));
 jest.mock("./Entity/Instances", () => ({ InstanceRoot: () => null }));
@@ -50,4 +53,32 @@ it("supplies the requested world and viewport to the Three.js scene without an o
     pixelSize: 2,
   });
   await renderer.unmount();
+});
+
+it("draws unfocused network views on demand and restores continuous drawing on focus", async () => {
+  const socket = { close: jest.fn() } as unknown as WebSocket;
+  const connection = connectServer("127.0.0.1:3001", { socket: () => socket });
+  const hasFocus = jest.spyOn(document, "hasFocus").mockReturnValue(false);
+  const renderer = await create(
+    <ThreeJsRenderer
+      world={connection.world}
+      columns={17}
+      rows={13}
+      cellWidth={18}
+      cellHeight={32}
+      paused={false}
+    />
+  );
+  const mode = () => renderer.scene.findAll((node) => node.instance.userData?.testCanvas)[0]
+    .instance.userData.frameloop;
+  try {
+    expect(mode()).toBe("demand");
+    hasFocus.mockReturnValue(true);
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(mode()).toBe("always");
+  } finally {
+    hasFocus.mockRestore();
+    connection.close();
+    await renderer.unmount();
+  }
 });

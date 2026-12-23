@@ -5,6 +5,53 @@ const os = require("node:os");
 const path = require("node:path");
 const { buildServer } = require("../../server/build.cjs");
 const { createGameServer } = require("../../server/transport.cjs");
+const { useFastAudio } = require("../fast-audio.cjs");
+const trackConnections = (page, port) => page.addInitScript((port) => {
+  // Keep only welcome IDs and apply counts on the page. Sending every full
+  // and delta through DevTools can delay a second renderer on small hosts.
+  const NativeSocket = window.WebSocket;
+  window.WebSocket = class extends NativeSocket {
+    constructor(...args) {
+      super(...args);
+      if (new URL(this.url).port !== port) return;
+      const connections = (window.top.serverConnections ||= []);
+      const now = () => performance.timeOrigin + performance.now();
+      const entry = { states: 0, socketAt: now(), slot: new URLSearchParams(location.search).get("client") };
+      connections.push(entry);
+      if (connections.length > 16) connections.shift();
+      this.addEventListener("message", ({ data }) => {
+        if (typeof data !== "string") return;
+        if (data.startsWith('{"v":2,"type":"welcome"')) {
+          entry.id = JSON.parse(data).id;
+        } else if (data.startsWith('{"v":2,"type":"reset"')) {
+          const { view, actor, realm } = JSON.parse(data);
+          entry.view = { view, actor, realm };
+        }
+      });
+      this.addEventListener("close", () => {
+        entry.closed = true;
+      });
+      const send = this.send.bind(this);
+      this.send = (data) => {
+        send(data);
+        if (typeof data === "string" && data.startsWith('{"v":2,"type":"applied"')) {
+          if (!entry.states++) entry.appliedAt = now();
+          const current = entry.view;
+          if (current && !current.appliedAt && JSON.parse(data).view === current.view)
+            current.appliedAt = now();
+        }
+      };
+    }
+  };
+}, String(port));
+const readConnections = (page) => page.evaluate(() => (window.serverConnections || []).filter(({ id }) => id));
+const focusGame = async (target, position) => {
+  const resume = target.locator("#pause-resume");
+  const start = target.locator("#resume");
+  if (await resume.isVisible()) await resume.click();
+  else if (await start.isVisible()) await start.click();
+  await target.locator("canvas").click({ position });
+};
 const read = (page) =>
   page.evaluate(() => {
     const element = document.querySelector(
@@ -18,17 +65,26 @@ const read = (page) =>
     while (fiber && !fiber.memoizedProps?.value?.ecs) fiber = fiber.return;
     const context = fiber?.memoizedProps.value;
     const world = context?.ecs;
-    const hero =
-      world?.getEntityById(world.metadata.localPlayerId) ||
-      world?.getEntity(["PLAYER"]);
+    const network = !!world?.metadata.network;
+    const hero = network
+      ? world.getEntityById(world.metadata.localPlayerId)
+      : world?.getEntity(["PLAYER"]);
     const popup = world?.getEntityById(hero?.PLAYER.popup);
     return {
       target: world?.getEntityById(hero?.ACTIONABLE.popup)?.IDENTIFIABLE?.name,
+      interactTarget: world?.getEntityById(hero?.PLAYER.interact?.active)?.IDENTIFIABLE?.name,
       serverAddress: popup?.POPUP.server?.address,
-      network: !!world?.metadata.network,
+      network,
+      actorId: hero && world.getEntityId(hero),
       level: world?.metadata.gameEntity.LEVEL.name,
       position: hero?.POSITION,
       paused: context?.paused,
+      initial: context?.initial,
+      suspended: context?.suspended,
+      status: context?.serverStatus,
+      visible: document.visibilityState,
+      focused: document.hasFocus(),
+      resume: !!document.querySelector("#pause-resume"),
       dialog: popup?.POPUP.active
         ? popup.POPUP.tabs[popup.POPUP.horizontalIndex]
         : null,
@@ -43,19 +99,28 @@ test.beforeAll(async () => {
   const outfile = path.join(directory, "engine.cjs");
   await buildServer({
     stdin: {
-      contents:
-        'export {createHost} from "./src/engine/network/host"; export {encodeState, decodeState} from "./src/engine/network/codec"; export {getKeyFromIndex} from "./src/components/Keyboard"; export {moveEntity} from "./src/engine/systems/map"; export {createPopup,openPopup} from "./src/engine/systems/popup"; export {createText} from "./src/game/assets/ui"; export {giveItems} from "./src/testing/harness";',
+      contents: `export { createHost } from "./src/engine/network/host";
+        export { encodeWireState } from "./src/engine/network/codec";
+        export { parseClientMessage } from "./src/engine/network/protocol";
+        export { createCommandLedger } from "./src/engine/network/commandLedger";
+        export { createBudget } from "./src/engine/network/commandSession";
+        export { getKeyFromIndex } from "./src/components/Keyboard";
+        export { moveEntity } from "./src/engine/systems/map";
+        export { createPopup, openPopup } from "./src/engine/systems/popup";
+        export { createText } from "./src/game/assets/ui";
+        export { giveItems } from "./src/testing/harness";`,
       resolveDir: path.resolve(__dirname, "../../.."),
       loader: "ts",
     },
     outfile,
     // Keep jsfxr in its native CommonJS module, outside Playwright's strict transform.
+    alias: { jsfxr: require.resolve("jsfxr") },
     external: [require.resolve("jsfxr")],
   });
   engine = require(outfile);
   server = await createGameServer({
     engine,
-    file: path.join(directory, "server.save"),
+    transient: true,
   });
 });
 test.afterAll(async () => {
@@ -63,25 +128,8 @@ test.afterAll(async () => {
   if (directory) await rm(directory, { recursive: true, force: true });
 });
 
-test("Multiplayer connects two independently playable clients and preserves their identities on retry", async ({
-  page,
-}, testInfo) => {
-  const connections = [];
-  const errors = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  page.on("websocket", (socket) => {
-    if (new URL(socket.url()).port !== String(server.address.port)) return;
-    const connection = { states: 0 };
-    connections.push(connection);
-    socket.on("framereceived", ({ payload }) => {
-      const message = JSON.parse(payload.toString());
-      if (message.type === "welcome") connection.id = message.id;
-      if (message.type === "state") {
-        connection.states++;
-        connection.frame = engine.decodeState(message.state);
-      }
-    });
-  });
+const connectPair = async (page) => {
+  await trackConnections(page, server.address.port);
   await page.goto("/game-design/clients/multiplayer.html");
   await expect(
     page.getByRole("heading", { name: "Multiplayer", exact: true })
@@ -101,9 +149,10 @@ test("Multiplayer connects two independently playable clients and preserves thei
   await expect(
     page.getByRole("status").filter({ hasText: "connected" })
   ).toHaveCount(2, { timeout: 15000 });
-  expect(connections).toHaveLength(2);
-  expect(connections[0].id).not.toBe(connections[1].id);
-  const ids = connections.map((connection) => connection.id).sort();
+};
+
+const movePair = async (page, expectedIds) => {
+  const ids = [];
   for (let index = 0; index < 2; index++) {
     const frame = page.frameLocator(`iframe[title="Player ${index + 1} game"]`);
     const playerId = await frame.locator("body").evaluate(
@@ -116,17 +165,54 @@ test("Multiplayer connects two independently playable clients and preserves thei
           .find((claim) => claim.id)?.id,
       index + 1
     );
+    ids.push(playerId);
     const world = server.simulation.worldFor(playerId);
     const actor = world.getEntityById(server.simulation.actorId(playerId));
     const before = { ...actor.POSITION };
-    await frame.locator("canvas").click({ position: { x: 30, y: 30 } });
+    await focusGame(frame, { x: 30, y: 30 });
     const scrollY = await page.evaluate(() => window.scrollY);
     await frame.locator("body").press("ArrowRight");
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
     await expect.poll(() => actor.POSITION).not.toEqual(before);
   }
+  expect(ids.sort()).toEqual(expectedIds);
+};
+
+const pairIds = async (page) => {
+  const connections = await readConnections(page);
+  expect(connections).toHaveLength(2);
+  expect(connections[0].id).not.toBe(connections[1].id);
+  return connections.map(({ id }) => id).sort();
+};
+
+test("Multiplayer preserves both applied, playable seats on explicit Retry", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await connectPair(page);
+  const ids = await pairIds(page);
+  const actors = ids.map((id) => server.simulation.actorId(id));
+  await expect.poll(async () => (await readConnections(page)).every(({ states }) => states > 0)).toBe(true);
+  const preClick = await page.evaluate(() => performance.timeOrigin + performance.now());
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "connected" })).toHaveCount(2, { timeout: 15000 });
+  await expect.poll(async () => {
+    const connections = await readConnections(page);
+    return connections.filter(({ appliedAt, closed }) => appliedAt > preClick && !closed).map(({ id }) => id).sort();
+  }).toEqual(ids);
+  await expect.poll(async () => (await readConnections(page))
+    .filter(({ socketAt }) => socketAt > preClick).map(({ slot }) => slot).sort()).toEqual(["1", "2"]);
+  expect(ids.map((id) => server.simulation.actorId(id))).toEqual(actors);
+  await movePair(page, ids);
+  expect(errors).toEqual([]);
+});
+
+test("Multiplayer connects two independently playable clients with live replicas and local pause", async ({ page }, testInfo) => {
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await connectPair(page);
+  await movePair(page, await pairIds(page));
   const firstFrame = page.frameLocator('iframe[title="Player 1 game"]');
-  await firstFrame.locator("canvas").click({ position: { x: 30, y: 30 } });
+  await focusGame(firstFrame, { x: 30, y: 30 });
   await firstFrame.locator("body").press("Escape");
   await expect(firstFrame.locator("#pause-resume")).toBeVisible();
   await expect(firstFrame.locator("#pause-menu")).toBeVisible();
@@ -158,28 +244,14 @@ test("Multiplayer connects two independently playable clients and preserves thei
     fullPage: true,
   });
   await page.setViewportSize({ width: 1440, height: 1000 });
-  const counts = connections.map((connection) => connection.states);
+  const counts = new Map((await readConnections(page)).filter(({ closed }) => !closed)
+    .map(({ id, states }) => [id, states]));
   await expect
-    .poll(() =>
-      connections.every(
-        (connection, index) => connection.states > counts[index] + 1
-      )
-    )
+    .poll(async () => {
+      const current = (await readConnections(page)).filter(({ closed }) => !closed);
+      return current.length === 2 && current.every(({ id, states }) => states > (counts.get(id) ?? 0) + 1);
+    })
     .toBe(true);
-  await page.getByRole("button", { name: "Connect", exact: true }).click();
-  await expect(
-    page.getByRole("status").filter({ hasText: "connected" })
-  ).toHaveCount(2, { timeout: 15000 });
-  await expect.poll(() => connections.length).toBe(4);
-  await expect
-    .poll(() =>
-      connections
-        .slice(2)
-        .map((connection) => connection.id)
-        .filter(Boolean)
-        .sort()
-    )
-    .toEqual(ids);
   expect(errors).toEqual([]);
 });
 
@@ -228,7 +300,7 @@ test("Multiplayer reports an unreachable host and accepts another address", asyn
       });
       await page.setViewportSize({ width: 1440, height: 1000 });
     }
-    await frame.locator("canvas").click({ position: { x: 30, y: 30 } });
+    await focusGame(frame, { x: 30, y: 30 });
     await frame
       .locator("body")
       .pressSequentially(index ? "Evan" : "Dora", { delay: 40 });
@@ -236,7 +308,7 @@ test("Multiplayer reports an unreachable host and accepts another address", asyn
     await expect.poll(() => actor.PLAYER.naming).toBe(false);
   }
   const frame = page.frameLocator('iframe[title="Player 1 game"]');
-  await frame.locator("canvas").click({ position: { x: 30, y: 30 } });
+  await focusGame(frame, { x: 30, y: 30 });
   await frame.locator("body").press("c");
   await expect.poll(() => !!players[0].PLAYER.popup).toBe(true);
   await expect(frame.locator("#keyboard")).toBeVisible();
@@ -269,6 +341,7 @@ test("Server documents native startup, shared rules and server-owned saves", asy
   ).toBeVisible();
   const content = page.locator("main");
   await expect(content).toContainText("npm run server");
+  await expect(content).toContainText("PORT=0 npm run server -- --transient");
   await expect(content).toContainText("~/.alive/server.save");
   await expect(content).toContainText("ALIVE_SERVER_SAVE");
   await expect(
@@ -340,7 +413,7 @@ test("server admins receive private player lists and complete usernames before g
         ?.map(engine.getKeyFromIndex)
         .join("");
     };
-    await frame.locator("canvas").click({ position: { x: 30, y: 30 } });
+    await focusGame(frame, { x: 30, y: 30 });
     await frame.locator("body").press("/");
     await expect.poll(prompt).toBe("/");
     await expect(frame.locator("#keyboard")).toBeVisible();
@@ -392,8 +465,7 @@ test("the native menu portal erases credentials and leaves its old character on 
   page,
 }, testInfo) => {
   const errors = [];
-  const identities = [];
-  const frames = [];
+  const identities = async () => (await readConnections(page)).map(({ id }) => id).filter(Boolean);
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   const paste = async (text) => {
     await page.evaluate(async (value) => {
@@ -408,14 +480,7 @@ test("the native menu portal erases credentials and leaves its old character on 
     await page.evaluate(() => window.pasteComplete);
   };
   page.on("pageerror", (error) => errors.push(error.message));
-  page.on("websocket", (socket) =>
-    socket.on("framereceived", ({ payload }) => {
-      const message = JSON.parse(payload.toString());
-      if (message.type === "welcome") identities.push(message.id);
-      if (message.type === "state")
-        frames.push(engine.decodeState(message.state));
-    })
-  );
+  await trackConnections(page, server.address.port);
   await page.goto("/preview.html?test#game/menu");
   await expect
     .poll(() => page.evaluate(() => typeof window.aliveChat))
@@ -434,12 +499,13 @@ test("the native menu portal erases credentials and leaves its old character on 
   await paste("Clara");
   await page.locator("body").press("Enter");
   await page.screenshot({ path: testInfo.outputPath("native-connecting.png") });
-  await expect.poll(() => identities.length).toBe(1);
+  await expect.poll(async () => (await identities()).length).toBe(1);
+  const [id] = await identities();
   await expect(page.locator("#keyboard")).toHaveCount(0, { timeout: 15000 });
   expect(
     server.simulation
-      .worldFor(identities[0])
-      .getEntityById(server.simulation.actorId(identities[0])).PLAYER.username
+      .worldFor(id)
+      .getEntityById(server.simulation.actorId(id)).PLAYER.username
   ).toBe("Clara");
   await page.locator("body").press("Escape");
   await expect(page.locator("#pause-menu")).toBeVisible();
@@ -447,8 +513,8 @@ test("the native menu portal erases credentials and leaves its old character on 
     path: testInfo.outputPath("native-server-pause.png"),
   });
   await page.locator("#pause-resume").click();
-  const world = server.simulation.worldFor(identities[0]);
-  const hero = world.getEntityById(server.simulation.actorId(identities[0]));
+  const world = server.simulation.worldFor(id);
+  const hero = world.getEntityById(server.simulation.actorId(id));
   const portal = world
     .getEntities(["IDENTIFIABLE", "POPUP"])
     .find((entity) => entity.IDENTIFIABLE.name === "server_portal");
@@ -457,16 +523,8 @@ test("the native menu portal erases credentials and leaves its old character on 
     .poll(() => hero.ACTIONABLE.popup)
     .toBe(world.getEntityId(portal));
   await expect
-    .poll(() =>
-      frames.some((frame) =>
-        frame.snapshot.entities.some(
-          ([id, components]) =>
-            id === world.getEntityId(hero) &&
-            components.ACTIONABLE?.popup === world.getEntityId(portal)
-        )
-      )
-    )
-    .toBe(true);
+    .poll(async () => (await read(page))?.interactTarget)
+    .toBe("server_portal");
   await page.evaluate(
     () =>
       new Promise((resolve) =>
@@ -520,8 +578,8 @@ test("the native menu portal erases credentials and leaves its old character on 
   await paste("ClaraNew");
   await page.locator("body").press("Enter");
   await page.screenshot({ path: testInfo.outputPath("native-return.png") });
-  await expect.poll(() => identities.length).toBe(2);
-  expect(identities[1]).not.toBe(identities[0]);
+  await expect.poll(async () => (await identities()).length).toBe(2);
+  expect((await identities())[1]).not.toBe(id);
   expect(hero.PLAYER.username).toBe("Clara");
   expect(hero.PLAYER.connected).toBe(false);
   expect(errors).toEqual([]);
@@ -545,7 +603,7 @@ test("multiplayer popup hit areas follow rendered content, dragging and dialog b
     page.getByRole("status").filter({ hasText: "connected" })
   ).toHaveCount(2, { timeout: 15000 });
   const frame = page.frameLocator('iframe[title="Player 1 game"]');
-  await frame.locator("canvas").click({ position: { x: 100, y: 100 } });
+  await focusGame(frame, { x: 100, y: 100 });
   const world = server.simulation.world;
   const hero = world
     .getEntities(["PLAYER"])
@@ -629,7 +687,7 @@ test("multiplayer popup hit areas follow rendered content, dragging and dialog b
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(gameUrl);
   await page.waitForFunction(() => window.serverReady);
-  await page.locator("canvas").click({ position: { x: 100, y: 100 } });
+  await focusGame(page, { x: 100, y: 100 });
   engine.openPopup(world, hero, source);
   await page.locator("#tab-0").click();
   await expect.poll(() => popup()?.POPUP.horizontalIndex).toBe(0);
@@ -658,24 +716,41 @@ test("isolated renderers share one server with owned controls, dialogs and recon
   const contexts = [];
   const clients = [];
   const errors = [];
+  const capture = (page, name) => page.screenshot({ path: testInfo.outputPath(name) });
+  const ready = async ({ page, id }, level, timeout) => {
+    await expect.poll(async () => {
+      const state = await read(page);
+      const active = (await readConnections(page)).findLast(({ closed }) => !closed);
+      const view = active?.view;
+      const actorId = server.simulation.actorId(id);
+      return state?.status === "connected" && !state.suspended && state.visible === "visible" &&
+        state.focused && state.level === level && state.actorId === actorId && active?.id === id &&
+        view?.realm === level && view.actor === actorId && !!view.appliedAt;
+    }, { timeout }).toBe(true);
+  };
+  const resume = async (page) => {
+    const button = page.locator("#pause-resume");
+    if (await button.isVisible()) await button.click();
+    else if ((await read(page)).paused) await page.keyboard.press(" ");
+  };
+  const pause = async (page) => {
+    if (!(await read(page)).paused) await page.keyboard.press("Escape");
+    await expect.poll(async () => (await read(page))?.paused).toBe(true);
+  };
   try {
     for (const renderer of ["three-js", "html", "terminal"]) {
       const context = await browser.newContext({
         viewport: { width: 900, height: 800 },
       });
       contexts.push(context);
+      await useFastAudio(context);
       const page = await context.newPage();
       page.on("pageerror", (error) =>
         errors.push(`${renderer}: ${error.message}`)
       );
       const client = { page, renderer };
       clients.push(client);
-      page.on("websocket", (socket) =>
-        socket.on("framereceived", ({ payload }) => {
-          const message = JSON.parse(payload.toString());
-          if (message.type === "welcome") client.id = message.id;
-        })
-      );
+      await trackConnections(page, server.address.port);
       const folder = renderer === "three-js" ? "/" : `/${renderer}/`;
       await page.goto(
         new URL(
@@ -686,11 +761,16 @@ test("isolated renderers share one server with owned controls, dialogs and recon
       await expect
         .poll(async () => (await read(page))?.network, { timeout: 20000 })
         .toBe(true);
-      await expect.poll(() => client.id).toBeTruthy();
+      await expect.poll(async () => (await readConnections(page))[0]?.id).toBeTruthy();
+      client.id = (await readConnections(page))[0].id;
+      await page.bringToFront();
+      await ready(client, "LEVEL_MENU", 5000);
+      await resume(page);
       await expect.poll(async () => (await read(page))?.paused).toBe(false);
-      await page.screenshot({
-        path: testInfo.outputPath(`${renderer}-menu.png`),
-      });
+      await capture(page, `${renderer}-menu.png`);
+      // Only the seat under test needs to draw continuously. All remain
+      // attached and must apply the concurrent realm transfer while paused.
+      await pause(page);
     }
     expect(new Set(clients.map((client) => client.id)).size).toBe(3);
     for (const client of clients) {
@@ -708,9 +788,15 @@ test("isolated renderers share one server with owned controls, dialogs and recon
       await expect
         .poll(async () => (await read(page))?.level, { timeout: 20000 })
         .toBe("LEVEL_TUTORIAL");
-    for (const [index, { page, id, renderer }] of clients.entries()) {
+    for (const [index, client] of clients.entries()) {
+      const { page, id, renderer } = client;
       await page.bringToFront();
-      if ((await read(page)).paused) await page.keyboard.press(" ");
+      await ready(client, "LEVEL_TUTORIAL", 5000);
+      await resume(page);
+      await expect.poll(async () => {
+        const view = await read(page);
+        return view?.actorId === server.simulation.actorId(id) && view?.paused === false;
+      }).toBe(true);
       await page.keyboard.press("g");
       await expect.poll(async () => (await read(page))?.dialog).toBe("gear");
       const actor = server.simulation
@@ -723,9 +809,7 @@ test("isolated renderers share one server with owned controls, dialogs and recon
           .getEntityById(server.simulation.actorId(other.id));
         expect(otherActor.PLAYER.popup).toBeFalsy();
       }
-      await page.screenshot({
-        path: testInfo.outputPath(`${renderer}-gear.png`),
-      });
+      await capture(page, `${renderer}-gear.png`);
       await page.keyboard.press("Escape");
       await expect.poll(async () => (await read(page))?.dialog).toBeNull();
       const before = { ...actor.POSITION };
@@ -740,11 +824,10 @@ test("isolated renderers share one server with owned controls, dialogs and recon
       await page.keyboard.press("Enter");
       await expect.poll(async () => (await read(page))?.dialog).toBeNull();
       await page.setViewportSize({ width: 390, height: 844 });
-      await page.screenshot({
-        path: testInfo.outputPath(`${renderer}-small.png`),
-      });
+      await capture(page, `${renderer}-small.png`);
+      await pause(page);
     }
-    const returning = clients[2];
+    const returning = clients.at(-1);
     await returning.page.reload();
     await expect
       .poll(async () => (await read(returning.page))?.network, {
@@ -757,6 +840,7 @@ test("isolated renderers share one server with owned controls, dialogs and recon
         .getEntities(["PLAYER"])
         .filter((actor) => actor.PLAYER.accountId === returning.id)
     ).toHaveLength(1);
+    expect((await readConnections(returning.page))[0]?.id).toBe(returning.id);
     expect(errors).toEqual([]);
   } finally {
     for (const context of contexts) await context.close();

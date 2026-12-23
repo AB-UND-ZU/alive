@@ -65,7 +65,8 @@ const copyValue = (
 export const createSnapshot = (
   world: World,
   network = false,
-  selected?: Set<number>
+  selected?: Set<number>,
+  viewer?: number
 ): WorldSnapshot => {
   const ecs = world.metadata.ecs;
   const copies = new Map<unknown, unknown>();
@@ -93,10 +94,16 @@ export const createSnapshot = (
       }
   const entities: WorldSnapshot["entities"] = [];
   for (const entity of ecs.entities) {
+    const id = world.getEntityId(entity as TypedEntity);
+    const data = entity as TypedEntity;
+    const owner = data.POPUP?.owner;
+    const privatePopup = owner !== undefined && (data.POPUP?.source !== undefined ||
+      (data.VIEWABLE?.owner === owner && !data.POPUP?.viewers));
     if (
-      (selected && !selected.has(world.getEntityId(entity as TypedEntity))) ||
+      (selected && !selected.has(id)) ||
       ecs.deferredRemovals.entities.has(entity) ||
-      omitted.has(world.getEntityId(entity as TypedEntity))
+      omitted.has(id) ||
+      (viewer !== undefined && privatePopup && owner !== viewer)
     )
       continue;
 
@@ -106,6 +113,17 @@ export const createSnapshot = (
           componentName === DROPPABLE_PENDING) continue;
       let value: unknown = entity[componentName as keyof Entity];
       if (network) {
+        if (viewer !== undefined && componentName === "PLAYER" && data.PLAYER) {
+          const { accountId, ...player } = data.PLAYER;
+          value = viewer === id ? player : {
+            ...player, popup: undefined, interface: undefined, interact: undefined,
+            quickItems: {}, chatHistory: [], naming: undefined, nameError: undefined,
+          };
+        }
+        if (viewer !== undefined && componentName === "POPUP" && data.POPUP?.viewers) {
+          const { viewers, ...popup } = data.POPUP;
+          value = popup;
+        }
         if (componentName === LEVEL)
           value = {
             ...(value as object),
@@ -154,7 +172,6 @@ export const createSnapshot = (
           )?.states.splash?.name === "bubbleSplash"
         )
           value = { ...(value as object), amount: 0 };
-        const id = world.getEntityId(entity as TypedEntity);
         if (cosmeticFrames.has(id) && !authoritativeFrames.has(id)) {
           if (componentName === RENDERABLE) value = { generation: 0 };
           if (componentName === REFERENCE)

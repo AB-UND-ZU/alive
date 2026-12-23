@@ -39,7 +39,8 @@ export const createCommandSession = (
   let closed = false;
   let pendingVerbs = 0;
   let pendingAxes = 0;
-  let reserved = false;
+  let reserved: "neutral" | "pause" | "resume" | undefined;
+  let releaseAxes = false;
   let clock = 0;
   const queue: Envelope[] = [];
   const axes = createAxesLease();
@@ -58,7 +59,7 @@ export const createCommandSession = (
     if (reason === "paused") return;
     queue.length = 0;
     pendingAxes = pendingVerbs = 0;
-    reserved = false;
+    reserved = undefined;
     ready = false;
     for (const outcome of ledger.cancelConnection(conn, reason, now)) emit(outcome);
     if (reason === "transfer") scope = issueScope();
@@ -67,7 +68,10 @@ export const createCommandSession = (
   return {
     get scope() { return scope; },
     get axesEpoch() { return axes.epoch; },
-    setReady(next: boolean) { ready = next; },
+    setReady(next: boolean) {
+      if (ready && !next) releaseAxes = true;
+      ready = next;
+    },
     invalidate,
     receive(command: Command, ordinal: number, arrival: number) {
       if (closed || command.seq > expected || expected === Number.MAX_SAFE_INTEGER) return false;
@@ -85,12 +89,14 @@ export const createCommandSession = (
       if (command.scope !== scope) return deny("stale-scope");
       if (!ready) return deny("not-ready");
       const control = verb.kind === "pause" || (verb.kind === "axes" && verb.mode === "neutral");
-      if (paused && !control) return deny("paused");
+      // Check commands following an admitted resume at the boundary, not
+      // against the paused state from the previous tick.
+      if (paused && !control && reserved !== "resume") return deny("paused");
       if (control ? reserved : verb.kind === "axes" ? pendingAxes >= 8 : pendingVerbs >= 16) return deny("busy");
       if (!control && !(verb.kind === "axes" ? axesBudget(arrival) : verbBudget(arrival))) return deny("rate");
       const receipt = ledger.admit(key, scope, nextTick(), ordinal, arrival);
       if (!receipt) return deny("busy");
-      if (control) reserved = true;
+      if (control) reserved = verb.kind === "pause" ? (verb.paused ? "pause" : "resume") : "neutral";
       else if (verb.kind === "axes") pendingAxes++;
       else pendingVerbs++;
       queue.push({ command, ordinal, arrival });
@@ -99,16 +105,20 @@ export const createCommandSession = (
     },
     drain(input: Input, tick: number, now: number, cutoff: number) {
       clock = now;
+      if (releaseAxes) {
+        axes.revoke();
+        releaseAxes = false;
+      }
       axes.expire(now);
       while (queue.length && queue[0].ordinal <= cutoff) {
         const { command: { verb, seq }, ordinal, arrival } = queue.shift()!;
         if (verb.kind === "pause") {
-          reserved = false;
+          reserved = undefined;
           paused = verb.paused;
           if (paused) invalidate(input, "paused", now);
           finish(seq, applied(tick));
         } else if (verb.kind === "axes") {
-          if (verb.mode === "neutral") reserved = false;
+          if (verb.mode === "neutral") reserved = undefined;
           else pendingAxes--;
           if (paused) finish(seq, failure("paused", tick));
           else if (verb.mode !== "neutral" && !input.allowsAxes()) finish(seq, failure("invalid-target", tick));

@@ -15,7 +15,7 @@ before(async () => {
   await buildServer({
     stdin: {
       contents: `export { createHost } from "./src/engine/network/host";
-        export { encodeState, decodeState } from "./src/engine/network/codec";
+        export { encodeWireState, decodeWireState } from "./src/engine/network/codec";
         export { parseClientMessage } from "./src/engine/network/protocol";
         export { createCommandLedger } from "./src/engine/network/commandLedger";
         export { createBudget } from "./src/engine/network/commandSession";
@@ -43,10 +43,10 @@ async function open(server) {
   return {
     socket, inbox,
     send(message) { socket.send(JSON.stringify({ v: 2, ...message })); },
-    async take(type) {
+    async take(type, matches = () => true) {
       const deadline = signal();
       while (true) {
-        const index = inbox.findIndex((entry) => entry.type === type);
+        const index = inbox.findIndex((entry) => entry.type === type && matches(entry));
         if (index >= 0) return inbox.splice(index, 1)[0];
         await once(arrivals, "frame", { signal: deadline });
       }
@@ -59,6 +59,21 @@ async function open(server) {
   };
 }
 
+async function loadView(peer) {
+  const reset = await peer.take("reset");
+  const takePart = () => peer.take("fullPart", (part) => part.view === reset.view);
+  const first = await takePart();
+  const parts = [first];
+  while (parts.length < first.parts) parts.push(await takePart());
+  const json = parts.map(({ data }) => data).join("");
+  assert.equal(Buffer.byteLength(json), first.bytes);
+  const state = engine.decodeWireState(JSON.parse(json));
+  assert.ok(state.snapshot.entities.some(([id]) => id === reset.actor));
+  peer.send({ type: "applied", view: reset.view, rev: 0 });
+  await peer.delivered();
+  return { reset, state, bytes: first.bytes };
+}
+
 async function attach(server, username, claim) {
   const peer = await open(server);
   peer.send({ type: "join", ...(claim ? { claim } : { username }) });
@@ -66,18 +81,31 @@ async function attach(server, username, claim) {
   server.step();
   const welcome = await peer.take("welcome");
   assert.equal(welcome.v, 2);
-  const reset = await peer.take("reset");
-  const first = await peer.take("fullPart");
-  const parts = [first];
-  while (parts.length < first.parts) parts.push(await peer.take("fullPart"));
-  const json = parts.map(({ data }) => data).join("");
-  assert.equal(Buffer.byteLength(json), first.bytes);
-  const state = engine.decodeState(json);
-  assert.ok(state.snapshot.entities.some(([id]) => id === reset.actor));
-  peer.send({ type: "applied", view: reset.view, rev: 0 });
-  await peer.delivered();
-  return { ...peer, welcome, reset };
+  return { ...peer, welcome, ...await loadView(peer) };
 }
+
+test("v2 packs normal full views into fewer envelopes without splitting Unicode or exceeding the wire cap", async () => {
+  const server = await createGameServer({ engine, manual: true, transient: true });
+  try {
+    const peer = await open(server);
+    peer.send({ type: "join", username: "Packed" });
+    await peer.delivered();
+    server.step();
+    const reset = await peer.take("reset");
+    const first = await peer.take("fullPart");
+    const parts = [first];
+    while (parts.length < first.parts) parts.push(await peer.take("fullPart"));
+    // Escaping takes some space, but typical menu data fits at least 40 KiB of
+    // body per envelope, reducing the number of tasks the browser must handle.
+    assert.ok(first.parts <= Math.ceil(first.bytes / (40 * 1024)),
+      `${first.bytes} raw bytes required ${first.parts} envelopes`);
+    assert.ok(parts.every((part) => Buffer.byteLength(JSON.stringify(part)) <= 65536));
+    const json = parts.map(({ data }) => data).join("");
+    assert.equal(Buffer.byteLength(json), first.bytes);
+    assert.ok(!json.includes("\uFFFD"));
+    assert.ok(engine.decodeWireState(JSON.parse(json)).snapshot.entities.some(([id]) => id === reset.actor));
+  } finally { await server.close(); }
+});
 
 const stageLane = (server, peer, cells = 4) => {
   const world = server.simulation.world;
@@ -98,6 +126,33 @@ const stageLane = (server, peer, cells = 4) => {
 const axes = (peer, seq, mode, axesEpoch = peer.reset.axesEpoch, scope = peer.reset.scope) =>
   peer.send({ type: "cmd", scope, seq, verb: { kind: "axes", mode, axesEpoch,
     dirs: mode === "neutral" ? [] : ["right"] } });
+
+test("v2 orders a fresh input behind an earlier resume at the same host boundary", async () => {
+  let now = 0;
+  const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
+  try {
+    const peer = await attach(server, "Resume");
+    for (let i = 0; i < 10; i++) server.step(now += 34);
+    const { actor, x, y } = stageLane(server, peer);
+    const pause = (seq, paused) => peer.send({ type: "cmd", scope: peer.reset.scope, seq,
+      verb: { kind: "pause", paused } });
+    pause(0, true);
+    await peer.delivered();
+    server.step(now += 34);
+    const { axesEpoch } = await peer.take("axesReset");
+    assert.equal((await peer.take("outcome")).status, "applied");
+    axes(peer, 1, "edge", axesEpoch);
+    assert.equal((await peer.take("outcome")).reason, "paused");
+    pause(2, false);
+    axes(peer, 3, "edge", axesEpoch);
+    await peer.delivered();
+    assert.deepEqual(actor.POSITION, { x, y });
+    server.step(now += 34);
+    const outcomes = [await peer.take("outcome"), await peer.take("outcome")];
+    assert.deepEqual(outcomes.map(({ seq, status }) => [seq, status]), [[2, "applied"], [3, "applied"]]);
+    assert.deepEqual(actor.POSITION, { x: x + 1, y });
+  } finally { await server.close(); }
+});
 
 test("v2 expiry fences queued refreshes after a stalled drain and requires a fresh press", async () => {
   let now = 0;
@@ -215,25 +270,132 @@ test("v2 rejoin keeps the actor, cancels uncommitted commands and never replays 
   } finally { await server.close(); }
 });
 
-test.skip("v2 holds just four sent deltas behind ACK stall and starts fresh lineage on repair", async () => {
+test("v2 full state never includes another seat's private chat, popup or account binding", async () => {
+  const server = await createGameServer({ engine, manual: true, transient: true, wireVersion: 2 });
+  try {
+    const first = await attach(server, "Owner");
+    const actor = server.simulation.world.getEntityById(first.reset.actor);
+    actor.PLAYER.chatHistory = [[42]];
+    server.simulation.reply(first.welcome.id, ["Private output"]);
+    const second = await attach(server, "Reader");
+    const entities = new Map(second.state.snapshot.entities);
+    const other = entities.get(first.reset.actor).PLAYER;
+    assert.equal(other.username, "Owner");
+    assert.deepEqual(other.chatHistory, []);
+    assert.equal(other.accountId, undefined);
+    assert.equal(other.popup, undefined);
+    assert.equal(entities.has(actor.PLAYER.popup), false);
+    assert.equal(entities.get(second.reset.actor).PLAYER.accountId, undefined);
+  } finally { await server.close(); }
+});
+
+test("v2 portal transfer replaces the actor view and fences the old scope", async () => {
   let now = 0;
-  const server = await createGameServer({ engine, manual: true, transient: true, wireVersion: 2, clock: () => now });
+  const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
+  try {
+    const traveler = await attach(server, "Traveler");
+    const witness = await attach(server, "Witness");
+    const menu = server.simulation.world;
+    const actor = menu.getEntityById(traveler.reset.actor);
+    menu.metadata.warpPlayer(traveler.reset.actor, "LEVEL_TUTORIAL", actor.SPAWNABLE.classKey, actor.SPAWNABLE.hairColor, false);
+    now += 34;
+    server.step();
+    const { reset, state, bytes } = await loadView(traveler);
+    assert.equal(reset.reason, "transfer");
+    assert.equal(reset.realm, "LEVEL_TUTORIAL");
+    assert.notEqual(reset.scope, traveler.reset.scope);
+    assert.notEqual(reset.view, traveler.reset.view);
+    assert.equal(state.snapshot.entities.find(([id]) => id === reset.actor)[1].PLAYER.username, "Traveler");
+    assert.ok(bytes < 1_000_000, `tutorial projection was ${bytes} raw bytes`);
+    assert.equal(menu.getEntityById(traveler.reset.actor), undefined);
+    assert.equal(server.simulation.worldFor(witness.welcome.id), menu);
+    axes(traveler, 0, "edge");
+    assert.equal((await traveler.take("outcome")).reason, "stale-scope");
+  } finally { await server.close(); }
+});
+
+test("v2 transfer waits for already queued chunks instead of closing a responsive reader", async () => {
+  let now = 0;
+  const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
+  try {
+    const peer = await open(server);
+    peer.send({ type: "join", username: "Queued" });
+    await peer.delivered();
+    server.step(now += 34);
+
+    // Transfer while the join full has queued chunks but before its deflate
+    // callbacks can drain them. Only already queued old chunks may survive.
+    const world = server.simulation.world;
+    const actor = world.getEntities(["PLAYER"]).find((entity) => entity.PLAYER.username === "Queued");
+    const actorId = world.getEntityId(actor);
+    world.metadata.warpPlayer(actorId, "LEVEL_TUTORIAL", actor.SPAWNABLE.classKey, actor.SPAWNABLE.hairColor, false);
+    server.step(now += 34);
+
+    const welcome = await peer.take("welcome");
+    const before = await peer.take("reset");
+    const old = await peer.take("fullPart");
+    await peer.delivered();
+    server.step(now += 34);
+    const { reset } = await loadView(peer);
+    assert.equal(reset.reason, "transfer");
+    assert.equal(reset.actor, server.simulation.actorId(welcome.id));
+    assert.notEqual(reset.scope, before.scope);
+    assert.ok(1 + peer.inbox.filter(({ type, view }) => type === "fullPart" && view === before.view).length < old.parts);
+  } finally { await server.close(); }
+});
+
+test("v2 persistent restart retains the owned character without retaining a wire view", async () => {
+  const file = path.join(directory, "v2-restart.save");
+  let server = await createGameServer({ engine, file });
+  try {
+    const peer = await open(server);
+    peer.send({ type: "join", username: "Persistent" });
+    const welcome = await peer.take("welcome");
+    const { reset } = await loadView(peer);
+    const world = server.simulation.worldFor(welcome.id);
+    world.getEntityById(reset.actor).STATS.xp = 37;
+    await server.close();
+    server = await createGameServer({ engine, file });
+    const returning = await open(server);
+    returning.send({ type: "join", claim: { id: welcome.id, token: welcome.token } });
+    const resumed = await returning.take("welcome");
+    const { reset: next, state } = await loadView(returning);
+    assert.equal(resumed.resumed, true);
+    assert.equal(resumed.id, welcome.id);
+    assert.equal(next.reason, "resume");
+    assert.equal(next.actor, reset.actor);
+    assert.equal(state.snapshot.entities.find(([id]) => id === next.actor)[1].STATS.xp, 37);
+  } finally { await server.close(); }
+});
+
+test("v2 holds just four sent deltas behind ACK stall and starts fresh lineage on repair", async () => {
+  let now = 0;
+  const limited = [];
+  const server = await createGameServer({ engine, manual: true, transient: true, wireVersion: 2, clock: () => now,
+    observe: (event) => limited.push(event) });
   try {
     const peer = await attach(server, "Lineage");
-    const { view, scope } = peer.reset;
+    // Let the joined actor finish the menu's initial terrain reveal. The
+    // oversized case below separately asserts repair rather than a delta.
+    for (let frame = 0; frame < 70; frame++) { now += 34; server.simulation.step(now); }
+    peer.send({ type: "resync", view: peer.reset.view, rev: 0 });
+    await peer.delivered();
+    server.step();
+    const { reset: { view, scope } } = await loadView(peer);
     for (let i = 0; i < 12; i++) { now += 100; server.step(); }
     await peer.delivered();
     const sent = peer.inbox.filter(({ type }) => type === "delta");
     assert.deepEqual(sent.map((delta) => [delta.view, delta.base, delta.rev]),
       [[view, 0, 1], [view, 1, 2], [view, 2, 3], [view, 3, 4]]);
+    for (let index = 0; index < 4; index++) await peer.take("delta");
     peer.send({ type: "applied", view, rev: 2 });
     await peer.delivered();
     now += 100;
     server.step();
+    assert.deepEqual(limited, []);
     const next = await peer.take("delta");
-    assert.equal(next.base, 0);
-    await peer.delivered();
-    assert.deepEqual(peer.inbox.filter(({ type }) => type === "delta").at(-1)?.base, 4);
+    assert.equal(next.base, 4);
+    assert.equal(next.rev, 5);
     peer.send({ type: "resync", view, rev: 2 });
     await peer.delivered();
     now += 100;
@@ -242,6 +404,30 @@ test.skip("v2 holds just four sent deltas behind ACK stall and starts fresh line
     assert.equal(reset.scope, scope);
     assert.equal(reset.reason, "repair");
     assert.notEqual(reset.view, view);
+  } finally { await server.close(); }
+});
+
+test("v2 repairs a delta larger than the fixed envelope cap without dropping a sent base", async () => {
+  let now = 0;
+  const limited = [];
+  const server = await createGameServer({ engine, manual: true, transient: true,
+    clock: () => now, observe: (event) => limited.push(event) });
+  try {
+    const peer = await attach(server, "LargeDelta");
+    const level = server.simulation.world.metadata.gameEntity.LEVEL;
+    level.cooperativeRewards = Array.from({ length: 2400 }, () => [{ stackable: "coin", amount: 1 }]);
+    now += 100;
+    server.step();
+    assert.equal(limited[0]?.type, "delta");
+    assert.ok(limited[0].bytes > 65536);
+    await peer.delivered();
+    assert.equal(peer.inbox.find(({ type }) => type === "delta"), undefined);
+    now += 100;
+    server.step();
+    const reset = await peer.take("reset");
+    assert.equal(reset.reason, "repair");
+    assert.equal(reset.scope, peer.reset.scope);
+    assert.notEqual(reset.view, peer.reset.view);
   } finally { await server.close(); }
 });
 

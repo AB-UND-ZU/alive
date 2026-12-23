@@ -6,7 +6,8 @@ const { tmpdir } = require("node:os");
 const path = require("node:path");
 const { WebSocket } = require("ws");
 const { buildServer } = require("./build.cjs");
-const { createGameServer } = require("./transport.cjs");
+const { createGameServer: createTransport } = require("./transport.cjs");
+const createGameServer = (options) => createTransport({ wireVersion: 1, ...options });
 let directory, engine;
 before(async () => {
   directory = await mkdtemp(path.join(tmpdir(), "alive-transport-"));
@@ -14,8 +15,11 @@ before(async () => {
   await buildServer({
     stdin: {
       contents: `export {createHost} from "./src/engine/network/host";
+    export {parseClientMessage} from "./src/engine/network/protocol";
+    export {createCommandLedger} from "./src/engine/network/commandLedger";
+    export {createBudget} from "./src/engine/network/commandSession";
     export {createReplica} from "./src/engine/network/replica";
-    export {encodeState,decodeState} from "./src/engine/network/codec";
+    export {encodeState,decodeState,encodeWireState} from "./src/engine/network/codec";
     export {giveItems} from "./src/testing/harness";
     export {placeDrop} from "./src/features/items/helpers";
     export {moveEntity} from "./src/engine/systems/map";
@@ -617,6 +621,7 @@ test("erasing native credentials orphans the old character and re-adding creates
   const server = await createGameServer({
     engine,
     file: path.join(directory, "terminal.save"),
+    wireVersion: 2,
   });
   const storage = engine.createServerStorage(
     path.join(directory, "native/servers.json")
@@ -668,20 +673,29 @@ test("erasing native credentials orphans the old character and re-adding creates
   }
 });
 
-test("an invalid username shows a wrapped error and keeps the native prompt usable", async () => {
+test("a duplicate username shows a wrapped error and keeps the native prompt usable", async () => {
   const server = await createGameServer({
     engine,
     file: path.join(directory, "invalid-name.save"),
+    wireVersion: 2,
   });
-  let connection;
+  let connection, existing;
   try {
+    await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error("Original username timed out")), 5000);
+      existing = engine.connectTerminalServer(url(server), {
+        username: "UsedName",
+        storage: { getItem: () => null, setItem: () => {} },
+        onReady() { clearTimeout(timeout); resolve(); },
+      });
+    });
     const world = await new Promise((resolve, reject) => {
       const timeout = setTimeout(
         () => reject(new Error("Username prompt timed out")),
         5000
       );
       connection = engine.connectTerminalServer(url(server), {
-        username: "x".repeat(17),
+        username: "UsedName",
         storage: { getItem: () => null, setItem: () => {} },
         onReady(world) {
           clearTimeout(timeout);
@@ -701,8 +715,9 @@ test("an invalid username shows a wrapped error and keeps the native prompt usab
       .getTerminalFrame(world, 80, 30)
       .map((row) => row.map((cell) => cell.char).join(""))
       .join("\n");
-    assert.match(text, /Use 1-16/);
+    assert.match(text, /Name already used/);
   } finally {
+    existing?.close();
     connection?.close();
     await server.close();
   }

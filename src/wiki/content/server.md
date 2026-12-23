@@ -9,6 +9,14 @@ npm run server
 
 In the game, use the Servers portal and select **(Add server)**. Enter the printed WebSocket address and a username when asked. [Multiplayer](clients-multiplayer.md) also connects two previews. Use the LAN address when playing from another device. The default port is [[data:3001]].
 
+## Local test session
+
+```sh
+PORT=0 npm run server -- --transient
+```
+
+This mode prints a loopback address that only clients on this computer can use. It does not read or write a server save and does not allow admins. Reconnect at the same address during the session to keep your character. Stopping the server ends the session and discards its characters. Use matching builds of the server and clients; unsupported protocol versions cannot join.
+
 ## Shared world
 
 The server runs movement, combat, enemies and quests. Players send actions and see the server's results.

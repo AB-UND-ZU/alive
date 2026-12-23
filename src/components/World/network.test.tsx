@@ -32,6 +32,7 @@ it("pauses only its own server connection, avoids local game saves and returns t
     action: jest.fn(),
     render: jest.fn(),
     pause: jest.fn(),
+    reconnect: jest.fn(),
     close: jest.fn(),
   };
   replica.world.metadata.network = connection;

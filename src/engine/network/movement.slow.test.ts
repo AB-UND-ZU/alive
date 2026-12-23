@@ -1,134 +1,111 @@
-import { advance, assertHero, createAreaWorld } from "../../testing/harness";
-import { createSnapshot } from "../snapshot";
-import { encodeState } from "./codec";
+import { assertHero } from "../../testing/harness";
+import { encodeWireState } from "./codec";
 import { connectServer } from "./client";
-import { createPlayerInput } from "./input";
+import { createCommandLedger } from "./commandLedger";
+import { createHost } from "./host";
+import { parseClientMessage } from "./protocol";
 import { getRenderedPosition, getMotion, sampleMotion } from "../motion";
-import { Orientation } from "../components/orientable";
+import type { Orientation } from "../components/orientable";
+import { isWalkable } from "../systems/movement";
+import { moveEntity } from "../systems/map";
 
-it.each([0, 50, 150, 240, 400])(
-  "reconciles direction spam with %i ms RTT and a short delivery stall",
-  (rtt) => {
-    jest.useFakeTimers();
-    const server = createAreaWorld("|          |\n|    ♀     |\n|          |", {
-      size: 32,
-    });
-    advance(server, 2500);
-    const hero = assertHero(server),
-      actorId = server.getEntityId(hero);
-    const input = createPlayerInput(server, actorId);
-    let sequence = 0,
-      time = 0,
-      spike = false;
-    let invalidMotion = false;
-    let acknowledgments = 0,
-      mismatches = 0;
-    const predictions = new Map<number, { x: number; y: number }>();
-    let connection: ReturnType<typeof connectServer>;
-    const socket: any = {
-      readyState: 1,
-      bufferedAmount: 0,
-      close: () => {},
-      send(data: string) {
-        const message = JSON.parse(data);
-        if (message.type !== "input") return;
-        setTimeout(() => {
-          if (message.input.step)
-            predictions.set(message.input.sequence, {
-              ...getRenderedPosition(assertHero(connection.world)),
-            });
-          input.receive(message.input);
-        }, rtt / 2);
-      },
-    };
-    connection = connectServer("localhost:3001", {
-      storage: { getItem: () => null, setItem: () => {} },
-      socket: () => socket,
-    });
-    const deliver = () => {
-      const movementSequence = input.movementSequence;
-      const position = { ...hero.POSITION };
-      const frame = {
-        sequence: ++sequence,
-        serverTime: server.metadata.elapsed,
-        movementSequence,
-        snapshot: createSnapshot(server),
-        cells: server.metadata.gameEntity.LEVEL.initialized.flatMap(
-          (column, x) =>
-            column.flatMap((known, y) => (known ? [x * 32 + y] : []))
-        ),
-      };
-      setTimeout(() => {
-        if (predictions.has(movementSequence)) {
-          acknowledgments++;
-          if (
-            JSON.stringify(predictions.get(movementSequence)) !==
-            JSON.stringify(position)
-          )
-            mismatches++;
-          predictions.delete(movementSequence);
-        }
-        socket.onmessage({
-          data: JSON.stringify({
-            type: "state",
-            actorId,
-            state: encodeState(frame),
-          }),
-        });
-      }, rtt / 2 + (spike ? 450 : 0));
-    };
-    try {
-      socket.onopen();
-      socket.onmessage({
-        data: JSON.stringify({
-          type: "welcome",
-          id: "player",
-          token: "secret",
-        }),
-      });
-      deliver();
-      jest.advanceTimersByTime(rtt / 2);
-      const directions: Orientation[] = ["right", "down", "left", "up"];
-      for (let i = 0; i < 240; i++) {
-        time += 1000 / 30;
-        spike = time > 2800 && time < 3200;
-        // Change direction every frame, including just before the actor's tick.
-        connection.move([directions[Math.floor(i / 3) % 4]]);
-        jest.advanceTimersByTime(1000 / 30);
-        input.onUpdate();
-        server.update(1000 / 30);
-        deliver();
-        connection.render(1000 / 30);
-        const actor = assertHero(connection.world),
-          motion = getMotion(actor);
-        if (motion) {
-          const point = sampleMotion(
-            motion,
-            connection.world.metadata.renderTime
-          );
-          invalidMotion ||=
-            !Number.isFinite(point.x) || !Number.isFinite(point.y);
-        }
-      }
-      connection.move([]);
-      spike = false;
-      for (let i = 0; i < 60; i++) {
-        jest.advanceTimersByTime(1000 / 30);
-        input.onUpdate();
-        server.update(1000 / 30);
-        deliver();
-        connection.render(1000 / 30);
-      }
-      expect(invalidMotion).toBe(false);
-      expect(acknowledgments).toBeGreaterThan(5);
-      expect(mismatches).toBe(0);
-      expect(getRenderedPosition(assertHero(connection.world))).toEqual(
-        hero.POSITION
-      );
-    } finally {
-      connection.close();
-      jest.clearAllTimers();
-      jest.useRealTimers();
+it.each([0, 50, 150, 240, 400])("converges after direction changes at %i ms RTT and a downstream FIFO stall", (rtt) => {
+  jest.useFakeTimers();
+  const host = createHost();
+  const actorId = host.join("motion");
+  const world = host.world;
+  const hero = world.assertByIdAndComponents(actorId, ["POSITION", "MOVABLE"]);
+  for (let frame = 0; frame < 10; frame++) host.step(performance.now());
+  const size = world.metadata.gameEntity.LEVEL.size;
+  const tile = Array.from({ length: size * size }, (_, i) => ({ x: Math.floor(i / size), y: i % size }))
+    .find(({ x, y }) => isWalkable(world, { x, y }, hero) && isWalkable(world, { x: x + 1, y }, hero));
+  expect(tile).toBeDefined();
+  moveEntity(world, hero, tile!);
+  let ordinal = 0, rev = 0, lastOutgoing = 0, holdStall = false;
+  let applied = 0, moves = 0, lastPose = { ...hero.POSITION };
+  const outbound: string[] = [];
+  const socket = {
+    readyState: 1,
+    bufferedAmount: 0,
+    onopen: undefined as (() => void) | undefined,
+    onmessage: undefined as ((message: { data: string }) => void) | undefined,
+    close() {},
+    send(data: string) {
+      const message = parseClientMessage(JSON.parse(data));
+      if (message) outbound.push(message.type);
+      if (message?.type === "cmd") setTimeout(() => session.receive(message, ++ordinal, performance.now()), rtt / 2);
+      if (message?.type === "applied") applied++;
+    },
+  };
+  const deliver = (message: object) => {
+    const now = performance.now();
+    const at = Math.max(lastOutgoing, now + rtt / 2 + (holdStall ? 450 : 0));
+    lastOutgoing = at;
+    setTimeout(() => socket.onmessage?.({ data: JSON.stringify({ v: 2, ...message }) }), at - now);
+  };
+  const session = host.openCommands("motion", 1, createCommandLedger(), deliver);
+  session.setReady(true);
+  const connection = connectServer("127.0.0.1:3001", {
+    storage: { getItem: () => null, setItem: () => {} },
+    socket: () => socket as unknown as WebSocket,
+  });
+  try {
+    socket.onopen?.();
+    deliver({ type: "welcome", id: "local-seat", conn: 1, resumed: false, token: "a".repeat(43) });
+    const { sequence: tick, realm, snapshot, cells, visibleCells } = host.frame("motion", true, true);
+    const reset = { view: 1, scope: session.scope, axesEpoch: session.axesEpoch, actor: actorId, realm, tick };
+    deliver({ type: "reset", ...reset, reason: "join" });
+    const body = { snapshot, removed: [], removedComponents: [], cells: cells ?? [], visibleCells, motion: null, events: [] };
+    const text = Buffer.from(JSON.stringify(encodeWireState(body)));
+    const parts: string[] = [];
+    for (let start = 0; start < text.length;) {
+      let end = Math.min(start + 32 * 1024 - 128, text.length);
+      while (end < text.length && (text[end] & 0xC0) === 0x80) end--;
+      parts.push(text.toString("utf8", start, end));
+      start = end;
     }
+    expect(parts.length).toBeLessThanOrEqual(64);
+    expect(text.length).toBeLessThanOrEqual(2 * 1024 * 1024);
+    parts.forEach((data, part) => deliver({ type: "fullPart", view: 1, rev: 0, tick, part, parts: parts.length, bytes: text.length, data }));
+    jest.advanceTimersByTime(rtt / 2 + 1);
+    expect(outbound).toEqual(["join", "applied"]);
+    expect(connection.world.metadata.localPlayerId).toBe(actorId);
+    const directions: Orientation[] = ["right", "left", "right", "up"];
+    const step = (frame: number) => {
+      jest.advanceTimersByTime(34);
+      host.step(performance.now());
+      if (lastPose.x !== hero.POSITION.x || lastPose.y !== hero.POSITION.y) {
+        lastPose = { ...hero.POSITION };
+        moves++;
+      }
+      if (frame % 3 === 0) {
+        // This fixture transmits only the pose to isolate the presentation clock.
+        const changed = { ...body, cells: null, visibleCells: null, snapshot: {
+          ...snapshot, entities: [[actorId, { POSITION: { ...hero.POSITION } }]],
+        }};
+        deliver({ type: "delta", view: 1, base: rev, rev: ++rev, tick: host.tick, data: encodeWireState(changed) });
+      }
+      connection.render(34);
+      const motion = getMotion(assertHero(connection.world));
+      if (motion) {
+        const point = sampleMotion(motion, connection.world.metadata.renderTime);
+        if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) throw Error("Non-finite visual pose");
+      }
+    };
+    for (let frame = 0; frame < 110; frame++) {
+      holdStall = frame >= 45 && frame < 55;
+      connection.move([directions[Math.floor(frame / 10) % directions.length]]);
+      step(frame);
+    }
+    connection.move([]);
+    holdStall = false;
+    for (let frame = 0; frame < 45; frame++) step(frame);
+    expect(applied).toBeGreaterThan(30);
+    expect(moves).toBeGreaterThan(5);
+    expect(getRenderedPosition(assertHero(connection.world))).toEqual(hero.POSITION);
+  } finally {
+    connection.close();
+    jest.clearAllTimers();
+    jest.useRealTimers();
   }
-);
+});

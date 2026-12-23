@@ -19,7 +19,10 @@ const { createGameServer } = require("./transport.cjs");
     await buildServer({
       stdin: {
         contents: `export {createHost} from "./src/engine/network/host";
-        export {encodeState} from "./src/engine/network/codec";`,
+        export {parseClientMessage} from "./src/engine/network/protocol";
+        export {createCommandLedger} from "./src/engine/network/commandLedger";
+        export {createBudget} from "./src/engine/network/commandSession";
+        export {encodeWireState} from "./src/engine/network/codec";`,
         resolveDir: path.resolve(__dirname, "../.."),
         loader: "ts",
       },
@@ -38,6 +41,7 @@ const { createGameServer } = require("./transport.cjs");
       host,
       port: Number(process.env.PORT || 3001),
       transient,
+      wireVersion: 2,
     });
     console.log(`Alive server: ws://${transient ? "127.0.0.1" : "localhost"}:${server.address.port}`);
     if (transient) console.log("Transient session: no server save");

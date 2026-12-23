@@ -6,6 +6,7 @@ import "./ServerPreview.css";
 
 export function ServerPreview({ base }: { base: string }) {
   const frames = useRef<(HTMLIFrameElement | null)[]>([]);
+  const beginRetry = useRef<() => void>();
   const [usernames, setUsernames] = useState(["", ""]);
   const [address, setAddress] = useState(`${window.location.hostname}:3001`);
   const [connection, setConnection] = useState<{
@@ -28,6 +29,11 @@ export function ServerPreview({ base }: { base: string }) {
     const wait = () => {
       clearTimeout(timer);
       timer = setTimeout(fail, 15000);
+    };
+    beginRetry.current = () => {
+      states.fill("reconnecting");
+      setStatuses([...states]);
+      wait();
     };
     wait();
     const message = (event: MessageEvent) => {
@@ -66,17 +72,32 @@ export function ServerPreview({ base }: { base: string }) {
     window.addEventListener("message", message);
     return () => {
       clearTimeout(timer);
+      beginRetry.current = undefined;
       window.removeEventListener("message", message);
     };
   }, [connection]);
   const connect = () => {
     try {
       const url = serverUrl(address.trim());
+      const names = usernames.map((name) => name.trim());
       setError("");
+      const players = frames.current.map((frame) => frame?.contentWindow);
+      if (
+        connection?.url === url &&
+        names.every((name, i) => name === connection.usernames[i]) &&
+        players.length === 2 && players.every(Boolean) &&
+        statuses.length === 2 && statuses.every((status) => status === "connected") &&
+        beginRetry.current
+      ) {
+        beginRetry.current();
+        for (const player of players)
+          player?.postMessage({ type: "preview-retry" }, window.location.origin);
+        return;
+      }
       setStatuses(["connecting", "connecting"]);
       setConnection((previous) => ({
         url,
-        usernames: usernames.map((name) => name.trim()),
+        usernames: names,
         revision: (previous?.revision || 0) + 1,
       }));
     } catch {

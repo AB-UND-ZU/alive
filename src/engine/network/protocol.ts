@@ -100,6 +100,8 @@ const isClaim = (value: unknown): value is Claim =>
   typeof value.id === "string" && value.id.length > 0 && value.id.length <= 64 &&
   typeof value.token === "string" && /^[A-Za-z0-9_-]{43}$/.test(value.token);
 
+export { record as isWireRecord, integer as isWireInteger, keys as wireFields, isClaim };
+
 /** Validate decoded JSON before binding a command to any server-owned state. */
 export const parseClientMessage = (message: unknown): ClientMessage | undefined => {
   if (!record(message) || message.v !== protocolVersion) return;

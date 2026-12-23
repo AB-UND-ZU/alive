@@ -126,6 +126,29 @@ it("allows an established client to reconnect without discarding either view", (
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
+it("retries both established seats without rebuilding either embedded game", () => {
+  connect();
+  const first = screen.getByTitle("Player 1 game") as HTMLIFrameElement;
+  const second = screen.getByTitle("Player 2 game") as HTMLIFrameElement;
+  const sendFirst = jest.spyOn(first.contentWindow!, "postMessage");
+  const sendSecond = jest.spyOn(second.contentWindow!, "postMessage");
+  status(1, "connected");
+  status(2, "connected");
+
+  fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+
+  expect(screen.getByTitle("Player 1 game")).toBe(first);
+  expect(screen.getByTitle("Player 2 game")).toBe(second);
+  expect(sendFirst).toHaveBeenCalledWith({ type: "preview-retry" }, window.location.origin);
+  expect(sendSecond).toHaveBeenCalledWith({ type: "preview-retry" }, window.location.origin);
+  status(1, "reconnecting");
+  status(2, "reconnecting");
+  status(1, "connected");
+  status(2, "connected");
+  act(() => jest.advanceTimersByTime(15000));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
 it("sends each username to its own game and retains it on retry", () => {
   render(<ServerPreview base="/" />);
   for (const [slot, name] of [

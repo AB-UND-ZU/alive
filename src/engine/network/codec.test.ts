@@ -2,7 +2,7 @@ import { POSITION } from "../components/position";
 import { SPAWNABLE } from "../components/spawnable";
 import { STATS } from "../components/stats";
 import { VIEWABLE } from "../components/viewable";
-import { decodeState, encodeState } from "./codec";
+import { decodeState, decodeWireState, encodeState, encodeWireState } from "./codec";
 import { createSnapshot, restoreSnapshot, WorldSnapshot } from "../snapshot";
 import { createSystems, preloadLevel } from "../ecs";
 import {
@@ -27,6 +27,23 @@ it("preserves special numbers, shared objects, undefined and cycles", () => {
   expect(result.left).toBe(result.right);
   expect(result.self).toBe(result);
   expect(Object.is(result.values[2], -0)).toBe(true);
+});
+
+it("keeps a wire graph smaller without losing its values and identity", () => {
+  const shared = { value: Infinity };
+  const source = { shared, values: [{ x: 1, y: 2, shared }, { x: 3, y: 4, shared }], special: [undefined, -0, NaN, -Infinity] };
+  const wire = JSON.stringify(encodeWireState(source));
+  expect(wire.length).toBeLessThan(JSON.stringify(encodeState(source)).length);
+  const decoded = decodeWireState(JSON.parse(wire)) as typeof source;
+  expect(decoded).toEqual(source);
+  expect(decoded.values[0].shared).toBe(decoded.shared);
+  expect(decoded.values[1].shared).toBe(decoded.shared);
+  expect(decoded.values[0]).not.toBe(decoded.values[1]);
+});
+
+it("rejects wire rows that do not match their shape", () => {
+  expect(() => decodeWireState({ root: [0], shapes: [["x", "y"]], nodes: [[0, 1]] }))
+    .toThrow("Invalid state row");
 });
 
 it("serializes a real world that can resume movement with identical IDs and component data", () => {

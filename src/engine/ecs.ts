@@ -282,6 +282,7 @@ export default function createWorld() {
             action: (action: import("./network/input").InputAction) => void;
             pause: (paused: boolean) => void;
             render: (delta: number) => void;
+            reconnect?: () => void;
           },
       connectServer: undefined as
         | undefined

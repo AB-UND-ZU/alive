@@ -11,7 +11,7 @@ import {
   getCameraMotion,
   sampleMotion,
 } from "../../engine/motion";
-import { getActiveViewable, useWorld } from "../interface/hooks";
+import { getActiveViewable, useWorld, useWorldListener } from "../interface/hooks";
 import { PLAYER } from "../../engine/components/player";
 import { POSITION } from "../../engine/components/position";
 import { RENDERABLE } from "../../engine/components/renderable";
@@ -40,6 +40,8 @@ export default function HtmlRenderer({
   }, [onReady, suspended]);
   const [, render] = useReducer((value) => value + 1, 0);
   const clock = useMemo(() => createGameClock(world), [world]);
+  const demand = !!world.metadata.network && (paused || suspended);
+  useWorldListener(world, demand && !suspended ? render : undefined);
   const pausedRef = useRef(paused);
   pausedRef.current = paused || suspended;
   useEffect(() => {
@@ -47,6 +49,12 @@ export default function HtmlRenderer({
   }, [clock, paused, suspended]);
   useEffect(() => {
     updateCameraMotion(world, true);
+    return () => {
+      releaseCameraMotion(world);
+    };
+  }, [world]);
+  useEffect(() => {
+    if (demand) return;
     let frame: number;
     let previous = performance.now();
     const update = (time: number) => {
@@ -56,11 +64,8 @@ export default function HtmlRenderer({
       frame = requestAnimationFrame(update);
     };
     frame = requestAnimationFrame(update);
-    return () => {
-      cancelAnimationFrame(frame);
-      releaseCameraMotion(world);
-    };
-  }, [world, clock]);
+    return () => cancelAnimationFrame(frame);
+  }, [clock, demand]);
   const sceneState = useMemo(() => ({ world, castableQuadrants: {} }), [world]);
   const loot = useMemo(
     () => ({

@@ -82,6 +82,20 @@ const useId = () => {
   return id.current;
 };
 
+export const useWorldListener = (
+  world: WorldType,
+  listener?: (reset?: boolean) => void
+) => {
+  const id = useId();
+  useEffect(() => {
+    if (!listener) return;
+    world.metadata.listeners[id] = listener;
+    return () => {
+      delete world.metadata.listeners[id];
+    };
+  }, [world, listener, id]);
+};
+
 export const useRenderable = <C extends keyof Entity>(
   componentNames: C[],
   identifier?: string | number

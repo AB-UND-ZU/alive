@@ -42,10 +42,10 @@ export const connectTerminalServer = (
   options: Omit<NonNullable<Parameters<typeof connectServer>[1]>, "socket">
 ) => {
   const { WebSocket: Socket } = require("ws") as {
-    WebSocket: new (url: string) => WebSocket;
+    WebSocket: new (url: string, options: { maxPayload: number; perMessageDeflate: { threshold: number } }) => WebSocket;
   };
   return connectServer(address, {
     ...options,
-    socket: (url) => new Socket(url),
+    socket: (url) => new Socket(url, { maxPayload: 65536, perMessageDeflate: { threshold: 0 } }),
   });
 };

@@ -11,6 +11,8 @@ exports.createAdministration = ({
   save,
   restart,
   onPlayer,
+  atBoundary,
+  beforeDisconnect,
 }) => {
   const startup = new Set(adminIds);
   let admins = new Set(startup);
@@ -40,6 +42,7 @@ exports.createAdministration = ({
       host.identify(player.id, player.username, player.admin);
   };
   const kick = (id) => {
+    beforeDisconnect?.(id);
     simulation().disconnect(id);
     for (const [socket, client] of clients)
       if (client.account?.id === id || client.claimingId === id) {
@@ -145,7 +148,9 @@ exports.createAdministration = ({
     } else return reply(["Unknown server action."]);
     sync();
     await save();
-    reply([account.username, action === "ban" ? "Banned." : "Unbanned."]);
+    const done = () => reply([account.username, action === "ban" ? "Banned." : "Unbanned."]);
+    if (atBoundary) atBoundary(done);
+    else done();
   };
   return {
     sync,
@@ -176,8 +181,11 @@ exports.createAdministration = ({
             await execute(id, args);
           } catch (error) {
             console.error("Server administration failed:", error);
-            simulation().reply(id, ["Server action failed."]);
+            const failed = () => simulation().reply(id, ["Server action failed."]);
+            if (atBoundary) atBoundary(failed);
+            else failed();
           }
+          if (atBoundary) break;
         }
       } finally {
         processing = false;

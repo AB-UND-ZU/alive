@@ -4,6 +4,7 @@ import { renderPresentations } from "./presentation";
 import { presentations } from "../presentation";
 import type { SoundEvent } from "../../game/sound/events";
 import { LEVEL, LevelName } from "../components/level";
+import type { Light } from "../components/light";
 import {
   releaseCameraMotion,
   moveMotion,
@@ -16,7 +17,7 @@ import {
 } from "../motion";
 import { normalize } from "../../game/math/std";
 import { POSITION, Position } from "../components/position";
-import createWorld from "../ecs";
+import createWorld, { createLevel } from "../ecs";
 import { restoreSnapshot, WorldSnapshot } from "../snapshot";
 
 export type StateFrame = {
@@ -106,6 +107,20 @@ export const createReplica = () => {
               : [];
           });
     const previousMap = world.metadata.gameEntity[LEVEL]?.map;
+    // Lighting traces depend on opaque cells, not every rendered generation.
+    const wasOpaque = (id: number) => (world.getEntityById(id)?.LIGHT?.darkness ?? 0) > 0;
+    const affectsOcclusion = (name: string) =>
+      name === "POSITION" || name === "LIGHT" || name === "ENTERABLE";
+    const changedOcclusion = frame.removed && (
+      frame.removed.some(wasOpaque) ||
+      frame.snapshot.entities.some(([id, components]) =>
+        ((components.LIGHT as Light | undefined)?.darkness ?? 0) > 0 ||
+        (wasOpaque(id) && Object.keys(components).some(affectsOcclusion))
+      ) ||
+      frame.removedComponents?.some(([id, names]) =>
+        wasOpaque(id) && names.some(affectsOcclusion)
+      )
+    );
     const dirty = new Map<string, Position>();
     const mark = (position: Position) =>
       dirty.set(`${position.x},${position.y}`, position);
@@ -203,7 +218,7 @@ export const createReplica = () => {
     updateCameraMotion(world, true);
     world.metadata.elapsed = frame.serverTime;
     world.metadata.initial = false;
-    if (rebuild || dirty.size) world.metadata.occlusionGeneration += 1;
+    if (rebuild || changedOcclusion) world.metadata.occlusionGeneration += 1;
     sequence = frame.sequence;
     serverTime = frame.serverTime;
     localPlayerId = world.metadata.localPlayerId;
@@ -211,16 +226,28 @@ export const createReplica = () => {
       listener(reset);
     return true;
   };
+  const resetOrdering = () => {
+    prediction.clear();
+    sequence = -1;
+    serverTime = -1;
+    world.metadata.renderTime = 0;
+    resetMotions(world);
+  };
   return {
     world,
     receive,
     prediction,
-    resetOrdering() {
-      prediction.clear();
-      sequence = -1;
-      serverTime = -1;
-      world.metadata.renderTime = 0;
-      resetMotions(world);
+    resetOrdering,
+    detach(discard = false) {
+      world.metadata.localPlayerId = undefined;
+      world.metadata.initial = true;
+      resetOrdering();
+      if (discard) {
+        for (const entity of [...world.getEntities([])]) world.removeEntity(entity, false);
+        presentations.delete(world);
+        world.cleanup();
+        createLevel(world, "LEVEL_MENU", 1);
+      }
     },
     render(delta: number) {
       if (serverTime < 0) return;

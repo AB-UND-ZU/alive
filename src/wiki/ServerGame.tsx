@@ -17,6 +17,7 @@ function Connection({
   joined: { current: boolean };
 }) {
   const {
+    ecs,
     joinServer,
     serverStatus,
     suspended,
@@ -65,6 +66,7 @@ function Connection({
         setPaused(false);
         setInitial(false);
       }
+      if (event.data?.type === "preview-retry") ecs?.metadata.network?.reconnect?.();
     };
     window.addEventListener("keydown", capturePreviewKey, true);
     window.addEventListener("keyup", capturePreviewKey, true);
@@ -74,7 +76,7 @@ function Connection({
       window.removeEventListener("keyup", capturePreviewKey, true);
       window.removeEventListener("message", visibility);
     };
-  }, [setPaused, setInitial]);
+  }, [ecs, setPaused, setInitial]);
   useEffect(() => {
     const activate = (event: Event) => {
       if (!event.isTrusted) return;

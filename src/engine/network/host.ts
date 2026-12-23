@@ -150,7 +150,7 @@ export const createHost = (saved?: HostedWorld) => {
     World["metadata"]["gameEntity"]["LEVEL"]["serverPlayers"]
   > = [];
   let elapsed = saved?.elapsed || 0;
-  let sequence = 0;
+  let sequence = Math.round(elapsed / (1000 / 30));
   let receiveOrdinal = 0;
   let scopeCounter = 0;
   let seatCounter = 0;
@@ -165,7 +165,7 @@ export const createHost = (saved?: HostedWorld) => {
   let soundId = 0;
   const sounds = new WeakMap<
     World,
-    (SoundEvent & { id: number; time: number })[]
+    (SoundEvent & { id: number; tick: number; time: number })[]
   >();
   const capture = <T>(world: World, run: () => T) =>
     captureSounds((event) => {
@@ -174,7 +174,7 @@ export const createHost = (saved?: HostedWorld) => {
         events = [];
         sounds.set(world, events);
       }
-      events.push({ ...event, id: ++soundId, time: elapsed });
+      events.push({ ...event, id: ++soundId, time: elapsed, tick: sequence + 1 });
       if (events.length > 512) events.shift();
     }, run);
   const inputs = new Map<
@@ -478,6 +478,11 @@ export const createHost = (saved?: HostedWorld) => {
     for (const accountId of inputs.keys()) getInput(accountId);
     sequence = tick;
   };
+  const prepareSave = () => {
+    for (const { world } of realms.values())
+      for (const player of world.getEntities([PLAYER]))
+        if (player[PLAYER].accountId) checkUnlocks(world, undefined, player);
+  };
   return {
     configure(
       command: World["metadata"]["serverCommand"],
@@ -587,8 +592,8 @@ export const createHost = (saved?: HostedWorld) => {
       return elapsed;
     },
     get tick() { return sequence; },
-    openCommands(accountId: string, conn: number, ledger: Parameters<typeof createCommandSession>[2], send: Parameters<typeof createCommandSession>[3]) {
-      const session = createCommandSession(conn, () => ++scopeCounter, ledger, send, () => sequence + 1);
+    openCommands(accountId: string, conn: number, ledger: Parameters<typeof createCommandSession>[2], send: Parameters<typeof createCommandSession>[3], issueScope = () => ++scopeCounter) {
+      const session = createCommandSession(conn, issueScope, ledger, send, () => sequence + 1);
       commandSessions.get(accountId)?.invalidate(inputs.get(accountId)?.input, "disconnect", wallNow);
       commandSessions.set(accountId, session);
       return {
@@ -637,14 +642,15 @@ export const createHost = (saved?: HostedWorld) => {
       if (commandSessions.has(accountId)) return false;
       return inputs.get(accountId)?.input.receive(message, ordinal) || false;
     },
-    frame: (accountId?: string, nearby = false) => {
+    frame: (accountId?: string, nearby = false, privateProjection = false) => {
       const current = accountId ? actor(accountId) : undefined;
       const world = current?.world || menu.world;
       const view =
         nearby && current
           ? selectNetworkView(world, world.getEntityId(current.player))
           : undefined;
-      const snapshot = createSnapshot(world, true, view?.entities);
+      const snapshot = createSnapshot(world, true, view?.entities,
+        privateProjection && current ? world.getEntityId(current.player) : undefined);
       return {
         sequence,
         serverTime: elapsed,
@@ -661,21 +667,22 @@ export const createHost = (saved?: HostedWorld) => {
         ),
       };
     },
-    save: (): HostedWorld => ({
-      elapsed,
-      realms: [...realms.values()].map(({ world, spawn }) => {
-        for (const player of world.getEntities([PLAYER]))
-          if (player[PLAYER].accountId) checkUnlocks(world, undefined, player);
-        const snapshot = createSnapshot(world);
-        for (const [, components] of snapshot.entities) {
-          if (components[PLAYER])
-            delete (components[PLAYER] as { admin?: boolean }).admin;
-          if (components[LEVEL])
-            delete (components[LEVEL] as { serverPlayers?: unknown })
-              .serverPlayers;
-        }
-        return { snapshot, spawn };
-      }),
-    }),
+    prepareSave,
+    save: (prepare = true): HostedWorld => {
+      if (prepare) prepareSave();
+      return {
+        elapsed,
+        realms: [...realms.values()].map(({ world, spawn }) => {
+          const snapshot = createSnapshot(world);
+          for (const [, components] of snapshot.entities) {
+            if (components[PLAYER])
+              delete (components[PLAYER] as { admin?: boolean }).admin;
+            if (components[LEVEL])
+              delete (components[LEVEL] as { serverPlayers?: unknown }).serverPlayers;
+          }
+          return { snapshot, spawn };
+        }),
+      };
+    },
   };
 };

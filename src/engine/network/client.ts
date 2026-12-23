@@ -1,17 +1,26 @@
 import { createSoundPlayer } from "./sound";
 import { createReplica } from "./replica";
-import { decodeState } from "./codec";
-import { InputAction } from "./input";
-import { Orientation } from "../components/orientable";
-
+import type { InputAction } from "./input";
+import type { Orientation } from "../components/orientable";
+import { systemsFrame } from "../../renderers/interface/clock";
+import { isRealm, readNetworkFrame, Reset, utf8Bytes } from "./networkState";
+import { isClaim, isWireInteger as uint, isWireRecord as record, parseClientMessage, protocolVersion, wireFields } from "./protocol";
+import type { Claim, ClientMessage, CommandVerb } from "./protocol";
+import type { CommandKey, CommandOutcome } from "./commandLedger";
 import { serverUrl } from "./url";
+
 export { serverUrl } from "./url";
-export type ConnectionStatus =
-  | "connecting"
-  | "connected"
-  | "reconnecting"
-  | "rejected"
-  | "closed";
+export type ConnectionStatus = "connecting" | "connected" | "reconnecting" | "rejected" | "closed";
+
+type Outgoing = ClientMessage extends infer M ? M extends ClientMessage ? Omit<M, "v"> : never : never;
+const envelopeMax = 64 * 1024;
+const bufferedMax = 16 * 1024;
+const keysMax = 16;
+const bodyMax = 2 * 1024 * 1024;
+const releaseFenced = new Set(["not-ready", "stale-scope", "transfer", "lease", "paused"]);
+const same = (left: Orientation[], right: Orientation[]) =>
+  left.length === right.length && left.every((dir, index) => dir === right[index]);
+
 export const connectServer = (
   address: string,
   options: {
@@ -20,212 +29,313 @@ export const connectServer = (
     socket?: (url: string) => WebSocket;
     onStatus?: (status: ConnectionStatus) => void;
     onReady?: (world: ReturnType<typeof createReplica>["world"]) => void;
+    onOutcome?: (outcome: CommandOutcome) => void;
+    onNotSent?: (kind: InputAction["kind"]) => void;
   } = {}
 ) => {
-  const url = serverUrl(address),
-    key = `alive.server:${url}`;
+  const url = serverUrl(address);
   const storage = options.storage || localStorage;
+  const key = `alive.server:${url}`;
   const replica = createReplica();
   const sounds = createSoundPlayer();
-  let claim: { id: string; token: string } | undefined;
-  const saved = storage.getItem(key);
-  if (saved) {
-    const value = JSON.parse(saved);
-    if (typeof value.id === "string" && typeof value.token === "string")
-      claim = value;
-  }
-  let socket: WebSocket | undefined,
-    stopped = false,
-    welcomed = false,
-    ready = false,
-    paused = false;
-  let status: ConnectionStatus = "connecting",
-    sequence = 0,
-    retry: ReturnType<typeof setTimeout> | undefined;
-  let move: Orientation[] = [],
-    lastState = Date.now(),
-    attempts = 0;
+  let claim: Claim | undefined;
+  try {
+    const value: unknown = JSON.parse(storage.getItem(key) || "null");
+    if (isClaim(value)) claim = value;
+  } catch { /* an invalid saved claim cannot be sent */ }
+
+  let socket: WebSocket | undefined;
+  let stopped = false, paused = false, readyOnce = false;
+  let pausePending = false;
+  let status: ConnectionStatus = "connecting";
+  let conn: number | undefined, seq = 0, reset: Reset | undefined;
+  let rev: number | null = null, tick = 0, repairAt: number | undefined;
+  let full: { chunks: string[]; parts: number; bytes: number; received: number } | undefined;
+  let lastState = Date.now(), lastSent = -Infinity, attempts = 0;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let sample: ReturnType<typeof setTimeout> | undefined;
+  let nextSample = 0, armed: Orientation[] = [], needsRelease = false;
+  let edgeSeq: number | undefined;
+  const reliable = new Map<string, CommandKey>();
+  const critical = new Map<number, "pause" | "neutral">();
+  const keyOf = ({ conn: id, seq: sequence }: CommandKey) => `${id}:${sequence}`;
+
   const notify = (next: ConnectionStatus) => {
     status = next;
     options.onStatus?.(next);
   };
-  const send = (message: unknown) => {
-    if (socket?.readyState === 1 && socket.bufferedAmount < 4096)
-      socket.send(JSON.stringify(message));
+  const send = (payload: Outgoing) => {
+    if (socket?.readyState !== 1) return false;
+    const message = { v: protocolVersion, ...payload };
+    const json = JSON.stringify(message);
+    const bytes = utf8Bytes(json);
+    if (socket.bufferedAmount + bytes > bufferedMax || bytes > 4096) return false;
+    socket.send(json);
+    lastSent = Date.now();
+    return true;
   };
-  let pendingMovement: number | undefined;
-  const input = (action?: InputAction) => {
-    if (!welcomed || paused || stopped || status !== "connected") return;
-    if (socket?.readyState !== 1 || socket.bufferedAmount >= 4096) return;
-    const hero = replica.world.getEntityById(
-      replica.world.metadata.localPlayerId
-    );
-    const directions = hero?.PLAYER?.popup ? move : undefined;
-    const step =
-      !hero?.PLAYER?.popup && move.length && pendingMovement === undefined
-        ? [...move]
-        : undefined;
-    if (!action && !directions && !step) return;
-    const sent = sequence++;
-    send({
-      type: "input",
-      input: {
-        sequence: sent,
-        ...(directions ? { move: directions } : {}),
-        ...(step ? { step } : {}),
-        ...(action ? { action } : {}),
-      },
-    });
-    if (step) {
-      pendingMovement = sent;
-      replica.prediction.move(step, sent);
+  const command = (verb: CommandVerb, remember = false) => {
+    if (stopped || status !== "connected" || conn === undefined || !reset || rev === null || repairAt !== undefined || seq >= Number.MAX_SAFE_INTEGER) return;
+    const message = { v: protocolVersion, type: "cmd" as const, scope: reset.scope, seq, verb };
+    if (!parseClientMessage(message) || !send(message)) return;
+    const sent = seq++;
+    if (remember) reliable.set(keyOf({ conn, seq: sent }), { conn, seq: sent });
+    return sent;
+  };
+  const disarm = (fence = true) => {
+    if (fence && armed.length) needsRelease = true;
+    armed = [];
+    edgeSeq = undefined;
+    clearTimeout(sample);
+    sample = undefined;
+    replica.prediction.clear();
+  };
+  const detach = (discard = false) => {
+    disarm();
+    replica.detach(discard);
+    sounds.reset();
+    full = undefined;
+  };
+  const abandon = (current: WebSocket, code: number) => {
+    if (socket !== current || stopped) return;
+    socket = undefined;
+    detach();
+    reset = undefined;
+    rev = null;
+    conn = undefined;
+    pausePending = paused;
+    repairAt = undefined;
+    critical.clear();
+    if (code === 1008 || code === 1002) {
+      stopped = true;
+      clearInterval(timer);
+      notify("rejected");
+    } else {
+      notify("reconnecting");
+      retry = setTimeout(open, Math.min(5000, 250 * ++attempts));
     }
-    if (action) replica.prediction.action(action.kind);
   };
-  const open = () => {
-    if (stopped) return;
-    welcomed = false;
+  const cut = (code = 1013) => {
+    const current = socket;
+    if (!current) return;
+    abandon(current, code);
+    current.close(code === 1013 ? 4001 : 4002);
+  };
+  const axesTimer = () => {
+    if (!armed.length || !reset || paused || status !== "connected") return;
+    command({ kind: "axes", axesEpoch: reset.axesEpoch, mode: "refresh", dirs: armed });
+    const now = performance.now();
+    // Don't catch up obsolete intent samples after a browser/event-loop stall.
+    nextSample += systemsFrame;
+    if (nextSample <= now) nextSample = now + systemsFrame;
+    sample = setTimeout(axesTimer, Math.ceil(nextSample - now));
+  };
+  const pauseCommand = () => {
+    const sent = command({ kind: "pause", paused });
+    if (sent === undefined || critical.size >= 4) cut();
+    else {
+      critical.set(sent, "pause");
+      pausePending = false;
+    }
+  };
+  const repair = (discard: boolean) => {
+    if (!reset || repairAt !== undefined) return;
+    if (!send({ type: "resync", view: reset.view, rev })) return cut();
+    detach(discard);
+    repairAt = Date.now();
+  };
+  const apply = (data: unknown, revision: number, at: number) => {
+    if (!reset) return;
+    let changed = false;
+    try {
+      const frame = readNetworkFrame(data, replica.world, reset, at, revision === 0);
+      // Only our local actor gets the account binding already known from welcome.
+      const owner = frame.snapshot.entities.find(([id]) => id === reset?.actor)?.[1];
+      if (claim && owner && record(owner.PLAYER)) owner.PLAYER = { ...owner.PLAYER, accountId: claim.id };
+      replica.world.metadata.localPlayerId = reset.actor;
+      changed = true;
+      if (!replica.receive(frame)) throw Error("Stale authoritative frame");
+      sounds.receive(replica.world, frame, paused);
+    } catch { repair(changed); return; }
+    rev = revision;
+    tick = at;
     lastState = Date.now();
-    notify(ready ? "reconnecting" : "connecting");
-    const current = (options.socket || ((url) => new WebSocket(url)))(url);
+    if (!send({ type: "applied", view: reset.view, rev })) return cut();
+    if (status !== "connected") {
+      attempts = 0;
+      notify("connected");
+    }
+    if (pausePending) pauseCommand();
+    if (!readyOnce && !stopped && socket) {
+      readyOnce = true;
+      options.onReady?.(replica.world);
+    }
+  };
+
+  function open() {
+    if (stopped) return;
+    const current = (options.socket || ((target) => new WebSocket(target)))(url);
     socket = current;
+    lastState = Date.now();
+    lastSent = -Infinity;
+    seq = 0;
+    notify(readyOnce ? "reconnecting" : "connecting");
     current.onopen = () => {
       if (socket !== current || stopped) return;
-      send({
-        type: "join",
-        ...claim,
-        ...(options.username ? { username: options.username } : {}),
-      });
+      if (!send({ type: "join", claim, username: options.username })) cut();
     };
     current.onmessage = (event) => {
       if (socket !== current || stopped) return;
       try {
-        const message = JSON.parse(event.data);
+        if (typeof event.data !== "string" || event.data.length > envelopeMax || utf8Bytes(event.data) > envelopeMax)
+          throw Error("Oversized server response");
+        const message: unknown = JSON.parse(event.data);
+        if (!record(message) || message.v !== protocolVersion) return cut(1002);
         if (message.type === "welcome") {
-          replica.resetOrdering();
-          sounds.reset();
-          if (message.token) {
-            const credential = { id: message.id, token: message.token };
+          if (conn !== undefined || !uint(message.conn) || typeof message.resumed !== "boolean" ||
+            !wireFields(message, "v", "type", "conn", "id", "token", "resumed")) return cut(1002);
+          const credential = { id: message.id, token: message.token };
+          if (message.resumed) {
+            if (!claim || claim.id !== message.id || message.token !== undefined) return cut(1002);
+          } else {
+            if (!isClaim(credential)) return cut(1002);
+            storage.setItem(key, JSON.stringify(credential));
             claim = credential;
-            try {
-              storage.setItem(key, JSON.stringify(credential));
-            } catch {
-              stopped = true;
-              clearInterval(timer);
-              notify("rejected");
-              current.close();
-              return;
-            }
+            reliable.clear();
           }
-          welcomed = true;
+          conn = message.conn;
           lastState = Date.now();
-          attempts = 0;
-          // Restored server mailboxes use a fresh connection sequence.
-          send({ type: "pause", paused });
-        } else if (message.type === "state" && welcomed) {
-          const previousActor = replica.world.metadata.localPlayerId;
-          const previousRealm = replica.world.metadata.gameEntity.LEVEL?.name;
-          replica.world.metadata.localPlayerId = message.actorId;
-          const frame = decodeState(message.state) as Parameters<
-            typeof replica.receive
-          >[0];
-          if (replica.receive(frame)) {
-            if (
-              previousActor !== message.actorId ||
-              (frame.realm && frame.realm !== previousRealm)
-            ) {
-              pendingMovement = undefined;
-              move = [];
-            }
-            sounds.receive(replica.world, frame, paused);
-            lastState = Date.now();
-            if (
-              pendingMovement !== undefined &&
-              (frame.movementSequence ?? -1) >= pendingMovement
-            )
-              pendingMovement = undefined;
-            notify("connected");
-            if (!ready) {
-              ready = true;
-              options.onReady?.(replica.world);
-            }
+          if (reliable.size) send({ type: "status", keys: [...reliable.values()] });
+          return;
+        }
+        if (message.type === "error") {
+          if (["version", "protocol", "unavailable"].includes(String(message.code))) cut(1002);
+          else cut();
+          return;
+        }
+        if (conn === undefined) return cut(1002);
+        if (message.type === "reset") {
+          if (!wireFields(message, "v", "type", "view", "scope", "axesEpoch", "actor", "realm", "tick", "reason") ||
+            !uint(message.view) || !uint(message.scope) || !uint(message.axesEpoch) || !uint(message.actor) ||
+            !isRealm(message.realm) || !uint(message.tick) ||
+            !["join", "resume", "transfer", "repair"].includes(String(message.reason))) return cut(1002);
+          if (reset && message.view <= reset.view) return;
+          detach();
+          reset = { view: message.view, scope: message.scope, axesEpoch: message.axesEpoch, actor: message.actor, realm: message.realm, tick: message.tick };
+          rev = null;
+          tick = message.tick;
+          repairAt = undefined;
+          lastState = Date.now();
+        } else if (message.type === "axesReset") {
+          if (reset && message.scope === reset.scope && uint(message.axesEpoch) && message.axesEpoch > reset.axesEpoch) {
+            reset.axesEpoch = message.axesEpoch;
+            disarm();
           }
-          send({ type: "stateAck", sequence: frame.sequence });
-        } else if (message.type === "error") current.close();
-      } catch (error) {
-        console.error("Server state could not be applied:", error);
-        current.close(1002, "Invalid server response");
-      }
+        } else if (message.type === "fullPart") {
+          if (!reset || message.view !== reset.view || repairAt !== undefined || rev !== null) return;
+          if (message.rev !== 0 || message.tick !== reset.tick || !uint(message.parts, 64) || message.parts < 1 ||
+            !uint(message.part, message.parts - 1) || !uint(message.bytes, bodyMax) || typeof message.data !== "string" ||
+            !wireFields(message, "v", "type", "view", "rev", "tick", "part", "parts", "bytes", "data")) return repair(false);
+          full ??= { chunks: [], parts: message.parts, bytes: message.bytes, received: 0 };
+          if (full.parts !== message.parts || full.bytes !== message.bytes || message.part !== full.chunks.length) return repair(false);
+          full.received += utf8Bytes(message.data);
+          if (full.received > full.bytes) return repair(false);
+          full.chunks.push(message.data);
+          if (full.chunks.length === full.parts) {
+            if (full.received !== full.bytes) return repair(false);
+            const json = full.chunks.join("");
+            full = undefined;
+            try { apply(JSON.parse(json), 0, reset.tick); }
+            catch { repair(false); }
+          }
+        } else if (message.type === "delta") {
+          if (!reset || message.view !== reset.view || repairAt !== undefined) return;
+          if (uint(message.rev) && rev !== null && message.rev <= rev) return;
+          if (rev === null || !uint(message.rev) || message.rev !== rev + 1 || message.base !== rev ||
+            !uint(message.tick) || message.tick <= tick ||
+            !wireFields(message, "v", "type", "view", "rev", "base", "tick", "data")) return repair(false);
+          apply(message.data, message.rev, message.tick);
+        } else if (message.type === "outcome") {
+          if (!uint(message.conn) || !uint(message.seq)) return cut(1002);
+          const committed = message.status === "applied" || message.status === "started";
+          const control = message.conn === conn ? critical.get(message.seq) : undefined;
+          if (control) {
+            critical.delete(message.seq);
+            // These neutral denials already stop the old hold at the host.
+            // Other denials may leave it live, so close rather than assume.
+            if (!committed && (control !== "neutral" || !releaseFenced.has(String(message.reason)))) return cut();
+          }
+          if (message.conn === conn && message.seq === edgeSeq && !committed) disarm();
+          if (reliable.delete(keyOf({ conn: message.conn, seq: message.seq })))
+            options.onOutcome?.(message as CommandOutcome);
+        } else if (message.type !== "pong" && message.type !== "receipt") cut(1002);
+      } catch { cut(1002); }
     };
+    current.onclose = ({ code }) => abandon(current, code);
     current.onerror = () => {
-      if (socket !== current || stopped) return;
-      current.onclose?.({ code: 1006 } as CloseEvent);
-      current.close();
+      if (socket !== current) return;
+      cut();
     };
-    current.onclose = (event) => {
-      if (socket !== current || stopped) return;
-      socket = undefined;
-      welcomed = false;
-      pendingMovement = undefined;
-      replica.prediction.clear();
-      move = [];
-      if (event.code === 1008) {
-        notify("rejected");
-        return;
-      }
-      notify("reconnecting");
-      retry = setTimeout(open, Math.min(5000, 250 * ++attempts));
-    };
-  };
+  }
   const timer = setInterval(() => {
-    if (socket && !welcomed && Date.now() - lastState > 5000) {
-      const stale = socket;
-      stale.onclose?.({ code: 1006 } as CloseEvent);
-      stale.close();
-    }
-    if (welcomed) {
-      send({ type: "heartbeat", sequence: replica.sequence });
-      if (!paused) input();
-      if (!paused && Date.now() - lastState > 15000) {
-        move = [];
-        const stale = socket;
-        stale?.onclose?.({ code: 1006 } as CloseEvent);
-        stale?.close();
-      }
-    }
+    if (!socket) return;
+    const now = Date.now();
+    if (conn === undefined && now - lastState >= 5000) return cut();
+    if (repairAt !== undefined && now - repairAt >= 3000) return cut();
+    if (conn !== undefined && rev === null && now - lastState >= 3000) return cut();
+    if (conn !== undefined && now - lastSent >= 2000) send({ type: "ping" });
+    if (conn !== undefined && !paused && now - lastState >= 15000) cut();
   }, 250);
   open();
+
   const connection = {
     world: replica.world,
-    move(orientations: Orientation[]) {
-      move = [...orientations];
-      input();
+    move(directions: Orientation[]) {
+      if (!directions.length) {
+        needsRelease = false;
+        if (!armed.length || !reset) return;
+        disarm(false);
+        const sent = command({ kind: "axes", axesEpoch: reset.axesEpoch, mode: "neutral", dirs: [] });
+        if (sent === undefined || critical.size >= 4) cut();
+        else critical.set(sent, "neutral");
+        return;
+      }
+      if (!reset || rev === null || repairAt !== undefined || paused || status !== "connected" || needsRelease || same(armed, directions)) return;
+      const sent = command({ kind: "axes", axesEpoch: reset.axesEpoch, mode: "edge", dirs: directions });
+      if (sent === undefined) return cut();
+      armed = [...directions];
+      edgeSeq = sent;
+      replica.prediction.move(armed, sent);
+      clearTimeout(sample);
+      nextSample = performance.now() + systemsFrame;
+      sample = setTimeout(axesTimer, Math.ceil(systemsFrame));
     },
     action(action: InputAction) {
-      input(action);
+      if (paused || reliable.size >= keysMax) return options.onNotSent?.(action.kind);
+      const plain = Object.fromEntries(Object.entries(action).filter(([, value]) => value !== undefined));
+      const verb = action.kind === "text" && action.index === undefined && action.indices === undefined
+        ? { kind: "text", erase: true } as const : plain as CommandVerb;
+      if (command(verb, true) === undefined) return options.onNotSent?.(action.kind);
+      replica.prediction.action(action.kind);
     },
     pause(next: boolean) {
-      if (next !== paused) {
-        sounds.reset();
-        if (!next) lastState = Date.now();
-      }
-      replica.prediction.clear();
-      pendingMovement = undefined;
+      if (paused === next) return;
       paused = next;
-      move = [];
-      send({ type: "pause", paused });
+      pausePending = true;
+      disarm();
+      sounds.reset();
+      if (status === "connected" && rev !== null && repairAt === undefined) pauseCommand();
     },
-    render(delta: number) {
-      replica.render(delta);
-      if (
-        !replica.world.getEntityById(replica.world.metadata.localPlayerId)
-          ?.PLAYER?.popup
-      )
-        input();
+    render(delta: number) { replica.render(delta); },
+    reconnect() {
+      if (stopped || status !== "connected") return;
+      cut();
+      clearTimeout(retry);
+      open();
     },
     close() {
       stopped = true;
-      replica.prediction.clear();
+      disarm();
       clearInterval(timer);
       clearTimeout(retry);
       socket?.close();

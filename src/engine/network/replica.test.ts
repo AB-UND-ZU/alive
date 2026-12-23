@@ -296,3 +296,33 @@ it("keeps confirmed sight between delta frames and clears it on an empty update"
   });
   expect(replica.world.metadata.visibleCells.size).toBe(0);
 });
+
+it("keeps cached shadows for render-only deltas and invalidates real occluder changes", () => {
+  const { server, replica } = setup();
+  const hero = assertHero(replica.world);
+  const id = replica.world.getEntityId(hero);
+  const snapshot = createSnapshot(server);
+  const patch = (sequence: number, components: Record<string, unknown>, remove: string[] = []) =>
+    replica.receive({
+      sequence,
+      serverTime: server.metadata.elapsed,
+      snapshot: { ...snapshot, entities: [[id, components]] },
+      removed: [],
+      removedComponents: remove.length ? [[id, remove]] : [],
+    });
+  const revision = () => replica.world.metadata.occlusionGeneration;
+  const start = revision();
+  const generation = hero.RENDERABLE?.generation ?? 0;
+  expect(patch(1, { RENDERABLE: { generation: generation + 1 } })).toBe(true);
+  expect(hero.RENDERABLE?.generation).toBe(generation + 1);
+  expect(revision()).toBe(start);
+
+  patch(2, { LIGHT: { ...hero.LIGHT, darkness: 1 } });
+  expect(revision()).toBe(start + 1);
+  patch(3, { RENDERABLE: { generation: generation + 2 } });
+  expect(revision()).toBe(start + 1);
+  patch(4, { POSITION: { x: hero.POSITION.x + 1, y: hero.POSITION.y } });
+  expect(revision()).toBe(start + 2);
+  patch(5, {}, ["LIGHT"]);
+  expect(revision()).toBe(start + 3);
+});

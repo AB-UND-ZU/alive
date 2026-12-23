@@ -3,6 +3,7 @@ import { DimensionsContext } from "../../components/Dimensions/sizing";
 import { pixels } from "../interface/dimensions";
 import { shadowFactor } from "../interface/segments";
 import { Canvas } from "@react-three/fiber";
+import { useEffect, useState } from "react";
 import Camera from "./Camera";
 import Systems from "./Systems";
 import { InstanceRoot } from "./Entity/Instances";
@@ -23,6 +24,21 @@ export default function ThreeJsRenderer({
   onReady,
 }: RendererProps) {
   const context = useWorld();
+  const network = !!world.metadata.network;
+  const [foreground, setForeground] = useState(() => !document.hidden && document.hasFocus());
+  useEffect(() => {
+    if (!network) return;
+    const update = () => setForeground(!document.hidden && document.hasFocus());
+    update();
+    window.addEventListener("focus", update);
+    window.addEventListener("blur", update);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      window.removeEventListener("focus", update);
+      window.removeEventListener("blur", update);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, [network]);
   const aspectRatio = cellWidth / cellHeight;
   const dimensions = {
     ...world.metadata.dimensions,
@@ -38,7 +54,12 @@ export default function ThreeJsRenderer({
   return (
     <WorldProvider value={{ ...context, ecs: world, paused }}>
       <DimensionsContext.Provider value={dimensions}>
-        <Canvas shadows={shadows ? "basic" : false} flat>
+        {/* State still applies in an inactive view; it doesn't need a continuous draw loop. */}
+        <Canvas
+          shadows={shadows ? "basic" : false}
+          flat
+          frameloop={network && (paused || !foreground) ? "demand" : "always"}
+        >
           <LightingContext.Provider value={shadows}>
             <InstanceRoot />
             <ShadowCache />
