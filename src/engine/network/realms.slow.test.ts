@@ -1,3 +1,4 @@
+import { sendHostCommand } from "../../testing/hostCommands";
 import { createCell } from "../../bindings/creation";
 import { moveEntity, getCellEntities, registerEntity } from "../systems/map";
 import { selectViewable } from "../players";
@@ -242,7 +243,7 @@ it("reconnects a saved ghost and restores its owned camera and interfaces after 
     () => !!world.getEntityById(ghost.SOUL!.tombstoneId)?.REVIVABLE?.available
   );
   until(() => !!ghost.ACTIONABLE?.spawn);
-  host.receive("first", { sequence: 0, action: { kind: "interact" } });
+  sendHostCommand(host, "first", { kind: "interact" });
   until(() => !actor()[PLAYER].ghost);
   const revived = actor(),
     owner = world.getEntityId(revived);
@@ -277,14 +278,14 @@ it("lets the second player buy the dungeon key from the freshly generated Guide"
   });
   giveItems(world, shopper, [{ stackable: "coin", amount: 1 }]);
   for (let frame = 0; frame < 90; frame++) host.step();
-  host.receive("second", { sequence: 0, action: { kind: "interact" } });
+  sendHostCommand(host, "second", { kind: "interact" });
   for (let frame = 0; frame < 30; frame++) host.step();
   const view = world.assertByIdAndComponents(shopper[PLAYER].popup, [POPUP]);
   expect(view[POPUP].source).toBe(world.getEntityId(guide));
   expect(view[POPUP].owner).toBe(world.getEntityId(shopper));
   expect(guide[POPUP].owner).toBe(world.getEntityId(shopper));
   expect(player(host, "first")[PLAYER].popup).toBeUndefined();
-  host.receive("second", { sequence: 1, action: { kind: "right" } });
+  sendHostCommand(host, "second", { kind: "right" });
   for (let frame = 0; frame < 30; frame++) host.step();
   expect(getItems(world, shopper)).toEqual(
     expect.arrayContaining([

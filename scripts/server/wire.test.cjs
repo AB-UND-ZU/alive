@@ -14,7 +14,8 @@ before(async () => {
   const outfile = path.join(directory, "engine.cjs");
   await buildServer({
     stdin: {
-      contents: `export { createHost } from "./src/engine/network/host";
+      contents: `export { submitChat } from "./src/engine/systems/popup";
+        export { createHost } from "./src/engine/network/host";
         export { encodeWireState, decodeWireState } from "./src/engine/network/codec";
         export { parseClientMessage } from "./src/engine/network/protocol";
         export { createCommandLedger } from "./src/engine/network/commandLedger";
@@ -83,17 +84,27 @@ async function loadView(peer) {
   return { reset, state, bytes: first.bytes };
 }
 
-async function attach(server, username, claim) {
+async function attach(server, username, claim, manual = true) {
   const peer = await open(server);
   peer.send({ type: "join", ...(claim ? { claim } : { username }) });
   await peer.delivered();
-  server.step();
+  if (manual) server.step();
   const welcome = await peer.take("welcome");
   assert.equal(welcome.v, 2);
   return { ...peer, welcome, ...await loadView(peer) };
 }
 
-test("v2 observers agree on targeted rain and wet soil through repair", async () => {
+test("rejects unsupported protocol versions", async () => {
+  const server = await createGameServer({ engine, manual: true, transient: true });
+  try {
+    const peer = await open(server);
+    peer.socket.send(JSON.stringify({ v: 1, type: "join", username: "OldClient" }));
+    assert.equal((await peer.take("error")).code, "version");
+    assert.ok(!peer.inbox.some(({ type }) => type === "welcome"));
+  } finally { await server.close(); }
+});
+
+test("observers agree on targeted rain and wet soil through repair", async () => {
   const server = await createGameServer({ engine, manual: true, transient: true });
   try {
     const a = await attach(server, "RainA"), b = await attach(server, "RainB");
@@ -160,7 +171,7 @@ test("v2 observers agree on targeted rain and wet soil through repair", async ()
   } finally { await server.close(); }
 });
 
-test("v2 peers see the same spell start, mana cost and native hit", async () => {
+test("peers see the same spell start, mana cost and native hit", async () => {
   const server = await createGameServer({ engine, manual: true, transient: true });
   try {
     const caster = await attach(server, "Caster"), witness = await attach(server, "SpellWitness");
@@ -206,7 +217,7 @@ test("v2 peers see the same spell start, mana cost and native hit", async () => 
   } finally { await server.close(); }
 });
 
-test("v2 packs normal full views into fewer envelopes without splitting Unicode or exceeding the wire cap", async () => {
+test("packs normal full views into fewer envelopes without splitting Unicode or exceeding the wire cap", async () => {
   const server = await createGameServer({ engine, manual: true, transient: true });
   try {
     const peer = await open(server);
@@ -229,11 +240,8 @@ test("v2 packs normal full views into fewer envelopes without splitting Unicode 
   } finally { await server.close(); }
 });
 
-test("v2 keeps the negotiated compression context but leaves small state envelopes uncompressed", async () => {
-  const sent = [];
-  const server = await createGameServer({ engine, manual: true, transient: true, profile(row) {
-    if (row.kind === "sent") sent.push(row);
-  } });
+test("uses the negotiated compression context and sends a small unchanged delta", async () => {
+  const server = await createGameServer({ engine, manual: true, transient: true });
   try {
     const { frame } = server.simulation;
     let initial;
@@ -246,14 +254,10 @@ test("v2 keeps the negotiated compression context but leaves small state envelop
     const peer = await attach(server, "Context");
     assert.match(peer.extensions, /^permessage-deflate/);
     assert.ok(!peer.extensions.includes("server_no_context_takeover"));
-    assert.ok(sent.some(row => row.type === "fullPart" && row.size >= 1024 && row.compress));
     server.step();
     const delta = await peer.take("delta");
     assert.deepEqual(engine.decodeWireState(delta.data).snapshot.entities, []);
-    await peer.delivered();
-    const small = sent.find(row => row.type === "delta" && row.size < 1024);
-    assert.ok(small, "fixture should send a small delta");
-    assert.equal(small.compress, false);
+    assert.ok(Buffer.byteLength(JSON.stringify(delta)) < 1024);
   } finally { await server.close(); }
 });
 
@@ -278,7 +282,7 @@ const axes = (peer, seq, mode, axesEpoch = peer.reset.axesEpoch, scope = peer.re
     dirs: mode === "neutral" ? [] : ["right"] } });
 
 for (const refresh of [false, true]) {
-  test(`v2 drains a newer release behind an admitted edge${refresh ? " and refresh" : ""}`, async (t) => {
+  test(`drains a newer release behind an admitted edge${refresh ? " and refresh" : ""}`, async (t) => {
     let now = 0;
     const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
     try {
@@ -334,7 +338,7 @@ for (const refresh of [false, true]) {
   });
 }
 
-test("v2 bounds ordered releases and pause under queue pressure", async (t) => {
+test("bounds ordered releases and pause under queue pressure", async (t) => {
   let now = 0;
   const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
   try {
@@ -393,7 +397,7 @@ test("v2 bounds ordered releases and pause under queue pressure", async (t) => {
   } finally { await server.close(); }
 });
 
-test("v2 orders a fresh input behind an earlier resume at the same host boundary", async () => {
+test("orders a fresh input behind an earlier resume at the same host boundary", async () => {
   let now = 0;
   const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
   try {
@@ -420,39 +424,9 @@ test("v2 orders a fresh input behind an earlier resume at the same host boundary
   } finally { await server.close(); }
 });
 
-test("v2 packed holds keep independent receipt and outcome with the same control scope", async () => {
+test("expiry fences queued refreshes after a stalled drain and requires a fresh press", async () => {
   let now = 0;
   const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
-  try {
-    const peer = await attach(server, "PackedHold");
-    const { actor, x } = stageLane(server, peer);
-    axes(peer, 0, "edge");
-    await peer.take("receipt");
-    now += 34;
-    server.step();
-    assert.equal((await peer.take("outcome")).status, "applied");
-    await peer.delivered();
-    assert.equal(actor.POSITION.x, x + 1);
-    peer.send({ type: "hold", data: [peer.reset.scope, 1, peer.reset.axesEpoch, "right"] });
-    const receipt = await peer.take("rr");
-    assert.equal(receipt.data[0], peer.welcome.conn);
-    assert.equal(receipt.data[1], 1);
-    assert.equal(actor.POSITION.x, x + 1);
-    now += 34;
-    server.step();
-    const outcome = await peer.take("ro");
-    assert.deepEqual(outcome.data.slice(0, 5), [peer.welcome.conn, 1, peer.reset.scope, "applied", "ok"]);
-    assert.equal(outcome.data[5], receipt.data[2]);
-    assert.equal(outcome.data[6], receipt.data[2]);
-    assert.equal(actor.POSITION.x, x + 1);
-    peer.send({ type: "status", keys: [{ conn: peer.welcome.conn, seq: 1 }] });
-    assert.equal((await peer.take("outcome")).commitTick, receipt.data[2]);
-  } finally { await server.close(); }
-});
-
-test("v2 expiry fences queued refreshes after a stalled drain and requires a fresh press", async () => {
-  let now = 0;
-  const server = await createGameServer({ engine, manual: true, transient: true, wireVersion: 2, clock: () => now });
   try {
     const peer = await attach(server, "Lease");
     for (let i = 0; i < 10; i++) server.step(now += 34);
@@ -492,7 +466,7 @@ test("v2 expiry fences queued refreshes after a stalled drain and requires a fre
   } finally { await server.close(); }
 });
 
-test("v2 reports an already-fenced release even when its control slot is occupied", async () => {
+test("reports an already-fenced release even when its control slot is occupied", async () => {
   let now = 0;
   const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
   try {
@@ -533,8 +507,8 @@ test("v2 reports an already-fenced release even when its control slot is occupie
   } finally { await server.close(); }
 });
 
-test("v2 sequences deduplicate and stale scopes cannot change a seat", async () => {
-  const server = await createGameServer({ engine, manual: true, transient: true, wireVersion: 2 });
+test("sequences deduplicate and stale scopes cannot change a seat", async () => {
+  const server = await createGameServer({ engine, manual: true, transient: true });
   try {
     const peer = await attach(server, "Scope");
     axes(peer, 0, "edge", peer.reset.axesEpoch, peer.reset.scope + 10);
@@ -547,9 +521,9 @@ test("v2 sequences deduplicate and stale scopes cannot change a seat", async () 
   } finally { await server.close(); }
 });
 
-test("v2 motion survives pipelined 190–260 ms uplink with no receipt-paced input", async () => {
+test("motion survives pipelined 190–260 ms uplink with no receipt-paced input", async () => {
   let now = 0;
-  const server = await createGameServer({ engine, manual: true, transient: true, wireVersion: 2, clock: () => now });
+  const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
   try {
     const peer = await attach(server, "Pipeline");
     for (let i = 0; i < 10; i++) { now += 34; server.step(); }
@@ -581,9 +555,9 @@ test("v2 motion survives pipelined 190–260 ms uplink with no receipt-paced inp
   } finally { await server.close(); }
 });
 
-test("v2 rejoin keeps the actor, cancels uncommitted commands and never replays controls", async () => {
+test("rejoin keeps the actor, cancels uncommitted commands and never replays controls", async () => {
   let now = 0;
-  const server = await createGameServer({ engine, manual: true, transient: true, wireVersion: 2, clock: () => now });
+  const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
   try {
     const first = await attach(server, "Rejoin");
     for (let i = 0; i < 8; i++) { now += 34; server.step(); }
@@ -607,8 +581,8 @@ test("v2 rejoin keeps the actor, cancels uncommitted commands and never replays 
   } finally { await server.close(); }
 });
 
-test("v2 full state never includes another seat's private chat, popup or account binding", async () => {
-  const server = await createGameServer({ engine, manual: true, transient: true, wireVersion: 2 });
+test("full state never includes another seat's private chat, popup or account binding", async () => {
+  const server = await createGameServer({ engine, manual: true, transient: true });
   try {
     const first = await attach(server, "Owner");
     const actor = server.simulation.world.getEntityById(first.reset.actor);
@@ -626,7 +600,7 @@ test("v2 full state never includes another seat's private chat, popup or account
   } finally { await server.close(); }
 });
 
-test("v2 Map sends native DOS rows to its owner without replacing the state lineage", async () => {
+test("Map sends native DOS rows to its owner without replacing the state lineage", async () => {
   const limits = [];
   const server = await createGameServer({ engine, manual: true, transient: true,
     observe: (event) => { if (event.kind === "state-limit") limits.push(event); } });
@@ -677,7 +651,7 @@ test("v2 Map sends native DOS rows to its owner without replacing the state line
   } finally { await server.close(); }
 });
 
-test("v2 portal transfer replaces the actor view and fences the old scope", async () => {
+test("portal transfer replaces the actor view and fences the old scope", async () => {
   let now = 0;
   const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
   try {
@@ -702,7 +676,7 @@ test("v2 portal transfer replaces the actor view and fences the old scope", asyn
   } finally { await server.close(); }
 });
 
-test("v2 transfer waits for already queued chunks instead of closing a responsive reader", async () => {
+test("transfer waits for already queued chunks instead of closing a responsive reader", async () => {
   let now = 0;
   const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
   try {
@@ -732,8 +706,31 @@ test("v2 transfer waits for already queued chunks instead of closing a responsiv
   } finally { await server.close(); }
 });
 
-test("v2 persistent restart retains the owned character without retaining a wire view", async () => {
-  const file = path.join(directory, "v2-restart.save");
+test("only the owner can reclaim a full server seat", async () => {
+  const server = await createGameServer({ engine, manual: true, transient: true });
+  try {
+    const owner = await attach(server, "Owner");
+    const { id, token } = owner.welcome;
+    for (let i = 0; i < 7; i++) await attach(server, `Player${i}`);
+    const denied = async (message, code) => {
+      const peer = await open(server);
+      const closed = once(peer.socket, "close", { signal: AbortSignal.timeout(3000) });
+      peer.send({ type: "join", ...message });
+      await peer.delivered();
+      server.step();
+      assert.equal((await closed)[0], code);
+    };
+    await denied({ claim: { id, token: "x".repeat(43) } }, 1008);
+    await denied({ username: "Extra" }, 1013);
+    const closed = once(owner.socket, "close", { signal: AbortSignal.timeout(3000) });
+    const resumed = await attach(server, undefined, { id, token });
+    assert.equal((await closed)[0], 1008);
+    assert.equal(resumed.reset.actor, owner.reset.actor);
+  } finally { await server.close(); }
+});
+
+test("returns to the same owned character and retains earned classes after a restart", async () => {
+  const file = path.join(directory, "restart.save");
   let server = await createGameServer({ engine, file });
   try {
     const peer = await open(server);
@@ -741,7 +738,9 @@ test("v2 persistent restart retains the owned character without retaining a wire
     const welcome = await peer.take("welcome");
     const { reset } = await loadView(peer);
     const world = server.simulation.worldFor(welcome.id);
-    world.getEntityById(reset.actor).STATS.xp = 37;
+    const hero = world.getEntityById(reset.actor);
+    hero.STATS.xp = 37;
+    hero.PLAYER.defeatedUnits.fireNomad = 1;
     await server.close();
     server = await createGameServer({ engine, file });
     const returning = await open(server);
@@ -752,11 +751,43 @@ test("v2 persistent restart retains the owned character without retaining a wire
     assert.equal(resumed.id, welcome.id);
     assert.equal(next.reason, "resume");
     assert.equal(next.actor, reset.actor);
-    assert.equal(state.snapshot.entities.find(([id]) => id === next.actor)[1].STATS.xp, 37);
+    const components = state.snapshot.entities.find(([id]) => id === next.actor)[1];
+    assert.equal(components.STATS.xp, 37);
+    assert.ok(components.PLAYER.unlockedClasses.includes("knight"));
   } finally { await server.close(); }
 });
 
-test("v2 sends small sight changes relative to the installed view", async () => {
+test("only startup admins can ban players and bans survive a restart", async () => {
+  const file = path.join(directory, "administration.save");
+  let server = await createGameServer({ engine, file });
+  const claim = ({ id, token }) => ({ id, token });
+  try {
+    const alice = await attach(server, "Alice", undefined, false);
+    const bob = await attach(server, "Bob", undefined, false);
+    await server.close();
+    server = await createGameServer({ engine, file, adminIds: [alice.welcome.id] });
+    const admin = await attach(server, undefined, claim(alice.welcome), false);
+    const guest = await attach(server, undefined, claim(bob.welcome), false);
+    const world = server.simulation.worldFor(admin.welcome.id);
+    const hero = world.getEntityById(admin.reset.actor);
+    assert.equal(hero.PLAYER.admin, true);
+    assert.equal(world.metadata.serverCommand(guest.welcome.id, ["ban", "Alice"]), "Commands disabled!");
+    const closed = once(guest.socket, "close", { signal: AbortSignal.timeout(3000) });
+    engine.submitChat(world, hero, "/server ban Bob");
+    assert.equal((await closed)[0], 1008);
+    const restarted = once(admin.socket, "close", { signal: AbortSignal.timeout(3000) });
+    engine.submitChat(world, hero, "/server restart");
+    assert.equal((await restarted)[0], 1012);
+    const deadline = AbortSignal.timeout(3000);
+    while (server.simulation.world === world)
+      await require("node:timers/promises").setTimeout(20, undefined, { signal: deadline });
+    const returning = await attach(server, undefined, claim(alice.welcome), false);
+    const resumed = server.simulation.worldFor(returning.welcome.id);
+    assert.equal(resumed.metadata.gameEntity.LEVEL.serverPlayers.find(({ id }) => id === bob.welcome.id).status, "banned");
+  } finally { await server.close(); }
+});
+
+test("sends small sight changes relative to the installed view", async () => {
   const server = await createGameServer({ engine, manual: true, transient: true });
   try {
     const peer = await attach(server, "Sight");
@@ -786,7 +817,7 @@ test("v2 sends small sight changes relative to the installed view", async () => 
   } finally { await server.close(); }
 });
 
-test("v2 advances an unchanged sequence with its exact clock rather than its entire component", async () => {
+test("advances an unchanged sequence with its exact clock rather than its entire component", async () => {
   const server = await createGameServer({ engine, manual: true, transient: true });
   try {
     const world = server.simulation.world;
@@ -815,7 +846,7 @@ test("v2 advances an unchanged sequence with its exact clock rather than its ent
   } finally { await server.close(); }
 });
 
-test("v2 updates retained dialog timing without resending its unchanged text", async () => {
+test("updates retained dialog timing without resending its unchanged text", async () => {
   const server = await createGameServer({ engine, manual: true, transient: true });
   try {
     const world = server.simulation.world;
@@ -846,10 +877,10 @@ test("v2 updates retained dialog timing without resending its unchanged text", a
   } finally { await server.close(); }
 });
 
-test("v2 holds just four sent deltas behind ACK stall and starts fresh lineage on repair", async () => {
+test("holds just four sent deltas behind ACK stall and starts fresh lineage on repair", async () => {
   let now = 0;
   const limited = [];
-  const server = await createGameServer({ engine, manual: true, transient: true, wireVersion: 2, clock: () => now,
+  const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now,
     observe: (event) => limited.push(event) });
   try {
     const peer = await attach(server, "Lineage");
@@ -898,7 +929,7 @@ test("v2 holds just four sent deltas behind ACK stall and starts fresh lineage o
   } finally { await server.close(); }
 });
 
-test("v2 keeps the native Dungeon room crossing in the current view", async () => {
+test("keeps the native Dungeon room crossing in the current view", async () => {
   const server = await createGameServer({ engine, manual: true, transient: true });
   try {
     const peer = await attach(server, "RoomCrossing");
@@ -946,7 +977,7 @@ test("v2 keeps the native Dungeon room crossing in the current view", async () =
   } finally { await server.close(); }
 });
 
-test("v2 repairs a delta larger than the fixed envelope cap without dropping a sent base", async () => {
+test("repairs a delta larger than the fixed envelope cap without dropping a sent base", async () => {
   let now = 0;
   const limited = [];
   const server = await createGameServer({ engine, manual: true, transient: true,
@@ -971,9 +1002,9 @@ test("v2 repairs a delta larger than the fixed envelope cap without dropping a s
 });
 
 for (const [earlier, ready] of [[1, true], [0, true], [1, false]]) {
-  test(`v2 held loot follows first eligible WebSocket receipt: earlier=${earlier}, ready=${ready}`, async () => {
+  test(`held loot follows first eligible WebSocket receipt: earlier=${earlier}, ready=${ready}`, async () => {
     let now = 0;
-    const server = await createGameServer({ engine, manual: true, transient: true, wireVersion: 2, clock: () => now });
+    const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
     try {
       const peers = [await attach(server, "One"), await attach(server, "Two")];
       const world = server.simulation.world;

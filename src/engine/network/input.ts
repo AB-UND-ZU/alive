@@ -4,11 +4,9 @@ import { POPUP } from "../components/popup";
 import { frameWidth, frameHeight } from "../../game/assets/utils";
 import { typeChat, navigateChat, completeChat, isStrikingAnvil } from "../systems/popup";
 import {
-  keyboardSize,
   keyboardPages,
   keyboardColumns,
   keyboardRows,
-  getKeyFromIndex,
 } from "../../game/assets/keyboard";
 import type { World } from "../ecs";
 import { ACTIONABLE } from "../components/actionable";
@@ -16,7 +14,7 @@ import { MOVABLE } from "../components/movable";
 import { PLAYER } from "../components/player";
 import { REFERENCE } from "../components/reference";
 import { RENDERABLE } from "../components/renderable";
-import { Orientation, orientations } from "../components/orientable";
+import { Orientation } from "../components/orientable";
 import { NativeRank, popupResult } from "./nativeOrder";
 import type { createAxesLease } from "./axes";
 import type { NativeVerb } from "./protocol";
@@ -54,12 +52,6 @@ export type InputAction = {
   offset?: number;
   tab?: number;
 };
-export type PlayerInput = {
-  sequence: number;
-  move?: Orientation[];
-  step?: Orientation[];
-  action?: InputAction;
-};
 
 type QueuedAction = {
   action: InputAction;
@@ -74,122 +66,12 @@ export type NativeIntent = { rank: NativeRank; defer: () => void } & (
   | { kind: "verb"; verb: InputAction["kind"]; resolve?: (effectId?: number) => void }
 );
 
-const record = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === "object" && !Array.isArray(value);
-const keys = (value: Record<string, unknown>, allowed: string[]) =>
-  Object.keys(value).every((key) => allowed.includes(key));
-const index = (value: unknown) =>
-  value === undefined ||
-  (Number.isSafeInteger(value) &&
-    (value as number) >= 0 &&
-    (value as number) <= 4096);
-
-export const isPlayerInput = (value: unknown): value is PlayerInput => {
-  if (
-    !record(value) ||
-    !keys(value, ["sequence", "move", "step", "action"]) ||
-    !Number.isSafeInteger(value.sequence) ||
-    (value.sequence as number) < 0
-  )
-    return false;
-  if (
-    value.step !== undefined &&
-    (!Array.isArray(value.step) ||
-      value.step.length < 1 ||
-      value.step.length > 2 ||
-      new Set(value.step).size !== value.step.length ||
-      !value.step.every((entry) => orientations.includes(entry)))
-  )
-    return false;
-  if (
-    value.move !== undefined &&
-    (!Array.isArray(value.move) ||
-      value.move.length > 2 ||
-      new Set(value.move).size !== value.move.length ||
-      !value.move.every((entry) => orientations.includes(entry)))
-  )
-    return false;
-  if (
-    value.action !== undefined &&
-    (!record(value.action) ||
-      !keys(value.action, ["kind", "index", "indices", "offset", "tab"]) ||
-      !inputActions.includes(value.action.kind as InputAction["kind"]) ||
-      !(value.action.kind === "scroll"
-        ? typeof value.action.index === "number" &&
-          Number.isFinite(value.action.index) &&
-          value.action.index >= 0 &&
-          value.action.index <= 1
-        : index(value.action.index)) ||
-      !index(value.action.offset) ||
-      !index(value.action.tab))
-  )
-    return false;
-  if (
-    record(value.action) &&
-    value.action.kind === "text" &&
-    value.action.index !== undefined &&
-    ((value.action.index as number) >= keyboardSize * keyboardPages.length ||
-      !getKeyFromIndex(value.action.index as number))
-  )
-    return false;
-  if (
-    record(value.action) &&
-    value.action.indices !== undefined &&
-    (value.action.kind !== "text" ||
-      value.action.index !== undefined ||
-      !Array.isArray(value.action.indices) ||
-      value.action.indices.length > 128 ||
-      !value.action.indices.every(
-        (value) =>
-          Number.isSafeInteger(value) &&
-          value >= 0 &&
-          value < keyboardSize * keyboardPages.length &&
-          !!getKeyFromIndex(value)
-      ))
-  )
-    return false;
-  return (
-    value.move !== undefined ||
-    value.step !== undefined ||
-    value.action !== undefined
-  );
-};
-
-/** One bounded mailbox per authenticated player, driven only by server time. */
+/** Adapts admitted server commands to the native actor systems. */
 export const createPlayerInput = (world: World, playerId: number) => {
-  let movementSequence = -1;
-  let step:
-    | {
-        sequence: number;
-        move: Orientation[];
-        ordinal?: number;
-        generation?: number;
-        eligible?: number;
-      }
-    | undefined;
-  const finishStep = () => {
-    if (!step || step.generation === undefined) return;
-    const player = world.getEntityById(playerId);
-    const frame = world.getEntityById(player?.MOVABLE?.reference);
-    if (frame?.RENDERABLE?.generation !== step.generation) {
-      movementSequence = step.sequence;
-      step = undefined;
-      move = [];
-      if (player?.MOVABLE) {
-        player.MOVABLE.orientations = [];
-        player.MOVABLE.pendingOrientation = undefined;
-      }
-    }
-  };
-  let received = -1;
-  let move: Orientation[] = [];
-  let tap: Orientation | undefined;
-  let heldEdge: { ordinal: number; eligible?: number } | undefined;
   const actions: QueuedAction[] = [];
   let activeAction: QueuedAction | undefined;
   let beforeTick: number | undefined;
   let lastActionGeneration = -1;
-  let lastMessageTime = -Infinity;
   let commandAxes: ReturnType<typeof createAxesLease> | undefined;
   let control: ReturnType<NonNullable<typeof commandAxes>["control"]>;
   let motion: Motion | null = null;
@@ -226,44 +108,6 @@ export const createPlayerInput = (world: World, playerId: number) => {
     else settle(queued, "native-block");
   };
 
-  const receive = (message: unknown, ordinal?: number) => {
-    if (!isPlayerInput(message) || message.sequence <= received) return false;
-    if (message.action && actions.length + Number(!!activeAction) >= 16)
-      return false;
-    const player = world.getEntityByIdAndComponents(playerId, [PLAYER]);
-    if (
-      player?.[PLAYER].naming &&
-      (message.step?.length ||
-        message.move?.length ||
-        (message.action &&
-          !["text", "type", "right", "left", "history"].includes(
-            message.action.kind
-          )))
-    )
-      return false;
-    if (message.step && !step)
-      step = { sequence: message.sequence, move: [...message.step], ordinal };
-    received = message.sequence;
-    lastMessageTime = world.metadata.elapsed;
-    if (message.move) {
-      if (message.move.length && message.move[0] !== move[0])
-        tap = message.move[0];
-      if (message.move.length && (message.move.length !== move.length ||
-        message.move.some((direction, index) => direction !== move[index]))) {
-        heldEdge = ordinal === undefined ? undefined : { ordinal };
-      }
-      move = [...message.move];
-    }
-    if (message.action)
-      actions.push({
-        action: {
-          ...message.action,
-          indices: message.action.indices && [...message.action.indices],
-        },
-        ordinal,
-      });
-    return true;
-  };
   const clearTriggers = (player = world.getEntityById(playerId)) => {
     if (player?.[ACTIONABLE]) {
       player[ACTIONABLE].spellTriggered = false;
@@ -282,17 +126,11 @@ export const createPlayerInput = (world: World, playerId: number) => {
     player?.ACTIONABLE?.interactTriggered || player?.PLAYER?.actionTriggered;
 
   const release = (reason: "disconnect" | "transfer" | "paused" = "disconnect") => {
-    if (step) movementSequence = step.sequence;
-    step = undefined;
-    move = [];
-    tap = undefined;
-    heldEdge = undefined;
     settle(activeAction, reason);
     for (const action of actions) settle(action, reason);
     actions.length = 0;
     activeAction = undefined;
     control = undefined;
-    lastMessageTime = -Infinity;
     const player = world.getEntityById(playerId);
     clearTriggers(player);
     if (player?.[MOVABLE]) {
@@ -307,7 +145,6 @@ export const createPlayerInput = (world: World, playerId: number) => {
     }
   };
   const onUpdate = () => {
-    finishStep();
     const player = world.getEntityByIdAndComponents(playerId, [
       PLAYER,
       MOVABLE,
@@ -323,8 +160,6 @@ export const createPlayerInput = (world: World, playerId: number) => {
     ]);
     if (!frame) return;
     beforeTick = frame[RENDERABLE].generation;
-    // A stalled connection must not keep a character walking or replay old actions.
-    if (!commandAxes && world.metadata.elapsed - lastMessageTime > 1000) release();
     const triggered = () => isTriggered(player);
     if (activeAction?.deadline !== undefined && commandNow >= activeAction.deadline) {
       settle(activeAction, "cooldown");
@@ -341,36 +176,16 @@ export const createPlayerInput = (world: World, playerId: number) => {
         editPopup(queued, player, () => typeChat(world, player, queued.action.indices || queued.action.index));
       }
     }
-    if (step) {
-      if (step.generation === undefined)
-        step.generation = frame[RENDERABLE].generation;
-      move = step.move;
-      tap = move[0];
-    }
-    if (commandAxes) {
-      control = commandAxes.control(commandNow, player[PLAYER].popup !== undefined);
-      move = control?.held ? control.dirs : [];
-      tap = control && !control.held ? control.dirs[0] : undefined;
-      player[MOVABLE].pendingOrientation = undefined;
-    }
+    control = commandAxes?.control(commandNow, player[PLAYER].popup !== undefined);
+    const directions = control?.held ? control.dirs : [];
+    const tap = control && !control.held ? control.dirs[0] : undefined;
     const wasMoving = player[MOVABLE].orientations.length > 0;
-    player[MOVABLE].orientations = [...move];
-    if (
-      (wasMoving || commandAxes) &&
-      !move.length &&
-      !player[MOVABLE].momentum &&
-      frame[REFERENCE].suspensionCounter === -1
-    ) {
-      frame[REFERENCE].suspensionCounter = player[MOVABLE].pendingOrientation
-        ? 1
-        : 0;
-    }
-    if (!commandAxes && world.metadata.elapsed - lastMessageTime > 1000)
-      player[MOVABLE].pendingOrientation = undefined;
-    if (move.length || tap) {
-      if (tap) player[MOVABLE].pendingOrientation = tap;
-      frame[REFERENCE].suspensionCounter = step ? 1 : move.length ? -1 : 1;
-      tap = undefined;
+    player[MOVABLE].orientations = [...directions];
+    player[MOVABLE].pendingOrientation = tap;
+    if ((wasMoving || commandAxes) && !directions.length && !player[MOVABLE].momentum &&
+        frame[REFERENCE].suspensionCounter === -1) frame[REFERENCE].suspensionCounter = tap ? 1 : 0;
+    if (directions.length || tap) {
+      frame[REFERENCE].suspensionCounter = directions.length ? -1 : 1;
       frame[REFERENCE].suspended = false;
     }
     if (!isActionable(world, player)) {
@@ -499,17 +314,11 @@ export const createPlayerInput = (world: World, playerId: number) => {
       lastActionGeneration = -1;
       actions.unshift(pending);
     }
-    const attempt = step;
     const dirs = movement.orientations.length ? movement.orientations :
       movement.pendingOrientation ? [movement.pendingOrientation] : [];
     if (referenceReady && dirs.length && !movement.momentum && isActionable(world, player)) {
       const current = control;
-      const edge = !attempt ? current?.rank ?? heldEdge : undefined;
-      if (attempt && attempt.ordinal === undefined) return intents;
-      const ordinal = attempt?.ordinal ?? edge?.ordinal ?? repeatOrdinal;
-      const eligible = attempt ? (attempt.eligible ??= tick) :
-        edge?.eligible ?? tick;
-      heldEdge = undefined;
+      const { ordinal = repeatOrdinal, eligible = tick } = current?.rank ?? {};
       intents.push({
         kind: "motion",
         dirs,
@@ -521,21 +330,13 @@ export const createPlayerInput = (world: World, playerId: number) => {
         defer: () => {
           movement.orientations = [];
           movement.pendingOrientation = undefined;
-          if (attempt) attempt.generation = generation;
-          else if (current) current.defer({ ordinal, eligible });
-          else {
-            heldEdge = edge ?? { ordinal, eligible };
-            if (!move.length) tap = dirs[0];
-          }
+          current?.defer({ ordinal, eligible });
         },
       });
     }
     return intents;
   };
   return {
-    get movementSequence() {
-      return movementSequence;
-    },
     get motion() { return motion; },
     allowsAxes() { return !world.getEntityById(playerId)?.PLAYER?.naming; },
     finishNative() {
@@ -551,12 +352,7 @@ export const createPlayerInput = (world: World, playerId: number) => {
       commandTick = tick;
     },
     nativeIntents,
-    receive,
     release,
     onUpdate,
-    finishStep,
-    get received() {
-      return received;
-    },
   };
 };

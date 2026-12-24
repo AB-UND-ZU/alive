@@ -35,10 +35,9 @@ export type NativeVerb =
       >;
     };
 export type CommandVerb = NativeVerb | AxesVerb | { kind: "pause"; paused: boolean };
-export type PackedHold = { type: "hold"; data: [number, number, number, ...Orientation[]] };
 export type ClientMessage = { v: typeof protocolVersion } & (
   | { type: "join"; claim?: Claim; username?: string }
-  | { type: "cmd"; scope: number; seq: number; verb: CommandVerb; packed?: true }
+  | { type: "cmd"; scope: number; seq: number; verb: CommandVerb }
   | { type: "applied"; view: number; rev: number }
   | { type: "resync"; view: number; rev: number | null }
   | { type: "status"; keys: Key[] }
@@ -117,13 +116,6 @@ export const parseClientMessage = (message: unknown): ClientMessage | undefined 
     case "cmd":
       valid = shape("scope", "seq", "verb") && integer(scope) && integer(seq) && isVerb(verb);
       break;
-    case "hold": {
-      if (!shape("data") || !Array.isArray(message.data) || message.data.length < 4 || message.data.length > 5) return;
-      const [scope, seq, axesEpoch, ...dirs] = message.data;
-      const verb = { kind: "axes", mode: "refresh", axesEpoch, dirs };
-      if (!integer(scope) || !integer(seq) || !isVerb(verb)) return;
-      return { v: protocolVersion, type: "cmd", scope, seq, verb, packed: true };
-    }
     case "applied":
     case "resync":
       valid = shape("view", "rev") && integer(view) && (integer(rev) || (type === "resync" && rev === null));

@@ -27,7 +27,6 @@ export type StateFrame = {
   removed?: number[];
   removedComponents?: [number, string[]][];
   serverTime: number;
-  movementSequence?: number;
   motion?: Motion | null;
   cells?: number[];
   visibleCells?: number[];

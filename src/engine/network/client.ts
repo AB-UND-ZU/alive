@@ -5,7 +5,7 @@ import type { Orientation } from "../components/orientable";
 import { systemsFrame } from "../../renderers/interface/clock";
 import { isRealm, readNetworkFrame, Reset, utf8Bytes } from "./networkState";
 import { isClaim, isWireInteger as uint, isWireRecord as record, parseClientMessage, protocolVersion, wireFields } from "./protocol";
-import type { Claim, ClientMessage, CommandVerb, PackedHold } from "./protocol";
+import type { Claim, ClientMessage, CommandVerb } from "./protocol";
 import type { CommandKey, CommandOutcome } from "./commandLedger";
 import { serverUrl } from "./url";
 import { createInputFeedback } from "./feedback";
@@ -68,7 +68,7 @@ export const connectServer = (
     status = next;
     options.onStatus?.(next);
   };
-  const send = (payload: Outgoing | PackedHold) => {
+  const send = (payload: Outgoing) => {
     if (socket?.readyState !== 1) return false;
     const message = { v: protocolVersion, ...payload };
     const json = JSON.stringify(message);
@@ -80,10 +80,8 @@ export const connectServer = (
   };
   const command = (verb: CommandVerb, remember = false) => {
     if (stopped || status !== "connected" || conn === undefined || !reset || rev === null || repairAt !== undefined || seq >= Number.MAX_SAFE_INTEGER) return;
-    const message = { v: protocolVersion, type: "cmd" as const, scope: reset.scope, seq, verb };
-    const payload: Outgoing | PackedHold = verb.kind === "axes" && verb.mode === "refresh"
-      ? { type: "hold", data: [reset.scope, seq, verb.axesEpoch, ...verb.dirs] } : message;
-    if (!parseClientMessage({ v: protocolVersion, ...payload }) || !send(payload)) return;
+    const message = { type: "cmd" as const, scope: reset.scope, seq, verb };
+    if (!parseClientMessage({ v: protocolVersion, ...message }) || !send(message)) return;
     const sent = seq++;
     if (remember) reliable.set(keyOf({ conn, seq: sent }), { conn, seq: sent });
     return sent;
@@ -283,7 +281,7 @@ export const connectServer = (
               feedback.outcome(message as CommandOutcome, tick);
             options.onOutcome?.(message as CommandOutcome);
           }
-        } else if (message.type !== "pong" && message.type !== "receipt" && message.type !== "rr" && message.type !== "ro") cut(1002);
+        } else if (message.type !== "pong" && message.type !== "receipt") cut(1002);
       } catch { cut(1002); }
     };
     current.onclose = ({ code }) => abandon(current, code);

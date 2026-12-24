@@ -143,7 +143,7 @@ it("keeps the owner's native interaction available without sending account bindi
   } finally { connection.close(); }
 });
 
-it("uses v2, starts controls only after applying a complete full, and repairs a gap without ACKing it", () => {
+it("starts controls only after applying a complete full, and repairs a gap without ACKing it", () => {
   const { connection, socket, actor, ready, reset, full, body, onReady, onStatus } = setup();
   try {
     expect(socket.messages[0]).toEqual({ v: 2, type: "join" });
@@ -178,7 +178,8 @@ it("repeats once per input clock without renders or acknowledgments, and old gra
     expect(axes()).toHaveLength(11);
     expect(axes()[0]).toMatchObject({ seq: 0, scope: 1, verb: { kind: "axes", mode: "edge", dirs: ["right"], axesEpoch: 0 } });
     expect(axes().slice(1)).toEqual(Array.from({ length: 10 }, (_, i) => ({
-      v: 2, type: "hold", data: [1, i + 1, 0, "right"],
+      v: 2, type: "cmd", scope: 1, seq: i + 1,
+      verb: { kind: "axes", mode: "refresh", axesEpoch: 0, dirs: ["right"] },
     })));
     expect(connection.world.getEntityById(actor)?.POSITION).toEqual(position);
     socket.receive({ type: "axesReset", scope: 1, axesEpoch: 1, tick: 40 });

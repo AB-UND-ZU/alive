@@ -51,8 +51,8 @@ it("applies Stats then Map when both commands are received before a host update"
   const input = createPlayerInput(world, id);
   const popup = assertPlayerInterface(world, first, "use", [POPUP]);
   expect(popup.POPUP.tabs).toEqual(expect.arrayContaining(["stats", "map"]));
-  expect(input.receive({ sequence: 0, action: { kind: "stats" } })).toBe(true);
-  expect(input.receive({ sequence: 1, action: { kind: "map" } })).toBe(true);
+  expect(input.enqueueCommand({ kind: "stats" }, 0, Infinity, () => {})).toBe(true);
+  expect(input.enqueueCommand({ kind: "map" }, 0, Infinity, () => {})).toBe(true);
   expect(first[PLAYER].popup).toBeUndefined();
 
   const observed: string[] = [];
@@ -71,8 +71,8 @@ it("opens independent personal tabs from simultaneous authoritative inputs", () 
   const { world, first, second } = setup();
   const one = createPlayerInput(world, world.getEntityId(first));
   const two = createPlayerInput(world, world.getEntityId(second));
-  one.receive({ sequence: 0, action: { kind: "gear" } });
-  two.receive({ sequence: 0, action: { kind: "stats" } });
+  one.enqueueCommand({ kind: "gear" }, 0, Infinity, () => {});
+  two.enqueueCommand({ kind: "stats" }, 0, Infinity, () => {});
   one.onUpdate();
   two.onUpdate();
   advanceUntil(

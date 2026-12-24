@@ -30,7 +30,7 @@ export const createCommandSession = (
   conn: number,
   issueScope: () => number,
   ledger: ReturnType<typeof createCommandLedger>,
-  send: (message: CommandOutcome | CommandReceipt, packed?: true) => void,
+  send: (message: CommandOutcome | CommandReceipt) => void,
   nextTick: () => number
 ) => {
   let scope = issueScope();
@@ -48,8 +48,8 @@ export const createCommandSession = (
   const axes = createAxesLease();
   const verbBudget = createBudget(20, 8);
   const axesBudget = createBudget(30, 8);
-  const emit = (message?: CommandOutcome | CommandReceipt, packed?: true) => { if (message) send(message, packed); };
-  const finish = (seq: number, result: TerminalResult, packed?: true) => emit(ledger.finish({ conn, seq }, result, clock), packed);
+  const emit = (message?: CommandOutcome | CommandReceipt) => { if (message) send(message); };
+  const finish = (seq: number, result: TerminalResult) => emit(ledger.finish({ conn, seq }, result, clock));
   const verbResult = (seq: number) => (result: TerminalResult) => {
     pendingVerbs--;
     finish(seq, result);
@@ -84,7 +84,7 @@ export const createCommandSession = (
       }
       expected++;
       const deny = (reason: Failure["reason"]) => {
-        emit(ledger.deny(key, command.scope, failure(reason), arrival), command.packed);
+        emit(ledger.deny(key, command.scope, failure(reason), arrival));
         return true;
       };
       const { verb } = command;
@@ -116,7 +116,7 @@ export const createCommandSession = (
       else if (verb.kind === "axes") pendingAxes++;
       else pendingVerbs++;
       queue.push({ command, ordinal, arrival });
-      emit(receipt, command.packed);
+      emit(receipt);
       return true;
     },
     drain(input: Input, tick: number, now: number, cutoff: number) {
@@ -127,7 +127,7 @@ export const createCommandSession = (
       }
       axes.expire(now);
       while (queue.length && queue[0].ordinal <= cutoff) {
-        const { command: { verb, seq, packed }, ordinal, arrival } = queue.shift()!;
+        const { command: { verb, seq }, ordinal, arrival } = queue.shift()!;
         if (verb.kind === "pause") {
           pendingPause = undefined;
           paused = verb.paused;
@@ -136,11 +136,11 @@ export const createCommandSession = (
         } else if (verb.kind === "axes") {
           if (verb.mode === "neutral") pendingReleases--;
           else pendingAxes--;
-          if (paused) finish(seq, failure("paused", tick), packed);
-          else if (verb.mode !== "neutral" && !input.allowsAxes()) finish(seq, failure("invalid-target", tick), packed);
+          if (paused) finish(seq, failure("paused", tick));
+          else if (verb.mode !== "neutral" && !input.allowsAxes()) finish(seq, failure("invalid-target", tick));
           else {
             const result = axes.apply(verb, ordinal, arrival, now, seq);
-            finish(seq, result === "ok" ? applied(tick) : failure(result, tick, result === "lease" ? "expired" : "rejected"), packed);
+            finish(seq, result === "ok" ? applied(tick) : failure(result, tick, result === "lease" ? "expired" : "rejected"));
           }
         } else {
           const resolve = verbResult(seq);

@@ -6,7 +6,7 @@ import {
 } from "../../testing/harness";
 import { createSnapshot, createSnapshotCapture } from "../snapshot";
 import { selectNetworkView } from "./interest";
-import { encodeState } from "./codec";
+import { encodeWireState } from "./codec";
 import { initializeArea } from "../systems/initialize";
 import { createReplica } from "./replica";
 import { createHero } from "../systems/fate";
@@ -155,8 +155,8 @@ it("streams nearby terrain and inventory while keeping distant initialized cells
     true,
     selectNetworkView(world, id)?.entities
   );
-  expect(JSON.stringify(encodeState(scoped)).length).toBeLessThan(
-    JSON.stringify(encodeState(full)).length * 0.6
+  expect(JSON.stringify(encodeWireState(scoped)).length).toBeLessThan(
+    JSON.stringify(encodeWireState(full)).length * 0.6
   );
   const replica = createReplica();
   replica.world.metadata.localPlayerId = id;

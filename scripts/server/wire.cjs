@@ -160,7 +160,7 @@ const deltaFrame = (before, frame, compared) => {
 };
 
 /** An attached socket owns one command binding and one replication lineage. */
-exports.createWirePeer = ({ socket, simulation, id, conn, ledger, engine, nextView, nextScope, clock, reason, observe, profile }) => {
+exports.createWirePeer = ({ socket, simulation, id, conn, ledger, engine, nextView, nextScope, clock, reason, observe }) => {
   let view, axesEpoch;
   let pendingReset = reason;
   let writing = 0;
@@ -195,25 +195,14 @@ exports.createWirePeer = ({ socket, simulation, id, conn, ledger, engine, nextVi
     // ws skips small messages by threshold only in no-context mode. Keep the
     // same floor when a peer negotiated context reuse, and never compress control.
     const compress = state && size >= stateCompressionBytes;
-    const trace = state && profile ? { conn, type: message.type, view: message.view, rev: message.rev,
-      tick: message.tick, part: message.part, parts: message.parts, size, compress, queued: performance.now() } : undefined;
     socket.send(json, { compress }, (error) => {
       if (!state) controlBytes -= size;
-      if (trace) profile({ kind: "sent", ...trace, written: performance.now() });
       if (error) socket.terminate();
       callback?.(error);
     });
     return true;
   };
-  const commands = simulation.openCommands(id, conn, ledger, (message, packed) => {
-    if (!packed) return send(message);
-    if (message.type === "receipt") {
-      const { conn, seq, assignedTick, ordinal } = message;
-      return send({ type: "rr", data: [conn, seq, assignedTick, ordinal] });
-    }
-    const { conn, seq, scope, status, reason, attemptTick, commitTick } = message;
-    return send({ type: "ro", data: [conn, seq, scope, status, reason, attemptTick, commitTick] });
-  }, nextScope);
+  const commands = simulation.openCommands(id, conn, ledger, (message) => send(message), nextScope);
   const reset = (why) => {
     commands.setReady(false);
     pendingReset = why;
@@ -279,7 +268,6 @@ exports.createWirePeer = ({ socket, simulation, id, conn, ledger, engine, nextVi
         view.full = undefined;
         view.applied = message.rev;
         view.unapplied = view.unapplied.filter(({ rev }) => rev > message.rev);
-        profile?.({ kind: "ack", conn, view: message.view, rev: message.rev, at: performance.now() });
         commands.setReady(true);
       } else if (message.type === "resync") {
         if (!view || pendingReset || message.view !== view.number || !repairBudget(now)) return;

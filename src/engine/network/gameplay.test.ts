@@ -81,7 +81,7 @@ it.each(attacks)(
       const hp = target[STATS].hp;
       const kind = item.spell ? "spell" : "skill";
       const input = createPlayerInput(world, world.getEntityId(hero));
-      if (count) input.receive({ sequence: 0, action: { kind } });
+      if (count) input.enqueueCommand({ kind }, 0, Infinity, () => {});
       else trigger(world, kind);
       const replica = createReplica();
       replica.world.metadata.localPlayerId = world.getEntityId(hero);

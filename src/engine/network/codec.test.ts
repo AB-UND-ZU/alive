@@ -2,7 +2,7 @@ import { POSITION } from "../components/position";
 import { SPAWNABLE } from "../components/spawnable";
 import { STATS } from "../components/stats";
 import { VIEWABLE } from "../components/viewable";
-import { decodeState, decodeWireState, encodeState, encodeWireState } from "./codec";
+import { decodeWireState, encodeWireState } from "./codec";
 import { createSnapshot, restoreSnapshot, WorldSnapshot } from "../snapshot";
 import { createSystems, preloadLevel } from "../ecs";
 import {
@@ -31,19 +31,18 @@ it("preserves special numbers, shared objects, undefined and cycles", () => {
     values: [-Infinity, NaN, -0],
   };
   source.self = source;
-  const wire = JSON.parse(JSON.stringify({ state: encodeState(source) }));
-  const result = decodeState<typeof source>(wire.state);
+  const wire = JSON.parse(JSON.stringify({ state: encodeWireState(source) }));
+  const result = decodeWireState(wire.state) as typeof source;
   expect(result).toEqual(source);
   expect(result.left).toBe(result.right);
   expect(result.self).toBe(result);
   expect(Object.is(result.values[2], -0)).toBe(true);
 });
 
-it("keeps a wire graph smaller without losing its values and identity", () => {
+it("shares object identities without merging distinct objects", () => {
   const shared = { value: Infinity };
   const source = { shared, values: [{ x: 1, y: 2, shared }, { x: 3, y: 4, shared }], special: [undefined, -0, NaN, -Infinity] };
   const wire = JSON.stringify(encodeWireState(source));
-  expect(wire.length).toBeLessThan(JSON.stringify(encodeState(source)).length);
   const decoded = decodeWireState(JSON.parse(wire)) as typeof source;
   expect(decoded).toEqual(source);
   expect(decoded.values[0].shared).toBe(decoded.shared);
@@ -76,9 +75,7 @@ it("serializes a real world that can resume movement with identical IDs and comp
   const world = createAreaWorld("|        |\n| ♀      |\n|        |");
   advance(world, 2500);
   const original = assertHero(world);
-  const decoded = decodeState<WorldSnapshot>(
-    encodeState(createSnapshot(world))
-  );
+  const decoded = decodeWireState(encodeWireState(createSnapshot(world))) as WorldSnapshot;
   const restored = restoreSnapshot(decoded);
   const hero = restored.assertComponents(assertHero(restored), [
     SPAWNABLE,
@@ -98,19 +95,13 @@ it("serializes a real world that can resume movement with identical IDs and comp
 });
 
 it("does not invoke prototype setters when decoding object keys", () => {
-  const source = JSON.parse(
-    '{"__proto__":{"polluted":true},"constructor":"data"}'
-  );
-  const restored = decodeState<any>(encodeState(source));
-  expect(Object.getPrototypeOf(restored)).toBe(Object.prototype);
-  expect(restored.__proto__).toEqual({ polluted: true });
-  expect(restored.constructor).toBe("data");
-  expect(({} as any).polluted).toBeUndefined();
+  const graph = { root: [0], shapes: [["__proto__", "constructor"]], nodes: [[0, "bad", "data"]] };
+  expect(() => decodeWireState(graph)).toThrow("Invalid state shape");
 });
 
 it.each([() => {}, new Map(), new Date()])(
   "rejects unsupported executable or non-plain state",
   (value) => {
-    expect(() => encodeState(value)).toThrow();
+    expect(() => encodeWireState(value)).toThrow();
   }
 );

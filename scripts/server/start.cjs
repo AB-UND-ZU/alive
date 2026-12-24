@@ -41,7 +41,6 @@ const { createGameServer } = require("./transport.cjs");
       host,
       port: Number(process.env.PORT || 3001),
       transient,
-      wireVersion: 2,
     });
     console.log(`Alive server: ws://${transient ? "127.0.0.1" : "localhost"}:${server.address.port}`);
     if (transient) console.log("Transient session: no server save");

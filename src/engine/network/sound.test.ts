@@ -1,3 +1,4 @@
+import { sendHostCommand } from "../../testing/hostCommands";
 import { playedSounds } from "../../testing/env";
 import { createSoundPlayer } from "./sound";
 import { createAreaWorld, assertHero } from "../../testing/harness";
@@ -77,7 +78,7 @@ it("transmits native movement and private dialog sounds from the authoritative s
   const host = createHost();
   const id = host.join("first");
   host.join("second");
-  host.receive("first", { sequence: 0, move: ["right"] });
+  sendHostCommand(host, "first", ["right"]);
   for (let frame = 0; frame < 20; frame++) host.step();
   expect(host.frame("first").sounds).toContainEqual(
     expect.objectContaining({
@@ -85,7 +86,7 @@ it("transmits native movement and private dialog sounds from the authoritative s
       source: expect.objectContaining({ entity: id }),
     })
   );
-  host.receive("first", { sequence: 1, action: { kind: "gear" } });
+  sendHostCommand(host, "first", { kind: "gear" });
   for (let frame = 0; frame < 20; frame++) host.step();
   expect(host.frame("second").sounds).toContainEqual(
     expect.objectContaining({

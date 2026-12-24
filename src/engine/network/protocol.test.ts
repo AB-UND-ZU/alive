@@ -27,7 +27,7 @@ it.each([
   cmd({ kind: "type" }),
   cmd({ kind: "use", index: 9 }),
   cmd({ kind: "tab", tab: 0 }),
-])("accepts a bounded v2 client message: %j", (message) => {
+])("accepts a bounded client message: %j", (message) => {
   expect(parseClientMessage(message)).toEqual(message);
 });
 

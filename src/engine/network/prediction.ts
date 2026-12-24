@@ -128,7 +128,6 @@ export const createPrediction = (world: World) => {
         const distance = Math.abs(signedDistance(to.x, position.x, size)) +
           Math.abs(signedDistance(to.y, position.y, size));
         if (changed || (fresh && (motion.axisSeq ?? -1) >= sequence) ||
-          (frame.motion === undefined && (frame.movementSequence ?? -1) >= sequence) ||
           !canPreviewStep(owner)) {
           if (hit) {
             setPredictedPosition(owner);

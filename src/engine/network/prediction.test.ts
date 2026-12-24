@@ -23,10 +23,10 @@ const setup = () => {
   const id = server.getEntityId(assertHero(server));
   const replica = createReplica();
   replica.world.metadata.localPlayerId = id;
-  const send = (sequence: number, movementSequence = -1) =>
+  const send = (sequence: number, axisSeq?: number, result: "moved" | "blocked" = "moved") =>
     replica.receive({
       sequence,
-      movementSequence,
+      motion: axisSeq === undefined ? null : { axisSeq, nativeRef: sequence, tick: sequence, result },
       serverTime: server.metadata.elapsed,
       snapshot: createSnapshot(server),
       cells: server.metadata.gameEntity.LEVEL.initialized.flatMap((column, x) =>
@@ -46,7 +46,7 @@ const setup = () => {
   };
 };
 
-it("starts movement visually before the server responds and accepts confirmation without moving twice", () => {
+it("starts movement visually before the server responds and accepts confirmation before previewing the next cell", () => {
   const { server, replica, send, actor } = setup();
   const before = createSnapshot(replica.world);
   replica.prediction.move(["right"], 10);
@@ -60,7 +60,7 @@ it("starts movement visually before the server responds and accepts confirmation
   walk(server, "right", 1);
   send(2, 10);
   expect(actor.POSITION).toEqual({ x: 2, y: 1 });
-  expect(getMotion(actor)!.x).toBe(2);
+  expect(getMotion(actor)!.x).toBe(3);
 });
 
 it("corrects a rejected movement and never predicts beyond one unconfirmed cell during a stall", () => {
@@ -70,7 +70,7 @@ it("corrects a rejected movement and never predicts beyond one unconfirmed cell 
   expect(actor.POSITION).toEqual({ x: 1, y: 1 });
   expect(getRenderedPosition(actor)).toEqual({ x: 2, y: 1 });
   advance(server, 1500);
-  send(2, 10);
+  send(2, 10, "blocked");
   expect(getRenderedPosition(actor)).toEqual(actor.POSITION);
   expect(getMotion(actor)!.x).toBe(1);
 });

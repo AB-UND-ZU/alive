@@ -165,7 +165,6 @@ export const readNetworkFrame = (data: unknown, world: World, reset: Reset, tick
     cells: frame.cells ?? undefined,
     visibleCells: sightCells ?? undefined,
     clocks: frame.clocks,
-    movementSequence: frame.motion?.axisSeq ?? undefined,
     motion: frame.motion,
     sounds: frame.events.flatMap((event) => event.kind === "sound" ? [{ ...event.event, id: event.id, time: event.tick * (1000 / 30) }] : []),
   };

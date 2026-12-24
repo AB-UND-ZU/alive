@@ -1,3 +1,4 @@
+import { sendHostCommand } from "../../testing/hostCommands";
 import {
   getIndexFromKey,
   keyboardSize,
@@ -48,10 +49,7 @@ const stageContest = () => {
   moveEntity(world, first, { x: target.x - 1, y: target.y });
   moveEntity(world, second, { x: target.x + 1, y: target.y });
   const send = (seat: string) =>
-    expect(host.receive(seat, {
-      sequence: 0,
-      step: [seat === "first" ? "right" : "left"],
-    })).toBe(true);
+    expect(sendHostCommand(host, seat, [seat === "first" ? "right" : "left"], true)).toBe(true);
   return { host, world, first, second, target, send };
 };
 
@@ -93,14 +91,14 @@ it.each([
   const drop = placeDrop(world, target, [{ accessory: "boots", material: "iron", amount: 1 }]);
   const [id] = drop.INVENTORY.items;
   for (const seat of [early, early === "first" ? "second" : "first"]) {
-    expect(host.receive(seat, { sequence: 0, move: [seat === "first" ? "right" : "left"] })).toBe(true);
+    expect(sendHostCommand(host, seat, [seat === "first" ? "right" : "left"])).toBe(true);
   }
   expect(drop.INVENTORY.items).toEqual([id]);
   host.step();
   expect(world.assertByIdAndComponents(id, ["ITEM"]).ITEM.carrier).toBe(world.getEntityId(actors[winner]));
 });
 
-it.each(["first", "second"] as const)("latches ordered v2 held edges at the native loot gate: %s", (winner) => {
+it.each(["first", "second"] as const)("latches ordered held edges at the native loot gate: %s", (winner) => {
   const { host, world, first, second, target } = stageContest();
   const actors = { first, second };
   const messages: (CommandOutcome | CommandReceipt)[] = [];
@@ -202,7 +200,7 @@ it("captures a completed movement reference without mutating actor controls", ()
     host.step();
   expect(first.POSITION).toEqual(target);
   const before = { ...first.MOVABLE, orientations: [...first.MOVABLE.orientations] };
-  expect(host.frame("first", true).movementSequence).toBe(0);
+  expect(host.frame("first", true).motion?.axisSeq).toBe(0);
   expect(first.MOVABLE).toEqual(before);
 });
 
@@ -217,10 +215,7 @@ it.each(["first", "second"])(
       [POSITION, "MOVABLE", "DISPLACABLE"]
     );
     registerEntity(world, box);
-    const sendUp = () => expect(host.receive("second", {
-      sequence: 0,
-      step: ["up"],
-    })).toBe(true);
+    const sendUp = () => expect(sendHostCommand(host, "second", ["up"], true)).toBe(true);
     if (winner === "first") {
       send("first");
       sendUp();
@@ -297,7 +292,7 @@ it.each(["first", "second"])(
     moveEntity(world, second, { x, y: y + 2 });
     const left = placeBox({ x: x - 1, y });
     const below = placeBox({ x, y: y + 1 });
-    const sendUp = () => expect(host.receive("second", { sequence: 0, step: ["up"] })).toBe(true);
+    const sendUp = () => expect(sendHostCommand(host, "second", ["up"], true)).toBe(true);
     if (winner === "first") { send("first"); sendUp(); }
     else { sendUp(); send("first"); }
     for (let frame = 0; frame < 20; frame++) host.step();
@@ -309,7 +304,8 @@ it.each(["first", "second"])(
 it.each(["walk", "open"])(
   "honors %s when it arrives first across native trigger and movement phases",
   (winner) => {
-    const { host, world, first, second, target, send } = stageContest();
+    const { host, world, first, second, target } = stageContest();
+    const send = () => expect(sendHostCommand(host, "first", ["right"], false, 1000)).toBe(true);
     const origin = { ...first.POSITION };
     const gate = world.assertComponents(
       createCell(world, target, "palisade_door", "visible", false).cell,
@@ -328,17 +324,17 @@ it.each(["walk", "open"])(
       reference.delta = reference.tick;
       reference.suspended = true;
     }
-    const open = () => expect(host.receive("second", {
-      sequence: 0,
-      action: { kind: "interact" },
-    })).toBe(true);
-    if (winner === "walk") { send("first"); open(); }
-    else { open(); send("first"); }
+    const open = () => expect(sendHostCommand(host, "second", { kind: "interact" }, false, 1000)).toBe(true);
+    if (winner === "walk") { send(); open(); }
+    else { open(); send(); }
     let walked: number | undefined, opened: number | undefined;
     for (let frame = 0; frame < 20; frame++) {
-      host.step();
+      host.step(1001 + frame * 10);
       if (!gate.LOCKABLE.locked) opened ??= frame;
-      if (host.frame("first").movementSequence === 0) walked ??= frame;
+      if (walked === undefined && host.frame("first").motion?.axisSeq === 0) {
+        walked = frame;
+        sendHostCommand(host, "first", [], false, 1001 + frame * 10);
+      }
     }
     expect(gate.LOCKABLE.locked).toBe(false);
     expect(walked).toBeDefined();
@@ -358,7 +354,7 @@ it("owns independent actors and keeps them available for authenticated reconnect
   expect(
     host.world.getEntityByIdAndComponents(first, [PLAYER])?.PLAYER.accountId
   ).toBe("first");
-  host.release("first");
+  host.closeCommands("first", performance.now());
   expect(host.join("first")).toBe(first);
   expect(host.actorId("second")).toBe(second);
   expect(host.world.getEntities([PLAYER])).toHaveLength(2);
@@ -367,9 +363,9 @@ it("owns independent actors and keeps them available for authenticated reconnect
 it("preserves owned actor IDs, server time and positions through a server save", () => {
   const host = createHost();
   const id = host.join("first");
-  expect(host.receive("first", { sequence: 0, move: ["right"] })).toBe(true);
+  expect(sendHostCommand(host, "first", ["right"])).toBe(true);
   for (let frame = 0; frame < 20; frame++) host.step();
-  host.release("first");
+  host.closeCommands("first", performance.now());
   const saved = host.save();
   const loaded = createHost(saved);
   expect(loaded.actorId("first")).toBe(id);
@@ -506,28 +502,23 @@ it("opens and submits private chat through authoritative intents in normal play"
   const host = createHost();
   const id = host.join("first");
   host.join("second");
-  let sequence = 0;
   const advance = () => {
     for (let frame = 0; frame < 20; frame++) host.step();
   };
-  host.receive("first", { sequence: sequence++, action: { kind: "chat" } });
+  sendHostCommand(host, "first", { kind: "chat" });
   advance();
   const hero = host.world.assertByIdAndComponents(id, [PLAYER, "TOOLTIP"]);
   const popup = host.world.assertByIdAndComponents(hero[PLAYER].popup, [POPUP]);
   expect(popup[POPUP].tabs[popup[POPUP].horizontalIndex]).toBe("chat");
   for (const character of "hello") {
     const key = getIndexFromKey(character)!;
-    host.receive("first", {
-      sequence: sequence++,
-      action: {
-        kind: "text",
-        index:
-          key.tab * keyboardSize + key.offset * keyboardColumns + key.content,
-      },
+    sendHostCommand(host, "first", {
+      kind: "text",
+      index: key.tab * keyboardSize + key.offset * keyboardColumns + key.content,
     });
   }
   advance();
-  host.receive("first", { sequence: sequence++, action: { kind: "right" } });
+  sendHostCommand(host, "first", { kind: "right" });
   advance();
   expect(hero[PLAYER].popup).toBeUndefined();
   expect(hero[PLAYER].chatHistory).toHaveLength(1);
@@ -538,32 +529,22 @@ it("opens and submits private chat through authoritative intents in normal play"
   expect(hero.TOOLTIP.dialogs).toHaveLength(1);
 });
 
-it("closes a personal dialog while idle movement heartbeats continue", () => {
+it("closes a personal dialog while neutral input continues", () => {
   const host = createHost();
   const id = host.join("first");
   host.join("second");
-  let sequence = 0;
   const step = () => {
     for (let frame = 0; frame < 30; frame++) {
-      if (frame % 7 === 0)
-        host.receive("first", { sequence: sequence++, move: [] });
+      if (frame % 7 === 0) sendHostCommand(host, "first", []);
       host.step();
     }
   };
   step();
-  host.receive("first", {
-    sequence: sequence++,
-    move: [],
-    action: { kind: "stats" },
-  });
+  sendHostCommand(host, "first", { kind: "stats" });
   step();
   const hero = host.world.assertByIdAndComponents(id, [PLAYER]);
   expect(hero[PLAYER].popup).toBeDefined();
-  host.receive("first", {
-    sequence: sequence++,
-    move: [],
-    action: { kind: "close" },
-  });
+  sendHostCommand(host, "first", { kind: "close" });
   step();
   expect(hero[PLAYER].popup).toBeUndefined();
 });
@@ -572,9 +553,8 @@ it("ignores a second close arriving after the dialog is gone instead of blocking
   const host = createHost();
   const id = host.join("first");
   const hero = host.world.assertByIdAndComponents(id, [PLAYER]);
-  let sequence = 0;
   const action = (kind: "stats" | "close" | "chat") => {
-    host.receive("first", { sequence: sequence++, action: { kind } });
+    sendHostCommand(host, "first", { kind });
     for (let frame = 0; frame < 20; frame++) host.step();
   };
   action("stats");
@@ -597,8 +577,8 @@ it("opens independent personal windows after reconnecting to a restarted server"
   host = createHost(host.save());
   expect(host.join("first")).toBe(first);
   expect(host.join("second")).toBe(second);
-  host.receive("first", { sequence: 0, action: { kind: "gear" } });
-  host.receive("second", { sequence: 0, action: { kind: "stats" } });
+  sendHostCommand(host, "first", { kind: "gear" });
+  sendHostCommand(host, "second", { kind: "stats" });
   for (let frame = 0; frame < 30; frame++) host.step();
   for (const [id, tab] of [
     [first, "gear"],
@@ -655,7 +635,7 @@ it("reconnects after saving while several players read the same NPC without stal
         PLAYER,
       ])[PLAYER].popup
     ).toBeUndefined();
-    expect(restored.receive(account, { sequence: 0, move: ["right"] })).toBe(
+    expect(sendHostCommand(restored, account, ["right"])).toBe(
       true
     );
   }

@@ -2,18 +2,14 @@
 
 `connectServer` maintains an authenticated WebSocket connection, sends bounded player intents, and applies confirmed snapshots to a replica. Reconnect credentials belong to local storage; reconnects clear held movement and never replay actions.
 
-The snapshot watchdog starts a fresh 15-second timeout window when authentication completes or play resumes. Time spent paused or reconnecting does not count as a stalled active connection. A genuinely stalled active connection still closes and retries.
+The client acknowledges a revision after applying a full view or delta. A gap or invalid state requests a fresh view. Handshake, initial state and repair watchdogs retire stalled sockets; the active-play watchdog ignores time spent paused. Heartbeats keep the connection live, not the player moving.
 
-Heartbeats repeat the last applied snapshot acknowledgment. A skipped send under backpressure cannot permanently block the server’s single outstanding state. Discrete actions are not retried or queued through disconnection. Movement prediction and action anticipation affect rendering only; see [prediction.md](prediction.md).
+After reconnect, the server sends a fresh full view. The client can query the outcomes of previously sent actions, but never resends those actions. Movement prediction and action feedback affect presentation only; see [prediction.md](prediction.md).
+
 <!-- source-types -->
 
 ## ConnectionStatus
 
 ```ts src/engine/network/client.ts
-export type ConnectionStatus =
-  | "connecting"
-  | "connected"
-  | "reconnecting"
-  | "rejected"
-  | "closed";
+export type ConnectionStatus = "connecting" | "connected" | "reconnecting" | "rejected" | "closed";
 ```

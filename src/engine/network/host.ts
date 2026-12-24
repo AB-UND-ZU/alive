@@ -486,7 +486,6 @@ export const createHost = (saved?: HostedWorld) => {
       );
     }
     for (const { input } of inputs.values()) {
-      input.finishStep();
       input.finishNative();
     }
     elapsed += 1000 / 30;
@@ -654,11 +653,6 @@ export const createHost = (saved?: HostedWorld) => {
       return current && current.world.getEntityId(current.player);
     },
     worldFor: (accountId: string) => actor(accountId)?.world,
-    receive: (accountId: string, message: unknown, ordinal = receiveOrdinal + 1) => {
-      observeOrdinal(ordinal);
-      if (commandSessions.has(accountId)) return false;
-      return inputs.get(accountId)?.input.receive(message, ordinal) || false;
-    },
     beginPublication(shareTurn = false) {
       if (!shareTurn || turn?.tick !== sequence) turn = { tick: sequence, frames: new Map() };
       const current = publication = turn.frames;
@@ -687,9 +681,6 @@ export const createHost = (saved?: HostedWorld) => {
       return {
         sequence,
         serverTime: elapsed,
-        movementSequence: accountId
-          ? inputs.get(accountId)?.input.movementSequence
-          : undefined,
         motion: accountId ? inputs.get(accountId)?.input.motion ?? null : null,
         realm: world.metadata.gameEntity[LEVEL].name,
         snapshot,
