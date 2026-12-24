@@ -1,7 +1,7 @@
 import { createPrediction } from "./prediction";
 import { isWalkable } from "../systems/movement";
 import { renderPresentations } from "./presentation";
-import { presentations } from "../presentation";
+import { ambientWeather, presentations } from "../presentation";
 import type { SoundEvent } from "../../game/sound/events";
 import { LEVEL, LevelName } from "../components/level";
 import type { Light } from "../components/light";
@@ -10,15 +10,17 @@ import {
   moveMotion,
   bumpEntity,
   updateParticleMotion,
-  initializeParticleMotion,
   updateCameraMotion,
-  getMotion,
   resetMotions,
 } from "../motion";
-import { normalize } from "../../game/math/std";
+import { normalize, signedDistance } from "../../game/math/std";
 import { POSITION, Position } from "../components/position";
+import { PARTICLE } from "../components/particle";
+import { RENDERABLE } from "../components/renderable";
 import createWorld, { createLevel } from "../ecs";
 import { restoreSnapshot, WorldSnapshot } from "../snapshot";
+import type { Motion } from "./input";
+import type { SequenceClock } from "./networkState";
 
 export type StateFrame = {
   sequence: number;
@@ -26,8 +28,10 @@ export type StateFrame = {
   removedComponents?: [number, string[]][];
   serverTime: number;
   movementSequence?: number;
+  motion?: Motion | null;
   cells?: number[];
   visibleCells?: number[];
+  clocks?: SequenceClock[];
   snapshot: WorldSnapshot;
   realm?: LevelName;
   sounds?: (SoundEvent & { id: number; time: number })[];
@@ -90,8 +94,15 @@ export const createReplica = () => {
           position &&
           (entity[POSITION].x !== position.x ||
             entity[POSITION].y !== position.y)
-        )
-          moveMotion(world, entity, position.x, position.y, size, true);
+        ) {
+          // A large player jump has no known path. Keep other entities'
+          // native animation, including projectiles and scripted movement.
+          const snap = reset || (entity.PLAYER && (
+            Math.abs(signedDistance(entity[POSITION].x, position.x, size)) +
+            Math.abs(signedDistance(entity[POSITION].y, position.y, size)) > 2
+          ));
+          moveMotion(world, entity, position.x, position.y, size, !snap);
+        }
       }
     const bumps =
       sequence < 0
@@ -124,11 +135,16 @@ export const createReplica = () => {
     const dirty = new Map<string, Position>();
     const mark = (position: Position) =>
       dirty.set(`${position.x},${position.y}`, position);
-    for (const id of new Set([
-      ...frame.snapshot.entities.map(([id]) => id),
-      ...(frame.removed || []),
-      ...(frame.removedComponents || []).map(([id]) => id),
-    ])) {
+    // Render revisions don't change cell membership or collision. Other
+    // components can affect native passability even without a position change.
+    const spatialIds = new Set(frame.removed);
+    const markSpatial = (id: number, names: string[]) => {
+      if (names.some((name) => name !== RENDERABLE)) spatialIds.add(id);
+    };
+    for (const [id, components] of frame.snapshot.entities)
+      markSpatial(id, Object.keys(components));
+    for (const [id, names] of frame.removedComponents ?? []) markSpatial(id, names);
+    for (const id of spatialIds) {
       const entity = world.getEntityByIdAndComponents(id, [POSITION]);
       if (!entity) continue;
       const position = { ...entity[POSITION] };
@@ -146,6 +162,13 @@ export const createReplica = () => {
       frame.removed,
       frame.removedComponents
     );
+    for (const [id, name, elapsed, dialog] of frame.clocks ?? []) {
+      const state = world.getEntityById(id)?.SEQUENCABLE?.states[name];
+      if (state) {
+        state.elapsed = elapsed;
+        if (dialog) Object.assign(state.args, dialog);
+      }
+    }
     for (const [id, bump] of bumps) {
       const entity = world.getEntityById(id);
       if (entity) bumpEntity(world, entity, bump.orientation, bump.generation);
@@ -166,12 +189,7 @@ export const createReplica = () => {
     }
     const updated = rebuild
       ? world.getEntities([POSITION])
-      : [
-          ...new Set([
-            ...frame.snapshot.entities.map(([id]) => id),
-            ...(frame.removedComponents || []).map(([id]) => id),
-          ]),
-        ].flatMap((id) => {
+      : [...spatialIds].flatMap((id) => {
           const entity = world.getEntityByIdAndComponents(id, [POSITION]);
           return entity ? [entity] : [];
         });
@@ -207,10 +225,7 @@ export const createReplica = () => {
         }
     for (const { x, y } of collisions.values())
       level.walkable[x][y] = isWalkable(world, { x, y }) ? 1 : 0;
-    for (const entity of world.getEntities([])) {
-      if (!getMotion(entity)) initializeParticleMotion(world, entity);
-      updateParticleMotion(world, entity);
-    }
+    for (const entity of world.getEntities([PARTICLE])) updateParticleMotion(world, entity);
     if (reset) world.metadata.visibleCells.clear();
     if (frame.visibleCells)
       world.metadata.visibleCells = new Set(frame.visibleCells);
@@ -228,6 +243,7 @@ export const createReplica = () => {
   };
   const resetOrdering = () => {
     prediction.clear();
+    ambientWeather.delete(world);
     sequence = -1;
     serverTime = -1;
     world.metadata.renderTime = 0;

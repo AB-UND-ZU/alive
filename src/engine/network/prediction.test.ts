@@ -4,7 +4,9 @@ import {
   createAreaWorld,
   walk,
 } from "../../testing/harness";
+import { createCell } from "../../bindings/creation";
 import { createSnapshot } from "../snapshot";
+import { mountVessel } from "../systems/vessel";
 import { createReplica } from "./replica";
 import {
   getRenderedPosition,
@@ -82,6 +84,23 @@ it("does not predict into unknown cells or through known walls", () => {
   actor.POSITION.x = 5;
   replica.prediction.move(["right"], 2);
   expect(getRenderedPosition(actor)).toEqual(actor.POSITION);
+});
+
+it("retires an outstanding footstep when the server confirms boarding in place", () => {
+  const { server, replica, send, actor } = setup();
+  const hero = assertHero(server);
+  replica.prediction.move(["right"], 10);
+  expect(getRenderedPosition(actor)).toEqual({ x: 2, y: 1 });
+
+  const boat = createCell(server, hero.POSITION, "boat", "visible").cell!;
+  mountVessel(server, hero, boat);
+  expect(hero.POSITION).toEqual({ x: 1, y: 1 });
+  // Boarding arrives without a new movement attempt for the pending edge.
+  send(2);
+
+  expect(actor.PLAYER?.mount).toBe(server.getEntityId(boat));
+  expect(actor.POSITION).toEqual(hero.POSITION);
+  expect(getRenderedPosition(actor)).toEqual(hero.POSITION);
 });
 
 it("clears speculative movement on pause and previews an available action without spending stats or changing gameplay", () => {

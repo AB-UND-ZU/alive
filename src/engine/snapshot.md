@@ -27,6 +27,10 @@ Saved games pass through [save upgrades](../game/saves/index.md) before restorat
 Passing an existing world as the third argument applies a snapshot in place. Existing entity objects retain their identity, missing components and entities are removed immediately, and shared component references are reconstructed. This is used by read-only network replicas, which have no gameplay systems installed. View-local metadata and listeners remain attached to that world.
 
 Network snapshots omit derived spatial grids and cosmetic particles. The replica rebuilds grids from confirmed entities and keeps its particles in a negative ID range. Component patches apply explicit entity and component removals. Save snapshots contain the complete world.
+
+In a scoped host capture, viewers share detached component copies. A bounded cache keeps previous copies, including those from an entity that briefly left the view. Each capture checks that enumerable keys are still in the same order and the recursively copied values still match. Entity references and cycles are resolved within each capture; the host never uses a render generation as a universal change flag. Presentation sequences reuse their generated args and empty particle containers per entity and slot, while nested data is still copied from current values.
+
+The host can skip copying the frozen, world-independent artwork of the help and update signs, the Menu sign and the Menu portal maps. The Menu popup and its rows, selections and server settings remain mutable. Replacement artwork and other live data still use the normal copy. This shortcut applies only to network capture, not saves.
 <!-- source-types -->
 
 ## WorldSnapshot

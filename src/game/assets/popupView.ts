@@ -28,6 +28,7 @@ import { IDENTIFIABLE } from "../../engine/components/identifiable";
 import { FOG } from "../../engine/components/fog";
 import { RESTORABLE } from "../../engine/components/restorable";
 import { getSaveSummaries } from "../saves";
+import { mapView } from "../../engine/mapPresentation";
 
 export type PopupView = {
   icon?: Sprite;
@@ -159,7 +160,7 @@ export const getPopupInputs = (
       world
         .getEntities([IDENTIFIABLE, POSITION])
         .map((target) => target[IDENTIFIABLE].name),
-    tab === "map" && [hero?.[EQUIPPABLE]?.map, hero?.[POSITION]],
+    tab === "map" && [hero?.[EQUIPPABLE]?.map, hero?.[POSITION], mapView.get(world)?.revision],
     phase,
   ]);
 };

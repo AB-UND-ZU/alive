@@ -1,4 +1,5 @@
 import { createAxesLease } from "./axes";
+import { maxPendingAxes, maxPendingReleases, maxPendingVerbs } from "./commandLedger";
 import type { CommandOutcome, CommandReceipt, TerminalResult, createCommandLedger } from "./commandLedger";
 import type { ClientMessage } from "./protocol";
 import type { createPlayerInput } from "./input";
@@ -29,7 +30,7 @@ export const createCommandSession = (
   conn: number,
   issueScope: () => number,
   ledger: ReturnType<typeof createCommandLedger>,
-  send: (message: CommandOutcome | CommandReceipt) => void,
+  send: (message: CommandOutcome | CommandReceipt, packed?: true) => void,
   nextTick: () => number
 ) => {
   let scope = issueScope();
@@ -39,15 +40,16 @@ export const createCommandSession = (
   let closed = false;
   let pendingVerbs = 0;
   let pendingAxes = 0;
-  let reserved: "neutral" | "pause" | "resume" | undefined;
+  let pendingReleases = 0;
+  let pendingPause: "pause" | "resume" | undefined;
   let releaseAxes = false;
   let clock = 0;
   const queue: Envelope[] = [];
   const axes = createAxesLease();
   const verbBudget = createBudget(20, 8);
   const axesBudget = createBudget(30, 8);
-  const emit = (message?: CommandOutcome | CommandReceipt) => { if (message) send(message); };
-  const finish = (seq: number, result: TerminalResult) => emit(ledger.finish({ conn, seq }, result, clock));
+  const emit = (message?: CommandOutcome | CommandReceipt, packed?: true) => { if (message) send(message, packed); };
+  const finish = (seq: number, result: TerminalResult, packed?: true) => emit(ledger.finish({ conn, seq }, result, clock), packed);
   const verbResult = (seq: number) => (result: TerminalResult) => {
     pendingVerbs--;
     finish(seq, result);
@@ -58,8 +60,8 @@ export const createCommandSession = (
     input?.release(reason);
     if (reason === "paused") return;
     queue.length = 0;
-    pendingAxes = pendingVerbs = 0;
-    reserved = undefined;
+    pendingAxes = pendingVerbs = pendingReleases = 0;
+    pendingPause = undefined;
     ready = false;
     for (const outcome of ledger.cancelConnection(conn, reason, now)) emit(outcome);
     if (reason === "transfer") scope = issueScope();
@@ -82,25 +84,39 @@ export const createCommandSession = (
       }
       expected++;
       const deny = (reason: Failure["reason"]) => {
-        emit(ledger.deny(key, command.scope, failure(reason), arrival));
+        emit(ledger.deny(key, command.scope, failure(reason), arrival), command.packed);
         return true;
       };
       const { verb } = command;
       if (command.scope !== scope) return deny("stale-scope");
       if (!ready) return deny("not-ready");
-      const control = verb.kind === "pause" || (verb.kind === "axes" && verb.mode === "neutral");
+      const release = verb.kind === "axes" && verb.mode === "neutral";
+      const control = verb.kind === "pause" || release;
+      const reserved = pendingPause || pendingReleases > 0;
       // Check commands following an admitted resume at the boundary, not
       // against the paused state from the previous tick.
-      if (paused && !control && reserved !== "resume") return deny("paused");
-      if (control ? reserved : verb.kind === "axes" ? pendingAxes >= 8 : pendingVerbs >= 16) return deny("busy");
+      if (paused && !control && pendingPause !== "resume") return deny("paused");
+      // The old release cannot affect the current grant. Report its fence
+      // even when an earlier control is still waiting for the host tick.
+      if (reserved && release && verb.axesEpoch < axes.epoch)
+        return deny("lease");
+      if (release) {
+        // A release of the current grant must be allowed to stop it even if
+        // earlier input was refused or belongs to a stale grant. The existing
+        // bounded release queue still drains in arrival order.
+        if (pendingReleases >= maxPendingReleases || (reserved && verb.axesEpoch > axes.epoch))
+          return deny("busy");
+      } else if (verb.kind === "pause" ? reserved : verb.kind === "axes" ? pendingAxes >= maxPendingAxes : pendingVerbs >= maxPendingVerbs)
+        return deny("busy");
       if (!control && !(verb.kind === "axes" ? axesBudget(arrival) : verbBudget(arrival))) return deny("rate");
       const receipt = ledger.admit(key, scope, nextTick(), ordinal, arrival);
       if (!receipt) return deny("busy");
-      if (control) reserved = verb.kind === "pause" ? (verb.paused ? "pause" : "resume") : "neutral";
+      if (release) pendingReleases++;
+      else if (verb.kind === "pause") pendingPause = verb.paused ? "pause" : "resume";
       else if (verb.kind === "axes") pendingAxes++;
       else pendingVerbs++;
       queue.push({ command, ordinal, arrival });
-      emit(receipt);
+      emit(receipt, command.packed);
       return true;
     },
     drain(input: Input, tick: number, now: number, cutoff: number) {
@@ -111,20 +127,20 @@ export const createCommandSession = (
       }
       axes.expire(now);
       while (queue.length && queue[0].ordinal <= cutoff) {
-        const { command: { verb, seq }, ordinal, arrival } = queue.shift()!;
+        const { command: { verb, seq, packed }, ordinal, arrival } = queue.shift()!;
         if (verb.kind === "pause") {
-          reserved = undefined;
+          pendingPause = undefined;
           paused = verb.paused;
           if (paused) invalidate(input, "paused", now);
           finish(seq, applied(tick));
         } else if (verb.kind === "axes") {
-          if (verb.mode === "neutral") reserved = undefined;
+          if (verb.mode === "neutral") pendingReleases--;
           else pendingAxes--;
-          if (paused) finish(seq, failure("paused", tick));
-          else if (verb.mode !== "neutral" && !input.allowsAxes()) finish(seq, failure("invalid-target", tick));
+          if (paused) finish(seq, failure("paused", tick), packed);
+          else if (verb.mode !== "neutral" && !input.allowsAxes()) finish(seq, failure("invalid-target", tick), packed);
           else {
             const result = axes.apply(verb, ordinal, arrival, now, seq);
-            finish(seq, result === "ok" ? applied(tick) : failure(result, tick, result === "lease" ? "expired" : "rejected"));
+            finish(seq, result === "ok" ? applied(tick) : failure(result, tick, result === "lease" ? "expired" : "rejected"), packed);
           }
         } else {
           const resolve = verbResult(seq);

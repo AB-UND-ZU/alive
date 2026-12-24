@@ -171,6 +171,27 @@ it("renders fresh menu weather with complete initial arguments and leaves its so
   ).toBeGreaterThan(0);
 });
 
+it("keeps the confirmed weather anchor in place while centering cosmetic flakes on the local actor", () => {
+  const host = createHost();
+  const first = host.join("near"), second = host.join("far");
+  const hero = host.world.assertByIdAndComponents(second, ["POSITION"]);
+  moveEntity(host.world, hero, { x: 8, y: 1 });
+  host.step();
+  const weather = host.world.getEntities(["POSITION", "SEQUENCABLE"])
+    .find((anchor) => anchor.SEQUENCABLE.states.weather?.name === "weatherStorm")!;
+  const id = host.world.getEntityId(weather);
+  const replica = createReplica();
+  replica.world.metadata.localPlayerId = second;
+  replica.receive(host.frame("far"));
+  const localAnchor = replica.world.assertByIdAndComponents(id, ["POSITION"]);
+  expect(host.world.getEntityById(first)?.POSITION).not.toEqual(hero.POSITION);
+  expect(localAnchor.POSITION).not.toEqual(hero.POSITION);
+  const confirmed = { ...localAnchor.POSITION };
+  for (let i = 0; i < 10; i++) replica.render(100);
+  expect(localAnchor.POSITION).toEqual(confirmed);
+  expect(presentations.get(replica.world)?.get(id)?.weather).toBeDefined();
+});
+
 it("reveals complete dialog content without invalidating its own authoritative input generation", () => {
   const host = createHost();
   const id = host.join("dialog");

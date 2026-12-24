@@ -1,15 +1,30 @@
 const { resolveSprite } = require("../../../src/game/assets/spriteIds");
 const { test, expect } = require("./fixtures.cjs");
-const { mkdtemp, rm, realpath } = require("node:fs/promises");
+const { mkdtemp, rm, realpath, writeFile } = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { buildServer } = require("../../server/build.cjs");
 const { createGameServer } = require("../../server/transport.cjs");
 const { useFastAudio } = require("../fast-audio.cjs");
-const trackConnections = (page, port) => page.addInitScript((port) => {
+const traceRetry = process.env.ALIVE_RETRY_TRACE === "1";
+const trackConnections = (page, port) => page.addInitScript(({ port, trace }) => {
   // Keep only welcome IDs and apply counts on the page. Sending every full
   // and delta through DevTools can delay a second renderer on small hosts.
   const NativeSocket = window.WebSocket;
+  if (trace && window === window.top) {
+    window.retrySubmits = [];
+    window.serverLongTasks = [];
+    new PerformanceObserver((list) => {
+      for (const { startTime, duration } of list.getEntries()) {
+        window.serverLongTasks.push({ at: performance.timeOrigin + startTime, duration });
+        if (window.serverLongTasks.length > 128) window.serverLongTasks.shift();
+      }
+    }).observe({ type: "longtask", buffered: true });
+    window.addEventListener("submit", () => {
+      window.retrySubmits.push(performance.timeOrigin + performance.now());
+      if (window.retrySubmits.length > 8) window.retrySubmits.shift();
+    }, true);
+  }
   window.WebSocket = class extends NativeSocket {
     constructor(...args) {
       super(...args);
@@ -19,31 +34,88 @@ const trackConnections = (page, port) => page.addInitScript((port) => {
       const entry = { states: 0, socketAt: now(), slot: new URLSearchParams(location.search).get("client") };
       connections.push(entry);
       if (connections.length > 16) connections.shift();
+      const note = (kind, fields) => {
+        if (!trace) return;
+        const events = (entry.events ||= []);
+        events.push({ kind, at: now(), ...fields });
+        if (events.length > 96) events.shift();
+      };
+      if (trace) {
+        this.addEventListener("open", () => note("open"));
+        const close = this.close.bind(this);
+        this.close = (code, reason) => {
+          note("close-request", { code, reason });
+          return close(code, reason);
+        };
+      }
       this.addEventListener("message", ({ data }) => {
         if (typeof data !== "string") return;
-        if (data.startsWith('{"v":2,"type":"welcome"')) {
-          entry.id = JSON.parse(data).id;
+        if (data.startsWith('{"v":2,"type":"delta"')) {
+          entry.deltas = (entry.deltas || 0) + 1;
+          entry.receivedAt = now();
+          if (trace) {
+            const { view, rev, base, tick } = JSON.parse(`${data.slice(0, data.indexOf(',"data":'))}}`);
+            note("delta", { view, rev, base, tick });
+          }
+        } else if (data.startsWith('{"v":2,"type":"welcome"')) {
+          const { id, conn } = JSON.parse(data);
+          entry.id = id;
+          note("welcome", { conn });
         } else if (data.startsWith('{"v":2,"type":"reset"')) {
-          const { view, actor, realm } = JSON.parse(data);
-          entry.view = { view, actor, realm };
+          const { view, actor, realm, reason } = JSON.parse(data);
+          entry.view = { view, actor, realm, reason };
+          entry.resets = (entry.resets || 0) + 1;
+          note("reset", entry.view);
+        } else if (trace && data.startsWith('{"v":2,"type":"fullPart"')) {
+          const { view, part, parts, tick } = JSON.parse(`${data.slice(0, data.indexOf(',"data":'))}}`);
+          if (part === 0 || part === parts - 1) note("fullPart", { view, rev: 0, part, parts, tick });
+        } else if (trace && data.startsWith('{"v":2,"type":"error"')) {
+          note("server-error", { code: JSON.parse(data).code });
+        } else if (data.startsWith('{"v":2,"type":"outcome"')) {
+          const { seq, status, reason } = JSON.parse(data);
+          if (entry.lastAction?.seq === seq) entry.lastAction.outcome = { status, reason };
+          if (trace && entry.pause === seq) note("pause-outcome", { seq, status, reason });
+        } else if (data.startsWith('{"v":2,"type":"mapPart"')) {
+          const { view, mapRev } = JSON.parse(data);
+          entry.map = { view, rev: mapRev };
+          note("mapPart", { view, rev: mapRev });
         }
       });
-      this.addEventListener("close", () => {
+      this.addEventListener("close", ({ code, reason }) => {
         entry.closed = true;
+        entry.closeCode = code;
+        note("close", { code, reason });
       });
       const send = this.send.bind(this);
       this.send = (data) => {
         send(data);
+        if (typeof data === "string" && data.startsWith('{"v":2,"type":"resync"'))
+          entry.resyncs = (entry.resyncs || 0) + 1;
+        if (typeof data === "string" && data.startsWith('{"v":2,"type":"cmd"')) {
+          const { seq, verb } = JSON.parse(data);
+          if (["map", "gear", "chat", "close", "interact"].includes(verb.kind))
+            entry.lastAction = { seq, kind: verb.kind };
+          if (verb.kind === "map") note("map-command", { seq });
+          if (trace && verb.kind === "pause") {
+            entry.pause = seq;
+            note("pause", { seq, paused: verb.paused });
+          }
+        }
         if (typeof data === "string" && data.startsWith('{"v":2,"type":"applied"')) {
           if (!entry.states++) entry.appliedAt = now();
+          entry.lastAppliedAt = now();
           const current = entry.view;
           if (current && !current.appliedAt && JSON.parse(data).view === current.view)
             current.appliedAt = now();
+          if (trace) {
+            const { view, rev } = JSON.parse(data);
+            note("applied", { view, rev });
+          }
         }
       };
     }
   };
-}, String(port));
+}, { port: String(port), trace: traceRetry });
 const readConnections = (page) => page.evaluate(() => (window.serverConnections || []).filter(({ id }) => id));
 const focusGame = async (target, position) => {
   const resume = target.locator("#pause-resume");
@@ -70,6 +142,7 @@ const read = (page) =>
       ? world.getEntityById(world.metadata.localPlayerId)
       : world?.getEntity(["PLAYER"]);
     const popup = world?.getEntityById(hero?.PLAYER.popup);
+    const dialog = popup?.POPUP.active ? popup.POPUP.tabs[popup.POPUP.horizontalIndex] : null;
     return {
       target: world?.getEntityById(hero?.ACTIONABLE.popup)?.IDENTIFIABLE?.name,
       interactTarget: world?.getEntityById(hero?.PLAYER.interact?.active)?.IDENTIFIABLE?.name,
@@ -85,13 +158,20 @@ const read = (page) =>
       visible: document.visibilityState,
       focused: document.hasFocus(),
       resume: !!document.querySelector("#pause-resume"),
-      dialog: popup?.POPUP.active
-        ? popup.POPUP.tabs[popup.POPUP.horizontalIndex]
-        : null,
+      dialog,
+      hasMap: !!hero?.EQUIPPABLE?.map,
+      mapGlyphs: dialog === "map" ? world.getEntities(["PARTICLE", "SPRITE"]).filter((particle) =>
+        world.getEntityId(particle) < 0 && /[▀▐▄▌]/.test(particle.SPRITE.definition ?? "")).length : 0,
     };
   });
 
 let directory, server, engine;
+const stateLimits = [];
+const retryServerEvents = [];
+const noteServer = (event) => {
+  retryServerEvents.push(event);
+  if (retryServerEvents.length > 512) retryServerEvents.shift();
+};
 test.beforeAll(async () => {
   directory = await realpath(
     await mkdtemp(path.join(os.tmpdir(), "alive-wiki-servers-"))
@@ -121,6 +201,17 @@ test.beforeAll(async () => {
   server = await createGameServer({
     engine,
     transient: true,
+    profile: traceRetry ? (event) => {
+      if (event.kind === "ack" || event.kind === "sent" && (event.type === "delta" ||
+          event.type === "fullPart" && (event.part === 0 || event.part === event.parts - 1))) noteServer(event);
+    } : undefined,
+    observe(event) {
+      if (event.kind === "state-limit" || event.kind === "state-stall") {
+        if (traceRetry) noteServer({ ...event, at: performance.now() });
+        stateLimits.push(event);
+        if (stateLimits.length > 12) stateLimits.shift();
+      }
+    },
   });
 });
 test.afterAll(async () => {
@@ -185,7 +276,7 @@ const pairIds = async (page) => {
   return connections.map(({ id }) => id).sort();
 };
 
-test("Multiplayer preserves both applied, playable seats on explicit Retry", async ({ page }) => {
+test("Multiplayer preserves both applied, playable seats on explicit Retry", async ({ page }, testInfo) => {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await connectPair(page);
@@ -193,17 +284,29 @@ test("Multiplayer preserves both applied, playable seats on explicit Retry", asy
   const actors = ids.map((id) => server.simulation.actorId(id));
   await expect.poll(async () => (await readConnections(page)).every(({ states }) => states > 0)).toBe(true);
   const preClick = await page.evaluate(() => performance.timeOrigin + performance.now());
-  await page.getByRole("button", { name: "Connect", exact: true }).click();
-  await expect(page.getByRole("status").filter({ hasText: "connected" })).toHaveCount(2, { timeout: 15000 });
-  await expect.poll(async () => {
-    const connections = await readConnections(page);
-    return connections.filter(({ appliedAt, closed }) => appliedAt > preClick && !closed).map(({ id }) => id).sort();
-  }).toEqual(ids);
-  await expect.poll(async () => (await readConnections(page))
-    .filter(({ socketAt }) => socketAt > preClick).map(({ slot }) => slot).sort()).toEqual(["1", "2"]);
-  expect(ids.map((id) => server.simulation.actorId(id))).toEqual(actors);
-  await movePair(page, ids);
-  expect(errors).toEqual([]);
+  try {
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: "connected" })).toHaveCount(2, { timeout: 15000 });
+    await expect.poll(async () => {
+      const connections = await readConnections(page);
+      return connections.filter(({ appliedAt, closed }) => appliedAt > preClick && !closed).map(({ id }) => id).sort();
+    }).toEqual(ids);
+    await expect.poll(async () => (await readConnections(page))
+      .filter(({ socketAt }) => socketAt > preClick).map(({ slot }) => slot).sort()).toEqual(["1", "2"]);
+    expect(ids.map((id) => server.simulation.actorId(id))).toEqual(actors);
+    await movePair(page, ids);
+    expect(errors).toEqual([]);
+  } finally {
+    if (traceRetry) {
+      const browser = await page.evaluate(() => ({
+        submits: window.retrySubmits,
+        connections: (window.serverConnections || []).map(({ id: _id, ...entry }) => entry),
+      }));
+      await writeFile(testInfo.outputPath("retry-timeline.json"), JSON.stringify({
+        preClick, browser, serverTimeOrigin: performance.timeOrigin, server: retryServerEvents, errors,
+      }, null, 2));
+    }
+  }
 });
 
 test("Multiplayer connects two independently playable clients with live replicas and local pause", async ({ page }, testInfo) => {
@@ -823,8 +926,23 @@ test("isolated renderers share one server with owned controls, dialogs and recon
       await page.keyboard.type(`hello ${index}`);
       await page.keyboard.press("Enter");
       await expect.poll(async () => (await read(page))?.dialog).toBeNull();
+      engine.giveItems(server.simulation.worldFor(id), actor, [{ accessory: "map", material: "gold", amount: 1 }]);
+      await expect.poll(async () => (await read(page))?.hasMap).toBe(true);
+      await page.keyboard.press("m");
+      await expect.poll(async () => (await read(page))?.dialog).toBe("map");
+      await expect.poll(async () => (await read(page))?.mapGlyphs).toBeGreaterThan(30);
+      const readMap = async () => (await readConnections(page)).findLast(({ closed }) => !closed)?.map;
+      const map = await readMap();
+      expect(map?.rev).toBeGreaterThan(0);
+      await capture(page, `${renderer}-map.png`);
       await page.setViewportSize({ width: 390, height: 844 });
+      await page.keyboard.press("ArrowDown");
+      await expect.poll(async () => (await readMap())?.rev).toBeGreaterThan(map.rev);
+      expect((await readMap())?.view).toBe(map.view);
+      await expect.poll(async () => (await read(page))?.mapGlyphs).toBeGreaterThan(30);
       await capture(page, `${renderer}-small.png`);
+      await page.keyboard.press("Escape");
+      await expect.poll(async () => (await read(page))?.dialog).toBeNull();
       await pause(page);
     }
     const returning = clients.at(-1);
@@ -842,7 +960,26 @@ test("isolated renderers share one server with owned controls, dialogs and recon
     ).toHaveLength(1);
     expect((await readConnections(returning.page))[0]?.id).toBe(returning.id);
     expect(errors).toEqual([]);
+  } catch (error) {
+    for (const { page, renderer } of clients) {
+      const state = await read(page).catch(() => null);
+      const connections = (await readConnections(page).catch(() => [])).map(({ id, ...entry }) => entry);
+      await writeFile(testInfo.outputPath(`${renderer}-network.json`),
+        JSON.stringify({ state, connections, errors, stateLimits }, null, 2));
+    }
+    throw error;
   } finally {
+    if (traceRetry) {
+      const browser = {};
+      for (const { page, renderer } of clients) {
+        browser[renderer] = {
+          connections: (await readConnections(page).catch(() => [])).map(({ id, ...entry }) => entry),
+          longTasks: await page.evaluate(() => window.serverLongTasks).catch(() => []),
+        };
+      }
+      await writeFile(testInfo.outputPath("renderer-timeline.json"),
+        JSON.stringify({ browser, serverTimeOrigin: performance.timeOrigin, server: retryServerEvents }, null, 2));
+    }
     for (const context of contexts) await context.close();
   }
 });

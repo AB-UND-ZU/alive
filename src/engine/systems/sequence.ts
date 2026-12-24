@@ -1,5 +1,5 @@
 import { customSprite, spriteRef } from "../../game/assets/spriteIds";
-import { presentationNames, presentations } from "../presentation";
+import { ambientWeather, inputFeedback, presentationNames, presentations } from "../presentation";
 import { soundSource, withSoundSource } from "../../game/sound/events";
 import { PLAYER } from "../components/player";
 import { POPUP } from "../components/popup";
@@ -96,14 +96,24 @@ const shotParticle: ReturnType<typeof entities.createParticle> = {
 
 export const getParticles = (world: World, entity: TypedEntity) => {
   const particles: (typeof shotParticle)[] = [];
-  for (const sequence of getSequences(world, entity)) {
-    for (const id of Object.values(sequence.particles)) {
-      const particle = world.getEntityById(id);
+  const id = world.getEntityId(entity);
+  const weather = ambientWeather.get(world);
+  const append = (ids: Iterable<number>) => {
+    for (const id of ids) {
+      const particle = world.getEntityByIdAndComponents(id, [PARTICLE, RENDERABLE, SPRITE]);
       const owner = particle?.[PARTICLE]?.owner;
       if (particle && (world.metadata.localPlayerId === undefined || owner === undefined || owner === world.metadata.localPlayerId))
         particles.push(particle);
     }
+  };
+  for (const sequence of getSequences(world, entity)) {
+    if (!weather?.includes(sequence)) append(Object.values(sequence.particles));
   }
+  if (id === world.metadata.localPlayerId && weather) {
+    for (const storm of weather) append(Object.values(storm.particles));
+  }
+  const feedback = inputFeedback.get(world);
+  if (feedback && feedback.actor === id) append(feedback.particles);
   if ((entity[SHOOTABLE]?.shots ?? 0) > 0) particles.push(shotParticle);
   return particles;
 };

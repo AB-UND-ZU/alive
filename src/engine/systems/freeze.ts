@@ -313,13 +313,14 @@ export const coverSnow = (
     }
   }
 
-  if (!creation || willFreeze || Math.random() <= snowFill) {
-    applySnow(world, position);
-  }
+  const covered = !creation || willFreeze || Math.random() <= snowFill
+    ? applySnow(world, position)
+    : undefined;
 
   if (creation && willFreeze && Math.random() <= snowFill) {
     applySnow(world, position);
   }
+  return covered;
 };
 
 export const applySnow = (world: World, position: Position) => {

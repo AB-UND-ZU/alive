@@ -86,12 +86,15 @@ export function ServerPreview({ base }: { base: string }) {
         connection?.url === url &&
         names.every((name, i) => name === connection.usernames[i]) &&
         players.length === 2 && players.every(Boolean) &&
-        statuses.length === 2 && statuses.every((status) => status === "connected") &&
+        statuses.length === 2 && statuses.every((status) => status === "connected" || status === "reconnecting") &&
         beginRetry.current
       ) {
         beginRetry.current();
-        for (const player of players)
-          player?.postMessage({ type: "preview-retry" }, window.location.origin);
+        // An existing attempt owns its iframe until it applies or fails.
+        players.forEach((player, index) => {
+          if (statuses[index] === "connected")
+            player?.postMessage({ type: "preview-retry" }, window.location.origin);
+        });
         return;
       }
       setStatuses(["connecting", "connecting"]);

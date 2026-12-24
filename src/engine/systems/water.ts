@@ -24,6 +24,7 @@ import { getImmersible, hasWater, isImmersible } from "./immersion";
 import { getEnterable } from "./enter";
 import { rerenderEntity } from "./renderer";
 import { WeatherSequence, SEQUENCABLE } from "../components/sequencable";
+import { noteEffect } from "../effectEvents";
 import { IMMERSIBLE } from "../components/immersible";
 import { createCell } from "../../bindings/creation";
 import { ENTERABLE } from "../components/enterable";
@@ -103,7 +104,8 @@ export const createBubble = (
   world: World,
   position: Position,
   bubbleType: "rain" | "water",
-  audible = true
+  audible = true,
+  weatherSource?: number
 ) => {
   const immersed = isImmersible(world, position);
 
@@ -120,6 +122,7 @@ export const createBubble = (
 
   // water soil
   const soil = getFarmable(world, position);
+  const affected: number[] = [];
   if (
     bubbleType === "rain" &&
     soil &&
@@ -129,6 +132,7 @@ export const createBubble = (
     soil[SPRITE] = spriteRef(soilWet);
     soil[FARMABLE].watered = true;
     rerenderEntity(world, soil);
+    affected.push(world.getEntityId(soil));
   }
 
   // extinguish fire
@@ -140,7 +144,10 @@ export const createBubble = (
   );
   [...burnables, ...affectables].forEach((cell) => {
     extinguishEntity(world, cell);
+    affected.push(world.getEntityId(cell));
   });
+  if (weatherSource !== undefined && affected.length)
+    noteEffect(world, "terrain", weatherSource, position, affected);
 
   // don't show drops in buildings
   const roof = getEnterable(world, position);

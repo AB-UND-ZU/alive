@@ -5,6 +5,7 @@ import { SPAWNABLE } from "../components/spawnable";
 import type { Destination } from "../../game/levels/generation";
 import { World } from "../ecs";
 import { observePopupResult, orderNativeAttempts, reportNativeVerb } from "../network/nativeOrder";
+import { noteEffect } from "../effectEvents";
 import { isTestMode } from "../mode";
 import { synchronizeRewards, shareQuestRewards } from "./cooperation";
 import { grantInventoryItem } from "./collect";
@@ -1614,7 +1615,9 @@ export default function setupTrigger(world: World) {
             )
           ) {
             const effect = castSpell(world, entity, spellEntity);
-            reportNativeVerb(world, entity, world.getEntityId(effect));
+            const id = world.getEntityId(effect);
+            reportNativeVerb(world, entity, id);
+            noteEffect(world, "launch", id, entity[POSITION]);
           } else if (!isInPopup(world, entity)) {
             if (entity[PLAYER]) play(world, undefined, "deny", { actor: entity });
             queueMessage(world, entity, {
@@ -1700,7 +1703,11 @@ export default function setupTrigger(world: World) {
             observePopupResult(world, entity, () => castConditionable(world, entity, skillEntity));
           } else if (skillEntity[ITEM].skill) {
             const effect = castSkill(world, entity, skillEntity);
-            if (effect) reportNativeVerb(world, entity, world.getEntityId(effect));
+            if (effect) {
+              const id = world.getEntityId(effect);
+              reportNativeVerb(world, entity, id);
+              noteEffect(world, "launch", id, entity[POSITION]);
+            }
           }
         } else if (toolEntity && entity[ACTIONABLE].toolEquipped) {
           if (

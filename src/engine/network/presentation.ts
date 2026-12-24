@@ -10,6 +10,7 @@ import {
   presentations,
   presentationTabs,
   presentationGenerations,
+  ambientWeather,
 } from "../presentation";
 import { disposeParticles } from "../systems/map";
 import { rerenderEntity } from "../systems/renderer";
@@ -32,6 +33,7 @@ export const renderPresentations = (world: World) => {
   let local = presentations.get(world);
   if (!local) presentations.set(world, (local = new Map()));
   let updated = false;
+  const weather: NonNullable<ReturnType<typeof ambientWeather.get>> = [];
   world.metadata.presentation = true;
   try {
     for (const [id, states] of local) {
@@ -86,6 +88,7 @@ export const renderPresentations = (world: World) => {
           state.args.force = (playing.args as DiscoverySequence).force;
         if (playing.name === "popupInteract")
           state.args.active = (playing.args as InteractSequence).active;
+        if (playing.name === "weatherStorm") weather.push(state);
         state.elapsed = Math.max(
           0,
           world.metadata.renderTime - playing.started!
@@ -186,6 +189,10 @@ export const renderPresentations = (world: World) => {
               if (particle) particle[PARTICLE].owner = state.args.owner;
             }
           changed = result.updated;
+          if (changed && state.name === "weatherStorm") {
+            const player = world.getEntityById(world.metadata.localPlayerId);
+            if (player?.[RENDERABLE]) rerenderEntity(world, player);
+          }
           if (result.finished) {
             completed.add(state);
             disposeParticles(world, state);
@@ -199,6 +206,7 @@ export const renderPresentations = (world: World) => {
         }
       }
     }
+    ambientWeather.set(world, weather);
     world.cleanup();
   } finally {
     world.metadata.presentation = false;

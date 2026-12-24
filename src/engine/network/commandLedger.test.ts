@@ -35,10 +35,10 @@ it("bounds unanswered admissions and rejects re-admitting a pending key", () => 
   const receipt = ledger.admit(pending, 1, 1, 1, 0);
   expect(ledger.admit(pending, 2, 2, 2, 1)).toBeUndefined();
   expect(ledger.lookup(pending, 1)).toEqual(receipt);
-  for (let seq = 1; seq < 25; seq++)
+  for (let seq = 1; seq < 34; seq++)
     expect(ledger.admit({ conn: 1, seq }, 1, 1, seq + 1, 2)).toBeDefined();
-  expect(ledger.admit({ conn: 1, seq: 25 }, 1, 1, 26, 2)).toBeUndefined();
-  expect(ledger.cancelConnection(1, "transfer", 3)).toHaveLength(25);
+  expect(ledger.admit({ conn: 1, seq: 34 }, 1, 1, 35, 2)).toBeUndefined();
+  expect(ledger.cancelConnection(1, "transfer", 3)).toHaveLength(34);
 });
 
 it("returns unknown for terminal keys evicted by either the count or time bound", () => {

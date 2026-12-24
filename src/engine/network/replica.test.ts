@@ -1,5 +1,5 @@
 import { initializeArea } from "../systems/initialize";
-import { getMotion, sampleMotion, getCameraMotion } from "../motion";
+import { getMotion, sampleMotion, getCameraMotion, getRenderedPosition } from "../motion";
 import { createReplica } from "./replica";
 import { createSnapshot } from "../snapshot";
 import { ACTIONABLE } from "../components/actionable";
@@ -112,24 +112,47 @@ it("advances only presentation time and finishes confirmed movement during a sta
   expect(assertHero(server)[POSITION]).toEqual(confirmed);
 });
 
-it("animates confirmed positions locally without receiving server motion models", () => {
+it("interpolates a remote actor to the last confirmed position during a stall", () => {
   const { server, replica, send } = setup();
-  const actor = assertHero(replica.world);
-  const before = { ...actor[POSITION] };
+  const remote = assertHero(replica.world);
+  expect(replica.world.metadata.localPlayerId).toBeUndefined();
+  const before = { ...remote[POSITION] };
   walk(server, "right", 1);
   send(1);
-  const motion = getMotion(actor)!;
-  const start = sampleMotion(motion, replica.world.metadata.renderTime);
+  const confirmed = { ...assertHero(server)[POSITION] };
+  const sample = () => sampleMotion(getMotion(remote)!, replica.world.metadata.renderTime);
+  expect(remote[POSITION]).toEqual(confirmed);
+  const start = sample();
   expect(start.x).toBeCloseTo(before.x);
-  expect(actor[POSITION]).toEqual(assertHero(server)[POSITION]);
+  expect(start.y).toBeCloseTo(before.y);
+
   replica.render(60);
-  const middle = sampleMotion(motion, replica.world.metadata.renderTime);
-  expect(middle.x).toBeGreaterThan(start.x);
-  expect(middle.x).toBeLessThan(actor[POSITION].x);
+  const middle = sample();
+  expect(middle.x).toBeGreaterThan(before.x);
+  expect(middle.x).toBeLessThan(confirmed.x);
+  expect(remote[POSITION]).toEqual(confirmed);
+
   replica.render(1000);
-  expect(sampleMotion(motion, replica.world.metadata.renderTime).x).toBeCloseTo(
-    actor[POSITION].x
-  );
+  expect(sample()).toMatchObject(confirmed);
+  replica.render(1000);
+  expect(sample()).toMatchObject(confirmed);
+  expect(getRenderedPosition(remote)).toEqual(confirmed);
+  expect(remote[POSITION]).toEqual(confirmed);
+});
+
+it("snaps a remote actor after a large confirmed displacement", () => {
+  const { server, replica, send } = setup();
+  const remote = assertHero(replica.world);
+  walk(server, "right", 1);
+  send(1);
+  expect(getMotion(remote)).toBeDefined();
+
+  // Several native steps arrive as one pose after a gap. Do not animate a
+  // long path through cells the remote actor may not have crossed.
+  walk(server, "right", 4);
+  send(2);
+  expect(remote[POSITION]).toEqual(assertHero(server)[POSITION]);
+  expect(getMotion(remote)).toBeUndefined();
 });
 
 it("drops old presentation clocks when an authenticated connection starts a new snapshot epoch", () => {
@@ -139,6 +162,7 @@ it("drops old presentation clocks when an authenticated connection starts a new 
   replica.render(1000);
   const actor = assertHero(replica.world);
   expect(getMotion(actor)).toBeDefined();
+  walk(server, "right", 1);
   replica.resetOrdering();
   expect(getMotion(actor)).toBeUndefined();
   expect(
@@ -148,6 +172,7 @@ it("drops old presentation clocks when an authenticated connection starts a new 
       snapshot: createSnapshot(server),
     })
   ).toBe(true);
+  expect(actor[POSITION]).toEqual(assertHero(server)[POSITION]);
   expect(getMotion(actor)).toBeUndefined();
   expect(getCameraMotion(replica.world)).toMatchObject({
     x: actor[POSITION].x,
@@ -231,6 +256,24 @@ it("patches changed collision cells without replacing spatial grids or forgettin
     snapshot: { ...snapshot, entities: [] },
   });
   expect(level.walkable[3][1]).toBe(1);
+});
+
+it("keeps collision cells unchanged when only a render revision advances", () => {
+  const { server, replica } = setup();
+  const actor = assertHero(replica.world);
+  const { x, y } = actor.POSITION;
+  const id = replica.world.getEntityId(actor);
+  const level = replica.world.metadata.gameEntity.LEVEL;
+  const bucket = level.map[x][y];
+  const generation = actor.RENDERABLE!.generation + 1;
+  replica.receive({
+    sequence: 1,
+    serverTime: server.metadata.elapsed,
+    removed: [],
+    snapshot: { ...createSnapshot(server), entities: [[id, { RENDERABLE: { generation } }]] },
+  });
+  expect(actor.RENDERABLE?.generation).toBe(generation);
+  expect(level.map[x][y]).toBe(bucket);
 });
 
 it("refreshes neighboring water collision cells when a submerged patch opens", () => {

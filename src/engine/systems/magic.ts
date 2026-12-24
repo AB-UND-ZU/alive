@@ -1,4 +1,5 @@
 import { stumpFossilTree } from "../../bindings/creation";
+import { noteEffect } from "../effectEvents";
 import { recordPetOpponent } from "./petSkills";
 import { World } from "../ecs";
 import { entities } from "..";
@@ -722,6 +723,7 @@ export default function setupMagic(world: World) {
         }
 
         if (hasAffected) {
+          noteEffect(world, "impact", world.getEntityId(castableEntity), entity[POSITION], [affectableId]);
           const reveal = entity[EXERTABLE].revealOnHit;
           if (reveal) {
             if (entity[SPRITE]?.id === none.id) {

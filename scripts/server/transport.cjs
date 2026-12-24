@@ -1,7 +1,7 @@
 const { isDeepStrictEqual } = require("node:util");
 const { createAdministration } = require("./administration.cjs");
 const { WebSocketServer, WebSocket } = require("ws");
-const { createWirePeer } = require("./wire.cjs");
+const { createWirePeer, stateCompressionBytes } = require("./wire.cjs");
 const { createStepClock } = require("./step-clock.cjs");
 const {
   createCredential,
@@ -21,6 +21,7 @@ exports.createGameServer = async ({
   wireVersion = 2,
   clock = () => performance.now(),
   observe,
+  profile,
 }) => {
   const commandWire = wireVersion === 2;
   if (transient && (host !== "127.0.0.1" || adminIds.length))
@@ -45,8 +46,9 @@ exports.createGameServer = async ({
     host,
     port,
     maxPayload: 4096,
-    perMessageDeflate: { threshold: 1024, serverNoContextTakeover: true,
-      clientNoContextTakeover: true, concurrencyLimit: 2 },
+    perMessageDeflate: { threshold: stateCompressionBytes, serverNoContextTakeover: !commandWire,
+      clientNoContextTakeover: true, concurrencyLimit: 2,
+      zlibDeflateOptions: commandWire ? { level: 6 } : undefined },
   });
   await new Promise((resolve, reject) => {
     server.once("listening", resolve);
@@ -180,13 +182,21 @@ exports.createGameServer = async ({
     )
       socket.send(JSON.stringify(message));
   };
-  const publish = () => {
+  const publishGroups = 4;
+  let nextPublishSlot = 0;
+  let publishGroup = 0;
+  const publish = (group) => {
     if (closing || restarting || !clients.size) return;
+    if (commandWire) {
+      const done = simulation.beginPublication(group !== undefined);
+      const compared = new WeakMap();
+      try {
+        for (const client of clients.values())
+          if (client.account && (group === undefined || client.publishSlot === group)) client.wire?.publish(compared);
+      } finally { done(); }
+      return;
+    }
     for (const [socket, client] of clients) {
-      if (commandWire) {
-        if (client.account) client.wire?.publish();
-        continue;
-      }
       if (
         client.account &&
         client.pendingState === undefined &&
@@ -258,6 +268,7 @@ exports.createGameServer = async ({
       return;
     }
     const client = {
+      publishSlot: nextPublishSlot++ % publishGroups,
       connectedAt: Date.now(),
       account: undefined,
       joining: false,
@@ -398,7 +409,7 @@ exports.createGameServer = async ({
                 ledgers.set(account.id, ledger);
               }
               client.wire = createWirePeer({ socket, simulation, id: account.id,
-                conn: ++connectionNumber, ledger, engine, clock, observe,
+                conn: ++connectionNumber, ledger, engine, clock, observe, profile,
                 nextView: () => ++viewNumber, nextScope: () => ++scopeNumber, reason: token ? "join" : "resume" });
               client.claimingId = undefined;
               client.wire.welcome(token);
@@ -548,9 +559,20 @@ exports.createGameServer = async ({
   const timers = [];
   let stepClock;
   if (!manual) {
-    stepClock = createStepClock({ now: clock(), interval: 1000 / 30, step });
+    const timed = (kind, run) => {
+      if (!profile) return run();
+      const start = performance.now();
+      try { return run(); }
+      finally { profile({ kind, start, ms: performance.now() - start, tick: simulation.tick }); }
+    };
+    stepClock = createStepClock({ now: clock(), interval: 1000 / 30, step: () => timed("step", step) });
     timers.push(setInterval(() => stepClock.observe(clock()), 10));
-    timers.push(setInterval(publish, 100));
+    timers.push(setInterval(() => timed("publish", () => {
+      if (commandWire) {
+        publish(publishGroup);
+        publishGroup = (publishGroup + 1) % publishGroups;
+      } else publish();
+    }), commandWire ? 100 / publishGroups : 100));
     let saving = false;
     if (persistence)
       timers.push(

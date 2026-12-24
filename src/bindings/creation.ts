@@ -299,6 +299,7 @@ import { iterations } from "../game/math/tracing";
 import { CLICKABLE } from "../engine/components/clickable";
 import { centerLayer, centerSprites } from "../game/assets/pixels";
 import { getHelpTopics } from "../game/assets/help";
+import { freezeSignContent, freezeSignGlyphs } from "../game/assets/signContent";
 import { levelConfig } from "../game/levels";
 import { CRAFTABLE } from "../engine/components/craftable";
 import { banditCampBook } from "../game/levels/island/units";
@@ -2509,6 +2510,7 @@ export const createCell = (
         [...createText("Good luck! "), heart],
       ],
     ]);
+    menuSign[POPUP].lines.forEach(freezeSignGlyphs);
     all.push(menuSign);
     setIdentifier(world, menuSign, "menu_sign");
     return { cell: menuSign, all };
@@ -2520,7 +2522,7 @@ export const createCell = (
       if (rubble?.[FOG]) rubble[FOG].type = "terrain";
     }
     const sign = createSign(world, { x, y }, [], ["dialog"]);
-    sign[POPUP].dialogs = cell === "help_sign" ? getHelpTopics() : getUpdates();
+    sign[POPUP].dialogs = freezeSignContent(cell === "help_sign" ? getHelpTopics() : getUpdates());
     if (cell === "updates_sign") setIdentifier(world, sign, cell);
     all.push(sign);
     return { cell: sign, all };
@@ -4629,6 +4631,7 @@ export const createCell = (
       }
     );
     const mapText = getPortalMapLines();
+    if (inMenu) freezeSignGlyphs(mapText);
     createPopup(world, portalEntity, {
       tabs: inMenu ? ["class", "style", "warp"] : ["warp"],
       lines: inMenu ? [[], [], mapText] : [mapText],

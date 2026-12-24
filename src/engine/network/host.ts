@@ -21,7 +21,7 @@ import {
 import { getIdentifier } from "../utils";
 import { createWorld } from "..";
 import { createLevel, createSystems, preloadLevel, World } from "../ecs";
-import { createSnapshot, restoreSnapshot, WorldSnapshot } from "../snapshot";
+import { createSnapshot, createSnapshotCapture, restoreSnapshot, WorldSnapshot } from "../snapshot";
 import { emptyReceivedStats, PLAYER } from "../components/player";
 import { SPAWNABLE, Spawnable } from "../components/spawnable";
 import { POSITION, Position } from "../components/position";
@@ -59,6 +59,11 @@ import { ensurePlayerInterface } from "../../bindings/interface";
 import { createCell, populateItems } from "../../bindings/creation";
 import { ClassKey } from "../../game/balancing/classes";
 import { TypedEntity } from "../entities";
+import { type Effect, observeEffects } from "../effectEvents";
+import type { EffectEvent } from "./networkState";
+import { activeMap } from "../mapPresentation";
+import { getCachedMapView } from "../../game/assets/sequences";
+import type { Sprite } from "../components/sprite";
 
 type Spawn = {
   POSITION: Position;
@@ -162,7 +167,18 @@ export const createHost = (saved?: HostedWorld) => {
   };
   const realms = new Map<LevelName, Realm>();
   const transfers = new Map<string, Transfer>();
-  let soundId = 0;
+  let eventId = 0;
+  const effects = new WeakMap<World, EffectEvent[]>();
+  const recordEffect = (world: World, tick: number, effect: Effect) => {
+    let events = effects.get(world);
+    if (!events) effects.set(world, events = []);
+    events.push({ kind: "effect", id: ++eventId, tick, ...effect });
+    if (events.length > 256) events.shift();
+  };
+  const mapPackets = new WeakMap<Sprite[][], object>();
+  let publication: Map<World, ReturnType<typeof createSnapshotCapture>> | undefined;
+  let turn: { tick: number; frames: NonNullable<typeof publication> } | undefined;
+  const previousPublication = new WeakMap<World, Pick<ReturnType<typeof createSnapshotCapture>, "common" | "copies">>();
   const sounds = new WeakMap<
     World,
     (SoundEvent & { id: number; tick: number; time: number })[]
@@ -174,7 +190,7 @@ export const createHost = (saved?: HostedWorld) => {
         events = [];
         sounds.set(world, events);
       }
-      events.push({ ...event, id: ++soundId, time: elapsed, tick: sequence + 1 });
+      events.push({ ...event, id: ++eventId, time: elapsed, tick: sequence + 1 });
       if (events.length > 512) events.shift();
     }, run);
   const inputs = new Map<
@@ -465,7 +481,8 @@ export const createHost = (saved?: HostedWorld) => {
           });
           return grantNativePermits(world, actors);
         },
-        () => capture(world, () => world.update(1000 / 30))
+        () => observeEffects(world, (effect) => recordEffect(world, tick, effect),
+          () => capture(world, () => world.update(1000 / 30)))
       );
     }
     for (const { input } of inputs.values()) {
@@ -642,15 +659,31 @@ export const createHost = (saved?: HostedWorld) => {
       if (commandSessions.has(accountId)) return false;
       return inputs.get(accountId)?.input.receive(message, ordinal) || false;
     },
+    beginPublication(shareTurn = false) {
+      if (!shareTurn || turn?.tick !== sequence) turn = { tick: sequence, frames: new Map() };
+      const current = publication = turn.frames;
+      return () => {
+        for (const [world, { common, copies }] of current) previousPublication.set(world, { common, copies });
+        publication = undefined;
+      };
+    },
     frame: (accountId?: string, nearby = false, privateProjection = false) => {
       const current = accountId ? actor(accountId) : undefined;
       const world = current?.world || menu.world;
       const view =
         nearby && current
-          ? selectNetworkView(world, world.getEntityId(current.player))
+          ? selectNetworkView(world, world.getEntityId(current.player), privateProjection)
           : undefined;
+      let capture = publication?.get(world);
+      if (publication && view?.entities && privateProjection && !capture) {
+        capture = createSnapshotCapture(world, previousPublication.get(world));
+        publication.set(world, capture);
+      }
       const snapshot = createSnapshot(world, true, view?.entities,
-        privateProjection && current ? world.getEntityId(current.player) : undefined);
+        privateProjection && current ? world.getEntityId(current.player) : undefined,
+        privateProjection && view?.entities ? capture : undefined);
+      const recentEffects = effects.get(world) || [];
+      const covered = recentEffects.length && view?.cells ? new Set(view.cells) : undefined;
       return {
         sequence,
         serverTime: elapsed,
@@ -661,11 +694,46 @@ export const createHost = (saved?: HostedWorld) => {
         realm: world.metadata.gameEntity[LEVEL].name,
         snapshot,
         cells: view?.cells,
-        visibleCells: [...world.metadata.visibleCells],
+        visibleCells: privateProjection && view?.cells
+          ? view.cells.filter((cell) => world.metadata.visibleCells.has(cell))
+          : [...world.metadata.visibleCells],
+        effects: recentEffects.flatMap((event) => {
+          if (sequence - event.tick > 150) return [];
+          const cells = covered ? event.cells.filter((cell) => covered.has(cell)) : event.cells;
+          if (!cells.length) return [];
+          const targets = view?.entities ? event.targets.filter((id) => view.entities!.has(id)) : event.targets;
+          const source = event.source !== null && view?.entities && !view.entities.has(event.source) ? null : event.source;
+          return [{ ...event, cells, targets, source }];
+        }),
         sounds: (sounds.get(world) || []).filter(
           (event) => event.time >= elapsed - 1000
         ),
       };
+    },
+    mapProjection(accountId: string) {
+      const current = actor(accountId);
+      if (!current) return;
+      const { world, player } = current;
+      const map = activeMap(world, world.getEntityId(player));
+      const state = map?.popup.SEQUENCABLE?.states.popup;
+      if (!map || !state) return;
+      const { content } = getCachedMapView(world, map.popup, state);
+      let packed = mapPackets.get(content);
+      if (packed) return packed;
+      const palette: Sprite[] = [];
+      const indices = new Map<string, number>();
+      const rows = content.map((row) => row.map((sprite) => {
+        let index = indices.get(sprite.id);
+        if (index === undefined) {
+          index = palette.length;
+          palette.push(sprite);
+          indices.set(sprite.id, index);
+        }
+        return index;
+      }));
+      packed = { popup: map.id, zoom: map.zoom, palette, rows };
+      mapPackets.set(content, packed);
+      return packed;
     },
     prepareSave,
     save: (prepare = true): HostedWorld => {

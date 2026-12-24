@@ -1,4 +1,6 @@
 import { getPopupPlayer, getScriptPlayer, getLocalPlayer } from "../../engine/players";
+import { noteEffect } from "../../engine/effectEvents";
+import { mapView } from "../../engine/mapPresentation";
 import { tornadoSpeed } from "../../engine/systems/tornado";
 import { beamSpeed, beamSpacing, blastSpeed, waveSpeed } from "../balancing/abilities";
 import { petLevels } from "../balancing/pets";
@@ -3514,7 +3516,7 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
     : [getActiveViewable(world.getEntities([VIEWABLE, POSITION]))];
   const viewable = viewables[0];
   if (!viewable) return { finished, updated };
-  if (entity[POSITION].x !== viewable[POSITION].x || entity[POSITION].y !== viewable[POSITION].y)
+  if (!world.metadata.presentation && (entity[POSITION].x !== viewable[POSITION].x || entity[POSITION].y !== viewable[POSITION].y))
     moveEntity(world, entity, copy(viewable[POSITION]));
 
   const generation = world.metadata.gameEntity[RENDERABLE].generation;
@@ -3565,6 +3567,7 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
           [SPRITE]: sprite,
         });
         state.particles[dropName] = world.getEntityId(dropEntity);
+        if (local) noteEffect(world, "targeted-weather", world.getEntityId(entity), target);
         updated = true;
       }
     }
@@ -3585,10 +3588,12 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
       delete state.particles[drop.particle];
 
       if (!world.metadata.presentation && state.args.intensity !== 0) {
+        const source = world.getEntityId(entity);
         if (state.args.type === "rain") {
-          createBubble(world, drop.position, "rain");
+          createBubble(world, drop.position, "rain", true, source);
         } else {
-          coverSnow(world, drop.position);
+          const covered = coverSnow(world, drop.position);
+          if (covered) noteEffect(world, "terrain", source, drop.position, [world.getEntityId(covered)]);
         }
       }
       continue;
@@ -4878,7 +4883,7 @@ const mapViews = new WeakMap<
   { inputs: string; view: PopupView }
 >();
 
-export const displayMap = displayPopupView((world, entity, state) => {
+export const getCachedMapView = (world: World, entity: TypedEntity<"POPUP">, state: SequenceState<PopupSequence>): PopupView => {
   const hero = getPopupPlayer(world, entity, [POSITION]);
   const zoom = getVerticalIndex(world, entity);
   const inputs = JSON.stringify([
@@ -4896,19 +4901,29 @@ export const displayMap = displayPopupView((world, entity, state) => {
     cached = { inputs, view: buildMapView(world, entity) };
     mapViews.set(state, cached);
   }
-  const generation = world.metadata.gameEntity[RENDERABLE].generation;
-  if (!hero?.[EQUIPPABLE]?.map || generation % (warpBlink * 2) >= warpBlink)
-    return cached.view;
+  return cached.view;
+};
 
-  const content = cached.view.content.slice();
+export const displayMap = displayPopupView((world, entity, state) => {
+  const hero = getPopupPlayer(world, entity, [POSITION]);
+  const zoom = getVerticalIndex(world, entity);
+  const projected = mapView.get(world);
+  const view = world.metadata.network && hero?.[EQUIPPABLE]?.map
+    ? { content: projected?.popup === world.getEntityId(entity) && projected.zoom === zoom ? projected.content : [] }
+    : getCachedMapView(world, entity, state);
+  const generation = world.metadata.gameEntity[RENDERABLE].generation;
+  if (!hero?.[EQUIPPABLE]?.map || !view.content.length || generation % (warpBlink * 2) >= warpBlink)
+    return view;
+
+  const content = view.content.slice();
   const row = (frameHeight - 3) / 2 + zoom;
   const column = (frameWidth - 3) / 2;
   content[row] = content[row].slice();
   content[row][column] = mergeSprites(content[row][column], mapPlayer);
-  return { ...cached.view, content };
+  return { ...view, content };
 });
 
-const buildMapView = (world: World, entity: TypedEntity<"POPUP">): PopupView => {
+export const buildMapView = (world: World, entity: TypedEntity<"POPUP">): PopupView => {
   const heroEntity = getPopupPlayer(world, entity, [POSITION]);
 
   if (!heroEntity?.[EQUIPPABLE]?.map) {

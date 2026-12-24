@@ -12,6 +12,16 @@ import {
   walk,
 } from "../../testing/harness";
 
+it("keeps dense visibility spans exact without sending each consecutive cell", () => {
+  const cells = Array.from({ length: 1536 }, (_, index) => 3000 + index);
+  const body = { cells, visibleCells: [4, 6, ...cells], other: [9, 8, 7] };
+  const graph = encodeWireState(body);
+  expect(JSON.stringify(graph).length).toBeLessThan(400);
+  expect(decodeWireState(graph)).toEqual(body);
+  expect(() => decodeWireState({ root: [0], shapes: [], nodes: [[-1, 0, 262145]] }))
+    .toThrow("Invalid state span");
+});
+
 it("preserves special numbers, shared objects, undefined and cycles", () => {
   const shared = { value: Infinity };
   const source: any = {
@@ -39,6 +49,22 @@ it("keeps a wire graph smaller without losing its values and identity", () => {
   expect(decoded.values[0].shared).toBe(decoded.shared);
   expect(decoded.values[1].shared).toBe(decoded.shared);
   expect(decoded.values[0]).not.toBe(decoded.values[1]);
+});
+
+it("keeps adjacent forward references relative, including in an aliased cycle", () => {
+  const child: { parent?: { child: unknown }; value: number } = { value: -1 };
+  const parent = { child };
+  child.parent = parent;
+  const source = { parent, same: child };
+  const wire = encodeWireState(source);
+  expect(wire.nodes[1]).toContainEqual([-1]);
+  const result = decodeWireState(JSON.parse(JSON.stringify(wire))) as typeof source;
+  expect(result.parent.child.value).toBe(-1);
+  expect(result.same).toBe(result.parent.child);
+  expect(result.same.parent).toBe(result.parent);
+  expect(() => decodeWireState({ ...wire, root: [-1] })).toThrow("Invalid state token");
+  expect(() => decodeWireState({ ...wire, nodes: [[0, [-200], [2]], ...wire.nodes.slice(1)] }))
+    .toThrow("Invalid state token");
 });
 
 it("rejects wire rows that do not match their shape", () => {

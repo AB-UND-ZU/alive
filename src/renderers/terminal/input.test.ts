@@ -14,11 +14,13 @@ import {
   step,
 } from "../../testing/harness";
 import { PLAYER } from "../../engine/components/player";
+import { getTab, getTabSelections } from "../../engine/systems/popup";
 import { createTerminalInput } from "./input";
 import { TEST_MODE } from "../../engine/utils";
+import { getKeyFromIndex } from "../../game/assets/keyboard";
 
 it.each(["return", "/", "c"])(
-  "keeps chat disabled without test mode for %s",
+  "opens ordinary solo chat outside Test Mode with %s",
   (name) => {
     expect(TEST_MODE).toBe(false);
     const world = createAreaWorld("|     |\n| ♀   |\n|     |");
@@ -26,7 +28,11 @@ it.each(["return", "/", "c"])(
     const input = createTerminalInput(world);
     input.press({ name, sequence: name });
     advance(world, 700);
-    expect(hero[PLAYER].popup).toBeUndefined();
+    const popup = world.assertByIdAndComponents(hero[PLAYER].popup!, ["POPUP"]);
+    expect(getTab(world, popup)).toBe("chat");
+    expect(getTabSelections(world, popup).map(getKeyFromIndex).join("")).toBe(
+      name === "/" ? "/" : ""
+    );
     input.stop();
   }
 );

@@ -4,7 +4,7 @@ import {
   advance,
   giveItems,
 } from "../../testing/harness";
-import { createSnapshot } from "../snapshot";
+import { createSnapshot, createSnapshotCapture } from "../snapshot";
 import { selectNetworkView } from "./interest";
 import { encodeState } from "./codec";
 import { initializeArea } from "../systems/initialize";
@@ -13,6 +13,132 @@ import { createHero } from "../systems/fate";
 import { moveEntity, registerEntity } from "../systems/map";
 import { openPopup } from "../systems/popup";
 import { ensurePlayerInterface } from "../../bindings/interface";
+import { entities } from "..";
+import { fire } from "../../game/assets/sprites";
+import { createSequence, getSequence } from "../systems/sequence";
+import type { DiscoverySequence, PointerSequence, Sequencable, WeatherSequence } from "../components/sequencable";
+
+it("keeps unchanged nested records across scoped captures without sharing live mutations", () => {
+  const world = createAreaWorld("|      |\n| ♀    |\n|      |");
+  const hero = assertHero(world), id = world.getEntityId(hero);
+  const selected = new Set([id]);
+  const first = createSnapshotCapture(world);
+  const project = (capture: typeof first) => createSnapshot(world, true, selected, id, capture).entities[0][1];
+  const before = project(first);
+  const unchanged = createSnapshotCapture(world, first);
+  expect(project(unchanged).INVENTORY).toBe(before.INVENTORY);
+
+  const inventory = world.assertComponents(hero, ["INVENTORY", "POSITION"]);
+  giveItems(world, inventory, [{ weapon: "sword", material: "iron", amount: 1 }]);
+  const after = project(createSnapshotCapture(world, unchanged));
+  expect(after.INVENTORY).not.toBe(before.INVENTORY);
+  expect(after.INVENTORY).toEqual(inventory.INVENTORY);
+  expect((before.INVENTORY as typeof inventory.INVENTORY).items.length).toBeLessThan(inventory.INVENTORY.items.length);
+});
+
+it("keeps a detached inventory when its actor leaves and re-enters the capture", () => {
+  const world = createAreaWorld("|♀|"), hero = assertHero(world), id = world.getEntityId(hero);
+  const inventory = world.assertComponents(hero, ["INVENTORY", "POSITION"]);
+  const selected = new Set([id]);
+  const capture = createSnapshotCapture(world);
+  const before = createSnapshot(world, true, selected, id, capture).entities[0][1].INVENTORY;
+  const absent = createSnapshotCapture(world, capture);
+  expect(createSnapshot(world, true, new Set(), id, absent).entities).toEqual([]);
+  const returned = createSnapshotCapture(world, absent);
+  expect(createSnapshot(world, true, selected, id, returned).entities[0][1].INVENTORY).toBe(before);
+
+  const absentAgain = createSnapshotCapture(world, returned);
+  createSnapshot(world, true, new Set(), id, absentAgain);
+  giveItems(world, inventory, [{ weapon: "sword", material: "iron", amount: 1 }]);
+  const changed = createSnapshot(world, true, selected, id, createSnapshotCapture(world, absentAgain)).entities[0][1].INVENTORY;
+  expect(changed).not.toBe(before);
+  expect(changed).toEqual(inventory.INVENTORY);
+});
+
+it("retains normalized presentation args and particles without missing an exact change", () => {
+  const world = createAreaWorld("|♀|"), viewer = world.getEntityId(assertHero(world));
+  const entity = entities.createAnchor(world, {
+    POSITION: { x: 1, y: 1 }, RENDERABLE: { generation: 1 },
+    SEQUENCABLE: { states: {} }, SPRITE: fire,
+  });
+  const id = world.getEntityId(entity), selected = new Set([id]);
+  createSequence<"discovery", DiscoverySequence>(world, entity, "discovery", "discoveryIdle", {
+    idle: fire, timestamp: 0, hidden: false, force: false,
+  });
+  const live = getSequence(world, entity, "discovery")!;
+  const first = createSnapshotCapture(world);
+  const read = (capture: typeof first) =>
+    (createSnapshot(world, true, selected, viewer, capture).entities[0][1].SEQUENCABLE as Sequencable).states.discovery!;
+  const before = read(first), second = createSnapshotCapture(world, first);
+  live.elapsed = 100;
+  const same = read(second);
+  expect(same.elapsed).toBe(0);
+  expect(same.args).toBe(before.args);
+  expect(same.particles).toBe(before.particles);
+
+  live.args.force = true;
+  const after = read(createSnapshotCapture(world, second));
+  expect(after.args.force).toBe(true);
+  expect(before.args.force).toBe(false);
+  expect(after.args.idle).toBe(after.initialArgs?.idle);
+  expect(after.particles).toBe(before.particles);
+  expect(after.particles).not.toBe(live.particles);
+});
+
+it("keeps live cycles and detached prior records across repeated captures", () => {
+  const world = createAreaWorld("|♀|"), viewer = world.getEntityId(assertHero(world));
+  const entity = entities.createAnchor(world, {
+    POSITION: { x: 1, y: 1 }, RENDERABLE: { generation: 1 },
+    SEQUENCABLE: { states: {} }, SPRITE: fire,
+  });
+  const id = world.getEntityId(entity);
+  const shared: Record<string, unknown> = { value: 1, old: true };
+  shared.self = shared;
+  const args = { first: shared, second: shared, entity };
+  createSequence(world, entity, "pointer", "pointerArrow", args as unknown as PointerSequence);
+  const selected = new Set([id]);
+  let capture = createSnapshotCapture(world);
+  const read = () => {
+    const components = createSnapshot(world, true, selected, viewer, capture).entities[0][1];
+    return (components.SEQUENCABLE as { states: { pointer: { args: typeof args } } }).states.pointer.args;
+  };
+  const initial = read();
+  for (let index = 0; index < 70; index++) {
+    capture = createSnapshotCapture(world, capture);
+    shared.value = 2 + index;
+    delete shared.old;
+    const snapshot = read();
+    expect(snapshot.first).toBe(snapshot.second);
+    expect(snapshot.first.self).toBe(snapshot.first);
+    expect(snapshot.first).toMatchObject({ value: shared.value });
+    expect(snapshot.first).not.toHaveProperty("old");
+    expect(snapshot.entity).toEqual({ $entity: id });
+  }
+  expect(initial.first).toMatchObject({ value: 1, old: true });
+  expect(initial.first.self).toBe(initial.first);
+});
+
+it("keeps enumerable field order when a retained sequence member is reinserted", () => {
+  const world = createAreaWorld("|♀|"), viewer = world.getEntityId(assertHero(world));
+  const entity = entities.createAnchor(world, {
+    POSITION: { x: 1, y: 1 }, RENDERABLE: { generation: 1 },
+    SEQUENCABLE: { states: {} }, SPRITE: fire,
+  });
+  const source: { first?: number; second: number } = Object.assign(
+    Object.create(Object.assign(Object.create(null), { inherited: true })),
+    { first: 1, second: 2 },
+  );
+  createSequence(world, entity, "pointer", "pointerArrow", source as unknown as PointerSequence);
+  const selected = new Set([world.getEntityId(entity)]), first = createSnapshotCapture(world);
+  const read = (capture: typeof first) =>
+    (createSnapshot(world, true, selected, viewer, capture).entities[0][1].SEQUENCABLE as Sequencable).states.pointer!.args;
+  const before = read(first);
+  delete source.first;
+  source.first = 1;
+  const next = read(createSnapshotCapture(world, first));
+  expect(Object.keys(next)).toEqual(["second", "first", "inherited"]);
+  expect(Object.keys(before)).toEqual(["first", "second", "inherited"]);
+});
 
 it("streams nearby terrain and inventory while keeping distant initialized cells on the server", () => {
   const world = createAreaWorld("|      |\n| ♀    |\n|      |", { size: 128 });
@@ -70,6 +196,83 @@ it("selects independent views for distant players and includes their camera and 
   expect(a.has(world.getEntityId(distant))).toBe(false);
   expect(b.has(world.getEntityId(distant))).toBe(true);
   expect(a.has(world.getEntityId(edge))).toBe(true);
+});
+
+it("keeps attached particles with their native sequence owner in a scoped view", () => {
+  const world = createAreaWorld("|♀     |", { size: 128 });
+  const viewer = world.getEntityId(assertHero(world));
+  const attach = (x: number) => {
+    const owner = entities.createAnchor(world, {
+      POSITION: { x, y: x },
+      RENDERABLE: { generation: 1 },
+      SEQUENCABLE: { states: {} },
+      SPRITE: fire,
+    });
+    createSequence(world, owner, "dispose", "entityDispose", { delay: 500 });
+    const particle = entities.createParticle(world, {
+      PARTICLE: { offsetX: 0, offsetY: 0, offsetZ: 0 },
+      RENDERABLE: { generation: 1 },
+      SPRITE: fire,
+    });
+    const id = world.getEntityId(particle);
+    getSequence(world, owner, "dispose")!.particles.flame = id;
+    return { owner: world.getEntityId(owner), id };
+  };
+  const near = attach(2);
+  const far = attach(64);
+  world.cleanup();
+  const view = selectNetworkView(world, viewer, true)!.entities!;
+  expect([...view]).toEqual(expect.arrayContaining([near.owner, near.id]));
+  expect(view.has(far.owner)).toBe(false);
+  expect(view.has(far.id)).toBe(false);
+  expect(selectNetworkView(world, viewer)!.entities!.has(far.id)).toBe(true);
+});
+
+it("keeps a targeted storm only for views near its anchor or an active landing cell", () => {
+  const world = createAreaWorld("|♀|", { size: 128 });
+  const observer = assertHero(world), distant = createHero(world, observer);
+  registerEntity(world, distant);
+  moveEntity(world, distant, { x: 64, y: 64 });
+  const observerId = world.getEntityId(observer), distantId = world.getEntityId(distant);
+  const view = (id: number) => selectNetworkView(world, id, true)!.entities!;
+  const origin = { ...observer.POSITION };
+  view(observerId);
+  const landing = { x: origin.x, y: origin.y + 7 };
+  moveEntity(world, observer, landing);
+  const position = {
+    x: origin.x,
+    y: origin.y + Math.ceil(world.metadata.dimensions.renderedRows / 2) + 9,
+  };
+  const anchor = entities.createAnchor(world, {
+    POSITION: position, SPRITE: fire, RENDERABLE: { generation: 1 }, SEQUENCABLE: { states: {} },
+  });
+  registerEntity(world, anchor);
+  createSequence<"weather", WeatherSequence>(world, anchor, "weather", "weatherStorm", {
+    position, local: { targets: [landing], perTick: 1 },
+    generation: -1, intensity: 1, drops: [], type: "rain", start: 0, end: Infinity,
+  });
+  const anchorId = world.getEntityId(anchor);
+  world.cleanup();
+  expect(view(observerId).has(anchorId)).toBe(false);
+
+  const drop = entities.createParticle(world, {
+    PARTICLE: { offsetX: 0, offsetY: landing.y - position.y, offsetZ: 1 },
+    SPRITE: fire, RENDERABLE: { generation: 1 },
+  });
+  const dropId = world.getEntityId(drop);
+  const weather = getSequence(world, anchor, "weather")!;
+  weather.particles.drop = dropId;
+  weather.args.drops.push({ position: landing, fast: false, timestamp: 0, particle: "drop" });
+  world.cleanup();
+  expect(view(observerId).has(anchorId)).toBe(true);
+  expect(view(observerId).has(dropId)).toBe(true);
+  expect(view(distantId).has(anchorId)).toBe(false);
+  expect(view(distantId).has(dropId)).toBe(false);
+
+  weather.args.drops = [];
+  delete weather.particles.drop;
+  expect(view(observerId).has(anchorId)).toBe(false);
+  expect(view(observerId).has(dropId)).toBe(false);
 });
 
 it("provides the complete explored map while its native dialog is open", () => {

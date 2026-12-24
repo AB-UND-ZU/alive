@@ -19,6 +19,8 @@ import { LAYER } from "../../engine/components/layer";
 import { getEnterable, isOutside } from "../../engine/systems/enter";
 import { normalize, signedDistance } from "../../game/math/std";
 import { getClosestQuadrant } from "../../game/math/path";
+import { SEQUENCABLE } from "../../engine/components/sequencable";
+import { PARTICLE } from "../../engine/components/particle";
 
 export type SceneEntity = [
   x: number,
@@ -182,6 +184,32 @@ export const collectScene = (
       entityId,
       entity,
     ]);
+  }
+
+  // Targeted weather is positioned by the host. A drop can cross into the
+  // viewport even when the storm's invisible anchor is outside the grid scan.
+  for (const entity of world.getEntities([POSITION, RENDERABLE, SPRITE, SEQUENCABLE])) {
+    const weather = entity[SEQUENCABLE].states.weather;
+    if (!weather?.args.local) continue;
+    const id = world.getEntityId(entity);
+    const copies = new Set<string>();
+    for (const particleId of Object.values(weather.particles)) {
+      const particle = world.getEntityById(particleId)?.[PARTICLE];
+      if (!particle) continue;
+      const { offsetX, offsetY } = particle;
+      const minX = Math.ceil(left - offsetX), minY = Math.ceil(top - offsetY);
+      const firstX = minX + normalize(entity[POSITION].x - minX, size);
+      const firstY = minY + normalize(entity[POSITION].y - minY, size);
+      for (let x = firstX; x + offsetX < right; x += size) {
+        for (let y = firstY; y + offsetY < bottom; y += size) {
+          if (x >= left && x < right && y >= top && y < bottom) continue;
+          const key = `${id}:${x}:${y}`;
+          if (copies.has(key)) continue;
+          copies.add(key);
+          renderableEntities.push([x, y, false, key, entity]);
+        }
+      }
+    }
   }
 
   if (fragmentBars?.size) {

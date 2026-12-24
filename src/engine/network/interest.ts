@@ -4,13 +4,19 @@ import { normalize, signedDistance } from "../../game/math/std";
 import { POSITION } from "../components/position";
 import { LEVEL } from "../components/level";
 import { PLAYER } from "../components/player";
+import type { Position } from "../components/position";
+import type { TypedEntity } from "../entities";
+
+const interestMargin = 8;
+const overscan = { x: 12, y: 8 };
+const anchors = new WeakMap<TypedEntity, Position[]>();
 
 /** Keep dependencies outside the view without streaming unrelated terrain. */
-export const selectNetworkView = (world: World, playerId: number) => {
+export const selectNetworkView = (world: World, playerId: number, scopedMap = false) => {
   const player = world.getEntityByIdAndComponents(playerId, [PLAYER, POSITION]);
   if (!player) return;
   const popup = world.getEntityById(player[PLAYER].popup)?.POPUP;
-  if (popup?.active && popup.tabs[popup.horizontalIndex] === "map") {
+  if (!scopedMap && popup?.active && popup.tabs[popup.horizontalIndex] === "map") {
     const level = world.metadata.gameEntity[LEVEL];
     return {
       entities: undefined,
@@ -26,29 +32,55 @@ export const selectNetworkView = (world: World, playerId: number) => {
     world,
     playerId
   );
-  const centers = [player[POSITION], camera?.[POSITION]].filter(
+  const positions = [player[POSITION], camera?.[POSITION]].filter(
     Boolean
   ) as (typeof player.POSITION)[];
-  const size = world.metadata.gameEntity[LEVEL].size;
-  const width = Math.ceil(world.metadata.dimensions.renderedColumns / 2) + 12;
-  const height = Math.ceil(world.metadata.dimensions.renderedRows / 2) + 8;
+  const level = world.metadata.gameEntity[LEVEL];
+  const { size } = level;
+  const roomCameraCovered = scopedMap && level.name === "LEVEL_TUTORIAL" &&
+    camera && world.getEntityId(camera) === player[PLAYER].interface?.camera &&
+    Math.abs(signedDistance(player[POSITION].x, camera[POSITION].x, size)) <= overscan.x &&
+    Math.abs(signedDistance(player[POSITION].y, camera[POSITION].y, size)) <= overscan.y;
+  let centers = positions;
+  if (roomCameraCovered) {
+    // The actor window already covers the viewport. A second window jumps a
+    // whole room on entry and can force a full repair.
+    centers = [player[POSITION]];
+  } else if (scopedMap) {
+    // Reuse the off-screen margin between small moves; recenter on large jumps.
+    const previous = anchors.get(player);
+    centers = positions.map((position, i) => {
+      const anchor = previous?.[i];
+      return anchor && Math.abs(signedDistance(anchor.x, position.x, size)) <= interestMargin &&
+        Math.abs(signedDistance(anchor.y, position.y, size)) <= interestMargin
+        ? anchor : { x: Math.floor(position.x), y: Math.floor(position.y) };
+    });
+    anchors.set(player, centers);
+  }
+  const width = Math.ceil(world.metadata.dimensions.renderedColumns / 2) + overscan.x;
+  const height = Math.ceil(world.metadata.dimensions.renderedRows / 2) + overscan.y;
+  const nearby = (position: Position) => centers.some((center) =>
+    Math.abs(signedDistance(center.x, position.x, size)) <= width &&
+    Math.abs(signedDistance(center.y, position.y, size)) <= height
+  );
   const selected = new Set<number>();
   const pending = world
     .getEntities([])
-    .filter(
-      (entity) =>
-        !entity.POSITION ||
+    .filter((entity) => {
+      // An offset-only particle renders through its sequence owner. The
+      // dependency walk below adds it when that owner is in this view.
+      if (!entity.POSITION) return !scopedMap || !entity.PARTICLE;
+      const weather = scopedMap ? entity.SEQUENCABLE?.states.weather?.args : undefined;
+      return (
         entity.IDENTIFIABLE ||
         entity.VIEWABLE ||
-        entity.POI ||
-        centers.some(
-          (center) =>
-            Math.abs(signedDistance(center.x, entity.POSITION!.x, size)) <=
-              width &&
-            Math.abs(signedDistance(center.y, entity.POSITION!.y, size)) <=
-              height
-        )
-    );
+        (!scopedMap && entity.POI) ||
+        (weather && !weather.local) ||
+        nearby(entity.POSITION) ||
+        // A retained view may cover a landing cell but not the storm's origin.
+        weather?.drops.some((drop) => nearby(drop.position))
+      );
+    });
   const add = (id: number | undefined) => {
     if (!id || selected.has(id)) return;
     const entity = world.getEntityById(id);

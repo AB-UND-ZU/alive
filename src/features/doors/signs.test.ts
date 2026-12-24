@@ -13,6 +13,8 @@ import { getSequence } from "../../engine/systems/sequence";
 import { STATS } from "../../engine/components/stats";
 import { knockEntity } from "../../engine/systems/damage";
 import { getTab, getTabSelections, getVerticalIndex, isInPopup } from "../../engine/systems/popup";
+import { createSnapshot, createSnapshotCapture } from "../../engine/snapshot";
+import type { Popup } from "../../engine/components/popup";
 import { createText } from "../../game/assets/ui";
 import { getPrompt, interact, setup } from "./helpers";
 
@@ -43,6 +45,28 @@ const setupSign = (cell: string) => {
 };
 
 describe("signs", () => {
+  it("reuses only the authored menu glyphs across a mutable popup update", () => {
+    const { world, sign } = setupSign("menu_sign");
+    const id = world.getEntityId(sign);
+    const capture = createSnapshotCapture(world);
+    const read = (cache: typeof capture) => createSnapshot(world, true, new Set([id]), id, cache)
+      .entities[0][1].POPUP as Popup;
+    const first = read(capture);
+    const glyph = sign.POPUP.lines[0][1][0];
+    expect(first.lines[0][1][0]).toBe(glyph);
+    expect(Object.isFrozen(glyph.layers[0])).toBe(true);
+    expect(first.lines[0][1]).not.toBe(sign.POPUP.lines[0][1]);
+
+    sign.POPUP.horizontalIndex = 1;
+    sign.POPUP.lines[0][0] = createText("Changed");
+    const second = read(createSnapshotCapture(world, capture));
+    expect(first.horizontalIndex).toBe(0);
+    expect(second.horizontalIndex).toBe(1);
+    expect(second.lines[0][0]).toEqual(sign.POPUP.lines[0][0]);
+    expect(second.lines[0][0]).not.toBe(sign.POPUP.lines[0][0]);
+    expect(second.lines[0][1][0]).toBe(glyph);
+  });
+
   it.each(signs)("reads the %s as a tip", (cell) => {
     const { world, hero, sign } = setupSign(cell);
 
@@ -93,6 +117,25 @@ describe("signs", () => {
         advanceUntil(world, () => getVerticalIndex(world, sign) === index + 1);
       }
     }
+  });
+
+  it.each(["help_sign", "updates_sign"])("reuses authored %s content but detaches replacement dialogs", (cell) => {
+    const { world, hero, sign } = setupSign(cell);
+    const viewer = world.getEntityId(hero), id = world.getEntityId(sign);
+    const selected = new Set([id]), capture = createSnapshotCapture(world);
+    const snapshotDialogs = (current: typeof capture) =>
+      (createSnapshot(world, true, selected, viewer, current).entities[0][1].POPUP as Popup).dialogs;
+    const authored = sign.POPUP.dialogs!;
+    expect(snapshotDialogs(capture)).toBe(authored);
+    expect(Object.isFrozen(authored)).toBe(true);
+    const glyph = authored[0].content.flat().find(sprite => sprite.layers.length)!;
+    expect(Object.isFrozen(glyph.layers)).toBe(true);
+    expect(Object.isFrozen(glyph.layers[0])).toBe(true);
+
+    sign.POPUP.dialogs = [{ title: "Local replacement", content: [createText("Before")] }];
+    const edited = snapshotDialogs(createSnapshotCapture(world, capture))!;
+    sign.POPUP.dialogs[0].content[0] = createText("After");
+    expect(edited[0].content[0]).toEqual(createText("Before"));
   });
 
   it("can't read a destroyed sign", () => {

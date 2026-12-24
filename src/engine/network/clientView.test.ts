@@ -3,6 +3,14 @@ import { createAreaWorld, assertHero, advance } from "../../testing/harness";
 import { createSnapshot } from "../snapshot";
 import { encodeWireState } from "./codec";
 import { getInteraction } from "../players";
+import { getRenderedPosition, getMotion, sampleMotion } from "../motion";
+import { getParticles } from "../systems/sequence";
+import { resolveSprite } from "../../game/assets/spriteIds";
+import { mapView } from "../mapPresentation";
+import { none } from "../../game/assets/sprites";
+import { getSceneFrame } from "../../renderers/interface/frame";
+import { getTerminalFrame } from "../../renderers/terminal/screen";
+import { frameToText } from "../../renderers/terminal/frame";
 
 class Socket {
   readyState = 1;
@@ -19,7 +27,7 @@ class Socket {
   close(code = 1000) { this.readyState = 3; this.onclose?.({ code }); }
 }
 
-const setup = (username?: string) => {
+const setup = (username?: string, areaSize?: number) => {
   const sockets: Socket[] = [];
   const store = new Map<string, string>();
   const onReady = jest.fn();
@@ -33,12 +41,14 @@ const setup = (username?: string) => {
   });
   const socket = sockets[0];
   socket.onopen?.();
-  const world = createAreaWorld("|       |\n| ♀     |\n|       |");
+  const world = createAreaWorld("|       |\n| ♀     |\n|       |", { size: areaSize });
   advance(world, 2500);
   const snapshot = createSnapshot(world, true);
   const actor = world.getEntityId(assertHero(world));
   const realm = world.metadata.gameEntity.LEVEL.name;
-  const body = { snapshot, removed: [], removedComponents: [], cells: [], visibleCells: [], motion: null, events: [] };
+  const { size, initialized } = world.metadata.gameEntity.LEVEL;
+  const cells = initialized.flatMap((column, x) => column.flatMap((known, y) => known ? [x * size + y] : []));
+  const body = { snapshot, removed: [], removedComponents: [], cells, visibleCells: [], motion: null, events: [] };
   const json = JSON.stringify(encodeWireState(body));
   const welcome = (peer: Socket, conn = 1) => peer.receive({ type: "welcome", id: "local-seat", conn, resumed: conn > 1,
     ...(conn === 1 ? { token: "a".repeat(43) } : {}) });
@@ -55,6 +65,68 @@ const setup = (username?: string) => {
 
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
+
+it("updates sight relative to the installed mask and leaves it intact on an invalid removal", () => {
+  const { connection, socket, ready, body } = setup();
+  try {
+    ready();
+    const [first, second, third] = body.cells;
+    const delta = { ...body, cells: null, snapshot: { ...body.snapshot, entities: [] } };
+    const apply = (rev: number, patch: object) => socket.receive({ type: "delta", view: 1,
+      base: rev - 1, rev, tick: 20 + rev, data: encodeWireState({ ...delta, ...patch }) });
+    apply(1, { visibleCells: [first, second] });
+    apply(2, { visibleCells: null, sight: [[first], [third]] });
+    expect(connection.world.metadata.visibleCells).toEqual(new Set([second, third]));
+    expect(socket.messages.at(-1)).toEqual({ v: 2, type: "applied", view: 1, rev: 2 });
+    apply(3, { visibleCells: null, sight: [[first], []] });
+    expect(connection.world.metadata.visibleCells).toEqual(new Set([second, third]));
+    expect(socket.messages.at(-1)).toEqual({ v: 2, type: "resync", view: 1, rev: 2 });
+  } finally { connection.close(); }
+});
+
+it("applies an exact sequence clock only to a validated retained state", () => {
+  const { connection, socket, ready, body, actor } = setup();
+  try {
+    ready();
+    const pointer = connection.world.assertById(actor).SEQUENCABLE!.states.pointer!;
+    const delta = { ...body, cells: null, visibleCells: null, snapshot: { ...body.snapshot, entities: [] } };
+    const at = pointer.elapsed + 100.125;
+    socket.receive({ type: "delta", view: 1, base: 0, rev: 1, tick: 21,
+      data: encodeWireState({ ...delta, clocks: [[actor, "pointer", at]] }) });
+    expect(pointer.elapsed).toBe(at);
+    expect(connection.world.assertById(actor).SEQUENCABLE?.states.pointer).toBe(pointer);
+    expect(socket.messages.at(-1)).toEqual({ v: 2, type: "applied", view: 1, rev: 1 });
+
+    socket.receive({ type: "delta", view: 1, base: 1, rev: 2, tick: 22,
+      data: encodeWireState({ ...delta, clocks: [[actor, "pointer", 42], [actor, "pointer", 43]] }) });
+    expect(pointer.elapsed).toBe(at);
+    expect(socket.messages.at(-1)).toEqual({ v: 2, type: "resync", view: 1, rev: 1 });
+  } finally { connection.close(); }
+});
+
+it("updates retained dialog timing without accepting a change to its text", () => {
+  const { connection, socket, ready, body, actor } = setup();
+  try {
+    ready();
+    const args = { text: [none], timestamp: 0, active: true, lengthOffset: 0,
+      isDialog: true, isIdle: false, isEnemy: false, overridden: false };
+    const dialog = { name: "dialogText" as const, args: { ...args }, initialArgs: args,
+      particles: {}, elapsed: 9.5, started: 0, reference: 1 };
+    const apply = (rev: number, patch: object) => socket.receive({ type: "delta", view: 1,
+      base: rev - 1, rev, tick: 20 + rev, data: encodeWireState({ ...body, cells: null, visibleCells: null,
+        snapshot: { ...body.snapshot, entities: [] }, ...patch }) });
+    apply(1, { snapshot: { ...body.snapshot, entities: [[actor, { SEQUENCABLE: { states: { dialog } } }]] } });
+    const retained = connection.world.assertById(actor).SEQUENCABLE!.states.dialog!;
+    apply(2, { clocks: [[actor, "dialog", 101.25, { timestamp: 99.25, active: false }]] });
+    expect(retained.elapsed).toBe(101.25);
+    expect(retained.args).toEqual({ ...args, timestamp: 99.25, active: false });
+    expect(retained.args.text).toBe(retained.initialArgs!.text);
+    expect(socket.messages.at(-1)).toEqual({ v: 2, type: "applied", view: 1, rev: 2 });
+    apply(3, { clocks: [[actor, "dialog", 150, { text: [] }]] });
+    expect(retained.elapsed).toBe(101.25);
+    expect(socket.messages.at(-1)).toEqual({ v: 2, type: "resync", view: 1, rev: 2 });
+  } finally { connection.close(); }
+});
 
 it("keeps the owner's native interaction available without sending account bindings in state", () => {
   const { connection, socket, ready, body, actor } = setup();
@@ -102,10 +174,12 @@ it("repeats once per input clock without renders or acknowledgments, and old gra
     const position = { ...connection.world.getEntityById(actor)?.POSITION };
     connection.move(["right"]);
     jest.advanceTimersByTime(340);
-    const axes = () => socket.messages.filter((message) => message.type === "cmd");
+    const axes = () => socket.messages.filter((message) => message.type === "cmd" || message.type === "hold");
     expect(axes()).toHaveLength(11);
     expect(axes()[0]).toMatchObject({ seq: 0, scope: 1, verb: { kind: "axes", mode: "edge", dirs: ["right"], axesEpoch: 0 } });
-    expect(axes().slice(1).map((cmd) => cmd.verb)).toEqual(Array(10).fill({ kind: "axes", mode: "refresh", dirs: ["right"], axesEpoch: 0 }));
+    expect(axes().slice(1)).toEqual(Array.from({ length: 10 }, (_, i) => ({
+      v: 2, type: "hold", data: [1, i + 1, 0, "right"],
+    })));
     expect(connection.world.getEntityById(actor)?.POSITION).toEqual(position);
     socket.receive({ type: "axesReset", scope: 1, axesEpoch: 1, tick: 40 });
     connection.move(["right"]);
@@ -118,6 +192,204 @@ it("repeats once per input clock without renders or acknowledgments, and old gra
     expect(axes().at(-1)).toMatchObject({ seq: 12, verb: { mode: "neutral", axesEpoch: 1 } });
     jest.advanceTimersByTime(340);
     expect(axes()).toHaveLength(13);
+  } finally { connection.close(); }
+});
+
+it("keeps prediction one cell ahead of new native attempts, not receipts or repeated anchors", () => {
+  const { connection, socket, ready, body, actor } = setup();
+  try {
+    ready();
+    const hero = connection.world.assertByIdAndComponents(actor, ["POSITION"]);
+    const pose = (rev: number, x: number, motion: unknown) => socket.receive({
+      type: "delta", view: 1, base: rev - 1, rev, tick: 20 + rev,
+      data: encodeWireState({ ...body, cells: null, visibleCells: null, motion,
+        snapshot: { ...body.snapshot, entities: [[actor, { POSITION: { x, y: 1 } }]] },
+      }),
+    });
+    connection.move(["right"]);
+    expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 1 });
+    socket.receive({ type: "receipt", conn: 1, seq: 0, assignedTick: 21, ordinal: 1 });
+    jest.advanceTimersByTime(180);
+    expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 1 });
+    const moved = { axisSeq: 0, nativeRef: 4, tick: 21, result: "moved" };
+    pose(1, 2, moved);
+    expect(hero.POSITION).toEqual({ x: 2, y: 1 });
+    expect(getRenderedPosition(hero)).toEqual({ x: 3, y: 1 });
+    pose(2, 2, moved);
+    expect(getRenderedPosition(hero)).toEqual({ x: 3, y: 1 });
+    pose(3, 2, { ...moved, nativeRef: 5, tick: 23, result: "blocked" });
+    expect(getRenderedPosition(hero)).toEqual(hero.POSITION);
+    expect(getMotion(hero)?.x).toBe(2);
+    pose(4, 3, { ...moved, nativeRef: 6, tick: 24 });
+    expect(getRenderedPosition(hero)).toEqual({ x: 4, y: 1 });
+    connection.move([]);
+    expect(getRenderedPosition(hero)).toEqual({ x: 3, y: 1 });
+    pose(5, 4, { ...moved, nativeRef: 7, tick: 25 });
+    expect(getRenderedPosition(hero)).toEqual(hero.POSITION);
+  } finally { connection.close(); }
+});
+
+it("settles a blocked first preview without committing position, inventory or progression", () => {
+  const { connection, socket, ready, body, actor } = setup();
+  try {
+    ready();
+    const world = connection.world;
+    const hero = world.assertByIdAndComponents(actor, ["POSITION", "INVENTORY", "STATS", "PLAYER"]);
+    const confirmed = () => createSnapshot(world, false, new Set([actor]));
+    const before = confirmed();
+    const sample = () => sampleMotion(getMotion(hero)!, world.metadata.renderTime);
+
+    connection.move(["right"]);
+    expect(socket.messages.at(-1)).toMatchObject({ type: "cmd", seq: 0, verb: { kind: "axes" } });
+    expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 1 });
+    expect(confirmed()).toEqual(before);
+
+    socket.receive({ type: "receipt", conn: 1, seq: 0, assignedTick: 21, ordinal: 1 });
+    connection.render(100);
+    const preview = sample();
+    expect(preview.x).toBeGreaterThan(1);
+    expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 1 });
+    expect(confirmed()).toEqual(before);
+
+    socket.receive({ type: "delta", view: 1, base: 0, rev: 1, tick: 21,
+      data: encodeWireState({ ...body, cells: null, visibleCells: null,
+        motion: { axisSeq: 0, nativeRef: 4, tick: 21, result: "blocked" },
+        snapshot: { ...body.snapshot, entities: [] },
+      }),
+    });
+    expect(socket.messages.at(-1)).toEqual({ v: 2, type: "applied", view: 1, rev: 1 });
+    expect(getRenderedPosition(hero)).toEqual(hero.POSITION);
+    expect(sample().x).toBeCloseTo(preview.x);
+    connection.render(1000);
+    expect(sample()).toMatchObject({ x: 1, y: 1 });
+    expect(confirmed()).toEqual(before);
+  } finally { connection.close(); }
+});
+
+it("snaps a pending pose to an unpredicted large authoritative displacement", () => {
+  const { connection, socket, ready, body, actor } = setup();
+  try {
+    ready();
+    const hero = connection.world.assertByIdAndComponents(actor, ["POSITION"]);
+    connection.move(["right"]);
+    expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 1 });
+    socket.receive({ type: "delta", view: 1, base: 0, rev: 1, tick: 21,
+      data: encodeWireState({ ...body, cells: null, visibleCells: null,
+        snapshot: { ...body.snapshot, entities: [[actor, { POSITION: { x: 5, y: 1 } }]] },
+      }),
+    });
+    expect(getRenderedPosition(hero)).toEqual({ x: 5, y: 1 });
+    expect(getMotion(hero)).toBeUndefined();
+  } finally { connection.close(); }
+});
+
+it("retargets a new direction from the confirmed cell while an earlier edge is pending", () => {
+  const { connection, socket, ready, actor } = setup();
+  try {
+    ready();
+    const hero = connection.world.assertByIdAndComponents(actor, ["POSITION"]);
+    connection.move(["right"]);
+    expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 1 });
+
+    connection.move(["down"]);
+    expect(getRenderedPosition(hero)).toEqual({ x: 1, y: 2 });
+    expect(hero.POSITION).toEqual({ x: 1, y: 1 });
+    socket.receive({ type: "receipt", conn: 1, seq: 0, assignedTick: 21, ordinal: 1 });
+    expect(getRenderedPosition(hero)).toEqual({ x: 1, y: 2 });
+  } finally { connection.close(); }
+});
+
+it("draws owner-only waiting feedback without creating a confirmed dialog", () => {
+  const { connection, socket, ready, body, actor } = setup();
+  try {
+    ready();
+    const hero = connection.world.assertByIdAndComponents(actor, ["PLAYER"]);
+    const text = () => getParticles(connection.world, hero)
+      .map((particle) => resolveSprite(particle.SPRITE).layers.at(-1)?.char).join("");
+    connection.action({ kind: "stats" });
+    expect(text()).toContain("Waiting...");
+    expect(hero.PLAYER.popup).toBeUndefined();
+    socket.receive({ type: "receipt", conn: 1, seq: 0, assignedTick: 21, ordinal: 1 });
+    expect(text()).toContain("Waiting...");
+    socket.receive({ type: "outcome", conn: 1, seq: 0, scope: 1, status: "applied",
+      reason: "ok", attemptTick: 21, commitTick: 21 });
+    expect(text()).toContain("Waiting...");
+    socket.receive({ type: "delta", view: 1, base: 0, rev: 1, tick: 21,
+      data: encodeWireState({ ...body, cells: null, visibleCells: null,
+        snapshot: { ...body.snapshot, entities: [] },
+      }),
+    });
+    expect(text()).not.toContain("Waiting...");
+    connection.action({ kind: "map" });
+    socket.receive({ type: "outcome", conn: 1, seq: 1, scope: 1, status: "rejected",
+      reason: "invalid-target", attemptTick: null, commitTick: null });
+    expect(text()).toContain("Not available");
+    expect(hero.PLAYER.popup).toBeUndefined();
+    connection.pause(true);
+    expect(text()).not.toContain("Not available");
+  } finally { connection.close(); }
+});
+
+it("renders waiting and denial in both animated and terminal frames without a confirmed dialog", () => {
+  const { connection, socket, ready, actor } = setup(undefined, 48);
+  try {
+    ready();
+    const world = connection.world;
+    const hero = world.assertByIdAndComponents(actor, ["PLAYER"]);
+    const animated = () => getSceneFrame(world, 21, 13)
+      .filter(({ particle }) => particle?.PARTICLE?.owner === actor && world.getEntityId(particle) < 0)
+      .map(({ layers }) => layers.at(-1)?.char).join("");
+    const terminal = () => frameToText(getTerminalFrame(world, 21, 21));
+
+    connection.action({ kind: "map" });
+    expect(animated()).toContain("Waiting...");
+    expect(terminal()).toContain("Waiting...");
+    expect(hero.PLAYER.popup).toBeUndefined();
+
+    socket.receive({ type: "outcome", conn: 1, seq: 0, scope: 1, status: "rejected",
+      reason: "invalid-target", attemptTick: null, commitTick: null });
+    expect(animated()).toContain("Not available");
+    expect(terminal()).toContain("Not available");
+    expect(hero.PLAYER.popup).toBeUndefined();
+
+    jest.advanceTimersByTime(750);
+    expect(animated()).not.toContain("Not available");
+    expect(terminal()).not.toContain("Not available");
+  } finally { connection.close(); }
+});
+
+it("stages Map until the matching confirmed revision, and drops late rows after close", () => {
+  const { connection, socket, ready, body, actor } = setup();
+  try {
+    ready();
+    const popup = body.snapshot.nextId + 1;
+    const record = body.snapshot.entities.find(([id]) => id === actor)![1];
+    const state = (rev: number, active: boolean) => socket.receive({
+      type: "delta", view: 1, base: rev - 1, rev, tick: 20 + rev,
+      data: encodeWireState({ ...body, cells: null, visibleCells: null, snapshot: {
+        ...body.snapshot, nextId: popup + 1, entities: [
+          [actor, { PLAYER: { ...record.PLAYER as object, popup: active ? popup : undefined }, EQUIPPABLE: { map: popup } }],
+          [popup, { POPUP: { active, owner: actor, tabs: ["map"], horizontalIndex: 0, verticalIndezes: [0] } }],
+        ],
+      }}),
+    });
+    const rows = [...Array.from({ length: 9 }, () => new Array(17).fill(0)), [], [], []];
+    const packed = JSON.stringify({ popup, zoom: 0, palette: [none], rows });
+    const part = (atRev: number, mapRev: number, index: number, data: string) => socket.receive({
+      type: "mapPart", view: 1, atRev, mapRev, part: index, parts: 2, bytes: Buffer.byteLength(packed), data,
+    });
+    part(1, 1, 0, packed.slice(0, 40));
+    part(1, 1, 1, packed.slice(40));
+    expect(mapView.has(connection.world)).toBe(false);
+    state(1, true);
+    expect(socket.readyState).toBe(1);
+    expect(mapView.get(connection.world)?.content[0]).toEqual(new Array(17).fill(none));
+    part(1, 2, 0, packed.slice(0, 40));
+    state(2, false);
+    part(1, 2, 1, packed.slice(40));
+    state(3, true);
+    expect(socket.readyState).toBe(1);
+    expect(mapView.has(connection.world)).toBe(false);
   } finally { connection.close(); }
 });
 

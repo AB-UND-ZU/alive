@@ -7,6 +7,9 @@ import { decodeWireState } from "./codec";
 import { isWireInteger as uint, isWireRecord as record, wireFields } from "./protocol";
 import type { Motion } from "./input";
 import type { StateFrame } from "./replica";
+import type { Effect } from "../effectEvents";
+import type { DialogSequence, Sequencable } from "../components/sequencable";
+import { orientations } from "../components/orientable";
 
 const realms: LevelName[] = ["LEVEL_MENU", "LEVEL_TUTORIAL", "LEVEL_ISLAND", "LEVEL_GLACIER"];
 export const isRealm = (value: unknown): value is LevelName => realms.includes(value as LevelName);
@@ -33,30 +36,38 @@ export const utf8Bytes = (text: string) => {
 };
 
 export type Reset = { view: number; scope: number; axesEpoch: number; actor: number; realm: LevelName; tick: number };
-export type ViewEvent = { kind: "sound"; id: number; tick: number; event: SoundEvent } | {
-  kind: "effect"; id: number; tick: number; effect: "launch" | "impact" | "targeted-weather" | "terrain";
-  source: number | null; targets: number[]; cells: number[];
-};
+export type EffectEvent = { kind: "effect"; id: number; tick: number } & Effect;
+export type ViewEvent = { kind: "sound"; id: number; tick: number; event: SoundEvent } | EffectEvent;
 export type NetworkSnapshot = Omit<WorldSnapshot, "entities"> & { entities: [number, TypedEntity][] };
+type DialogTiming = Partial<Pick<DialogSequence, "timestamp" | "active" | "lengthOffset" | "orientation">>;
+export type SequenceClock = [id: number, name: keyof Sequencable["states"], elapsed: number, dialog?: DialogTiming];
 export type StateBody = {
   snapshot: NetworkSnapshot;
   removed: number[];
   removedComponents: [number, (keyof Entity)[]][];
   cells: number[] | null;
   visibleCells: number[] | null;
+  sight?: [hidden: number[], revealed: number[]];
+  clocks?: SequenceClock[];
   motion: Motion | null;
   events: ViewEvent[];
 };
 
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const isDialogTiming = (value: unknown) => record(value) && Object.keys(value).length > 0 &&
+  wireFields(value, "timestamp", "active", "lengthOffset", "orientation") &&
+  (!Object.hasOwn(value, "timestamp") || finite(value.timestamp)) &&
+  (!Object.hasOwn(value, "active") || typeof value.active === "boolean") &&
+  (!Object.hasOwn(value, "lengthOffset") || uint(value.lengthOffset)) &&
+  (!Object.hasOwn(value, "orientation") || value.orientation === undefined || orientations.some(direction => direction === value.orientation));
 const position = (value: unknown) => record(value) && finite(value.x) && finite(value.y) &&
   Math.abs(value.x) < 1_000_000 && Math.abs(value.y) < 1_000_000;
 
 /** Validate the projection and lineage anchors before mutating the live replica. */
 export const readNetworkFrame = (data: unknown, world: World, reset: Reset, tick: number, full: boolean): StateFrame => {
   const body = decodeWireState(data);
-  if (!record(body) || !wireFields(body, "snapshot", "removed", "removedComponents", "cells", "visibleCells", "motion", "events")) throw Error("Invalid state body");
-  const { snapshot, removed, removedComponents, cells, visibleCells, motion, events } = body;
+  if (!record(body) || !wireFields(body, "snapshot", "removed", "removedComponents", "cells", "visibleCells", "sight", "clocks", "motion", "events")) throw Error("Invalid state body");
+  const { snapshot, removed, removedComponents, cells, visibleCells, sight, clocks, motion, events } = body;
   if (!record(snapshot) || !wireFields(snapshot, "nextId", "playtime", "game", "sequence", "render", "entities") ||
     !uint(snapshot.nextId) || !uint(snapshot.game) || !uint(snapshot.sequence) || !uint(snapshot.render) ||
     !finite(snapshot.playtime) || snapshot.playtime < 0 || !Array.isArray(snapshot.entities) ||
@@ -89,6 +100,24 @@ export const readNetworkFrame = (data: unknown, world: World, reset: Reset, tick
     if (patch && Object.hasOwn(patch, key)) return patch[key];
     return full ? undefined : world.getEntityById(id)?.[key];
   };
+  if (clocks !== undefined) {
+    if (full || !Array.isArray(clocks) || clocks.length > 16_384) throw Error("Invalid sequence clocks");
+    const seen = new Set<string>();
+    for (const row of clocks) {
+      if (!Array.isArray(row) || (row.length !== 3 && row.length !== 4) || !uint(row[0], nextId) || typeof row[1] !== "string" ||
+        !finite(row[2]) || Object.hasOwn(members.get(row[0]) ?? {}, "SEQUENCABLE")) throw Error("Invalid sequence clock");
+      const [id, name, , dialog] = row;
+      const states = (component(id, "SEQUENCABLE") as Sequencable | undefined)?.states;
+      const key = `${id}:${name}`;
+      if (!states || !Object.hasOwn(states, name) || !states[name as keyof typeof states] || seen.has(key))
+        throw Error("Missing or duplicate sequence clock");
+      if (row.length === 4 && (name !== "dialog" || states.dialog?.name !== "dialogText" ||
+          !record(states.dialog.args) || !isDialogTiming(dialog) ||
+          !Object.keys(dialog as object).every(field => Object.hasOwn(states.dialog!.args, field))))
+        throw Error("Invalid dialog timing");
+      seen.add(key);
+    }
+  }
   const level = component(snapshot.game, "LEVEL");
   const movable = component(reset.actor, "MOVABLE");
   if (!record(level) || !uint(level.size, 512) || level.size < 1 || level.name !== reset.realm ||
@@ -96,9 +125,23 @@ export const readNetworkFrame = (data: unknown, world: World, reset: Reset, tick
     !record(movable) || !uint(movable.reference) || !record(component(movable.reference, "REFERENCE")) ||
     !record(component(snapshot.sequence, "RENDERABLE")) || !record(component(snapshot.render, "RENDERABLE"))) throw Error("Missing state anchor");
   const maxCell = level.size * level.size - 1;
-  const validCells = (value: unknown) => value === null ? !full : Array.isArray(value) &&
+  const validCellList = (value: unknown): value is number[] => Array.isArray(value) &&
     value.length <= maxCell + 1 && value.every((cell) => uint(cell, maxCell));
+  const validCells = (value: unknown) => value === null ? !full : validCellList(value);
   if (!validCells(cells) || !validCells(visibleCells)) throw Error("Invalid state cells");
+  let sightCells = visibleCells as number[] | null;
+  if (sight !== undefined) {
+    if (full || visibleCells !== null || !Array.isArray(sight) || sight.length !== 2 ||
+      !validCellList(sight[0]) || !validCellList(sight[1])) throw Error("Invalid sight change");
+    const previous = world.metadata.visibleCells;
+    const next = new Set(previous);
+    for (const cell of sight[0]) if (!next.delete(cell)) throw Error("Invalid sight removal");
+    for (const cell of sight[1]) {
+      if (previous.has(cell) || next.has(cell)) throw Error("Invalid sight addition");
+      next.add(cell);
+    }
+    sightCells = [...next];
+  }
   if (motion !== null && (!record(motion) || !wireFields(motion, "axisSeq", "nativeRef", "tick", "result") ||
     (motion.axisSeq !== null && !uint(motion.axisSeq)) || !uint(motion.nativeRef) || !uint(motion.tick, tick) ||
     !["idle", "blocked", "moved"].includes(String(motion.result)))) throw Error("Invalid motion result");
@@ -120,8 +163,10 @@ export const readNetworkFrame = (data: unknown, world: World, reset: Reset, tick
     removed: full ? undefined : frame.removed,
     removedComponents: frame.removedComponents,
     cells: frame.cells ?? undefined,
-    visibleCells: frame.visibleCells ?? undefined,
+    visibleCells: sightCells ?? undefined,
+    clocks: frame.clocks,
     movementSequence: frame.motion?.axisSeq ?? undefined,
+    motion: frame.motion,
     sounds: frame.events.flatMap((event) => event.kind === "sound" ? [{ ...event.event, id: event.id, time: event.tick * (1000 / 30) }] : []),
   };
 };

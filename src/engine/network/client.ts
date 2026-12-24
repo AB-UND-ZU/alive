@@ -5,9 +5,11 @@ import type { Orientation } from "../components/orientable";
 import { systemsFrame } from "../../renderers/interface/clock";
 import { isRealm, readNetworkFrame, Reset, utf8Bytes } from "./networkState";
 import { isClaim, isWireInteger as uint, isWireRecord as record, parseClientMessage, protocolVersion, wireFields } from "./protocol";
-import type { Claim, ClientMessage, CommandVerb } from "./protocol";
+import type { Claim, ClientMessage, CommandVerb, PackedHold } from "./protocol";
 import type { CommandKey, CommandOutcome } from "./commandLedger";
 import { serverUrl } from "./url";
+import { createInputFeedback } from "./feedback";
+import { createMapReceiver } from "./mapReceiver";
 
 export { serverUrl } from "./url";
 export type ConnectionStatus = "connecting" | "connected" | "reconnecting" | "rejected" | "closed";
@@ -37,6 +39,8 @@ export const connectServer = (
   const storage = options.storage || localStorage;
   const key = `alive.server:${url}`;
   const replica = createReplica();
+  const feedback = createInputFeedback(replica.world);
+  const map = createMapReceiver(replica.world);
   const sounds = createSoundPlayer();
   let claim: Claim | undefined;
   try {
@@ -64,7 +68,7 @@ export const connectServer = (
     status = next;
     options.onStatus?.(next);
   };
-  const send = (payload: Outgoing) => {
+  const send = (payload: Outgoing | PackedHold) => {
     if (socket?.readyState !== 1) return false;
     const message = { v: protocolVersion, ...payload };
     const json = JSON.stringify(message);
@@ -77,7 +81,9 @@ export const connectServer = (
   const command = (verb: CommandVerb, remember = false) => {
     if (stopped || status !== "connected" || conn === undefined || !reset || rev === null || repairAt !== undefined || seq >= Number.MAX_SAFE_INTEGER) return;
     const message = { v: protocolVersion, type: "cmd" as const, scope: reset.scope, seq, verb };
-    if (!parseClientMessage(message) || !send(message)) return;
+    const payload: Outgoing | PackedHold = verb.kind === "axes" && verb.mode === "refresh"
+      ? { type: "hold", data: [reset.scope, seq, verb.axesEpoch, ...verb.dirs] } : message;
+    if (!parseClientMessage({ v: protocolVersion, ...payload }) || !send(payload)) return;
     const sent = seq++;
     if (remember) reliable.set(keyOf({ conn, seq: sent }), { conn, seq: sent });
     return sent;
@@ -92,6 +98,8 @@ export const connectServer = (
   };
   const detach = (discard = false) => {
     disarm();
+    feedback.clear();
+    map.clear();
     replica.detach(discard);
     sounds.reset();
     full = undefined;
@@ -159,6 +167,8 @@ export const connectServer = (
     } catch { repair(changed); return; }
     rev = revision;
     tick = at;
+    map.applied(revision);
+    feedback.applied(at);
     lastState = Date.now();
     if (!send({ type: "applied", view: reset.view, rev })) return cut();
     if (status !== "connected") {
@@ -255,6 +265,8 @@ export const connectServer = (
             !uint(message.tick) || message.tick <= tick ||
             !wireFields(message, "v", "type", "view", "rev", "base", "tick", "data")) return repair(false);
           apply(message.data, message.rev, message.tick);
+        } else if (message.type === "mapPart") {
+          if (reset && message.view === reset.view && repairAt === undefined) map.receive(message, rev);
         } else if (message.type === "outcome") {
           if (!uint(message.conn) || !uint(message.seq)) return cut(1002);
           const committed = message.status === "applied" || message.status === "started";
@@ -266,9 +278,12 @@ export const connectServer = (
             if (!committed && (control !== "neutral" || !releaseFenced.has(String(message.reason)))) return cut();
           }
           if (message.conn === conn && message.seq === edgeSeq && !committed) disarm();
-          if (reliable.delete(keyOf({ conn: message.conn, seq: message.seq })))
+          if (reliable.delete(keyOf({ conn: message.conn, seq: message.seq }))) {
+            if (message.conn === conn && message.scope === reset?.scope)
+              feedback.outcome(message as CommandOutcome, tick);
             options.onOutcome?.(message as CommandOutcome);
-        } else if (message.type !== "pong" && message.type !== "receipt") cut(1002);
+          }
+        } else if (message.type !== "pong" && message.type !== "receipt" && message.type !== "rr" && message.type !== "ro") cut(1002);
       } catch { cut(1002); }
     };
     current.onclose = ({ code }) => abandon(current, code);
@@ -279,6 +294,7 @@ export const connectServer = (
   }
   const timer = setInterval(() => {
     if (!socket) return;
+    map.expire();
     const now = Date.now();
     if (conn === undefined && now - lastState >= 5000) return cut();
     if (repairAt !== undefined && now - repairAt >= 3000) return cut();
@@ -311,11 +327,17 @@ export const connectServer = (
       sample = setTimeout(axesTimer, Math.ceil(systemsFrame));
     },
     action(action: InputAction) {
-      if (paused || reliable.size >= keysMax) return options.onNotSent?.(action.kind);
+      const notSent = () => {
+        if (!paused && status === "connected") feedback.start(action.kind);
+        options.onNotSent?.(action.kind);
+      };
+      if (paused || reliable.size >= keysMax) return notSent();
       const plain = Object.fromEntries(Object.entries(action).filter(([, value]) => value !== undefined));
       const verb = action.kind === "text" && action.index === undefined && action.indices === undefined
         ? { kind: "text", erase: true } as const : plain as CommandVerb;
-      if (command(verb, true) === undefined) return options.onNotSent?.(action.kind);
+      const sent = command(verb, true);
+      if (sent === undefined) return notSent();
+      feedback.start(action.kind, sent);
       replica.prediction.action(action.kind);
     },
     pause(next: boolean) {
@@ -323,6 +345,7 @@ export const connectServer = (
       paused = next;
       pausePending = true;
       disarm();
+      feedback.clear();
       sounds.reset();
       if (status === "connected" && rev !== null && repairAt === undefined) pauseCommand();
     },
@@ -336,6 +359,8 @@ export const connectServer = (
     close() {
       stopped = true;
       disarm();
+      feedback.clear();
+      map.clear();
       clearInterval(timer);
       clearTimeout(retry);
       socket?.close();

@@ -22,6 +22,8 @@ export const presentations = new WeakMap<
   World,
   Map<number, Record<string, SequenceState<any>>>
 >();
+export const ambientWeather = new WeakMap<World, SequenceState<unknown>[]>();
+export const inputFeedback = new WeakMap<World, { actor: number; particles: number[] }>();
 
 export const presentationTabs = [
   "info",

@@ -36,7 +36,10 @@ export type CommandOutcome = CommandKey & {
 
 const retentionMs = 60_000;
 const terminalLimit = 256;
-const pendingLimit = 16 + 8 + 1; // Verb FIFO, axes admissions, reserved control.
+export const maxPendingVerbs = 16;
+export const maxPendingAxes = 8;
+export const maxPendingReleases = maxPendingAxes + 1; // A standalone release and one per queued edge.
+const pendingLimit = maxPendingVerbs + maxPendingAxes + maxPendingReleases + 1; // Includes one pause/resume.
 const index = ({ conn, seq }: CommandKey) => `${conn}:${seq}`;
 
 /** One ledger per authenticated seat, never keyed by an unvalidated claim. */

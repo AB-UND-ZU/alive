@@ -21,6 +21,13 @@ before(async () => {
         export { createBudget } from "./src/engine/network/commandSession";
         export { placeDrop } from "./src/features/items/helpers";
         export { moveEntity } from "./src/engine/systems/map";
+        export { createCell } from "./src/bindings/creation";
+        export { giveItems } from "./src/testing/harness";
+        export { buildMapView } from "./src/game/assets/sequences";
+        export { entities } from "./src/engine";
+        export { none } from "./src/game/assets/sprites";
+        export { createSequence } from "./src/engine/systems/sequence";
+        export { registerEntity } from "./src/engine/systems/map";
         export { isWalkable } from "./src/engine/systems/movement";`,
       resolveDir: process.cwd(), loader: "ts",
     }, outfile,
@@ -31,6 +38,8 @@ after(async () => rm(directory, { recursive: true, force: true }));
 
 async function open(server) {
   const socket = new WebSocket(`ws://127.0.0.1:${server.address.port}`);
+  let extensions;
+  socket.once("upgrade", ({ headers }) => { extensions = headers["sec-websocket-extensions"]; });
   socket.on("error", () => {});
   const inbox = [];
   const arrivals = new EventEmitter();
@@ -41,7 +50,7 @@ async function open(server) {
   const signal = () => AbortSignal.timeout(3000);
   await once(socket, "open", { signal: signal() });
   return {
-    socket, inbox,
+    socket, inbox, extensions,
     send(message) { socket.send(JSON.stringify({ v: 2, ...message })); },
     async take(type, matches = () => true) {
       const deadline = signal();
@@ -84,6 +93,119 @@ async function attach(server, username, claim) {
   return { ...peer, welcome, ...await loadView(peer) };
 }
 
+test("v2 observers agree on targeted rain and wet soil through repair", async () => {
+  const server = await createGameServer({ engine, manual: true, transient: true });
+  try {
+    const a = await attach(server, "RainA"), b = await attach(server, "RainB");
+    const { simulation } = server;
+    const world = simulation.world;
+    const actor = world.getEntityById(a.reset.actor);
+    const position = { ...actor.POSITION };
+    const target = { x: position.x + 2, y: position.y };
+    const soil = engine.createCell(world, target, "soil", "visible", false).cell;
+    engine.registerEntity(world, soil);
+    const soilId = world.getEntityId(soil);
+    const cell = target.x * world.metadata.gameEntity.LEVEL.size + target.y;
+    const anchor = engine.entities.createAnchor(world, {
+      POSITION: position, RENDERABLE: { generation: 0 }, SEQUENCABLE: { states: {} }, SPRITE: engine.none,
+    });
+    engine.registerEntity(world, anchor);
+    const source = world.getEntityId(anchor);
+    engine.createSequence(world, anchor, "weather", "weatherStorm", {
+      local: { targets: [target], perTick: 1 }, position, generation: -1,
+      intensity: 1, drops: [], type: "rain", start: 0, end: Infinity,
+    });
+    for (let i = 0; i < 10; i++) simulation.step();
+    const drop = Object.values(anchor.SEQUENCABLE.states.weather.particles)[0];
+    assert.ok(drop > 0);
+    assert.equal(soil.FARMABLE.watered, false);
+
+    const sample = async (peer, tick) => {
+      const message = await peer.take("delta", (frame) => frame.tick === tick);
+      peer.send({ type: "applied", view: peer.reset.view, rev: message.rev });
+      await peer.delivered();
+      return engine.decodeWireState(message.data);
+    };
+    server.publish();
+    const [startedA, startedB] = await Promise.all([sample(a, simulation.tick), sample(b, simulation.tick)]);
+    const weather = (body) => body.events.find((event) => event.effect === "targeted-weather" && event.source === source);
+    const start = weather(startedA);
+    assert.ok(start && start.tick <= simulation.tick);
+    assert.deepEqual(start.cells, [cell]);
+    assert.deepEqual(weather(startedB), start);
+    assert.ok(startedA.snapshot.entities.some(([id]) => id === drop));
+    assert.ok(startedB.snapshot.entities.some(([id]) => id === drop));
+
+    for (let i = 0; i < 250 && !soil.FARMABLE.watered; i++) simulation.step();
+    assert.equal(soil.FARMABLE.watered, true);
+    const committedTick = simulation.tick;
+    server.publish();
+    const [wetA, wetB] = await Promise.all([sample(a, committedTick), sample(b, committedTick)]);
+    const impact = (body) => body.events.find((event) => event.effect === "terrain" && event.targets.includes(soilId));
+    const wet = (body) => body.snapshot.entities.find(([id]) => id === soilId)?.[1].FARMABLE?.watered;
+    assert.equal(wet(wetA), true);
+    assert.equal(wet(wetB), true);
+    assert.deepEqual(impact(wetA), { kind: "effect", id: impact(wetA)?.id, tick: committedTick,
+      effect: "terrain", source, targets: [soilId], cells: [cell] });
+    assert.deepEqual(impact(wetB), impact(wetA));
+    assert.ok(wetA.removed.includes(drop) && wetB.removed.includes(drop));
+
+    a.send({ type: "resync", view: a.reset.view, rev: null });
+    await a.delivered();
+    server.publish();
+    const repaired = await loadView(a);
+    assert.ok(repaired.reset.view > a.reset.view);
+    assert.equal(wet(repaired.state), true);
+    assert.deepEqual(impact(repaired.state), impact(wetA));
+  } finally { await server.close(); }
+});
+
+test("v2 peers see the same spell start, mana cost and native hit", async () => {
+  const server = await createGameServer({ engine, manual: true, transient: true });
+  try {
+    const caster = await attach(server, "Caster"), witness = await attach(server, "SpellWitness");
+    const { simulation } = server;
+    for (let i = 0; i < 80; i++) simulation.step();
+    const { world, actor, x, y } = stageLane(server, caster, 8);
+    engine.moveEntity(world, world.getEntityById(witness.reset.actor), { x, y: y + 1 });
+    const dummy = engine.createCell(world, { x: x + 1, y }, "dummy", "visible", false).cell;
+    engine.registerEntity(world, dummy);
+    const target = world.getEntityId(dummy);
+    const health = dummy.STATS.hp;
+    engine.giveItems(world, actor, [{ spell: "beam", material: "wood", amount: 1 }]);
+    actor.STATS.mp = actor.STATS.maxMp = 20;
+    actor.ORIENTABLE.facing = "right";
+    for (let i = 0; i < 10; i++) simulation.step();
+    assert.ok(actor.ACTIONABLE.spell, JSON.stringify({ equipped: actor.EQUIPPABLE.spell, popup: actor.PLAYER.popup }));
+    const peers = [caster, witness];
+    for (const peer of peers) peer.send({ type: "resync", view: peer.reset.view, rev: 0 });
+    await Promise.all(peers.map((peer) => peer.delivered()));
+    server.publish();
+    const views = await Promise.all(peers.map(loadView));
+    caster.send({ type: "cmd", scope: views[0].reset.scope, seq: 0, verb: { kind: "spell" } });
+    await caster.delivered();
+    for (let i = 0; i < 100 && dummy.STATS.hp === health; i++) simulation.step();
+    const result = await caster.take("outcome");
+    assert.equal(result.status, "started", JSON.stringify(result));
+    assert.ok(actor.STATS.mp < 20 && dummy.STATS.hp < health);
+    const impactTick = simulation.tick;
+    server.publish();
+    const [a, b] = await Promise.all(peers.map(async (peer, i) => engine.decodeWireState((await peer.take("delta",
+      (frame) => frame.tick === impactTick && frame.view === views[i].reset.view)).data)));
+    const start = (body) => body.events.find(({ effect, source }) => effect === "launch" && source === result.effectId);
+    const hit = (body) => body.events.find((event) => event.effect === "impact" && event.targets.includes(target));
+    assert.equal(start(a)?.tick, result.commitTick);
+    assert.deepEqual(start(a), start(b));
+    assert.equal(hit(a)?.tick, impactTick);
+    assert.deepEqual(hit(a), hit(b));
+    for (const state of [a, b]) {
+      const byId = new Map(state.snapshot.entities);
+      assert.equal(byId.get(target).STATS.hp, dummy.STATS.hp);
+      assert.equal(byId.get(caster.reset.actor).STATS.mp, actor.STATS.mp);
+    }
+  } finally { await server.close(); }
+});
+
 test("v2 packs normal full views into fewer envelopes without splitting Unicode or exceeding the wire cap", async () => {
   const server = await createGameServer({ engine, manual: true, transient: true });
   try {
@@ -107,6 +229,34 @@ test("v2 packs normal full views into fewer envelopes without splitting Unicode 
   } finally { await server.close(); }
 });
 
+test("v2 keeps the negotiated compression context but leaves small state envelopes uncompressed", async () => {
+  const sent = [];
+  const server = await createGameServer({ engine, manual: true, transient: true, profile(row) {
+    if (row.kind === "sent") sent.push(row);
+  } });
+  try {
+    const { frame } = server.simulation;
+    let initial;
+    // Keep the installed world contents fixed for one tick so the follow-up
+    // is a small envelope regardless of the menu's ongoing terrain reveal.
+    server.simulation.frame = (...args) => {
+      initial ??= frame(...args);
+      return { ...initial, sequence: server.simulation.tick };
+    };
+    const peer = await attach(server, "Context");
+    assert.match(peer.extensions, /^permessage-deflate/);
+    assert.ok(!peer.extensions.includes("server_no_context_takeover"));
+    assert.ok(sent.some(row => row.type === "fullPart" && row.size >= 1024 && row.compress));
+    server.step();
+    const delta = await peer.take("delta");
+    assert.deepEqual(engine.decodeWireState(delta.data).snapshot.entities, []);
+    await peer.delivered();
+    const small = sent.find(row => row.type === "delta" && row.size < 1024);
+    assert.ok(small, "fixture should send a small delta");
+    assert.equal(small.compress, false);
+  } finally { await server.close(); }
+});
+
 const stageLane = (server, peer, cells = 4) => {
   const world = server.simulation.world;
   const actor = world.getEntityById(peer.reset.actor);
@@ -126,6 +276,122 @@ const stageLane = (server, peer, cells = 4) => {
 const axes = (peer, seq, mode, axesEpoch = peer.reset.axesEpoch, scope = peer.reset.scope) =>
   peer.send({ type: "cmd", scope, seq, verb: { kind: "axes", mode, axesEpoch,
     dirs: mode === "neutral" ? [] : ["right"] } });
+
+for (const refresh of [false, true]) {
+  test(`v2 drains a newer release behind an admitted edge${refresh ? " and refresh" : ""}`, async (t) => {
+    let now = 0;
+    const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
+    try {
+      const peer = await attach(server, "OrderedRelease");
+      const { world, actor, x, y } = stageLane(server, peer, 8);
+      const reference = world.getEntityById(actor.MOVABLE.reference).REFERENCE;
+      const outcomes = [];
+      peer.socket.on("message", (bytes) => {
+        const message = JSON.parse(bytes);
+        if (message.type === "outcome") outcomes.push(message);
+      });
+      const pose = () => ({ ...actor.POSITION, held: [...actor.MOVABLE.orientations] });
+      axes(peer, 0, "edge");
+      await peer.delivered();
+      server.step(now += 34);
+      assert.deepEqual(pose(), { x: x + 1, y, held: ["right"] });
+
+      const release = refresh ? 4 : 3;
+      const firstTick = server.simulation.tick + 1;
+      axes(peer, 1, "neutral");
+      axes(peer, 2, "edge");
+      if (refresh) axes(peer, 3, "refresh");
+      axes(peer, release, "neutral");
+      await peer.delivered();
+      const receipts = peer.inbox.filter(({ type }) => type === "receipt");
+      const before = pose();
+
+      reference.delta = reference.tick;
+      server.step(now += 34);
+      const { motion } = engine.decodeWireState((await peer.take("delta", (frame) => frame.tick === firstTick)).data);
+      const boundary = pose();
+      reference.delta = reference.tick;
+      server.simulation.step(now += 34);
+      const next = pose();
+      for (let i = 0; i < 12; i++) server.simulation.step(now += 34);
+      const sustained = pose();
+      await peer.delivered();
+      const trace = { receipts, outcomes, before, boundary, next, sustained, motion };
+      t.diagnostic(JSON.stringify(trace));
+
+      assert.deepEqual(receipts.map(({ seq }) => seq), Array.from({ length: release + 1 }, (_, seq) => seq));
+      assert.ok(receipts.every((receipt, i) => !i || receipt.ordinal > receipts[i - 1].ordinal));
+      assert.ok(receipts.slice(1).every(({ assignedTick }) => assignedTick === firstTick));
+      assert.deepEqual(outcomes.map(({ seq, status, commitTick }) => [seq, status, commitTick]),
+        receipts.map(({ seq, assignedTick }) => [seq, "applied", assignedTick]));
+      assert.deepEqual(before, { x: x + 1, y, held: ["right"] });
+      assert.deepEqual(boundary, { x: x + 2, y, held: [] });
+      assert.deepEqual(motion && [motion.axisSeq, motion.tick, motion.result], [2, firstTick, "moved"]);
+      assert.deepEqual(next, boundary);
+      assert.deepEqual(sustained, next);
+      assert.equal(peer.socket.readyState, WebSocket.OPEN);
+    } finally { await server.close(); }
+  });
+}
+
+test("v2 bounds ordered releases and pause under queue pressure", async (t) => {
+  let now = 0;
+  const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
+  try {
+    const peer = await attach(server, "ControlPressure");
+    const { actor, x, y } = stageLane(server, peer, 8);
+    const hold = [];
+    peer.socket.on("message", (bytes) => {
+      const { type, seq, reason } = JSON.parse(bytes);
+      if (type === "receipt" || type === "outcome") hold.push({ type, seq, reason });
+    });
+    const send = (seq, verb) => peer.send({ type: "cmd", scope: peer.reset.scope, seq, verb });
+    for (let seq = 0; seq < 16; seq++) {
+      if (seq >= 8) now += 50;
+      send(seq, { kind: "close" });
+      await peer.delivered();
+    }
+    for (let seq = 16; seq <= 34; seq++) axes(peer, seq, seq % 2 ? "edge" : "neutral");
+    send(35, { kind: "pause", paused: true });
+    send(36, { kind: "close" });
+    await peer.delivered();
+    const receipts = () => hold.filter(({ type }) => type === "receipt").map(({ seq }) => seq);
+    const outcomes = () => hold.filter(({ type }) => type === "outcome");
+    t.diagnostic(JSON.stringify({ queued: receipts(), refused: outcomes() }));
+    assert.deepEqual(receipts(), Array.from({ length: 33 }, (_, seq) => seq));
+    assert.deepEqual(outcomes().map(({ seq, reason }) => [seq, reason]),
+      [33, 34, 35, 36].map((seq) => [seq, "busy"]));
+    server.step(now += 34);
+    assert.deepEqual(actor.POSITION, { x: x + 1, y });
+    assert.deepEqual(actor.MOVABLE.orientations, []);
+
+    // Refill the axes budget without draining the native verb FIFO. Pause
+    // still has a reserved slot when directions are full; resume follows it.
+    now += 300;
+    for (let seq = 37; seq < 45; seq++) axes(peer, seq, "refresh");
+    send(45, { kind: "pause", paused: true });
+    send(46, { kind: "pause", paused: false });
+    await peer.delivered();
+    assert.deepEqual(receipts().slice(-9), Array.from({ length: 9 }, (_, i) => i + 37));
+    assert.equal(outcomes().find(({ seq }) => seq === 46)?.reason, "busy");
+    server.step(now += 34);
+    const { axesEpoch } = await peer.take("axesReset");
+    send(47, { kind: "pause", paused: false });
+    axes(peer, 48, "edge", axesEpoch);
+    axes(peer, 49, "neutral", axesEpoch);
+    await peer.delivered();
+    server.step(now += 34);
+    for (let i = 0; i < 12; i++) server.simulation.step(now += 34);
+    await peer.delivered();
+    t.diagnostic(JSON.stringify({ receipts: receipts(), outcomes: outcomes(), pose: actor.POSITION }));
+    assert.deepEqual(receipts().slice(-3), [47, 48, 49]);
+    assert.deepEqual(outcomes().filter(({ seq }) => seq >= 47).map(({ seq, reason }) => [seq, reason]),
+      [47, 48, 49].map((seq) => [seq, "ok"]));
+    assert.deepEqual(outcomes().map(({ seq }) => seq).sort((a, b) => a - b), Array.from({ length: 50 }, (_, seq) => seq));
+    assert.deepEqual(actor.POSITION, { x: x + 2, y });
+    assert.deepEqual(actor.MOVABLE.orientations, []);
+  } finally { await server.close(); }
+});
 
 test("v2 orders a fresh input behind an earlier resume at the same host boundary", async () => {
   let now = 0;
@@ -151,6 +417,36 @@ test("v2 orders a fresh input behind an earlier resume at the same host boundary
     const outcomes = [await peer.take("outcome"), await peer.take("outcome")];
     assert.deepEqual(outcomes.map(({ seq, status }) => [seq, status]), [[2, "applied"], [3, "applied"]]);
     assert.deepEqual(actor.POSITION, { x: x + 1, y });
+  } finally { await server.close(); }
+});
+
+test("v2 packed holds keep independent receipt and outcome with the same control scope", async () => {
+  let now = 0;
+  const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
+  try {
+    const peer = await attach(server, "PackedHold");
+    const { actor, x } = stageLane(server, peer);
+    axes(peer, 0, "edge");
+    await peer.take("receipt");
+    now += 34;
+    server.step();
+    assert.equal((await peer.take("outcome")).status, "applied");
+    await peer.delivered();
+    assert.equal(actor.POSITION.x, x + 1);
+    peer.send({ type: "hold", data: [peer.reset.scope, 1, peer.reset.axesEpoch, "right"] });
+    const receipt = await peer.take("rr");
+    assert.equal(receipt.data[0], peer.welcome.conn);
+    assert.equal(receipt.data[1], 1);
+    assert.equal(actor.POSITION.x, x + 1);
+    now += 34;
+    server.step();
+    const outcome = await peer.take("ro");
+    assert.deepEqual(outcome.data.slice(0, 5), [peer.welcome.conn, 1, peer.reset.scope, "applied", "ok"]);
+    assert.equal(outcome.data[5], receipt.data[2]);
+    assert.equal(outcome.data[6], receipt.data[2]);
+    assert.equal(actor.POSITION.x, x + 1);
+    peer.send({ type: "status", keys: [{ conn: peer.welcome.conn, seq: 1 }] });
+    assert.equal((await peer.take("outcome")).commitTick, receipt.data[2]);
   } finally { await server.close(); }
 });
 
@@ -193,6 +489,47 @@ test("v2 expiry fences queued refreshes after a stalled drain and requires a fre
     await peer.take("receipt");
     for (let i = 0; i < 12; i++) server.step(now += 34);
     assert.deepEqual(actor.POSITION, { x: x + 2, y });
+  } finally { await server.close(); }
+});
+
+test("v2 reports an already-fenced release even when its control slot is occupied", async () => {
+  let now = 0;
+  const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
+  try {
+    const peer = await attach(server, "OldRelease");
+    for (let i = 0; i < 10; i++) server.step(now += 34);
+    stageLane(server, peer);
+    axes(peer, 0, "edge");
+    await peer.take("receipt");
+    server.step(now += 34);
+    assert.equal((await peer.take("outcome")).status, "applied");
+    server.step(now += 400);
+    const { axesEpoch } = await peer.take("axesReset");
+    assert.ok(axesEpoch > peer.reset.axesEpoch);
+
+    axes(peer, 1, "neutral");
+    await peer.take("receipt", ({ seq }) => seq === 1);
+    axes(peer, 2, "edge");
+    await peer.take("receipt", ({ seq }) => seq === 2);
+    axes(peer, 3, "neutral");
+    assert.deepEqual(await peer.take("outcome", ({ seq }) => seq === 3), {
+      v: 2, type: "outcome", conn: peer.welcome.conn, scope: peer.reset.scope,
+      seq: 3, status: "rejected", reason: "lease", attemptTick: null, commitTick: null,
+    });
+
+    // A current release still runs in order even when the queued edge and
+    // release belong to an expired grant.
+    axes(peer, 4, "neutral", axesEpoch);
+    await peer.delivered();
+    const queued = peer.inbox.find(({ seq }) => seq === 4);
+    assert.equal(queued?.type, "receipt", JSON.stringify(queued));
+    server.step(now += 34);
+    for (const seq of [1, 2]) {
+      const result = await peer.take("outcome", (entry) => entry.seq === seq);
+      assert.equal(result.reason, "lease");
+      assert.equal(result.commitTick, null);
+    }
+    assert.equal((await peer.take("outcome", ({ seq }) => seq === 4)).status, "applied");
   } finally { await server.close(); }
 });
 
@@ -289,6 +626,57 @@ test("v2 full state never includes another seat's private chat, popup or account
   } finally { await server.close(); }
 });
 
+test("v2 Map sends native DOS rows to its owner without replacing the state lineage", async () => {
+  const limits = [];
+  const server = await createGameServer({ engine, manual: true, transient: true,
+    observe: (event) => { if (event.kind === "state-limit") limits.push(event); } });
+  try {
+    const owner = await attach(server, "MapOwner"), witness = await attach(server, "MapWitness");
+    const { simulation } = server;
+    for (let i = 0; i < 80; i++) simulation.step();
+    const world = simulation.world;
+    const hero = world.getEntityById(owner.reset.actor);
+    engine.giveItems(world, hero, [{ accessory: "map", material: "gold", amount: 1 }]);
+    assert.ok(hero.EQUIPPABLE.map);
+    owner.send({ type: "resync", view: owner.reset.view, rev: 0 });
+    witness.send({ type: "resync", view: witness.reset.view, rev: 0 });
+    await Promise.all([owner.delivered(), witness.delivered()]);
+    server.publish();
+    const views = await Promise.all([loadView(owner), loadView(witness)]);
+    const [main, other] = views.map(({ reset }) => reset.view);
+    owner.send({ type: "cmd", scope: views[0].reset.scope, seq: 0, verb: { kind: "map" } });
+    await owner.delivered();
+    for (let i = 0; i < 18; i++) simulation.step();
+    const outcome = await owner.take("outcome");
+    assert.equal(outcome.status, "applied");
+    const popup = world.getEntityById(hero.PLAYER.popup);
+    assert.equal(popup.POPUP.tabs[popup.POPUP.horizontalIndex], "map");
+    server.publish();
+    assert.deepEqual(limits, [], "Map must not exceed the gameplay state envelope");
+    const [delta, side] = await Promise.all([
+      owner.take("delta", (frame) => frame.view === main),
+      witness.take("delta", (frame) => frame.view === other),
+    ]);
+    assert.equal(delta.view, main);
+    assert.equal(side.view, other);
+    assert.equal(delta.base, 0);
+    assert.equal(engine.decodeWireState(delta.data).snapshot.entities.some(([, parts]) => parts.LEVEL?.cells?.length), false);
+    const first = await owner.take("mapPart");
+    assert.equal(first.view, main);
+    assert.equal(first.atRev, delta.rev);
+    const parts = [first];
+    while (parts.length < first.parts) parts.push(await owner.take("mapPart"));
+    const packed = parts.map(({ data }) => data).join("");
+    assert.equal(Buffer.byteLength(packed), first.bytes);
+    const map = JSON.parse(packed);
+    assert.equal(map.popup, hero.PLAYER.popup);
+    assert.deepEqual(map.rows.map((row) => row.map((index) => map.palette[index])),
+      JSON.parse(JSON.stringify(engine.buildMapView(world, popup).content)));
+    await witness.delivered();
+    assert.equal(witness.inbox.some(({ type }) => type === "mapPart"), false);
+  } finally { await server.close(); }
+});
+
 test("v2 portal transfer replaces the actor view and fences the old scope", async () => {
   let now = 0;
   const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
@@ -368,6 +756,96 @@ test("v2 persistent restart retains the owned character without retaining a wire
   } finally { await server.close(); }
 });
 
+test("v2 sends small sight changes relative to the installed view", async () => {
+  const server = await createGameServer({ engine, manual: true, transient: true });
+  try {
+    const peer = await attach(server, "Sight");
+    for (let frame = 0; frame < 80; frame++) server.simulation.step();
+    peer.send({ type: "resync", view: peer.reset.view, rev: 0 });
+    await peer.delivered();
+    server.publish();
+    const { reset, state } = await loadView(peer);
+    const before = state.cells.filter((_, index) => index % 2 === 0);
+    assert.ok(before.length >= 50, "fixture needs a noncontiguous sight mask");
+    server.simulation.step();
+    const { world } = server.simulation;
+    world.metadata.visibleCells = new Set(before);
+    server.publish();
+    const middle = await peer.take("delta", frame => frame.view === reset.view);
+    peer.send({ type: "applied", view: reset.view, rev: middle.rev });
+    await peer.delivered();
+    const removed = before[7], added = state.cells[3];
+    server.simulation.step();
+    world.metadata.visibleCells = new Set([...before.filter(cell => cell !== removed), added]);
+    server.publish();
+    const delta = await peer.take("delta", frame => frame.view === reset.view);
+    const body = engine.decodeWireState(delta.data);
+    assert.deepEqual(body.sight, [[removed], [added]]);
+    assert.equal(body.visibleCells, null);
+    assert.equal(delta.base, middle.rev);
+  } finally { await server.close(); }
+});
+
+test("v2 advances an unchanged sequence with its exact clock rather than its entire component", async () => {
+  const server = await createGameServer({ engine, manual: true, transient: true });
+  try {
+    const world = server.simulation.world;
+    const entity = world.createEntity();
+    const id = world.getEntityId(entity);
+    const pointer = { name: "pointerArrow", args: {}, particles: {}, elapsed: 9.5, reference: 1 };
+    world.addComponentToEntity(entity, "SEQUENCABLE", { states: { pointer } });
+    world.addComponentToEntity(entity, "LEVEL_MENU", {});
+    world.cleanup();
+    const peer = await attach(server, "Clocks");
+    assert.deepEqual(new Map(peer.state.snapshot.entities).get(id).SEQUENCABLE.states.pointer, pointer);
+    pointer.elapsed = 99.25;
+    server.step();
+    const delta = await peer.take("delta");
+    const body = engine.decodeWireState(delta.data);
+    assert.deepEqual(body.clocks.find(([owner]) => owner === id), [id, "pointer", 99.25]);
+    assert.equal(new Map(body.snapshot.entities).get(id)?.SEQUENCABLE, undefined);
+
+    // A structural change still sends the complete component, not a timer patch.
+    pointer.args = { updated: true };
+    pointer.elapsed = 107.75;
+    server.step();
+    const changed = engine.decodeWireState((await peer.take("delta")).data);
+    assert.equal(changed.clocks?.some(([owner]) => owner === id) || false, false);
+    assert.deepEqual(new Map(changed.snapshot.entities).get(id).SEQUENCABLE.states.pointer, pointer);
+  } finally { await server.close(); }
+});
+
+test("v2 updates retained dialog timing without resending its unchanged text", async () => {
+  const server = await createGameServer({ engine, manual: true, transient: true });
+  try {
+    const world = server.simulation.world;
+    const entity = world.createEntity();
+    const id = world.getEntityId(entity);
+    const initialArgs = { text: [engine.none], timestamp: 0, active: true, lengthOffset: 0 };
+    const dialog = { name: "dialogText", args: { ...initialArgs }, initialArgs,
+      particles: {}, elapsed: 9.5, started: 0, reference: 1 };
+    world.addComponentToEntity(entity, "SEQUENCABLE", { states: { dialog } });
+    world.addComponentToEntity(entity, "LEVEL_MENU", {});
+    world.cleanup();
+    const peer = await attach(server, "DialogClock");
+    assert.deepEqual(new Map(peer.state.snapshot.entities).get(id).SEQUENCABLE.states.dialog, dialog);
+    dialog.args.timestamp = 99.25;
+    dialog.args.active = false;
+    dialog.elapsed = 101.25;
+    server.step();
+    const body = engine.decodeWireState((await peer.take("delta")).data);
+    assert.deepEqual(body.clocks?.find(([owner]) => owner === id),
+      [id, "dialog", 101.25, { timestamp: 99.25, active: false }]);
+    assert.equal(new Map(body.snapshot.entities).get(id)?.SEQUENCABLE, undefined);
+
+    dialog.args.text = [engine.none, engine.none];
+    server.step();
+    const changed = engine.decodeWireState((await peer.take("delta")).data);
+    assert.equal(changed.clocks?.some(([owner]) => owner === id) || false, false);
+    assert.deepEqual(new Map(changed.snapshot.entities).get(id).SEQUENCABLE.states.dialog, dialog);
+  } finally { await server.close(); }
+});
+
 test("v2 holds just four sent deltas behind ACK stall and starts fresh lineage on repair", async () => {
   let now = 0;
   const limited = [];
@@ -382,12 +860,25 @@ test("v2 holds just four sent deltas behind ACK stall and starts fresh lineage o
     await peer.delivered();
     server.step();
     const { reset: { view, scope } } = await loadView(peer);
-    for (let i = 0; i < 12; i++) { now += 100; server.step(); }
+    // Keep the first write in progress while step advances the dirty view.
+    // These are not four ready-to-send packets waiting on the same deflater.
+    for (let i = 0; i < 3; i++) { now += 100; server.step(); }
+    const first = await peer.take("delta");
     await peer.delivered();
-    const sent = peer.inbox.filter(({ type }) => type === "delta");
+    assert.equal(first.rev, 1);
+    assert.equal(peer.inbox.filter(({ type }) => type === "delta").length, 0);
+    const sent = [first];
+    for (let i = 0; i < 3; i++) {
+      now += 100;
+      server.step();
+      sent.push(await peer.take("delta"));
+    }
+    assert.equal(sent[1].tick, first.tick + 3);
+    for (let i = 0; i < 6; i++) { now += 100; server.step(); }
+    await peer.delivered();
+    assert.equal(peer.inbox.filter(({ type }) => type === "delta").length, 0);
     assert.deepEqual(sent.map((delta) => [delta.view, delta.base, delta.rev]),
       [[view, 0, 1], [view, 1, 2], [view, 2, 3], [view, 3, 4]]);
-    for (let index = 0; index < 4; index++) await peer.take("delta");
     peer.send({ type: "applied", view, rev: 2 });
     await peer.delivered();
     now += 100;
@@ -404,6 +895,54 @@ test("v2 holds just four sent deltas behind ACK stall and starts fresh lineage o
     assert.equal(reset.scope, scope);
     assert.equal(reset.reason, "repair");
     assert.notEqual(reset.view, view);
+  } finally { await server.close(); }
+});
+
+test("v2 keeps the native Dungeon room crossing in the current view", async () => {
+  const server = await createGameServer({ engine, manual: true, transient: true });
+  try {
+    const peer = await attach(server, "RoomCrossing");
+    const { simulation } = server;
+    const actor = simulation.world.getEntityById(peer.reset.actor);
+    simulation.world.metadata.warpPlayer(peer.reset.actor, "LEVEL_TUTORIAL",
+      actor.SPAWNABLE.classKey, actor.SPAWNABLE.hairColor, false);
+    server.step();
+    const { reset } = await loadView(peer);
+    const world = simulation.worldFor(peer.welcome.id);
+    const hero = world.getEntityById(reset.actor);
+    const cameraId = hero.PLAYER.interface.camera;
+    const camera = world.getEntityById(cameraId);
+    const door = world.getEntities(["IDENTIFIABLE"]).find((entity) => entity.IDENTIFIABLE.name === "center:door");
+    const { size } = world.metadata.gameEntity.LEVEL;
+    const wrap = (value) => (value + size) % size;
+    for (let i = 0; i < 10; i++) simulation.step();
+    door.LOCKABLE.locked = false;
+    let rev = 0;
+    const step = async (position) => {
+      engine.moveEntity(world, hero, position);
+      for (let i = 0; i < 4; i++) simulation.step();
+      server.step();
+      const delta = await peer.take("delta");
+      assert.deepEqual([delta.view, delta.base, delta.rev], [reset.view, rev, rev + 1]);
+      peer.send({ type: "applied", view: reset.view, rev: ++rev });
+      await peer.delivered();
+      return engine.decodeWireState(delta.data);
+    };
+    for (let y = wrap(hero.POSITION.y - 1);; y = wrap(y - 1)) {
+      await step({ x: door.POSITION.x, y });
+      if (y === door.POSITION.y) break;
+      assert.ok(rev < size);
+    }
+    const oldRoom = { ...camera.POSITION };
+    const next = { x: door.POSITION.x, y: wrap(door.POSITION.y - 1) };
+    const body = await step(next);
+    assert.notDeepEqual(camera.POSITION, oldRoom);
+    assert.deepEqual(new Map(body.snapshot.entities).get(reset.actor).POSITION, next);
+    const cells = new Set(body.cells);
+    const { renderedColumns, renderedRows } = world.metadata.dimensions;
+    for (let dx = -Math.ceil(renderedColumns / 2); dx <= Math.ceil(renderedColumns / 2); dx++)
+      for (let dy = -Math.ceil(renderedRows / 2); dy <= Math.ceil(renderedRows / 2); dy++)
+        assert.ok(cells.has(wrap(camera.POSITION.x + dx) * size + wrap(camera.POSITION.y + dy)));
   } finally { await server.close(); }
 });
 

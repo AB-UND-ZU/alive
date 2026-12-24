@@ -40,6 +40,9 @@ import { thawTerrain, freezeTerrain } from "../../../engine/systems/freeze";
 import { getImmersible } from "../../../engine/systems/immersion";
 import { moveEntity, registerEntity } from "../../../engine/systems/map";
 import { saveAndLoad } from "../../../testing/saves";
+import { createHost } from "../../../engine/network/host";
+import { createReplica } from "../../../engine/network/replica";
+import { collectScene } from "../../interface/scene";
 
 // the font is loaded over the network, provide it from disk instead.
 // glyphs are tagged with their char to be found in the scene
@@ -220,6 +223,44 @@ describe("Entity", () => {
         -240 * world.metadata.dimensions.aspectRatio
       );
       expect(after.y - before.y).toBe(-240);
+    } finally {
+      await renderer.unmount();
+    }
+  });
+
+  it("renders the replica's confirmed rain glyph with an off-screen anchor", async () => {
+    const host = createHost(), id = host.join("rain");
+    host.identify("rain", "Rain", false);
+    const world = host.world;
+    const view = { x: 8, y: 8 };
+    moveEntity(world, world.assertById(id), view);
+    const position = { x: 20, y: 4 };
+    const storm = entities.createAnchor(world, {
+      POSITION: position, SPRITE: none, RENDERABLE: { generation: 0 }, SEQUENCABLE: { states: {} },
+    });
+    registerEntity(world, storm);
+    createSequence<"weather", WeatherSequence>(world, storm, "weather", "weatherStorm", {
+      position, local: { targets: [{ x: 10, y: 14 }], perTick: 1 },
+      generation: -1, intensity: 1, drops: [], type: "rain", start: 0, end: Infinity,
+    });
+    for (let i = 0; i < 12; i++) host.step();
+    const replica = createReplica();
+    replica.world.metadata.localPlayerId = id;
+    replica.receive(host.frame("rain", true, true));
+    const anchorId = world.getEntityId(storm);
+    const copy = collectScene(replica.world, {
+      position: view, columns: 15, rows: 13, fraction: { x: 0, y: 0 }, overscan: { x: 0, y: 0 },
+    }, {}).find(([, , , , entity]) => replica.world.getEntityId(entity) === anchorId);
+    expect(copy).toBeDefined();
+    const [x, y] = copy!;
+    const anchor = replica.world.assertByIdAndComponents(anchorId, [POSITION, SPRITE, RENDERABLE]);
+    const { renderer } = await renderScene(replica.world, <Entity
+      entity={anchor} x={x} y={y} generation={getEntityGeneration(replica.world, anchor)}
+      inRadius inside={false} outside={false}
+    />);
+    try {
+      const rainGlyphs = getGlyphs(renderer.scene).filter((glyph) => glyph === "│" || glyph === "|");
+      expect(rainGlyphs).toHaveLength(1);
     } finally {
       await renderer.unmount();
     }
