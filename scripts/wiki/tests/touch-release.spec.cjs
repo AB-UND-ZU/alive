@@ -227,6 +227,154 @@ test("native steering stays passive and leaves pause usable", async ({
   await expect(page.locator(".Paused")).toBeVisible();
 });
 
+test("returning the touch stick to center stops steering without lifting the finger", async ({
+  page,
+  freezeGameClock,
+  browserName,
+}) => {
+  test.skip(browserName !== "chromium", "Native drag uses the Chrome touch protocol");
+  await page.goto("./");
+  await page.locator("#resume").click();
+  const canvas = page.locator("canvas").first();
+  await expect(canvas).toBeVisible();
+  const box = await canvas.boundingBox();
+  const x = Math.round(box.x + box.width / 2);
+  const y = Math.round(box.y + box.height * 0.54);
+  const pose = () => canvas.evaluate((element) => {
+    let fiber = element[Object.keys(element).find((key) => key.startsWith("__reactFiber"))];
+    while (fiber && !fiber.memoizedProps?.value?.ecs) fiber = fiber.return;
+    const context = fiber?.memoizedProps?.value;
+    if (!context || context.initial || context.paused || context.suspended) return null;
+    const hero = context.ecs.getEntity(["PLAYER", "POSITION", "MOVABLE"]);
+    if (!hero) return null;
+    return { position: hero.POSITION, held: hero.MOVABLE.orientations };
+  });
+  await expect.poll(pose).toMatchObject({ held: [] });
+  const initial = await pose();
+  const client = await page.context().newCDPSession(page);
+  const touch = (type, dx = 0) => client.send("Input.dispatchTouchEvent", {
+    type,
+    touchPoints: type === "touchEnd" ? [] : [{ x: x + dx, y, id: 1 }],
+  });
+  const clock = await freezeGameClock();
+  await touch("touchStart");
+  try {
+    await touch("touchMove", -60);
+    await clock.runFor(950);
+    const left = await pose();
+    expect(left.held).toEqual(["left"]);
+    expect(left.position).not.toEqual(initial.position);
+
+    await touch("touchMove", 1);
+    await clock.runFor(450);
+    const centered = await pose();
+    expect(centered.held).toEqual([]);
+    await expect(page.locator(".Joystick")).toHaveCount(0);
+    await clock.runFor(900);
+    expect(await pose()).toEqual(centered);
+
+    await touch("touchMove", 60);
+    await clock.runFor(950);
+    const right = await pose();
+    expect(right.held).toEqual(["right"]);
+    expect(right.position).not.toEqual(centered.position);
+
+    await page.keyboard.down("ArrowLeft");
+    try {
+      await clock.runFor(450);
+      await touch("touchMove", 1);
+      await clock.runFor(450);
+      expect((await pose()).held).toEqual(["left"]);
+      await touch("touchMove", 60);
+      await clock.runFor(450);
+      expect((await pose()).held).toEqual(["left"]);
+    } finally {
+      await page.keyboard.up("ArrowLeft");
+    }
+    await clock.runFor(450);
+    expect((await pose()).held).toEqual(["right"]);
+  } finally {
+    await touch("touchEnd");
+  }
+  await clock.runFor(450);
+  expect((await pose()).held).toEqual([]);
+});
+
+test("a server address swipe does not keep scrolling after Back", async ({
+  page,
+  freezeGameClock,
+  browserName,
+}) => {
+  test.skip(browserName !== "chromium", "Native drag uses the Chrome touch protocol");
+  await page.goto("/preview.html?test#game/menu");
+  await page.waitForFunction(() => typeof window.aliveChat === "function");
+  await page.locator("#resume").click();
+  const terminal = page.locator(".TerminalBrowserPreview, .Terminal").first();
+  const state = () => terminal.evaluate((element) => {
+    let fiber = element[Object.keys(element).find((key) => key.startsWith("__reactFiber"))];
+    while (fiber && !fiber.memoizedProps?.value?.ecs) fiber = fiber.return;
+    const context = fiber?.memoizedProps?.value;
+    const world = context?.ecs;
+    const hero = world?.getEntity(["PLAYER", "MOVABLE"]);
+    const popup = world?.getEntityById(hero?.PLAYER.popup);
+    const portal = world?.getEntities(["IDENTIFIABLE", "POSITION"])
+      .find((entity) => entity.IDENTIFIABLE.name === "server_portal");
+    return {
+      ready: !!hero && !context.initial && !context.suspended && !context.paused,
+      portal: portal?.POSITION,
+      target: world?.getEntityById(hero?.ACTIONABLE.popup)?.IDENTIFIABLE?.name,
+      adding: !!popup?.POPUP.server?.adding,
+      popup: hero?.PLAYER.popup,
+      queued: hero?.PLAYER.actionTriggered,
+      held: hero?.MOVABLE.orientations,
+    };
+  });
+  await expect.poll(async () => (await state()).ready).toBe(true);
+  const { portal } = await state();
+  await page.evaluate(({ x, y }) => window.aliveChat(`/tp ${x - 1},${y}`), portal);
+  await expect.poll(async () => (await state()).target).toBe("server_portal");
+  await page.keyboard.press("Enter");
+  await page.locator("#right").click();
+  await expect(page.locator("#keyboard")).toBeVisible();
+  const adding = await state();
+  expect(adding.adding).toBe(true);
+
+  // Populate the list while the form is open so Back introduces a scrollbar.
+  await page.evaluate(() => {
+    const addresses = Array.from({ length: 32 }, (_, i) => `ws://127.0.0.1:${41000 + i}/`);
+    localStorage.setItem("alive.servers", JSON.stringify(addresses));
+  });
+  const clock = await freezeGameClock();
+  const client = await page.context().newCDPSession(page);
+  const touch = (type, y = 260) => client.send("Input.dispatchTouchEvent", {
+    type,
+    touchPoints: type === "touchEnd" ? [] : [{ x: 180, y, id: 1 }],
+  });
+  await page.keyboard.press("Escape");
+  expect((await state()).queued).toBe("left");
+  await touch("touchStart");
+  try {
+    await touch("touchMove", 320);
+    await clock.runFor(450);
+    expect(await state()).toMatchObject({ adding: false, popup: adding.popup, held: [] });
+    await expect(page.locator("#scroll")).toBeVisible();
+    await page.keyboard.down("ArrowDown");
+    expect((await state()).held).toEqual(["down"]);
+    await page.keyboard.up("ArrowDown");
+    expect((await state()).held).toEqual([]);
+    await touch("touchMove", 321);
+    await touch("touchMove", 381);
+    const afterNudge = await state();
+    await page.keyboard.press("Escape");
+    expect({ held: afterNudge.held, queued: (await state()).queued }).toEqual({
+      held: [],
+      queued: "close",
+    });
+  } finally {
+    await touch("touchEnd");
+  }
+});
+
 test("a single-finger HUD drag cannot become native panning before steering starts", async ({
   page,
   freezeGameClock,

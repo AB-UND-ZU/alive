@@ -1435,6 +1435,24 @@ describe("touch controls", () => {
     return bar;
   };
 
+  it("a Close tap works even while a direction key is held", () => {
+    const { world, hero, container } = setup();
+    press("t");
+    runUntil(world, () => !!isInPopup(world, hero));
+    runUntil(world, () => !hero[PLAYER].actionTriggered);
+    const close = getTouchArea(container, "close");
+    fireEvent.keyDown(document.body, { key: "ArrowDown" });
+    expect(hero[MOVABLE].orientations).toEqual(["down"]);
+    pointerEvent("pointerdown", close, 1);
+    touch("touchStart", [[175, 45]], close);
+    pointerEvent("pointerup", close, 1);
+    touch("touchEnd", [], close);
+    pointerEvent("click", close, 1);
+    expect(hero[PLAYER].actionTriggered).toBe("close");
+    fireEvent.keyUp(document.body, { key: "ArrowDown" });
+    runUntil(world, () => !isInPopup(world, hero));
+  });
+
   it("a handled drag consumes only one click from its native pointer", () => {
     const { hero, container } = setup([
       { spell: "wave", material: "wood", amount: 1 },

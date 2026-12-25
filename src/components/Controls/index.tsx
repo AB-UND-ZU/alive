@@ -204,14 +204,20 @@ export default function Controls({
   const popupSequence =
     ecs && popup ? getSequence(ecs, popup, "popup") : undefined;
   const popupTab = ecs && popup && getTab(ecs, popup);
-  const pressedOrientations = useRef<Orientation[]>([]);
+  const popupTextInput = !!(ecs && popup && isChatInput(ecs, popup));
+  const keyDirections = useRef<Orientation[]>([]);
+  const gesture = useRef<{
+    origin: [number, number];
+    // Undefined after cancellation; an empty array is a live, centered drag.
+    directions?: Orientation[];
+    chat: boolean;
+  }>();
   const pointer = useRef<{
     id: number;
     consumed: boolean;
     scrollbar?: Element;
     scrollDirection?: "up" | "down";
   }>();
-  const touchOrigin = useRef<[number, number]>();
   const [joystickOrientations, setJoystickOrientations] = useState<
     Orientation[]
   >([]);
@@ -349,13 +355,16 @@ export default function Controls({
           ? skillRef.current
           : undefined;
 
-      // allow action while moving but not in popup
+      // Held directions can change a selection, but must never trap its dialog.
+      const touch = gesture.current;
+      const steering = touch && !touch.chat && touch.directions?.length;
       if (
         currentAction ||
         !heroEntity ||
         !ecs ||
         pausedRef.current ||
-        (pressedOrientations.current.length > 0 &&
+        (action !== "close" &&
+          (keyDirections.current.length > 0 || steering) &&
           isInPopup(ecs, heroEntity)) ||
         (!isActionable(ecs, heroEntity) && !isDead(ecs, heroEntity))
       )
@@ -801,6 +810,22 @@ export default function Controls({
     [ecs]
   );
 
+  const updateMovement = useCallback(() => {
+    // Releasing one input must not release another input that's still held.
+    const keys = keyDirections.current;
+    if (keys.length) return handleMove(keys);
+    const scroll = pointer.current?.scrollDirection;
+    if (scroll) return handleMove([scroll]);
+    const hero = heroRef.current;
+    const popup = ecs && hero && getActivePopup(ecs, hero);
+    const touch = gesture.current;
+    handleMove(
+      !touch || touch.chat || (ecs && popup && isChatInput(ecs, popup))
+        ? []
+        : touch.directions ?? []
+    );
+  }, [ecs, handleMove]);
+
   const handleScroll = useCallback(
     (bar: Element, clientY: number) => {
       const rect = bar.getBoundingClientRect();
@@ -960,23 +985,21 @@ export default function Controls({
 
       if (!orientation) return;
 
-      const orientations = [...pressedOrientations.current];
-
-      if (event.type === "keydown" && !orientations.includes(orientation)) {
-        orientations.unshift(orientation);
-      } else if (event.type === "keyup") {
-        orientations.splice(orientations.indexOf(orientation), 1);
-      }
-
-      pressedOrientations.current = orientations;
-      handleMove(orientations);
+      const current = keyDirections.current;
+      const held = current.includes(orientation);
+      if (event.type === "keydown" && !held)
+        keyDirections.current = [orientation, ...current];
+      else if (event.type === "keyup" && held)
+        keyDirections.current = current.filter((value) => value !== orientation);
+      else return;
+      updateMovement();
     },
     [
       ecs,
       initial,
       interactable,
       setPaused,
-      handleMove,
+      updateMovement,
       handleSpell,
       handleSkill,
       handleInteract,
@@ -1001,20 +1024,34 @@ export default function Controls({
     }
   }, []);
 
-  const releaseTouch = useCallback(() => {
-    if (pointer.current?.scrollDirection) {
-      pointer.current.scrollbar = undefined;
-      pointer.current.scrollDirection = undefined;
-    }
-    touchOrigin.current = undefined;
-    pressedOrientations.current = [];
-    setJoystickOrientations([]);
-    handleMove([]);
-  }, [handleMove]);
+  const releaseTouch = useCallback(
+    (cancel = false) => {
+      if (pointer.current) {
+        pointer.current.scrollbar = undefined;
+        pointer.current.scrollDirection = undefined;
+      }
+      if (!cancel) gesture.current = undefined;
+      else if (gesture.current) gesture.current.directions = undefined;
+      setJoystickOrientations([]);
+      updateMovement();
+    },
+    [updateMovement]
+  );
 
-  // A popup can disappear while its scrollbar is held.
-  useLayoutEffect(releaseTouch, [
+  const releaseControls = useCallback(() => {
+    keyDirections.current = [];
+    releaseTouch();
+  }, [releaseTouch]);
+
+  // A layout change stops movement, but doesn't lift the finger. Keep its
+  // origin for click suppression and wait for lift before accepting a new drag.
+  useLayoutEffect(() => {
+    keyDirections.current = [];
+    releaseTouch(true);
+  }, [
     popup,
+    popupTab,
+    popupTextInput,
     popupSequence?.args.scrollMax,
     releaseTouch,
   ]);
@@ -1024,7 +1061,7 @@ export default function Controls({
       const hero = heroRef.current;
       const paused = pausedRef.current;
       const popup = ecs && hero && getActivePopup(ecs, hero);
-      const popupTab = ecs && popup && getTab(ecs, popup);
+      const chatInput = !!(ecs && popup && isChatInput(ecs, popup));
       if (event.type === "touchend" || event.type === "touchcancel") {
         releaseTouch();
         return;
@@ -1039,7 +1076,7 @@ export default function Controls({
       const target = touch.target as HTMLElement;
       if (target.closest(".PopupScroll")) {
         if (event.type === "touchstart" && pointer.current?.scrollDirection)
-          handleMove([pointer.current.scrollDirection]);
+          updateMovement();
         return;
       }
       if (event.type === "touchstart") {
@@ -1053,83 +1090,64 @@ export default function Controls({
       const onKeyboard = [...event.changedTouches].some((touch) =>
         (touch.target as HTMLElement).closest("#keyboard")
       );
-      if (
-        onKeyboard &&
-        !(
-          !!ecs &&
-          (popupTab === "chat" ||
-            (popupTab === "server" &&
-              !ecs?.metadata.network &&
-              !!popup?.POPUP?.server?.adding))
-        )
-      )
-        return;
+      if (onKeyboard && !chatInput) return;
 
       const [x, y] = [touch.clientX, touch.clientY];
-      if (!touchOrigin.current) touchOrigin.current = [x, y];
-      const [deltaX, deltaY] = [
-        x - touchOrigin.current[0],
-        y - touchOrigin.current[1],
-      ];
+      const drag = (gesture.current ??= {
+        origin: [x, y],
+        directions: [],
+        chat: chatInput,
+      });
+      const [originX, originY] = drag.origin;
+      const deltaX = x - originX;
+      const deltaY = y - originY;
 
-      if (Math.sqrt(deltaX ** 2 + deltaY ** 2) <= swipeThreshold) {
-        // handle button taps
-        return false;
+      // Center stops steering without moving the origin or undoing click suppression.
+      const nextOrientations =
+        Math.hypot(deltaX, deltaY) <= swipeThreshold
+          ? []
+          : degreesToOrientations(pointToDegree({ x: deltaX, y: deltaY }));
+      if (pointer.current && nextOrientations.length)
+        pointer.current.consumed = true;
+
+      const previous = drag.directions;
+      if (!previous) return;
+      if (drag.chat !== chatInput) {
+        releaseTouch(true);
+        return;
       }
 
-      if (pointer.current) pointer.current.consumed = true;
-      const degrees = pointToDegree({ x: deltaX, y: deltaY });
-      const nextOrientations = degreesToOrientations(degrees);
+      // A centered text swipe doesn't re-arm one-shot history or completion.
+      if (drag.chat && nextOrientations.length === 0) return;
+      if (
+        previous.length === nextOrientations.length &&
+        nextOrientations.every((orientation, index) => orientation === previous[index])
+      )
+        return;
+      drag.directions = nextOrientations;
 
-      if (nextOrientations.length > 0) {
-        // handle history in single steps
-        const primaryOrientation = nextOrientations[0];
-        if (
-          !!ecs &&
-          (popupTab === "chat" ||
-            (popupTab === "server" &&
-              !ecs?.metadata.network &&
-              !!popup?.POPUP?.server?.adding))
-        ) {
-          if (
-            primaryOrientation === "right" &&
-            pressedOrientations.current[0] !== "right"
-          ) {
-            if (!paused && ecs && hero) completeChat(ecs, hero);
-          } else if (
-            ["up", "down"].includes(primaryOrientation) &&
-            pressedOrientations.current[0] !== primaryOrientation
-          ) {
-            if (!paused && ecs && hero)
-              navigateChat(ecs, hero, primaryOrientation === "up" ? -1 : 1);
-          }
-        } else if (
-          nextOrientations.length !== pressedOrientations.current.length ||
-          !nextOrientations.every(
-            (orientation, index) =>
-              orientation === pressedOrientations.current[index]
-          )
-        ) {
-          setJoystickOrientations(nextOrientations);
-          handleMove(nextOrientations);
-        }
-        pressedOrientations.current = nextOrientations;
+      if (chatInput && ecs) {
+        // History and completion act once per directional press.
+        const primary = nextOrientations[0];
+        if (paused || !hero || primary === previous[0]) return;
+        if (primary === "right") completeChat(ecs, hero);
+        else if (primary === "up" || primary === "down")
+          navigateChat(ecs, hero, primary === "up" ? -1 : 1);
       } else {
-        pressedOrientations.current = [];
+        setJoystickOrientations(nextOrientations);
+        updateMovement();
       }
-
-      return false;
     },
-    [handleMove, releaseTouch, setJoystickOrientations, ecs]
+    [updateMovement, releaseTouch, ecs]
   );
 
   const handleDeactivate = useCallback(
     (event?: Event) => {
-      releaseTouch();
+      releaseControls();
       pointer.current = undefined;
       if (pauseOnBlur || event?.type !== "blur") setPaused(true, true);
     },
-    [releaseTouch, setPaused, pauseOnBlur]
+    [releaseControls, setPaused, pauseOnBlur]
   );
 
   const handleVisibility = useCallback(() => {
@@ -1204,7 +1222,7 @@ export default function Controls({
           scrollDirection,
         };
         if (scrollDirection && event.pointerType !== "touch")
-          handleMove([scrollDirection]);
+          updateMovement();
         scrollbar?.setPointerCapture(event.pointerId);
       } else if (event.type === "pointermove") {
         if (pointer.current?.id !== event.pointerId) return;
@@ -1278,7 +1296,7 @@ export default function Controls({
     handleMouseMove,
     handleTouchMove,
     handleScroll,
-    handleMove,
+    updateMovement,
     releaseTouch,
   ]);
 
@@ -1345,7 +1363,7 @@ export default function Controls({
     >
       <Joystick
         orientations={joystickOrientations}
-        origin={touchOrigin.current}
+        origin={gesture.current?.origin}
       />
       <Cursor />
       <Row

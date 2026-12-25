@@ -85,7 +85,7 @@ it.each([false, true])(
   "a right swipe completes once, including over the keyboard: %p",
   (keyboard) => {
     const { world, container, tick } = setup();
-    for (const key of "/gi") fireEvent.keyDown(document.body, { key });
+    for (const key of "/give sw") fireEvent.keyDown(document.body, { key });
     const target = keyboard
       ? container.querySelector("#keyboard")!
       : document.body;
@@ -96,15 +96,17 @@ it.each([false, true])(
       });
     touch("touchStart", 100);
     touch("touchMove", 160);
-    expect(getPrompt(world)).toBe("/give ");
+    expect(getPrompt(world)).toBe("/give sword ");
     touch("touchMove", 180);
-    expect(getPrompt(world)).toBe("/give ");
+    touch("touchMove", 101);
+    touch("touchMove", 180);
+    expect(getPrompt(world)).toBe("/give sword ");
     fireEvent.touchEnd(window, {
       touches: [],
       changedTouches: [{ target, identifier: 1 }],
     });
     tick(15);
-    expect(getPrompt(world)).toBe("/give ");
+    expect(getPrompt(world)).toBe("/give sword ");
   }
 );
 
