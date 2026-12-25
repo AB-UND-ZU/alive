@@ -25,10 +25,10 @@ const setup = () => {
   const id = server.getEntityId(assertHero(server));
   const replica = createReplica();
   replica.world.metadata.localPlayerId = id;
-  const send = (sequence: number, axisSeq?: number, result: "moved" | "blocked" = "moved") =>
+  const send = (sequence: number, axisSeq?: number, result: "moved" | "blocked" = "moved", tick = sequence) =>
     replica.receive({
       sequence,
-      motion: axisSeq === undefined ? null : { axisSeq, nativeRef: sequence, tick: sequence, result },
+      motion: axisSeq === undefined ? null : { axisSeq, nativeRef: tick, tick, result },
       serverTime: server.metadata.elapsed,
       snapshot: createSnapshot(server),
       cells: server.metadata.gameEntity.LEVEL.initialized.flatMap((column, x) =>
@@ -48,7 +48,7 @@ const setup = () => {
   };
 };
 
-it("starts movement visually before the server responds and accepts confirmation before previewing the next cell", () => {
+it("keeps an early confirmation from starting a second stride immediately", () => {
   const { server, replica, send, actor } = setup();
   const before = createSnapshot(replica.world);
   replica.prediction.move(["right"], 10);
@@ -62,7 +62,60 @@ it("starts movement visually before the server responds and accepts confirmation
   walk(server, "right", 1);
   send(2, 10);
   expect(actor.POSITION).toEqual({ x: 2, y: 1 });
-  expect(getMotion(actor)!.x).toBe(3);
+  expect(getRenderedPosition(actor)).toEqual({ x: 2, y: 1 });
+  expect(getMotion(actor)!.x).toBe(2);
+  const hero = assertHero(replica.world);
+  const reference = replica.world.assertByIdAndComponents(hero.MOVABLE.reference, ["REFERENCE"]).REFERENCE;
+  // For a held direction, once the native interval elapses, the next
+  // known cell can still be presented without waiting for another packet.
+  replica.render(reference.tick);
+  expect(actor.POSITION).toEqual({ x: 2, y: 1 });
+  expect(getRenderedPosition(actor)).toEqual({ x: 3, y: 1 });
+});
+
+it("does not reuse a stride confirmation after unrelated authoritative motion", () => {
+  const { server, replica, send, actor } = setup();
+  replica.prediction.move(["right"], 10);
+  replica.render(60);
+  walk(server, "right", 1);
+  send(2, 10);
+  expect(getRenderedPosition(actor)).toEqual({ x: 2, y: 1 });
+
+  // The host can move the hero in another system without advancing the
+  // walking anchor. The confirmation still belongs to the stride into x=2.
+  moveEntity(server, assertHero(server), { x: 3, y: 1 });
+  send(3, 10, "moved", 2);
+  replica.render(400);
+  expect(actor.POSITION).toEqual({ x: 3, y: 1 });
+  expect(getRenderedPosition(actor)).toEqual(actor.POSITION);
+});
+
+it("keeps a coalesced walk and displacement authoritative", () => {
+  const { server, replica, send, actor } = setup();
+  replica.prediction.move(["right"], 10);
+  replica.render(60);
+  walk(server, "right", 1);
+  moveEntity(server, assertHero(server), { x: 3, y: 1 });
+  send(2, 10);
+  replica.render(400);
+  expect(actor.POSITION).toEqual({ x: 3, y: 1 });
+  expect(getRenderedPosition(actor)).toEqual(actor.POSITION);
+});
+
+it("uses confirmed motion after a snap until the next input edge", () => {
+  const { server, replica, send, actor } = setup();
+  replica.prediction.move(["right"], 10);
+  replica.render(60);
+  walk(server, "right", 1);
+  send(2, 10);
+  walk(server, "right", 3);
+  send(3, 10);
+  expect(getMotion(actor)).toBeUndefined();
+  replica.render(400);
+  expect(actor.POSITION).toEqual({ x: 5, y: 1 });
+  expect(getRenderedPosition(actor)).toEqual(actor.POSITION);
+  replica.prediction.move(["left"], 11);
+  expect(getRenderedPosition(actor)).toEqual({ x: 4, y: 1 });
 });
 
 it("corrects a rejected movement and never predicts beyond one unconfirmed cell during a stall", () => {

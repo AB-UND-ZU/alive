@@ -196,11 +196,12 @@ it("repeats once per input clock without renders or acknowledgments, and old gra
   } finally { connection.close(); }
 });
 
-it("keeps prediction one cell ahead of new native attempts, not receipts or repeated anchors", () => {
+it("paces prediction by native strides, not receipts or repeated anchors", () => {
   const { connection, socket, ready, body, actor } = setup();
   try {
     ready();
-    const hero = connection.world.assertByIdAndComponents(actor, ["POSITION"]);
+    const hero = connection.world.assertByIdAndComponents(actor, ["POSITION", "MOVABLE"]);
+    const stride = connection.world.assertByIdAndComponents(hero.MOVABLE.reference, ["REFERENCE"]).REFERENCE.tick;
     const pose = (rev: number, x: number, motion: unknown) => socket.receive({
       type: "delta", view: 1, base: rev - 1, rev, tick: 20 + rev,
       data: encodeWireState({ ...body, cells: null, visibleCells: null, motion,
@@ -215,6 +216,8 @@ it("keeps prediction one cell ahead of new native attempts, not receipts or repe
     const moved = { axisSeq: 0, nativeRef: 4, tick: 21, result: "moved" };
     pose(1, 2, moved);
     expect(hero.POSITION).toEqual({ x: 2, y: 1 });
+    expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 1 });
+    connection.render(stride);
     expect(getRenderedPosition(hero)).toEqual({ x: 3, y: 1 });
     pose(2, 2, moved);
     expect(getRenderedPosition(hero)).toEqual({ x: 3, y: 1 });
@@ -222,9 +225,10 @@ it("keeps prediction one cell ahead of new native attempts, not receipts or repe
     expect(getRenderedPosition(hero)).toEqual(hero.POSITION);
     expect(getMotion(hero)?.x).toBe(2);
     pose(4, 3, { ...moved, nativeRef: 6, tick: 24 });
-    expect(getRenderedPosition(hero)).toEqual({ x: 4, y: 1 });
+    expect(getRenderedPosition(hero)).toEqual({ x: 3, y: 1 });
+    connection.render(stride);
+    expect(getRenderedPosition(hero)).toEqual({ x: 3, y: 1 });
     connection.move([]);
-    expect(getRenderedPosition(hero)).toEqual({ x: 4, y: 1 });
     pose(5, 4, { ...moved, nativeRef: 7, tick: 25 });
     expect(getRenderedPosition(hero)).toEqual(hero.POSITION);
   } finally { connection.close(); }

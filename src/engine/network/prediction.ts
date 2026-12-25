@@ -49,7 +49,7 @@ export const createPrediction = (world: World) => {
     hero: ReturnType<typeof trackMotion>;
     camera: ReturnType<typeof trackMotion>;
   } | undefined;
-  let intent: { held: Orientation[]; sequence: number } | undefined;
+  let intent: { held: Orientation[]; sequence: number; confirmed?: Position } | undefined;
   let pending:
     | {
         actor: NonNullable<ReturnType<typeof actor>>;
@@ -167,25 +167,33 @@ export const createPrediction = (world: World) => {
       const motion = frame.motion;
       const fresh = !!motion && motion.tick > anchorTick;
       if (fresh) anchorTick = motion.tick;
-      if (pending) {
-        const { actor: owner, from, to, sequence } = pending;
-        const position = owner.POSITION;
-        const hit = position.x === to.x && position.y === to.y;
-        const changed = position.x !== from.x || position.y !== from.y;
+      if (intent?.confirmed) {
+        const owner = actor();
+        const { x, y } = intent.confirmed;
+        // A confirmation belongs to the cell it reached, not to knockback
+        // or other position changes that leave the native anchor untouched.
+        if (fresh || !owner || owner.POSITION.x !== x || owner.POSITION.y !== y ||
+            !canPreviewStep(owner)) intent.confirmed = undefined;
+      }
+      if (!pending) return;
+      const { actor: owner, from, to, sequence } = pending;
+      const position = owner.POSITION;
+      const changed = position.x !== from.x || position.y !== from.y;
+      const actionable = canPreviewStep(owner);
+      if (!changed && !(fresh && (motion.axisSeq ?? -1) >= sequence) && actionable) return;
+      if (position.x !== to.x || position.y !== to.y) {
         const size = world.metadata.gameEntity.LEVEL.size;
         const displacement = Math.abs(signedDistance(from.x, position.x, size)) +
           Math.abs(signedDistance(from.y, position.y, size));
-        if (changed || (fresh && (motion.axisSeq ?? -1) >= sequence) ||
-          !canPreviewStep(owner)) {
-          if (hit) {
-            setPredictedPosition(owner);
-            pending = undefined;
-          } else cancel(displacement > 2);
-        }
-        if (displacement > 2) return;
+        cancel(displacement > 2);
+        return;
       }
-      if (fresh && motion.result === "moved" && intent && motion.axisSeq === intent.sequence)
-        predict(intent.held, intent.sequence);
+      setPredictedPosition(owner);
+      pending = undefined;
+      // Only a matching predicted step certifies this particular stride.
+      // A coalesced state may contain both a walk and a separate displacement.
+      if (actionable && fresh && motion.result === "moved" &&
+          motion.axisSeq === sequence && intent?.sequence === sequence) intent.confirmed = to;
     },
     owns(id: number) {
       return !!pending && world.getEntityId(pending.actor) === id;
@@ -195,6 +203,17 @@ export const createPrediction = (world: World) => {
       if (pending) pending.releaseRemaining = releaseGraceMs;
     },
     render(delta: number, stalled: boolean) {
+      // A packet confirms a step; it doesn't set the walking tempo. Reuse
+      // the native stride interval from the start of the displayed step.
+      if (!stalled && intent?.confirmed && !pending) {
+        const hero = actor();
+        const motion = hero && getMotion(hero);
+        const interval = hero && world.getEntityById(hero.MOVABLE.reference)?.REFERENCE?.tick;
+        if (motion && interval !== undefined && world.metadata.renderTime >= motion.startedAt + interval) {
+          intent.confirmed = undefined;
+          predict(intent.held, intent.sequence);
+        }
+      }
       if (pending?.releaseRemaining !== undefined) {
         pending.releaseRemaining -= delta;
         if (pending.releaseRemaining <= 0) cancel();
