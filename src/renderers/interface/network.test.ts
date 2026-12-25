@@ -10,7 +10,10 @@ import { createText } from "../../game/assets/ui";
 import { entities } from "../../engine";
 import { none } from "../../game/assets/sprites";
 import { createCell } from "../../bindings/creation";
-import { createSequence } from "../../engine/systems/sequence";
+import { createSequence, getSequence } from "../../engine/systems/sequence";
+import { getMotion, sampleMotion } from "../../engine/motion";
+import { presentations } from "../../engine/presentation";
+import { renderPopup } from "../../game/assets/utils";
 
 it("uses the selected character's camera, HUD and private dialog in shared scene frames", () => {
   const host = createHost();
@@ -60,6 +63,78 @@ it("uses the selected character's camera, HUD and private dialog in shared scene
   expect(frameToText(getTerminalFrame(replica.world, 80, 30))).toContain(
     "Private second"
   );
+});
+
+const delayedPopup = (ticks: number, row = 0) => {
+  const host = createHost();
+  const id = host.join("reader");
+  host.identify("reader", "Reader", false);
+  const world = host.world;
+  const replica = createReplica();
+  replica.world.metadata.localPlayerId = id;
+  replica.receive(host.frame("reader"));
+  const actor = world.assertByIdAndComponents(id, ["PLAYER", "POSITION", "ACTIONABLE", "RENDERABLE"]);
+  const source = world.getEntities(["POPUP"]).find((entity) => entity.POPUP.tabs.includes("info"))!;
+  createPopup(world, source, {
+    tabs: ["info"],
+    lines: [Array.from({ length: 20 }, (_, row) => createText(`Row ${row}`))],
+  });
+  openPopup(world, actor, source);
+  for (let i = 0; i < ticks; i++) host.step();
+  const popup = world.assertByIdAndComponents(actor.PLAYER.popup, ["POPUP"]);
+  popup.POPUP.verticalIndezes[0] = row;
+  const popupId = world.getEntityId(popup);
+  const frame = host.frame("reader");
+  replica.receive(frame);
+  const local = replica.world.assertByIdAndComponents(popupId, ["POPUP", "RENDERABLE"]);
+  const received = getSequence(replica.world, local, "popup")!;
+  const border = (state: Pick<typeof received, "particles">) =>
+    Object.entries(state.particles).filter(([name]) => name.startsWith("popup-"))
+      .map(([, id]) => replica.world.assertByIdAndComponents(id, ["PARTICLE"]));
+  return { host, replica, popupId, local, received, frame, border };
+};
+
+it("draws a late popup at the current host opening phase", () => {
+  const { host, replica, popupId, border } = delayedPopup(10);
+  replica.render(0);
+  const state = presentations.get(replica.world)!.get(popupId)!.popup!;
+  const top = border(state).reduce((highest, particle) =>
+    particle.PARTICLE.offsetY < highest.PARTICLE.offsetY ? particle : highest);
+  const motion = getMotion(top)!;
+  const currentY = () => sampleMotion(motion, replica.world.metadata.renderTime).y;
+  const expectPhase = () => {
+    const phase = state.elapsed / motion.config.duration!;
+    expect(phase).toBeGreaterThan(0);
+    expect(phase).toBeLessThan(1);
+    expect(currentY()).toBeCloseTo(motion.fromY + (motion.y - motion.fromY) * phase);
+  };
+  const advance = (ticks: number) => {
+    for (let i = 0; i < ticks; i++) host.step();
+    replica.receive(host.frame("reader"));
+    replica.render(0);
+  };
+  expectPhase();
+  advance(4);
+  expectPhase();
+  advance(10);
+  expect(currentY()).toBe(top.PARTICLE.offsetY);
+  expect(top.PARTICLE.animatedOrigin).toBeUndefined();
+});
+
+it("does not reopen an already-open popup with a scrolled selection", () => {
+  const { replica, local, received, frame, border } = delayedPopup(60, 4);
+  expect(local.POPUP.verticalIndezes[0]).toBe(4);
+  expect(received.args.contentIndex).toBe(0);
+  const state = { ...received, elapsed: frame.serverTime - received.started!,
+    args: { ...received.args }, particles: {} };
+  replica.world.metadata.presentation = true;
+  renderPopup(replica.world, local, state, "selection", () => ({
+    icon: none, content: local.POPUP.lines[0], selection: "selected",
+  }));
+  replica.world.metadata.presentation = false;
+  const particles = border(state);
+  expect(particles.length).toBeGreaterThan(0);
+  expect(particles.every((particle) => !particle.PARTICLE.animatedOrigin)).toBe(true);
 });
 
 it("draws the same falling drop for both replicas even with its storm anchor off screen", () => {

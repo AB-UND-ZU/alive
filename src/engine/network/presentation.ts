@@ -1,7 +1,10 @@
 import type {
   DiscoverySequence,
   InteractSequence,
+  WeatherSequence,
 } from "../components/sequencable";
+import type { Position } from "../components/position";
+import { signedDistance } from "../../game/math/std";
 import { captureSounds } from "../../game/sound/events";
 import type { World } from "../ecs";
 import { SEQUENCABLE } from "../components/sequencable";
@@ -10,7 +13,6 @@ import {
   presentations,
   presentationTabs,
   presentationGenerations,
-  ambientWeather,
 } from "../presentation";
 import { disposeParticles } from "../systems/map";
 import { rerenderEntity } from "../systems/renderer";
@@ -28,12 +30,25 @@ import * as sequences from "../../game/assets/sequences";
 
 const completed = new WeakSet<object>();
 
+/** Preserve world-space drops when a snapshot moves their confirmed anchor. */
+export const rebaseAmbientWeather = (world: World, id: number, from: Position, to: Position, size: number) => {
+  if (from.x === to.x && from.y === to.y) return;
+  const state = presentations.get(world)?.get(id)?.weather;
+  if (!state) return;
+  for (const drop of (state.args as WeatherSequence).drops) {
+    const particle = world.getEntityByIdAndComponents(state.particles[drop.particle], [PARTICLE]);
+    if (!particle) continue;
+    particle[PARTICLE].offsetX = signedDistance(to.x, drop.position.x, size);
+    particle[PARTICLE].offsetY += signedDistance(to.y, drop.position.y, size) -
+      signedDistance(from.y, drop.position.y, size);
+  }
+};
+
 /** Run only audited presentation callbacks; gameplay sequences never execute here. */
-export const renderPresentations = (world: World) => {
+export const renderPresentations = (world: World, dialogTime: number) => {
   let local = presentations.get(world);
   if (!local) presentations.set(world, (local = new Map()));
   let updated = false;
-  const weather: NonNullable<ReturnType<typeof ambientWeather.get>> = [];
   world.metadata.presentation = true;
   try {
     for (const [id, states] of local) {
@@ -88,11 +103,11 @@ export const renderPresentations = (world: World) => {
           state.args.force = (playing.args as DiscoverySequence).force;
         if (playing.name === "popupInteract")
           state.args.active = (playing.args as InteractSequence).active;
-        if (playing.name === "weatherStorm") weather.push(state);
-        state.elapsed = Math.max(
-          0,
-          world.metadata.renderTime - playing.started!
-        );
+        // A newly received dialog must not wait for the visual clock to catch
+        // up before showing text or honoring the server's chat lifetime.
+        const time = state.name === "displayPopup" || state.name === "dialogText"
+          ? dialogTime : world.metadata.renderTime;
+        state.elapsed = Math.max(0, time - playing.started!);
         if (completed.has(state)) continue;
         let changed = false;
         if (state.name === "bubbleSplash") {
@@ -189,10 +204,6 @@ export const renderPresentations = (world: World) => {
               if (particle) particle[PARTICLE].owner = state.args.owner;
             }
           changed = result.updated;
-          if (changed && state.name === "weatherStorm") {
-            const player = world.getEntityById(world.metadata.localPlayerId);
-            if (player?.[RENDERABLE]) rerenderEntity(world, player);
-          }
           if (result.finished) {
             completed.add(state);
             disposeParticles(world, state);
@@ -206,7 +217,6 @@ export const renderPresentations = (world: World) => {
         }
       }
     }
-    ambientWeather.set(world, weather);
     world.cleanup();
   } finally {
     world.metadata.presentation = false;

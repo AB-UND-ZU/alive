@@ -7,10 +7,12 @@ import {
 import { createCell } from "../../bindings/creation";
 import { createSnapshot } from "../snapshot";
 import { mountVessel } from "../systems/vessel";
+import { moveEntity } from "../systems/map";
 import { createReplica } from "./replica";
 import {
   getRenderedPosition,
   getMotion,
+  getCameraMotion,
   sampleMotion,
   getBumpMotion,
 } from "../motion";
@@ -73,6 +75,99 @@ it("corrects a rejected movement and never predicts beyond one unconfirmed cell 
   send(2, 10, "blocked");
   expect(getRenderedPosition(actor)).toEqual(actor.POSITION);
   expect(getMotion(actor)!.x).toBe(1);
+});
+
+it("keeps the hero and camera continuous when a late step arrives after reversing direction", () => {
+  const { server, replica, send, actor } = setup();
+  walk(server, "right", 2);
+  send(2);
+  replica.render(500);
+  replica.prediction.move(["left"], 10);
+  replica.render(60);
+  const sample = () => sampleMotion(getMotion(actor)!, replica.world.metadata.renderTime).x;
+  expect(sample()).toBeLessThan(3);
+  walk(server, "right", 1);
+  replica.render(server.metadata.elapsed - replica.world.metadata.renderTime);
+  const before = sample();
+  const camera = getCameraMotion(replica.world)!;
+  const beforeCamera = sampleMotion(camera, replica.world.metadata.renderTime);
+  send(3, 9);
+  expect(actor.POSITION.x).toBe(4);
+  expect(getMotion(actor)).toBeDefined();
+  expect(sample()).toBeCloseTo(before);
+  expect(getCameraMotion(replica.world)).toBe(camera);
+  expect(sampleMotion(camera, replica.world.metadata.renderTime).x).toBeCloseTo(beforeCamera.x);
+});
+
+it("settles both hero and camera if an unconfirmed release starts correcting just before the render cap", () => {
+  const { replica, actor } = setup();
+  const { world } = replica;
+  const camera = () => sampleMotion(getCameraMotion(world)!, world.metadata.renderTime).x;
+  const hero = () => {
+    const motion = getMotion(actor);
+    return motion ? sampleMotion(motion, world.metadata.renderTime).x : actor.POSITION.x;
+  };
+  const confirmedCamera = camera();
+  replica.prediction.move(["right"], 10);
+  replica.render(849);
+  replica.prediction.release();
+  replica.render(150);
+  expect(hero()).toBeGreaterThan(actor.POSITION.x);
+  expect(camera()).toBeGreaterThan(confirmedCamera);
+  replica.render(1);
+  expect(hero()).toBeCloseTo(actor.POSITION.x);
+  expect(camera()).toBeCloseTo(confirmedCamera);
+});
+
+it.each(["release then block", "block then release", "release, block, then clear"])(
+  "settles a blocked step just before the render cap: %s", (order) => {
+    const { replica, send, actor } = setup();
+    const { world } = replica;
+    const camera = () => sampleMotion(getCameraMotion(world)!, world.metadata.renderTime).x;
+    const confirmedCamera = camera();
+    replica.prediction.move(["right"], 10);
+    replica.render(949);
+    if (order !== "block then release") replica.prediction.release();
+    send(2, 10, "blocked");
+    if (order === "block then release") replica.prediction.release();
+    if (order === "release, block, then clear") replica.prediction.clear();
+    expect(getRenderedPosition(actor)).toEqual(actor.POSITION);
+    replica.render(51);
+    const motion = getMotion(actor);
+    expect(motion ? sampleMotion(motion, world.metadata.renderTime).x : actor.POSITION.x)
+      .toBeCloseTo(actor.POSITION.x);
+    expect(camera()).toBeCloseTo(confirmedCamera);
+  }
+);
+
+it.each([false, true])("keeps a later authoritative step smooth after release (old correction settled: %s)", (settled) => {
+  const { replica, server, send, actor } = setup();
+  const { world } = replica;
+  const camera = () => sampleMotion(getCameraMotion(world)!, world.metadata.renderTime).x;
+  replica.prediction.move(["right"], 10);
+  replica.render(30);
+  replica.prediction.release();
+  replica.render(150);
+  if (settled) {
+    advance(server, 3000);
+    send(2);
+    replica.render(2880);
+  } else {
+    replica.render(719);
+  }
+  expect(Math.abs(camera() - 1) < 0.005).toBe(settled);
+  // Time the new position so its animation is still in flight at the cap.
+  const untilCap = server.metadata.elapsed + 1000 - world.metadata.renderTime;
+  replica.render(untilCap - 60);
+  moveEntity(server, assertHero(server), { x: 2, y: 1 });
+  send(3, 10);
+  const spring = getCameraMotion(world)!;
+  replica.render(59);
+  const before = camera();
+  replica.render(1);
+  expect(actor.POSITION.x).toBe(2);
+  expect(getCameraMotion(world)).toBe(spring);
+  expect(camera()).toBeCloseTo(before, 2);
 });
 
 it("does not predict into unknown cells or through known walls", () => {

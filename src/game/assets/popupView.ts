@@ -45,6 +45,7 @@ type ViewState = {
   inputs: string;
   view?: PopupView;
   settled: boolean;
+  unfolding: boolean;
   signature?: string;
 };
 
@@ -70,6 +71,7 @@ export const getPopupView = (
     view: changed ? view : previous?.view,
     signature,
     settled: previous?.settled || false,
+    unfolding: previous?.unfolding || false,
   };
   views.set(state, cached);
   return { cached, changed };

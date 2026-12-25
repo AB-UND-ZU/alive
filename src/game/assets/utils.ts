@@ -2,7 +2,7 @@ import { getElementalVariant } from "./templates";
 import { customSprite, spriteRef } from "./spriteIds";
 import { getPopupPlayer } from "../../engine/players";
 import { getPopupInputs, getPopupView, PopupView } from "./popupView";
-import { updateParticleMotion } from "../../engine/motion";
+import { getMotion, setParticleMotion, updateParticleMotion } from "../../engine/motion";
 import { requireComponent, hasComponent, TypedEntity } from "../../engine/entities";
 import { entities, World } from "../../engine";
 import type * as npcTypes from "./npcs";
@@ -938,8 +938,10 @@ export const renderPopup = (
     }
   }
 
-  if ((initial || windowChanged) && !state.args.instant) {
-    // interpolate frame on initial render
+  const replica = world.metadata.presentation;
+  const unfolding = replica && !state.args.instant && state.elapsed < popupTime;
+  if ((initial || windowChanged) && !state.args.instant && (!replica || unfolding)) {
+    // Interpolate a fresh frame, but do not replay a replica's already-open popup.
     for (const particleName in state.particles) {
       if (!particleName.startsWith("popup-")) continue;
 
@@ -962,9 +964,9 @@ export const renderPopup = (
         };
         particleEntity[PARTICLE].duration = -offsetY * popupDelay;
       }
-      updateParticleMotion(world, particleEntity);
+      if (!replica) updateParticleMotion(world, particleEntity);
     }
-  } else if (settled && !cached.settled && !state.args.instant) {
+  } else if (!replica && settled && !cached.settled && !state.args.instant) {
     // stop animating settled popup
     for (const particleName in state.particles) {
       if (!particleName.startsWith("popup-")) continue;
@@ -976,6 +978,23 @@ export const renderPopup = (
       delete particleEntity[PARTICLE].animatedOrigin;
     }
   }
+  if (unfolding || cached.unfolding) {
+    // Match the frame to the same host-relative phase as the dialog text.
+    const started = world.metadata.renderTime - state.elapsed;
+    for (const name in state.particles) {
+      if (!name.startsWith("popup-")) continue;
+      const particle = world.assertByIdAndComponents(state.particles[name], [PARTICLE]);
+      const { animatedOrigin, duration } = particle[PARTICLE];
+      if (!animatedOrigin || !duration) continue;
+      const motion = getMotion(particle);
+      if (motion)
+        motion.startedAt = unfolding ? started : world.metadata.renderTime - duration;
+      else if (unfolding)
+        setParticleMotion(particle, animatedOrigin.x, animatedOrigin.y, started, duration);
+      if (!unfolding) delete particle[PARTICLE].animatedOrigin;
+    }
+  }
+  cached.unfolding = unfolding;
 
   // vertical selection
   const popupOrigin = { x: 0, y: (windowHeight + 1) / -2 };

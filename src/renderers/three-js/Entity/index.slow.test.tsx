@@ -256,7 +256,7 @@ describe("Entity", () => {
     const anchor = replica.world.assertByIdAndComponents(anchorId, [POSITION, SPRITE, RENDERABLE]);
     const { renderer } = await renderScene(replica.world, <Entity
       entity={anchor} x={x} y={y} generation={getEntityGeneration(replica.world, anchor)}
-      inRadius inside={false} outside={false}
+      inRadius inside={false} outside
     />);
     try {
       const rainGlyphs = getGlyphs(renderer.scene).filter((glyph) => glyph === "│" || glyph === "|");

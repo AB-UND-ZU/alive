@@ -1,7 +1,7 @@
 import { createPrediction } from "./prediction";
 import { isWalkable } from "../systems/movement";
-import { renderPresentations } from "./presentation";
-import { ambientWeather, presentations } from "../presentation";
+import { rebaseAmbientWeather, renderPresentations } from "./presentation";
+import { presentations } from "../presentation";
 import type { SoundEvent } from "../../game/sound/events";
 import { LEVEL, LevelName } from "../components/level";
 import type { Light } from "../components/light";
@@ -43,6 +43,7 @@ export const createReplica = () => {
   let knownCells = new Set<number>();
   let sequence = -1;
   let serverTime = -1;
+  let dialogTime = 0;
   let localPlayerId: number | undefined;
   const receive = (frame: StateFrame) => {
     if (
@@ -58,10 +59,8 @@ export const createReplica = () => {
       localPlayerId !== world.metadata.localPlayerId ||
       (frame.realm !== undefined &&
         frame.realm !== world.metadata.gameEntity[LEVEL]?.name);
-    const presentationTime = Math.max(
-      world.metadata.renderTime,
-      frame.serverTime
-    );
+    // Applying a late snapshot must not jump every in-flight animation.
+    const presentationTime = reset ? frame.serverTime : world.metadata.renderTime;
     world.metadata.elapsed = presentationTime;
     world.metadata.renderTime = presentationTime;
     if (reset) {
@@ -87,6 +86,8 @@ export const createReplica = () => {
       for (const [id, components] of frame.snapshot.entities) {
         const entity = world.getEntityByIdAndComponents(id, [POSITION]);
         const position = components[POSITION] as Position | undefined;
+        if (!reset && entity && position)
+          rebaseAmbientWeather(world, id, entity[POSITION], position, size);
         if (
           entity &&
           !prediction.owns(id) &&
@@ -235,6 +236,7 @@ export const createReplica = () => {
     if (rebuild || changedOcclusion) world.metadata.occlusionGeneration += 1;
     sequence = frame.sequence;
     serverTime = frame.serverTime;
+    dialogTime = reset ? serverTime : Math.max(dialogTime, serverTime);
     localPlayerId = world.metadata.localPlayerId;
     for (const listener of Object.values(world.metadata.listeners))
       listener(reset);
@@ -242,7 +244,6 @@ export const createReplica = () => {
   };
   const resetOrdering = () => {
     prediction.clear();
-    ambientWeather.delete(world);
     sequence = -1;
     serverTime = -1;
     world.metadata.renderTime = 0;
@@ -266,11 +267,16 @@ export const createReplica = () => {
     },
     render(delta: number) {
       if (serverTime < 0) return;
+      const step = Math.max(0, delta);
+      const lag = Math.max(0, serverTime - world.metadata.renderTime);
+      const limit = serverTime + 1000;
       world.metadata.renderTime = Math.min(
-        serverTime + 1000,
-        world.metadata.renderTime + Math.max(0, delta)
+        limit,
+        world.metadata.renderTime + step + Math.min(lag, step / 4)
       );
-      renderPresentations(world);
+      dialogTime = Math.min(limit, dialogTime + step);
+      prediction.render(step, world.metadata.renderTime === limit);
+      renderPresentations(world, dialogTime);
     },
     get sequence() {
       return sequence;

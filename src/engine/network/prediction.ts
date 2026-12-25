@@ -8,19 +8,47 @@ import { isActionable } from "../systems/freeze";
 import { isWalkable } from "../systems/movement";
 import { normalize, signedDistance } from "../../game/math/std";
 import {
+  getCameraMotion,
   getMotion,
+  createMotion,
   previewBump,
   moveMotion,
   retargetMotion,
   setPredictedPosition,
   updateCameraMotion,
   releaseCameraMotion,
+  sampleMotion,
 } from "../motion";
+
+// Let one in-flight state update settle a released step before easing back.
+const releaseGraceMs = 150;
+
+const trackMotion = (motion: ReturnType<typeof getMotion>) =>
+  motion && { motion, x: motion.x, y: motion.y, startedAt: motion.startedAt };
+
+const activeCorrection = (
+  tracked: ReturnType<typeof trackMotion>,
+  motion: ReturnType<typeof getMotion>,
+  time: number
+) => {
+  if (!tracked || !motion || tracked.motion !== motion ||
+      tracked.x !== motion.x || tracked.y !== motion.y ||
+      tracked.startedAt !== motion.startedAt) return undefined;
+  const sample = sampleMotion(motion, time);
+  return sample.x === motion.x && sample.y === motion.y &&
+    !sample.velocityX && !sample.velocityY ? undefined : tracked;
+};
 
 /** One speculative visual step; confirmed components are never modified. */
 export const createPrediction = (world: World) => {
   let nextActionAt = 0;
   let anchorTick = -1;
+  let rollback: {
+    actor: NonNullable<ReturnType<typeof actor>>;
+    position: Position;
+    hero: ReturnType<typeof trackMotion>;
+    camera: ReturnType<typeof trackMotion>;
+  } | undefined;
   let intent: { held: Orientation[]; sequence: number } | undefined;
   let pending:
     | {
@@ -28,6 +56,7 @@ export const createPrediction = (world: World) => {
         from: Position;
         to: Position;
         sequence: number;
+        releaseRemaining?: number;
       }
     | undefined;
   const actor = () => getLocalPlayer(world, ["POSITION", "MOVABLE", "PLAYER"]);
@@ -53,15 +82,32 @@ export const createPrediction = (world: World) => {
       );
     updateCameraMotion(world, true, world.metadata.renderTime);
   };
+  const snapHero = (hero: NonNullable<ReturnType<typeof actor>>) => {
+    moveMotion(world, hero, hero.POSITION.x, hero.POSITION.y,
+      world.metadata.gameEntity.LEVEL.size, false);
+  };
   const cancel = (snap = false) => {
     if (!pending) return;
-    const { actor } = pending;
+    const { actor, from } = pending;
     setPredictedPosition(actor);
     if (snap) {
-      moveMotion(world, actor, actor.POSITION.x, actor.POSITION.y,
-        world.metadata.gameEntity.LEVEL.size, false);
+      snapHero(actor);
       releaseCameraMotion(world);
-    } else targetMotion(actor, actor.POSITION);
+    } else {
+      const previousCamera = trackMotion(getCameraMotion(world));
+      targetMotion(actor, actor.POSITION);
+      // An in-place rollback must settle even if input is still held or is cleared.
+      // A different confirmed cell is an authoritative move, not a rollback.
+      if (actor.POSITION.x === from.x && actor.POSITION.y === from.y) {
+        const camera = getCameraMotion(world);
+        rollback = {
+          actor, position: from, hero: trackMotion(getMotion(actor)),
+          camera: camera && (previousCamera?.motion !== camera ||
+            previousCamera.x !== camera.x || previousCamera.y !== camera.y)
+            ? trackMotion(camera) : undefined,
+        };
+      }
+    }
     pending = undefined;
   };
   const predict = (held: Orientation[], sequence: number) => {
@@ -76,6 +122,7 @@ export const createPrediction = (world: World) => {
       y: normalize(hero.POSITION.y + offset.y, size),
     };
     if (!isWalkable(world, to, hero)) return;
+    rollback = undefined;
     pending = {
       actor: hero,
       from: { ...hero.POSITION },
@@ -111,6 +158,7 @@ export const createPrediction = (world: World) => {
     },
     receive(frame: StateFrame, reset: boolean) {
       if (reset) {
+        rollback = undefined;
         cancel(true);
         intent = undefined;
         anchorTick = frame.motion?.tick ?? -1;
@@ -125,22 +173,47 @@ export const createPrediction = (world: World) => {
         const hit = position.x === to.x && position.y === to.y;
         const changed = position.x !== from.x || position.y !== from.y;
         const size = world.metadata.gameEntity.LEVEL.size;
-        const distance = Math.abs(signedDistance(to.x, position.x, size)) +
-          Math.abs(signedDistance(to.y, position.y, size));
+        const displacement = Math.abs(signedDistance(from.x, position.x, size)) +
+          Math.abs(signedDistance(from.y, position.y, size));
         if (changed || (fresh && (motion.axisSeq ?? -1) >= sequence) ||
           !canPreviewStep(owner)) {
           if (hit) {
             setPredictedPosition(owner);
             pending = undefined;
-          } else cancel(distance > 1);
+          } else cancel(displacement > 2);
         }
-        if (distance > 1 && changed) return;
+        if (displacement > 2) return;
       }
       if (fresh && motion.result === "moved" && intent && motion.axisSeq === intent.sequence)
         predict(intent.held, intent.sequence);
     },
     owns(id: number) {
       return !!pending && world.getEntityId(pending.actor) === id;
+    },
+    release() {
+      intent = undefined;
+      if (pending) pending.releaseRemaining = releaseGraceMs;
+    },
+    render(delta: number, stalled: boolean) {
+      if (pending?.releaseRemaining !== undefined) {
+        pending.releaseRemaining -= delta;
+        if (pending.releaseRemaining <= 0) cancel();
+      }
+      if (!rollback) return;
+      const { actor: owner, position } = rollback;
+      const time = world.metadata.renderTime;
+      if (owner !== actor() || owner.POSITION.x !== position.x || owner.POSITION.y !== position.y) {
+        rollback = undefined;
+        return;
+      }
+      // A later retarget (including a different camera target) is not part of this correction.
+      const hero = rollback.hero = activeCorrection(rollback.hero, getMotion(owner), time);
+      const camera = rollback.camera = activeCorrection(rollback.camera, getCameraMotion(world), time);
+      if (stalled) {
+        if (hero) snapHero(owner);
+        if (camera) Object.assign(camera.motion, createMotion(camera.x, camera.y, time, camera.motion.config));
+        rollback = undefined;
+      } else if (!hero && !camera) rollback = undefined;
     },
     clear() {
       cancel();

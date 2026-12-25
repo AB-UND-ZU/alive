@@ -103,13 +103,27 @@ it("advances only presentation time and finishes confirmed movement during a sta
   const actor = assertHero(replica.world),
     confirmed = { ...actor[POSITION] };
   const elapsed = replica.world.metadata.elapsed;
+  const { renderTime } = replica.world.metadata;
   replica.render(60);
-  expect(replica.world.metadata.renderTime).toBe(elapsed + 60);
+  expect(replica.world.metadata.renderTime - renderTime).toBeGreaterThanOrEqual(60);
+  expect(replica.world.metadata.renderTime - renderTime).toBeLessThanOrEqual(75);
   replica.render(10000);
   expect(replica.world.metadata.renderTime).toBe(elapsed + 1000);
   expect(replica.world.metadata.elapsed).toBe(elapsed);
   expect(actor[POSITION]).toEqual(confirmed);
   expect(assertHero(server)[POSITION]).toEqual(confirmed);
+});
+
+it("does not skip animation frames when a newer state arrives after a delayed update", () => {
+  const { server, replica, send } = setup();
+  const { renderTime: start } = replica.world.metadata;
+  advance(server, 900);
+  send(1);
+  expect(replica.world.metadata.elapsed).toBeGreaterThan(start + 500);
+  expect(replica.world.metadata.renderTime).toBe(start);
+  replica.render(40);
+  expect(replica.world.metadata.renderTime - start).toBeGreaterThan(40);
+  expect(replica.world.metadata.renderTime - start).toBeLessThanOrEqual(50);
 });
 
 it("interpolates a remote actor to the last confirmed position during a stall", () => {

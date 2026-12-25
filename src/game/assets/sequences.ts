@@ -3602,10 +3602,12 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
       state.particles[drop.particle],
       [PARTICLE]
     );
-    const origin =
-      (drop.owner === undefined
-        ? undefined
-        : world.getEntityByIdAndComponents(drop.owner, [POSITION])) || viewable;
+    // The local actor chooses where ambient drops spawn, not what they move with.
+    const origin = world.metadata.presentation
+      ? entity
+      : (drop.owner === undefined
+          ? undefined
+          : world.getEntityByIdAndComponents(drop.owner, [POSITION])) || viewable;
     particle[PARTICLE].offsetX = signedDistance(
       origin[POSITION].x,
       drop.position.x,

@@ -21,6 +21,7 @@ import { normalize, signedDistance } from "../../game/math/std";
 import { getClosestQuadrant } from "../../game/math/path";
 import { SEQUENCABLE } from "../../engine/components/sequencable";
 import { PARTICLE } from "../../engine/components/particle";
+import { getSequence } from "../../engine/systems/sequence";
 
 export type SceneEntity = [
   x: number,
@@ -186,11 +187,12 @@ export const collectScene = (
     ]);
   }
 
-  // Targeted weather is positioned by the host. A drop can cross into the
-  // viewport even when the storm's invisible anchor is outside the grid scan.
+  // Host-targeted and local presentation weather can cross into the viewport
+  // even when the storm's invisible anchor is outside the grid scan.
   for (const entity of world.getEntities([POSITION, RENDERABLE, SPRITE, SEQUENCABLE])) {
-    const weather = entity[SEQUENCABLE].states.weather;
-    if (!weather?.args.local) continue;
+    const weather = getSequence(world, entity, "weather");
+    if (!weather || (!weather.args.local && weather === entity[SEQUENCABLE].states.weather))
+      continue;
     const id = world.getEntityId(entity);
     const copies = new Set<string>();
     for (const particleId of Object.values(weather.particles)) {

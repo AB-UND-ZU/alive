@@ -31,7 +31,7 @@ import { INVENTORY } from "../../../engine/components/inventory";
 import { isCollecting, isLootable } from "../../../engine/systems/collect";
 import { ITEM } from "../../../engine/components/item";
 import { TypedEntity } from "../../../engine/entities";
-import { getParticles } from "../../../engine/systems/sequence";
+import { getParticles, getSequence } from "../../../engine/systems/sequence";
 import Dots from "./Dots";
 import { hasHealthBar, SceneEntity } from "../../interface/scene";
 import { getOpaqueOrientation } from "../../../game/math/tracing";
@@ -152,6 +152,8 @@ function Entity({
     !isUnit &&
     !isObject &&
     !isFocusable &&
+    // Weather is drawn at the falling drop, not at the invisible anchor.
+    !getSequence(ecs, entity, "weather") &&
     !health
   )
     return castsShadow ? (

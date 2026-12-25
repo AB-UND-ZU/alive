@@ -15,6 +15,9 @@ import { moveEntity, registerEntity } from "../systems/map";
 import { none } from "../../game/assets/sprites";
 import { getParticles, getSequence } from "../systems/sequence";
 import { getEntityGeneration } from "../systems/renderer";
+import { getCameraMotion, sampleMotion } from "../motion";
+import { getSceneFrame } from "../../renderers/interface/frame";
+import { normalize, signedDistance } from "../../game/math/std";
 
 it("runs decorative particles locally without advancing authoritative systems or allocating server IDs", () => {
   const host = createHost();
@@ -190,6 +193,53 @@ it("keeps the confirmed weather anchor in place while centering cosmetic flakes 
   for (let i = 0; i < 10; i++) replica.render(100);
   expect(localAnchor.POSITION).toEqual(confirmed);
   expect(presentations.get(replica.world)?.get(id)?.weather).toBeDefined();
+});
+
+it.each([false, true])("keeps visible flakes over their world cells as an anchor moves (remote: %s)", (remote) => {
+  const host = createHost();
+  const first = remote ? host.join("anchor-owner") : undefined;
+  if (remote) host.identify("anchor-owner", "Neighbor", false);
+  const actor = host.join("snow");
+  host.identify("snow", "Traveler", false);
+  const replica = createReplica();
+  const world = replica.world;
+  world.metadata.localPlayerId = actor;
+  const hero = () => world.assertByIdAndComponents(actor, ["POSITION"]);
+  const walker = host.world.assertByIdAndComponents(first ?? actor, ["POSITION"]);
+  const levelSize = host.world.metadata.gameEntity.LEVEL.size;
+  if (remote) moveEntity(host.world, walker, { x: 24, y: levelSize - 1 });
+  const receive = () => replica.receive(host.frame("snow"));
+  const flakes = () => {
+    const camera = sampleMotion(getCameraMotion(world)!, world.metadata.renderTime);
+    return new Map(getSceneFrame(world, 33, 25)
+      .filter(({ particle }) => particle?.SPRITE?.id === "snowflake")
+      .map(({ x, y, particle }) => [world.getEntityId(particle!), {
+        x: normalize(x + camera.x - 16, levelSize),
+        y: normalize(y + camera.y - 12, levelSize),
+      }]));
+  };
+  for (let i = 0; i < 80; i++) {
+    host.step();
+    if (i % 3 === 0) receive();
+    replica.render(1000 / 30);
+  }
+  const before = flakes();
+  expect(before.size).toBeGreaterThan(0);
+  const previous = { ...hero().POSITION };
+  const moved = { x: normalize(walker.POSITION.x + 1, levelSize),
+    y: remote ? 0 : walker.POSITION.y };
+  moveEntity(host.world, walker, moved);
+  host.step();
+  receive();
+  expect(hero().POSITION).toEqual(remote ? previous : moved);
+  const after = flakes();
+  const common = [...before.keys()].filter((id) => after.has(id));
+  expect(common.length).toBeGreaterThan(0);
+  for (const id of common) {
+    expect(signedDistance(before.get(id)!.x, after.get(id)!.x, levelSize)).toBeCloseTo(0);
+    expect(signedDistance(before.get(id)!.y, after.get(id)!.y, levelSize)).toBeCloseTo(0);
+  }
+  expect(hero().POSITION).toEqual(host.world.getEntityById(actor)?.POSITION);
 });
 
 it("reveals complete dialog content without invalidating its own authoritative input generation", () => {

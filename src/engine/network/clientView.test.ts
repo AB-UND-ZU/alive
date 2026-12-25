@@ -224,9 +224,40 @@ it("keeps prediction one cell ahead of new native attempts, not receipts or repe
     pose(4, 3, { ...moved, nativeRef: 6, tick: 24 });
     expect(getRenderedPosition(hero)).toEqual({ x: 4, y: 1 });
     connection.move([]);
-    expect(getRenderedPosition(hero)).toEqual({ x: 3, y: 1 });
+    expect(getRenderedPosition(hero)).toEqual({ x: 4, y: 1 });
     pose(5, 4, { ...moved, nativeRef: 7, tick: 25 });
     expect(getRenderedPosition(hero)).toEqual(hero.POSITION);
+  } finally { connection.close(); }
+});
+
+it("expires the last visual step if releasing a hold does not yield a confirmed move", () => {
+  const { connection, socket, ready, actor } = setup();
+  try {
+    ready();
+    const hero = connection.world.assertByIdAndComponents(actor, ["POSITION"]);
+    connection.move(["right"]);
+    connection.render(60);
+    connection.move([]);
+    expect(socket.messages.at(-1)).toMatchObject({ verb: { kind: "axes", mode: "neutral" } });
+    expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 1 });
+    connection.render(160);
+    expect(getRenderedPosition(hero)).toEqual(hero.POSITION);
+    expect(getMotion(hero)?.x).toBe(hero.POSITION.x);
+  } finally { connection.close(); }
+});
+
+it("clears a released visual step when the animation clock is already stalled", () => {
+  const { connection, ready, actor } = setup();
+  try {
+    ready();
+    const hero = connection.world.assertByIdAndComponents(actor, ["POSITION"]);
+    connection.move(["right"]);
+    connection.render(1000);
+    connection.move([]);
+    expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 1 });
+    connection.render(160);
+    expect(getRenderedPosition(hero)).toEqual(hero.POSITION);
+    expect(getMotion(hero)).toBeUndefined();
   } finally { connection.close(); }
 });
 

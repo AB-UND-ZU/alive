@@ -92,7 +92,8 @@ export const connectServer = (
     edgeSeq = undefined;
     clearTimeout(sample);
     sample = undefined;
-    replica.prediction.clear();
+    if (fence) replica.prediction.clear();
+    else replica.prediction.release();
   };
   const detach = (discard = false) => {
     disarm();
