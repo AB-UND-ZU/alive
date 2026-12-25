@@ -57,8 +57,9 @@ export function* generateMenu(world: World) {
 
   // create menu layout and insert player
   insertArea(world, centerArea, 0, 0);
-  const servers = { x: 8, y: 26 };
+  const servers = { x: 8, y: 8 };
   setMatrix(worldMatrix, servers.x, servers.y, "portal");
+  setMatrix(worldMatrix, 8, 26, "credits_sign");
   setMatrix(worldMatrix, menuSpawn.x, menuSpawn.y, "player");
   initializeCell(world, menuSpawn.x, menuSpawn.y);
 

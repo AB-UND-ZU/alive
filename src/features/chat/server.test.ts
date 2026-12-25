@@ -62,7 +62,7 @@ it("creates a Servers portal in the normal shared menu", () => {
     .getEntities(["IDENTIFIABLE", "POPUP"])
     .find((entity) => entity.IDENTIFIABLE.name === "server_portal");
   expect(portal?.POPUP.tabs).toEqual(["server"]);
-  expect(portal?.POSITION).toEqual({ x: 8, y: 26 });
+  expect(portal?.POSITION).toEqual({ x: 8, y: 8 });
   expect(host.world.getEntities(["IDENTIFIABLE", "POPUP"]).find(
     (entity) => entity.IDENTIFIABLE.name === "updates_sign"
   )?.POPUP.tabs).toEqual(["dialog"]);

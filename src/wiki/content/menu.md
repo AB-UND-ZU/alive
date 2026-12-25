@@ -12,6 +12,7 @@ The preview uses the normal game menu. Move to a menu item. Click or tap the tit
 | --- | --- |
 | Tutorial | Learn the controls in the Dungeon. |
 | New Game | Create a character and explore a new Island. |
+| Servers | View saved servers or connect to a multiplayer server. |
 | Continue | Load a saved game; requires a local save. |
 | BG Music | Toggle the [adaptive soundtrack](music.md). |
 | Sound FX | Toggle game sound effects. |

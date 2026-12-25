@@ -4897,6 +4897,9 @@ export const createCell = (
       [..."New Game  ", ".\x00:", ..."  ", ".\x00:"],
       [],
       [],
+      [..."Servers   ", ".\x00:", ..."  ", ".\x00:"],
+      [],
+      [],
       [..."Continue  ", ".\x00:", ..."  ", ".\x00:"],
       [],
       [],
@@ -4913,9 +4916,6 @@ export const createCell = (
       [],
       [],
       [..."Credits   ", ".\x00:", ..."  ", ".\x00:"],
-      [],
-      [],
-      [..."Servers   ", ".\x00:", ..."  ", ".\x00:"],
     ];
 
     patterns.forEach((pattern, rowIndex) => {
