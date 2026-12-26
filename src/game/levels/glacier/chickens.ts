@@ -52,22 +52,24 @@ function wounds(bird: TypedEntity<"STATS">) {
   return { hp: bird.STATS.hp, hit: marker?.args.type !== "heal" ? marker?.reference : undefined };
 }
 
-export function updateChickenRoom(world: World, room: GlacierRoom, state: ChickenRoomState): boolean {
+export function updateChickenRoom(world: World, room: GlacierRoom, state: ChickenRoomState, target: number): boolean {
   if (state.done) return true;
   const clock = world.metadata.gameEntity;
   const tick = clock.RENDERABLE.generation;
   if (state.spawners) {
     if (state.tick !== tick) {
       state.tick = tick;
-      const hero = world.getEntity(["PLAYER"]);
-      if (hero && state.target !== world.getEntityId(hero)) {
+      if (state.target !== target) {
         const flock = getIdentifiersAndComponents(world, waveName + ":mob", ["BEHAVIOUR"]);
         if (flock.length) {
-          state.target = world.getEntityId(hero);
           for (const rooster of flock) {
-            const chase = rooster.BEHAVIOUR.patterns.findIndex(p => p.name === "chase");
-            if (chase >= 0) rooster.BEHAVIOUR.patterns.splice(chase, 0, { name: "kill", memory: { target: state.target } });
+            const patterns = rooster.BEHAVIOUR.patterns;
+            const attack = patterns.find(p => p.name === "kill" && p.memory.target === state.target);
+            const chase = patterns.findIndex(p => p.name === "chase");
+            if (attack) attack.memory.target = target;
+            else if (chase >= 0) patterns.splice(chase, 0, { name: "kill", memory: { target } });
           }
+          state.target = target;
         }
       }
       state.done = state.spawners.every(id => !world.getEntityById(id));

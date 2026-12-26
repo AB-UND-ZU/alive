@@ -35,6 +35,11 @@ import {
 } from "../../testing/harness";
 import { advanceTicks, createCreatureWorld, getCreature } from "./helpers";
 
+jest.mock("../../engine/utils", () => ({
+  ...jest.requireActual("../../engine/utils"),
+  TEST_MODE: true,
+}));
+
 const setup = (area: string, skills: PetSkill[]) => {
   const { world, hero } = createCreatureWorld(area, {
     P: "pet",

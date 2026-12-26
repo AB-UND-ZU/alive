@@ -1,3 +1,5 @@
+import { createHero } from "../../../engine/systems/fate";
+import { selectViewable } from "../../../engine/players";
 import { entities } from "../../../engine";
 import { step } from "../../../testing/harness";
 import { npcSequence } from "../../assets/utils";
@@ -111,6 +113,40 @@ it("uses rubble landings and solid, nonflammable fossil trees among the granite 
   const granite = cells.flat().filter(c => c === "granite").length;
   expect(granite).toBeGreaterThan(0);
   expect(trees.length).toBeGreaterThan(granite);
+});
+
+it("keeps separate Glacier cameras and runs spikes until the last player leaves", () => {
+  const { world, room, hero } = setup("spikes");
+  world.metadata.warpPlayer = () => {};
+  const second = createHero(world, hero);
+  registerEntity(world, second);
+  for (const player of [hero, second]) player.STATS.hp = player.STATS.maxHp = 100;
+  const start: GlacierRoom = { kind: "start", center: { x: 4, y: 24 }, doors: [] };
+  const view = entities.createWorld(world, {
+    POSITION: { ...start.center },
+    VIEWABLE: { active: true, priority: 30 },
+    RENDERABLE: { generation: 0 },
+    SEQUENCABLE: { states: {} },
+  });
+  registerEntity(world, view);
+  npcSequence(world, view, "glacierRoomsNpc", { rooms: [start, room], fights: {} });
+  moveEntity(world, hero, add(start.center, { x: 1, y: 0 }));
+  moveEntity(world, second, add(room.center, { x: 1, y: 0 }));
+  const camera = (id: number) =>
+    selectViewable(world.getEntities(["VIEWABLE", "POSITION"]), world, id);
+  step(world, 7);
+  expect(camera(world.getEntityId(hero))?.POSITION).toEqual(start.center);
+  expect(camera(world.getEntityId(second))?.POSITION).toEqual(room.center);
+  expect(room.hazards!.lastTick).toBeGreaterThan(0);
+  moveEntity(world, hero, room.center);
+  step(world, 1);
+  expect(room.hazards!.lastTick).toBeGreaterThan(0);
+  moveEntity(world, hero, start.center);
+  step(world, 1);
+  expect(room.hazards!.lastTick).toBeGreaterThan(0);
+  second.PLAYER.connected = false;
+  step(world, 1);
+  expect(room.hazards!.lastTick).toBeUndefined();
 });
 
 it("renders every spike pose to the player and restarts the pulse on room entry", () => {

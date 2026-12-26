@@ -319,7 +319,7 @@ const executeTp = (world: World, entity: TypedEntity, idOrLoc?: string) => {
   }
 
   moveEntity(world, entity, position, false);
-  bringPetsToHero(world, position);
+  bringPetsToHero(world, position, undefined, world.getEntityId(entity));
   world.metadata.cameraTeleport = entity;
 };
 

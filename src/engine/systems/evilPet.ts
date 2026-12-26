@@ -15,7 +15,7 @@ import { World } from "../ecs";
 import { TypedEntity } from "../entities";
 import { collectItem } from "./collect";
 import { EvilPetCombat, moveEvilPet, updateEvilPetCombat } from "./evilPetCombat";
-import { isDead } from "./damage";
+import { getClosestPlayer } from "../players";
 import { dropBagItem, findAdjacentDroppable } from "./drop";
 import { getItemConsumption } from "./consume";
 import { disposeSequence } from "./map";
@@ -142,7 +142,7 @@ function updateEvilPetRequests(
   if (!state.wanted) return;
   const home = state.home;
   for (const drop of world.getEntities(["LOOTABLE", "INVENTORY", "POSITION"])) {
-    if (drop.LOOTABLE.droppedBy !== world.getEntityId(hero) ||
+    if (!world.getEntityByIdAndComponents(drop.LOOTABLE.droppedBy, ["PLAYER"]) ||
       Math.abs(signedDistance(home.x, drop.POSITION.x, size)) >= roomSize.x / 2 ||
       Math.abs(signedDistance(home.y, drop.POSITION.y, size)) >= roomSize.y / 2) continue;
     const item = drop.INVENTORY.items.map(id => world.getEntityByIdAndComponents(id, ["ITEM"]))
@@ -185,12 +185,12 @@ export function updateEvilPet(
   pet: TypedEntity<"INVENTORY" | "MOVABLE" | "POSITION" | "TOOLTIP" | "STATS" | "BELONGABLE">,
   memory: EvilPetMemory
 ) {
-  const hero = world.getEntity(["PLAYER", "POSITION", "INVENTORY"]);
-  if (!hero || isDead(world, hero)) return;
   const center = memory.home ?? pet.POSITION;
   const { size } = world.metadata.gameEntity.LEVEL;
-  if (Math.abs(signedDistance(center.x, hero.POSITION.x, size)) >= roomSize.x / 2 ||
-      Math.abs(signedDistance(center.y, hero.POSITION.y, size)) >= roomSize.y / 2) return;
+  const hero = getClosestPlayer(world, pet.POSITION, ["INVENTORY"], point =>
+    Math.abs(signedDistance(center.x, point.x, size)) < roomSize.x / 2 &&
+    Math.abs(signedDistance(center.y, point.y, size)) < roomSize.y / 2);
+  if (!hero) return;
 
   if (!memory.combat) {
     const attacked = pet.STATS.hp < pet.STATS.maxHp || pet.AFFECTABLE?.burn || pet.AFFECTABLE?.freeze;

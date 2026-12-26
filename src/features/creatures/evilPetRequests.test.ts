@@ -1,8 +1,9 @@
+import { createHero } from "../../engine/systems/fate";
 import { Item, Stackable } from "../../engine/components/item";
 import { collectItem } from "../../engine/systems/collect";
 import { getSequence } from "../../engine/systems/sequence";
 import { dropBagItem } from "../../engine/systems/drop";
-import { getCellEntities, moveEntity } from "../../engine/systems/map";
+import { getCellEntities, moveEntity, registerEntity } from "../../engine/systems/map";
 import { dialogStart, heart, shoutStart } from "../../game/assets/sprites";
 import { colors } from "../../game/assets/colors";
 import { resolveSprite } from "../../game/assets/spriteIds";
@@ -50,6 +51,26 @@ function encounter() {
   };
   return { world, hero, pet, blocked, approach, asking, takeRewards };
 }
+
+it("keeps the room sealed for the second player and accepts a teammate's matching gift", () => {
+  const { world, hero, blocked, pet, asking } = encounter();
+  world.metadata.warpPlayer = () => {};
+  const visitor = createHero(world, hero);
+  registerEntity(world, visitor);
+  moveEntity(world, hero, { x: 32, y: 12 });
+  moveEntity(world, visitor, { x: 15, y: 12 });
+  giveItems(world, visitor, [{ stackable: "apple", amount: 1 }]);
+  expect(blocked()).toBe(true);
+  advanceUntil(world, () => asking({ stackable: "apple" }), 1500);
+  moveEntity(world, hero, { x: 12, y: 12 });
+  const [apple] = giveItems(world, hero, [{ stackable: "apple", amount: 1 }]);
+  dropBagItem(world, hero, world.assertComponents(apple, ["ITEM", "SPRITE"]), { x: 13, y: 12 });
+  advanceUntil(world, () => countItems(world, pet, { stackable: "apple" }) === 1, 2000);
+  visitor.PLAYER.connected = false;
+  expect(blocked()).toBe(true);
+  moveEntity(world, hero, { x: 32, y: 12 });
+  expect(blocked()).toBe(false);
+});
 
 it("asks for the cheapest and costliest food, a valuable gift, and a game of fetch before releasing the room", () => {
   const { world, hero, pet, blocked, approach, asking, takeRewards } = encounter();

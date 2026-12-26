@@ -8,21 +8,21 @@ import { add, signedDistance } from "../../math/std";
 import { iterations } from "../../math/tracing";
 import { roomSize } from "./areas";
 
-export function bringPetsToHero(world: World, center: Position, border?: Position[]) {
-  const hero = world.getEntity(["PLAYER", "POSITION"]);
-  if (!hero || isDead(world, hero)) return;
-  const owner = world.getEntityId(hero);
+export function bringPetsToHero(world: World, center: Position, border?: Position[], owner?: number) {
   const size = world.metadata.gameEntity.LEVEL.size;
+  const inside = (position: Position, border: Position[]) => {
+    const y = signedDistance(center.y, position.y, size);
+    const x = signedDistance(center.x, position.x, size);
+    const row = border
+      .filter(point => signedDistance(center.y, point.y, size) === y)
+      .map(point => signedDistance(center.x, point.x, size));
+    return Math.min(...row) < x && x < Math.max(...row) && !row.includes(x);
+  };
   for (const pet of world.getEntities(["TAMEABLE", "POSITION", "MOVABLE", "RENDERABLE"])) {
-    if (pet.TAMEABLE.owner !== owner) continue;
-    if (border) {
-      const y = signedDistance(center.y, pet.POSITION.y, size);
-      const x = signedDistance(center.x, pet.POSITION.x, size);
-      const row = border
-        .filter(point => signedDistance(center.y, point.y, size) === y)
-        .map(point => signedDistance(center.x, point.x, size));
-      if (Math.min(...row) < x && x < Math.max(...row) && !row.includes(x)) continue;
-    }
+    if (owner !== undefined && pet.TAMEABLE.owner !== owner) continue;
+    const hero = world.getEntityByIdAndComponents(pet.TAMEABLE.owner, ["PLAYER", "POSITION"]);
+    if (!hero || hero.PLAYER.connected === false || isDead(world, hero)) continue;
+    if (border && (inside(pet.POSITION, border) || !inside(hero.POSITION, border))) continue;
     pet.MOVABLE.orientations = [];
     delete pet.MOVABLE.pendingOrientation;
     moveEntity(world, pet, hero.POSITION, false);

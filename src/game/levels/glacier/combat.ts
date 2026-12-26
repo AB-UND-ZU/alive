@@ -1,3 +1,4 @@
+import { getClosestPlayer } from "../../../engine/players";
 import { createCell } from "../../../bindings/creation";
 import { entities, World } from "../../../engine";
 import { Position } from "../../../engine/components/position";
@@ -23,7 +24,7 @@ import { iterations } from "../../math/tracing";
 import { play } from "../../sound";
 import { ChickenRoomState, updateChickenRoom } from "./chickens";
 import { placeChickenYard } from "./chickenYard";
-import { combatKinds, GlacierRoom } from "./rooms";
+import { combatKinds, GlacierRoom, isInsideGlacierRoom } from "./rooms";
 
 type Combat = {
   foes: number[];
@@ -188,13 +189,8 @@ export function updateGlacierCombat(
   if (!combatKinds.some((kind) => room.kind === kind)) return false;
   const name = `glacier:${room.kind}`;
   if (memory.combat?.cleared) return true;
-  const hero = world.getEntity(["PLAYER", "POSITION"]);
-  if (
-    !hero ||
-    isDead(world, hero) ||
-    Math.abs(hero.POSITION.x - room.center.x) >= 10 ||
-    Math.abs(hero.POSITION.y - room.center.y) >= 6
-  ) {
+  const hero = getClosestPlayer(world, room.center, [], point => isInsideGlacierRoom(room, point));
+  if (!hero) {
     if (memory.combat?.blockers.length) unblock(world, memory.combat);
     return false;
   }
@@ -216,7 +212,7 @@ export function updateGlacierCombat(
   const state = memory.combat;
   if (room.kind === "miniboss2") {
     const chickens = state.chickens ??= {};
-    if (updateChickenRoom(world, room, chickens)) {
+    if (updateChickenRoom(world, room, chickens, world.getEntityId(hero))) {
       if (!chickens.rewarded) {
         const key = { consume: "key", element: "water", amount: 1 } as const;
         const spot = findAdjacentDroppable(world, hero.POSITION, 2, false);

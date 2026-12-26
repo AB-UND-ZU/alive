@@ -1,3 +1,4 @@
+import { createHero } from "../../engine/systems/fate";
 import { createRoomBarrier } from "../../game/levels/tutorial/barrier";
 import { feedPet } from "../../engine/systems/petCare";
 import { entities } from "../../engine";
@@ -37,6 +38,22 @@ it("brings only pets outside a room barrier to the hero, including across the ma
 
   expect(inside.POSITION).toEqual(position);
   expect(outside.POSITION).toEqual(hero.POSITION);
+});
+
+it("brings pets to their own player only when that player is inside the new barrier", () => {
+  const { world, hero } = createCreatureWorld(room, { P: "pet" });
+  world.metadata.warpPlayer = () => {};
+  const guest = createHero(world, hero);
+  registerEntity(world, guest);
+  const [first, second] = world.getEntities([TAMEABLE, POSITION]);
+  first.TAMEABLE.owner = world.getEntityId(hero);
+  second.TAMEABLE.owner = world.getEntityId(guest);
+  const outside = { ...first.POSITION };
+  const center = { x: 10, y: 10 };
+  moveEntity(world, guest, center);
+  createRoomBarrier(world, center, { x: 4, y: 4 });
+  expect(first.POSITION).toEqual(outside);
+  expect(second.POSITION).toEqual(center);
 });
 
 it("shows a full silver health bar on a wild pet", () => {

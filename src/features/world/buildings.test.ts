@@ -1,3 +1,4 @@
+import { moveEntity } from "../../engine/systems/map";
 import { requireComponent } from "../../engine/entities";
 import {
   AreaWorldOptions,
@@ -140,6 +141,17 @@ describe("buildings", () => {
 
     expect(hero[POSITION]).toEqual({ x: 2, y: 2 });
     expect(isInside(world, hero)).toBe(true);
+  });
+
+  it("updates the layer after a teleport while the player's movement clock is idle", () => {
+    const { world, hero } = createHouse();
+    step(world, 20);
+    moveEntity(world, hero, { x: 2, y: 2 }, false);
+    step(world, 12);
+    expect(isInside(world, hero)).toBe(true);
+    moveEntity(world, hero, { x: 2, y: 6 }, false);
+    step(world, 12);
+    expect(isInside(world, hero)).toBe(false);
   });
 
   it("reveals the whole inside of the building", () => {

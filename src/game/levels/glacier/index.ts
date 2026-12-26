@@ -1,3 +1,6 @@
+import { ensurePlayerInterface } from "../../../bindings/interface";
+import { isDead } from "../../../engine/systems/damage";
+import { rerenderEntity } from "../../../engine/systems/renderer";
 import { revealRoom } from "../../../engine/systems/visibility";
 import {
   CellType,
@@ -244,37 +247,50 @@ export const glacierRoomsNpc: Sequence<NpcSequence, "POSITION" | "VIEWABLE"> = (
 ) => {
   const { memory } = state.args;
   const rooms: GlacierRoom[] = memory.rooms;
-  const hero = world.getEntity(["PLAYER", "POSITION"]);
-  if (!hero) return { finished: false, updated: false };
-  const here = rooms.find(room => isInsideGlacierRoom(room, hero.POSITION));
-  const last = rooms.find((room) => room.kind === memory.current);
-  if (last && last !== here) {
-    leaveGlacierPuzzle(world, last);
-    if (memory.fights[last.kind])
-      updateGlacierCombat(world, last, memory.fights[last.kind]);
+  const hosted = !!world.metadata.warpPlayer;
+  const occupied = new Set<GlacierRoom>();
+  if (hosted) view.VIEWABLE.active = false;
+  for (const player of world.getEntities(["PLAYER", "POSITION"])) {
+    if (hosted && (player.PLAYER.connected === false || isDead(world, player))) continue;
+    const here = rooms.find(room => isInsideGlacierRoom(room, player.POSITION));
+    if (!here) continue;
+    occupied.add(here);
+    const camera = hosted
+      ? world.assertByIdAndComponents(ensurePlayerInterface(world, player).camera, ["VIEWABLE", "POSITION"])
+      : view;
+    const active = here.kind !== "giant";
+    if (camera.VIEWABLE.active !== active || camera.VIEWABLE.spring ||
+        (active && (camera.POSITION.x !== here.center.x || camera.POSITION.y !== here.center.y))) {
+      delete camera.VIEWABLE.spring;
+      camera.VIEWABLE.active = active;
+      if (active) moveEntity(world, camera, here.center);
+      rerenderEntity(world, camera);
+    }
   }
-  if (!here) {
-    delete memory.current;
-    return { finished: false, updated: !!last };
+
+  // A second visitor shares the current pulse. Only the last exit resets it.
+  const entered = hosted ? (memory.entered ??= {}) : memory.current ? { [memory.current]: 0 } : {};
+  if (!hosted) memory.current = occupied.values().next().value?.kind;
+  let updated = false;
+  for (const room of rooms) {
+    const since = entered[room.kind];
+    if (!occupied.has(room)) {
+      if (since === undefined) continue;
+      delete entered[room.kind];
+      leaveGlacierPuzzle(world, room);
+      if (memory.fights[room.kind]) updateGlacierCombat(world, room, memory.fights[room.kind]);
+      updated = true;
+      continue;
+    }
+    if (since === undefined) {
+      if (hosted) entered[room.kind] = state.elapsed;
+      else state.elapsed = 0;
+      const bounds = room.kind === "giant" ? roomSize : half;
+      revealRoom(world, add(room.center, { x: -bounds.x, y: -bounds.y }), add(room.center, bounds));
+      updated = true;
+    }
+    if (updateGlacierPuzzle(world, room, state.elapsed - (since ?? state.elapsed))) updated = true;
+    if (isCombat(room)) updateGlacierCombat(world, room, memory.fights[room.kind] ??= {});
   }
-  const changed = last !== here;
-  if (changed) {
-    state.elapsed = 0;
-    memory.current = here.kind;
-    delete view.VIEWABLE.spring;
-    view.VIEWABLE.active = here.kind !== "giant";
-    if (view.VIEWABLE.active) moveEntity(world, view, here.center);
-    const bounds = here.kind === "giant" ? roomSize : half;
-    revealRoom(
-      world,
-      add(here.center, { x: -bounds.x, y: -bounds.y }),
-      add(here.center, bounds)
-    );
-  }
-  const pulseChanged = updateGlacierPuzzle(world, here, state.elapsed);
-  if (isCombat(here)) {
-    const fight = (memory.fights[here.kind] ||= {});
-    updateGlacierCombat(world, here, fight);
-  }
-  return { finished: false, updated: changed || pulseChanged };
+  return { finished: false, updated };
 };

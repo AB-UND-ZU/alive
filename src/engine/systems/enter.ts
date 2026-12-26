@@ -57,7 +57,7 @@ export const onSameLayer = (world: World, first: TypedEntity, second: TypedEntit
 
 export default function setupEnter(world: World) {
   let referenceGenerations = -1;
-  const entityReferences: Record<string, number> = {};
+  const entityReferences: Record<string, number | string> = {};
 
   const onUpdate = (delta: number) => {
     const generation = world
@@ -77,10 +77,12 @@ export default function setupEnter(world: World) {
           ])[RENDERABLE].generation
         : entity[RENDERABLE].generation;
 
-      // skip if reference frame is unchanged
-      if (entityReferences[entityId] === entityReference) continue;
-
-      entityReferences[entityId] = entityReference;
+      // A teleport or knockback can move a player while their clock is idle.
+      const key = entity[PLAYER]
+        ? `${entityReference}:${entity[POSITION].x},${entity[POSITION].y}`
+        : entityReference;
+      if (entityReferences[entityId] === key) continue;
+      entityReferences[entityId] = key;
 
       const fragment = getFragment(world, entity[POSITION]);
       const lockable = getLockable(world, entity[POSITION]);
