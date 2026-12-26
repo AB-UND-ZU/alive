@@ -1,11 +1,10 @@
-import { isRemote } from "../../engine/mode";
 import { bringPetsToHero } from "../levels/tutorial/barrier";
 import { hasTrap } from "../../engine/systems/magic";
 import { getEntityEquipmentStats } from "../../engine/systems/damage";
 import { commandItems, extraElementOptions, itemArgumentCount, parseGiveItem } from "./commandItems";
 import { executeKit, completeKit, kitUsage } from "./kitCommand";
 import { spriteRef } from "./spriteIds";
-import { isTestMode } from "../../engine/mode";
+import { isMultiplayer, isTestMode } from "../../engine/mode";
 import { entities, World } from "../../engine";
 import {
   Element,
@@ -828,7 +827,7 @@ export const executeCommand = (
   command: CommandCall
 ) => {
   if (
-    (world.metadata.warpPlayer || isRemote(world)) &&
+    isMultiplayer(world) &&
     !isTestMode(world, entity)
   )
     return "Commands disabled!";

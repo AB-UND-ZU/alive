@@ -1,7 +1,7 @@
 import type { World } from "./ecs";
 import type { Entity, TypedEntity } from "./entities";
 import { POPUP } from "./components/popup";
-import { IDENTIFIABLE } from "./components/identifiable";
+import { getIdentifierAndComponents } from "./utils";
 import { VIEWABLE } from "./components/viewable";
 import { LAYER } from "./components/layer";
 import { STRUCTURABLE } from "./components/structurable";
@@ -102,12 +102,9 @@ export const getPopupPlayer = <C extends keyof Entity>(
   components: C[]
 ) => {
   const owner = entity[POPUP]?.owner;
-  if (owner !== undefined)
-    return world.getEntityByIdAndComponents(owner, components);
-  const hero = world
-    .getEntities([IDENTIFIABLE])
-    .find((candidate) => candidate[IDENTIFIABLE].name === "hero");
-  return hero && world.getEntityComponents(hero, components);
+  return owner === undefined
+    ? getIdentifierAndComponents(world, "hero", components)
+    : world.getEntityByIdAndComponents(owner, components);
 };
 
 export const getPlayerInterface = <C extends keyof Entity>(
@@ -117,13 +114,9 @@ export const getPlayerInterface = <C extends keyof Entity>(
   components: C[]
 ) => {
   const id = player[PLAYER]?.interface?.[kind];
-  const target =
-    id === undefined
-      ? world
-          .getEntities([IDENTIFIABLE])
-          .find((entity) => entity[IDENTIFIABLE].name === kind)
-      : world.getEntityById(id);
-  return target && world.getEntityComponents(target, components);
+  return id === undefined
+    ? getIdentifierAndComponents(world, kind, components)
+    : world.getEntityByIdAndComponents(id, components);
 };
 export const assertPlayerInterface = <C extends keyof Entity>(
   world: World,
@@ -154,12 +147,8 @@ export const getScriptPlayer = <C extends keyof Entity>(
 ) => {
   if (world.metadata.network || world.metadata.presentation)
     return getLocalPlayer(world, components);
-  if (!world.metadata.warpPlayer) {
-    const hero = world
-      .getEntities([IDENTIFIABLE])
-      .find((candidate) => candidate[IDENTIFIABLE].name === "hero");
-    return hero && world.getEntityComponents(hero, components);
-  }
+  if (!world.metadata.warpPlayer)
+    return getIdentifierAndComponents(world, "hero", components);
   if (entity[PLAYER])
     return entity[PLAYER].connected === false
       ? undefined

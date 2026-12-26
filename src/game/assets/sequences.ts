@@ -1,4 +1,3 @@
-import { isRemote } from "../../engine/mode";
 import { getPopupPlayer, getScriptPlayer, getLocalPlayer } from "../../engine/players";
 import { noteEffect } from "../../engine/effectEvents";
 import { mapView } from "../../engine/mapPresentation";
@@ -400,7 +399,7 @@ import {
   popupIdles,
   visibleStats,
 } from "../../engine/systems/popup";
-import { isTestMode } from "../../engine/mode";
+import { isMultiplayer, isTestMode } from "../../engine/mode";
 import { pickupOptions, play } from "../sound";
 import { extinguishEntity } from "../../engine/systems/burn";
 import {
@@ -7295,8 +7294,7 @@ export const displayChat = displayPopupView((world, entity, state) => {
   const generation = world.metadata.gameEntity[RENDERABLE].generation;
   const player = getPopupPlayer(world, entity, [PLAYER]);
   const server = getTab(world, entity) === "server";
-  const connected =
-    server && !!(world.metadata.warpPlayer || isRemote(world));
+  const connected = server && isMultiplayer(world);
   if (connected)
     return {
       icon: popupIdles.server,

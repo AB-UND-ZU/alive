@@ -796,6 +796,7 @@ export default function Controls({
       const paused = pausedRef.current;
       const popup = ecs && hero && getActivePopup(ecs, hero);
       const popupTab = ecs && popup && getTab(ecs, popup);
+      const chatInput = ecs && popup && isChatInput(ecs, popup);
       if (event.type === "keydown" && closeKeys.includes(event.key)) {
         if (!(popup && !paused) && !initial) {
           // handle pause and resume
@@ -821,22 +822,14 @@ export default function Controls({
           event.metaKey ||
           (event.repeat &&
             !(
-              !!ecs &&
-              (popupTab === "chat" ||
-                (popupTab === "server" &&
-                  !isRemote(ecs) &&
-                  !!popup?.POPUP?.server?.adding)) &&
+              chatInput &&
               (getIndexFromKey(event.key) || backspaceKeys.includes(event.key))
             )))
       )
         return;
 
       if (
-        !!ecs &&
-        (popupTab === "chat" ||
-          (popupTab === "server" &&
-            !isRemote(ecs) &&
-            !!popup?.POPUP?.server?.adding)) &&
+        chatInput &&
         !interactKeys.includes(event.key) &&
         !closeKeys.includes(event.key) &&
         event.type === "keydown"
@@ -1493,10 +1486,7 @@ export default function Controls({
             data-rows={(popupSequence?.args.windowHeight || frameHeight) - 2}
             onClick={handleContent}
           />
-          {(popupTab === "chat" ||
-            (popupTab === "server" &&
-              !isRemote(ecs) &&
-              !!popup?.POPUP?.server?.adding)) && <Keyboard />}
+          {popupTextInput && <Keyboard />}
         </>
       )}
       {children}

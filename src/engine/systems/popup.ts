@@ -1,4 +1,3 @@
-import { isRemote } from "../mode";
 import type { InputAction } from "../network/input";
 import { spriteRef } from "../../game/assets/spriteIds";
 import { withSoundSource, soundSource } from "../../game/sound/events";
@@ -7,7 +6,7 @@ import { reportNativeVerb, orderNativeAttempts, reportNativeMotion } from "../na
 import { SEQUENCABLE } from "../components/sequencable";
 import { BREWABLE } from "../components/brewable";
 import { WARPABLE } from "../components/warpable";
-import { isTestMode } from "../mode";
+import { isMultiplayer, isTestMode } from "../mode";
 import { getPopupPlayer } from "../players";
 import addRestorable, { RESTORABLE } from "../components/restorable";
 import { updateSpriteBuilder } from "../../game/assets/spriteBuilder";
@@ -228,7 +227,7 @@ export const clearChat = (world: World, popupEntity: TypedEntity<"POPUP">) => {
 export const isChatInput = (world: World, popup: TypedEntity<"POPUP">) =>
   getTab(world, popup) === "chat" ||
   (getTab(world, popup) === "server" &&
-    !isRemote(world) &&
+    !isMultiplayer(world) &&
     !!popup[POPUP].server?.adding);
 
 export const hasPopupBackButton = (world: World, popup: TypedEntity<"POPUP">) => {
@@ -299,7 +298,7 @@ export const navigateChat = (
     }
     return;
   }
-  const history = world.metadata.warpPlayer || isRemote(world)
+  const history = isMultiplayer(world)
     ? heroEntity[PLAYER].chatHistory
     : loadChatHistory(heroEntity[PLAYER].chatHistory);
   heroEntity[PLAYER].chatHistory = history;
@@ -346,7 +345,7 @@ export const submitChat = (
     [POPUP]
   );
   if (serverPopup && getTab(world, serverPopup) === "server") {
-    if (world.metadata.warpPlayer || isRemote(world)) return;
+    if (isMultiplayer(world)) return;
     const input = [...line].join("").trim();
     const config = (serverPopup[POPUP].server ||= {});
     world.metadata.serverError = "";
@@ -750,11 +749,10 @@ export const popupTitles = {
   load: "SAVES",
 };
 
-export const getPopupAction = (world: World, entity: TypedEntity) =>
-  getDiscoveryTab(world, entity) === "server" &&
-  (isRemote(world) || world.metadata.warpPlayer)
-    ? "INFO"
-    : popupActions[getDiscoveryTab(world, entity)];
+export const getPopupAction = (world: World, entity: TypedEntity) => {
+  const tab = getDiscoveryTab(world, entity);
+  return tab === "server" && isMultiplayer(world) ? "INFO" : popupActions[tab];
+};
 
 export const getPopupTitle = (
   world: World,
@@ -762,7 +760,7 @@ export const getPopupTitle = (
   tab = getTab(world, entity)
 ) => {
   if (tab === "server")
-    return isRemote(world) || world.metadata.warpPlayer
+    return isMultiplayer(world)
       ? "INFO"
       : !entity[POPUP].server?.adding
       ? "LIST"
@@ -1358,9 +1356,7 @@ export const getPopupLength = (world: World, hero: TypedEntity, entity: TypedEnt
     case "load":
       return selections.length === 0 ? getSaveSummaries().length : 0;
     case "server":
-      return entity[POPUP].server?.adding ||
-        world.metadata.warpPlayer ||
-        isRemote(world)
+      return entity[POPUP].server?.adding || isMultiplayer(world)
         ? 1
         : world.metadata.listServers().length + 1;
     case "chat":
@@ -2258,7 +2254,7 @@ export default function setupPopup(world: World) {
     rerenderEntity(world, popupEntity);
   };
 
-  const onUpdate = () => {
+  const updateViews = () => {
     for (const view of [...world.getEntities([POPUP, POSITION])]) {
       if (!view[POPUP].source) continue;
       const sourceEntity = world.getEntityById(view[POPUP].source);
@@ -2288,6 +2284,10 @@ export default function setupPopup(world: World) {
       )
         moveEntity(world, view, source[POSITION]);
     }
+  };
+
+  const onUpdate = () => {
+    if (world.metadata.warpPlayer) updateViews();
     const players = world.getEntities([
       ACTIONABLE,
       EQUIPPABLE,
