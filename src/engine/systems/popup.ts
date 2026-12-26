@@ -1,7 +1,7 @@
 import { spriteRef } from "../../game/assets/spriteIds";
 import { withSoundSource, soundSource } from "../../game/sound/events";
 import { serverUrl } from "../network/url";
-import { observePopupResult, orderNativeAttempts, reportNativeMotion } from "../network/nativeOrder";
+import { observePopupResult, orderNativeAttempts, reportNativeMotion } from "../nativeOrder";
 import { SEQUENCABLE } from "../components/sequencable";
 import { BREWABLE } from "../components/brewable";
 import { WARPABLE } from "../components/warpable";

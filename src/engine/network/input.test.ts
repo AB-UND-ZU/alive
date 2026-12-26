@@ -15,7 +15,7 @@ import {
   getVerticalIndex,
 } from "../systems/popup";
 import { createHero } from "../systems/fate";
-import { createPlayerInput } from "./input";
+import { createPlayerInput } from "../actorInput";
 import {
   advance,
   assertHero,

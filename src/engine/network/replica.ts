@@ -21,7 +21,7 @@ import { PARTICLE } from "../components/particle";
 import { RENDERABLE } from "../components/renderable";
 import createWorld, { createLevel } from "../ecs";
 import { restoreSnapshot, WorldSnapshot } from "../snapshot";
-import type { Motion } from "./input";
+import type { Motion } from "../actorInput";
 import type { SequenceClock } from "./networkState";
 
 export type StateFrame = {

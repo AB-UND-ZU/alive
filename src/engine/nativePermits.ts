@@ -1,10 +1,10 @@
-import { combine } from "../../game/math/std";
-import { orientationPoints } from "../components/orientable";
-import type { Position } from "../components/position";
-import type { World } from "../ecs";
-import type { TypedEntity } from "../entities";
-import { getDisplacable } from "../systems/push";
-import type { NativeIntent } from "./input";
+import { combine } from "../game/math/std";
+import { orientationPoints } from "./components/orientable";
+import type { Position } from "./components/position";
+import type { World } from "./ecs";
+import type { TypedEntity } from "./entities";
+import { getDisplacable } from "./systems/push";
+import type { NativeIntent } from "./actorInput";
 import { compareNativeRanks, NativeOrder } from "./nativeOrder";
 
 type Actor = TypedEntity<"POSITION" | "PLAYER" | "ACTIONABLE">;

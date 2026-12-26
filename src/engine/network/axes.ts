@@ -1,7 +1,7 @@
 import type { World } from "../ecs";
 import { systemsFrame } from "../../renderers/interface/clock";
 import type { Orientation } from "../components/orientable";
-import type { NativeRank } from "./nativeOrder";
+import type { NativeRank } from "../nativeOrder";
 import type { AxesVerb } from "./protocol";
 
 export const worldTickMs = 350;

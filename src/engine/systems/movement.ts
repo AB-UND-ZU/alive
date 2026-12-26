@@ -57,7 +57,7 @@ import { BURNABLE } from "../components/burnable";
 import { DISPLACABLE } from "../components/displacable";
 import { EQUIPPABLE } from "../components/equippable";
 import { ACTIONABLE } from "../components/actionable";
-import { orderNativeAttempts, reportNativeMotion } from "../network/nativeOrder";
+import { orderNativeAttempts, reportNativeMotion } from "../nativeOrder";
 
 const chatHaste = -1001;
 const popupHaste = -1002;

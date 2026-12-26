@@ -11,7 +11,7 @@ import {
 import { createHero } from "../systems/fate";
 import { registerEntity, moveEntity } from "../systems/map";
 import { ensurePlayerInterface } from "../../bindings/interface";
-import { createPlayerInput } from "./input";
+import { createPlayerInput } from "../actorInput";
 import { createReplica } from "./replica";
 import { createSnapshot } from "../snapshot";
 import { PLAYER } from "../components/player";

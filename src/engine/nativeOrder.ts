@@ -1,6 +1,6 @@
-import type { World } from "../ecs";
-import type { TypedEntity } from "../entities";
-import type { Motion } from "./input";
+import type { World } from "./ecs";
+import type { TypedEntity } from "./entities";
+import type { Motion } from "./actorInput";
 
 export type NativeRank = { eligible: number; ordinal: number };
 export type NativeOrder = {

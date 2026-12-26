@@ -4,7 +4,7 @@ import { resolveSprite, spriteRef } from "../../game/assets/spriteIds";
 import { SPAWNABLE } from "../components/spawnable";
 import type { Destination } from "../../game/levels/generation";
 import { World } from "../ecs";
-import { observePopupResult, orderNativeAttempts, reportNativeVerb } from "../network/nativeOrder";
+import { observePopupResult, orderNativeAttempts, reportNativeVerb } from "../nativeOrder";
 import { noteEffect } from "../effectEvents";
 import { isTestMode } from "../mode";
 import { synchronizeRewards, shareQuestRewards } from "./cooperation";

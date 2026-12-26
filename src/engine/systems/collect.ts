@@ -58,7 +58,7 @@ import { calculateHealing, isNpc } from "./damage";
 import { showStatGain } from "./magic";
 import { assignQuickItem } from "./popup";
 import { getSkillSlot } from "./action";
-import { orderNativeAttempts, reportNativeMotion } from "../network/nativeOrder";
+import { orderNativeAttempts, reportNativeMotion } from "../nativeOrder";
 
 export const isLootable = (world: World, entity: TypedEntity) =>
   hasComponent(entity, LOOTABLE) &&

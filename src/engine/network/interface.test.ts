@@ -9,7 +9,7 @@ import {
 import { createHero } from "../systems/fate";
 import { registerEntity, moveEntity } from "../systems/map";
 import { ensurePlayerInterface } from "../../bindings/interface";
-import { createPlayerInput } from "./input";
+import { createPlayerInput } from "../actorInput";
 import { getInteraction, assertPlayerInterface } from "../players";
 import { PLAYER } from "../components/player";
 import { VIEWABLE } from "../components/viewable";
