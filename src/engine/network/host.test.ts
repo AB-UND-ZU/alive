@@ -1,3 +1,4 @@
+import { popupTarget } from "../systems/popupInput";
 import { sendHostCommand } from "../../testing/hostCommands";
 import {
   getIndexFromKey,
@@ -272,11 +273,12 @@ it.each(["first", "second"])(
 it.each(["first", "second"])(
   "gives the last item of shared stock to %s when received first",
   (winner) => {
-    const { host, world, first, second } = stageContest();
+    const { host, world, first, second, target } = stageContest();
     const shop = world.getEntities([POPUP, POSITION]).find((stock) =>
       stock[POPUP].tabs.includes("info")
     )!;
     expect(shop).toBeDefined();
+    moveEntity(world, shop, target);
     const item = { accessory: "boots", material: "iron", amount: 1 } as const;
     const price = { stackable: "coin", amount: 1 } as const;
     createPopup(world, shop, {
@@ -302,8 +304,10 @@ it.each(["first", "second"])(
         if (message.type === "outcome") outcomes.push([seat, message.status, shop.POPUP.deals[0].stock]);
       });
       session.setReady(true);
+      const actor = seat === "first" ? first : second;
+      const view = world.assertByIdAndComponents(actor.PLAYER!.popup, [POPUP]);
       expect(session.receive({ v: 2, type: "cmd", scope: session.scope,
-        seq: 0, verb: { kind: "right" } }, index + 1, 100 + index)).toBe(true);
+        seq: 0, verb: { kind: "right", target: popupTarget(world, actor, view) } }, index + 1, 100 + index)).toBe(true);
     });
     expect(shop.POPUP.deals[0].stock).toBe(1);
     expect(outcomes).toEqual([]);
@@ -550,15 +554,11 @@ it("opens and submits private chat through authoritative intents in normal play"
   const hero = host.world.assertByIdAndComponents(id, [PLAYER, "TOOLTIP"]);
   const popup = host.world.assertByIdAndComponents(hero[PLAYER].popup, [POPUP]);
   expect(popup[POPUP].tabs[popup[POPUP].horizontalIndex]).toBe("chat");
-  for (const character of "hello") {
+  const indices = [..."hello"].map(character => {
     const key = getIndexFromKey(character)!;
-    sendHostCommand(host, "first", {
-      kind: "text",
-      index: key.tab * keyboardSize + key.offset * keyboardColumns + key.content,
-    });
-  }
-  advance();
-  sendHostCommand(host, "first", { kind: "right" });
+    return key.tab * keyboardSize + key.offset * keyboardColumns + key.content;
+  });
+  sendHostCommand(host, "first", { kind: "right", target: popupTarget(host.world, hero, popup), indices });
   advance();
   expect(hero[PLAYER].popup).toBeUndefined();
   expect(hero[PLAYER].chatHistory).toHaveLength(1);

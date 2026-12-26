@@ -1,3 +1,4 @@
+import { applyPopupTarget, popupInput, popupTarget } from "../systems/popupInput";
 import {
   getIndexFromKey,
   keyboardSize,
@@ -57,23 +58,13 @@ it("binds inputs to the authenticated actor, never the first player", () => {
     expect(players[1][ACTIONABLE].skillTriggered).toBe(true);
 });
 
-it("batches queued chat edits and applies them only during server updates", () => {
-  const { world, hero, input } = setup();
-  const use = assertIdentifierAndComponents(world, "use", [POPUP]);
-  use[POPUP].horizontalIndex = use[POPUP].tabs.indexOf("chat");
-  openPopup(world, hero, use, true);
-  world.metadata.warpPlayer = () => {};
-  for (let sequence = 0; sequence < 16; sequence++)
-    input.enqueueCommand({ kind: "text", index: 0 }, sequence, Infinity, () => {});
-  expect(getTabSelections(world, use)).toEqual([]);
-  input.onUpdate();
-  expect(getTabSelections(world, use)).toHaveLength(4);
-  for (let step = 0; step < 20; step++) input.onUpdate();
-  expect(getTabSelections(world, use)).toHaveLength(16);
-  input.enqueueCommand({ kind: "text", index: 0 }, 16, Infinity, () => {});
-  input.release();
-  input.onUpdate();
-  expect(getTabSelections(world, use)).toHaveLength(16);
+it("refuses an older dialog after the same entity has been reopened", () => {
+  const { world, hero } = setup();
+  const view = assertIdentifierAndComponents(world, "use", [POPUP]);
+  openPopup(world, hero, view, true);
+  const target = popupTarget(world, hero, view);
+  openPopup(world, hero, view, true);
+  expect(applyPopupTarget(world, hero, { kind: "right", target })).toBe(false);
 });
 
 it("discards spell attempts made while frozen instead of casting them after thawing", () => {
@@ -116,7 +107,7 @@ it("accepts normalized scrollbar positions and ignores coordinates outside the o
 
 it("wakes an idle actor clock before accepting its next dialog action", () => {
   const { world, hero, input } = setup();
-  input.enqueueCommand({ kind: "history", index: 0 }, 0, Infinity, () => {});
+  input.enqueueCommand({ kind: "stats" }, 0, Infinity, () => {});
   input.onUpdate();
   const frame = world.assertByIdAndComponents(hero.MOVABLE!.reference, [
     "REFERENCE",
@@ -129,39 +120,22 @@ it("wakes an idle actor clock before accepting its next dialog action", () => {
   expect(hero[PLAYER]!.popup).toBeDefined();
 });
 
-it("submits only after preceding queued chat edits have been applied", () => {
-  const { world, hero, input } = setup();
-  const use = assertIdentifierAndComponents(world, "use", [POPUP]);
-  use[POPUP].horizontalIndex = use[POPUP].tabs.indexOf("chat");
-  openPopup(world, hero, use, true);
-  world.metadata.warpPlayer = () => {};
-  for (let sequence = 0; sequence < 12; sequence++)
-    input.enqueueCommand({ kind: "text", index: 0 }, sequence, Infinity, () => {});
-  input.enqueueCommand({ kind: "right" }, 12, Infinity, () => {});
-  advance(world, 900);
-  expect(hero.TOOLTIP!.dialogs[0].slice(1, -1)).toHaveLength(12);
-});
-
-it("accepts pasted text as one bounded action and rejects malformed batches", () => {
-  const { world, hero, input } = setup();
-  world.metadata.warpPlayer = () => {};
-  const popup = world
-    .getEntities(["POPUP"])
-    .find((entity) => entity.POPUP.tabs.includes("use"))!;
-  popup.POPUP.horizontalIndex = popup.POPUP.tabs.indexOf("chat");
-  openPopup(world, hero, popup, true);
-  const view = world.assertByIdAndComponents(hero[PLAYER].popup, [POPUP]);
+it("submits a complete draft once and rejects the same input on another tab", () => {
+  const { world, hero } = setup();
+  const view = assertIdentifierAndComponents(world, "use", [POPUP]);
   view.POPUP.horizontalIndex = view.POPUP.tabs.indexOf("chat");
+  openPopup(world, hero, view, true);
   const indices = [..."hello world"].map((key) => {
     const value = getIndexFromKey(key)!;
     return (
       value.tab * keyboardSize + value.offset * keyboardColumns + value.content
     );
   });
-  expect(
-    input.enqueueCommand({ kind: "text", indices }, 0, Infinity, () => {})
-  ).toBe(true);
-  advance(world, 100);
+  const target = popupTarget(world, hero, view);
+  const other = { ...target, tab: view.POPUP.tabs.indexOf("equip") };
+  expect(applyPopupTarget(world, hero, { kind: "right", target: other, indices })).toBe(false);
+  expect(applyPopupTarget(world, hero, { kind: "right", target, indices })).toBe(true);
+  expect(popupInput(world, hero, { kind: "right" })).toEqual({ kind: "right", target, indices });
   expect(getTabSelections(world, view).map(getKeyFromIndex).join("")).toBe(
     "hello world"
   );
@@ -186,4 +160,20 @@ it("applies queued scrollbar targets in order", () => {
     if (observed[observed.length - 1] !== index) observed.push(index);
   }
   expect(observed).toEqual([0, 12, 31]);
+});
+
+it("rejects a stale item row and a quick slot that changed during cooldown", () => {
+  const { world, hero } = setup();
+  giveItems(world, hero, [
+    { stackable: "coin", amount: 1 },
+    { stackable: "stick", amount: 1 },
+  ]);
+  const view = assertIdentifierAndComponents(world, "use", [POPUP]);
+  view.POPUP.horizontalIndex = view.POPUP.tabs.indexOf("inspect");
+  openPopup(world, hero, view, true);
+  const target = popupTarget(world, hero, view);
+  expect(target.items[0]).toBeTruthy();
+  hero.INVENTORY.items.splice(hero.INVENTORY.items.indexOf(target.items[0]), 1);
+  expect(applyPopupTarget(world, hero, { kind: "left", target })).toBe(false);
+  expect(applyPopupTarget(world, hero, { kind: "use", index: 1, item: target.items[0], target })).toBe(false);
 });

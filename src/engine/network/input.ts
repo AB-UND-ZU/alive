@@ -8,9 +8,6 @@ import {
 import { frameHeight, frameWidth } from "../../game/assets/utils";
 
 export const inputActions = [
-  "text",
-  "history",
-  "complete",
   "spell",
   "skill",
   "interact",
@@ -32,7 +29,19 @@ export const inputActions = [
   "tab",
   "backtab",
 ] as const;
+export type PopupTarget = {
+  popup: number;
+  reference: number;
+  revision: number;
+  tab: number;
+  row: number;
+  path: number[];
+  items: number[];
+};
+
 export type InputAction = {
+  target?: PopupTarget;
+  item?: number;
   kind: (typeof inputActions)[number];
   index?: number;
   indices?: number[];
@@ -41,18 +50,16 @@ export type InputAction = {
 };
 
 export type NativeVerb =
-  | { kind: "text"; index: number }
-  | { kind: "text"; indices: number[] }
-  | { kind: "text"; erase: true }
-  | { kind: "history" | "scroll"; index: number }
+  | { kind: "right" | "left"; target: PopupTarget; indices?: number[] }
+  | { kind: "scroll"; index: number }
   | { kind: "content"; index: number; offset: number }
   | { kind: "type" | "chat"; index?: number; offset?: number; tab?: number }
-  | { kind: "use"; index?: number }
+  | { kind: "use"; index?: number; item?: number; target?: PopupTarget }
   | { kind: "tab"; tab?: number }
   | {
       kind: Exclude<
         InputAction["kind"],
-        "text" | "history" | "scroll" | "content" | "type" | "chat" | "use" | "tab"
+        "right" | "left" | "scroll" | "content" | "type" | "chat" | "use" | "tab"
       >;
     };
 export const keys = (value: Record<string, unknown>, ...allowed: string[]) =>
@@ -62,16 +69,22 @@ export const integer = (value: unknown, max = Number.MAX_SAFE_INTEGER): value is
 const keyIndex = (value: unknown) =>
   integer(value, keyboardSize * keyboardPages.length - 1) && !!getKeyFromIndex(value);
 
+const validTarget = (value: unknown) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const target = value as Record<string, unknown>;
+  return keys(target, "popup", "reference", "revision", "tab", "row", "path", "items") &&
+    [target.popup, target.reference, target.revision, target.tab, target.row].every(v => integer(v)) &&
+    [target.path, target.items].every(list => Array.isArray(list) && list.length <= 8 && list.every(v => integer(v)));
+};
+
 export const isNativeVerb = (value: Record<string, unknown>): value is NativeVerb => {
   const { kind, index, offset, tab } = value;
   switch (kind) {
-    case "text":
-      if (keys(value, "kind", "index")) return keyIndex(index);
-      if (keys(value, "kind", "erase")) return value.erase === true;
-      return keys(value, "kind", "indices") && Array.isArray(value.indices) &&
-        value.indices.length >= 1 && value.indices.length <= 128 && value.indices.every(keyIndex);
-    case "history":
-      return keys(value, "kind", "index") && integer(index, 1);
+    case "right":
+    case "left":
+      return keys(value, "kind", "target", "indices") && validTarget(value.target) &&
+        (value.indices === undefined || (kind === "right" && Array.isArray(value.indices) &&
+          value.indices.length <= 128 && value.indices.every(keyIndex)));
     case "scroll":
       return keys(value, "kind", "index") && typeof index === "number" &&
         Number.isFinite(index) && index >= 0 && index <= 1;
@@ -85,7 +98,9 @@ export const isNativeVerb = (value: Record<string, unknown>): value is NativeVer
         (offset === undefined || integer(offset, keyboardRows - 1)) &&
         (tab === undefined || integer(tab, keyboardPages.length - 1));
     case "use":
-      return keys(value, "kind", "index") && (index === undefined || integer(index, 9));
+      return keys(value, "kind", "index", "item", "target") &&
+        (index === undefined ? value.item === undefined : integer(index, 9) && integer(value.item)) &&
+        (value.target === undefined || validTarget(value.target));
     case "tab":
       return keys(value, "kind", "tab") && (tab === undefined || integer(tab));
     default:

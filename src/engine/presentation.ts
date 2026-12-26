@@ -45,6 +45,7 @@ export const presentationTabs = [
   "server",
   "plant",
   "credits",
+  "dialog",
 ] as const;
 const popupTabs = new Set<string>(presentationTabs);
 

@@ -1,3 +1,4 @@
+import { reportNativeVerb } from "../nativeOrder";
 import { World } from "../ecs";
 import { RENDERABLE } from "../components/renderable";
 import { Consumable, ITEM, Material, Stackable } from "../components/item";
@@ -232,6 +233,7 @@ export const consumeItem = (
     addToInventory(world, entity, countableItem, itemData[ITEM].amount);
   }
 
+  reportNativeVerb(world, entity);
   return consumed;
 };
 

@@ -1,3 +1,4 @@
+import { preservePopup } from "../systems/popupInput";
 import { createPrediction } from "./prediction";
 import { actorTick, worldTickMs } from "./axes";
 import { isWalkable } from "../systems/movement";
@@ -161,6 +162,7 @@ export const createReplica = (now?: () => number) => {
         delete previousMap[position.x][position.y][id];
       }
     }
+    const restorePopup = !reset && preservePopup(world);
     restoreSnapshot(
       frame.snapshot,
       undefined,
@@ -168,6 +170,7 @@ export const createReplica = (now?: () => number) => {
       frame.removed,
       frame.removedComponents
     );
+    if (restorePopup) restorePopup();
     for (const [id, name, elapsed, dialog] of frame.clocks ?? []) {
       const state = world.getEntityById(id)?.SEQUENCABLE?.states[name];
       if (state) {

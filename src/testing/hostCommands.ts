@@ -1,6 +1,6 @@
 import type { createHost } from "../engine/network/host";
 import type { Orientation } from "../engine/components/orientable";
-import type { NativeVerb } from "../engine/network/protocol";
+import type { NativeVerb } from "../engine/network/input";
 import { createCommandLedger } from "../engine/network/commandLedger";
 import { protocolVersion } from "../engine/network/protocol";
 

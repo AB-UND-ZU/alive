@@ -216,240 +216,242 @@ export default function setupAction(world: World) {
 
     referenceGenerations = generation;
 
-    for (const entity of world.getEntities([
-      POSITION,
-      ACTIONABLE,
-      MOVABLE,
-      RENDERABLE,
-    ])) {
-      let action: TypedEntity | undefined = undefined;
-      let warp: TypedEntity | undefined = undefined;
-      let unlock: TypedEntity | undefined = undefined;
-      let plant: TypedEntity | undefined = undefined;
-      let mount: TypedEntity | undefined = undefined;
-      let popup: TypedEntity | undefined = undefined;
-      let trade: TypedEntity | undefined = undefined;
-      let add_: TypedEntity | undefined = undefined;
-      let spawn: TypedEntity | undefined = undefined;
-
-      // check direct actions
-
-      // tombstones can revive player
-      const spawnEntity = getRevivable(world, entity[POSITION], entity);
-      if (isDead(world, entity)) {
-        if (spawnEntity && canRevive(world, spawnEntity, entity)) {
-          spawn = spawnEntity;
-          action = spawn;
-        }
-      } else {
-        const farmable = getFarmable(world, entity[POSITION]);
-        if (canPlant(world, entity)) {
-          plant = farmable;
-          action = plant;
-        }
-
-        for (let offsetX = -1; offsetX <= 1; offsetX += 1) {
-          for (let offsetY = -1; offsetY <= 1; offsetY += 1) {
-            // check any adjacent actions
-            const delta = { x: offsetX, y: offsetY };
-            const targetPosition = add(entity[POSITION], delta);
-            const adjacent = getCellEntities(world, targetPosition);
-            const warpableEntity = adjacent.find((entity) => hasComponent(entity, WARPABLE));
-            const lockableEntity = adjacent.find((entity) => hasComponent(entity, LOCKABLE));
-            const adjacentPopup = adjacent.find((entity): entity is TypedEntity<"POSITION" | "POPUP"> =>
-              isPopupAvailable(world, entity)
-            );
-            const mountableEntity = adjacent.find((entity) => hasComponent(entity, MOUNTABLE));
-            const currentPopup = world.getEntityByIdAndComponents(entity[PLAYER]?.popup, [POPUP, POSITION]);
-            const popupEntity =
-              currentPopup ||
-              (adjacentPopup === entity ? undefined : adjacentPopup);
-            const selections = popupEntity
-              ? getTabSelections(world, popupEntity)
-              : [];
-            const tradeEntity = popupEntity;
-            const addEntity = popupEntity;
-
-            // portals can warp players
-            if (
-              !action &&
-              entity[PLAYER] &&
-              warpableEntity &&
-              isInTab(world, entity, "warp")
-            ) {
-              warp = popupEntity?.[WARPABLE] ? popupEntity : warpableEntity;
-              action = warp;
-            }
-
-            // players can mount vessels
-            if (
-              !action &&
-              entity[PLAYER] &&
-              mountableEntity &&
-              canMount(world, entity, mountableEntity)
-            ) {
-              mount = mountableEntity;
-              action = mount;
-            }
-
-            // only locked doors can be unlocked
-            if (
-              !action &&
-              lockableEntity &&
-              !isInPopup(world, entity) &&
-              isUnlockable(world, lockableEntity) &&
-              !isDead(world, entity)
-            ) {
-              unlock = lockableEntity;
-              action = unlock;
-            }
-
-            // only available popups can be opened when not already viewing one
-            if (
-              !action &&
-              entity[PLAYER] &&
-              !isInPopup(world, entity) &&
-              popupEntity &&
-              isPopupAvailable(world, popupEntity) &&
-              entity !== popupEntity
-            ) {
-              popup = popupEntity;
-              action = popup;
-            }
-
-            // trading only while in shops or finished forging
-            if (
-              !action &&
-              entity[PLAYER] &&
-              tradeEntity &&
-              (isInTab(world, entity, "buy") ||
-                isInTab(world, entity, "sell") ||
-                (isInTab(world, entity, "forge") &&
-                  selections.length === 3 &&
-                  forgingCompleted(popupEntity)) ||
-                isInTab(world, entity, "craft") ||
-                (isInTab(world, entity, "brew") && selections.length === 2) ||
-                (isInTab(world, entity, "quest") &&
-                  isQuestCompleted(world, entity, tradeEntity) &&
-                  ((selections.length === 0 &&
-                    requireComponent(tradeEntity, POPUP).choices.length === 0) ||
-                    selections.length === 1)))
-            ) {
-              trade = tradeEntity;
-              action = trade;
-            }
-
-            // adding only while in certain popup states
-            if (
-              !action &&
-              entity[PLAYER] &&
-              addEntity &&
-              ((isInTab(world, entity, "forge") && selections.length < 3) ||
-                (isInTab(world, entity, "brew") && selections.length < 2) ||
-                ((isInTab(world, entity, "class") ||
-                  isInTab(world, entity, "style")) &&
-                  selections.length <= 1) ||
-                (isInTab(world, entity, "quest") &&
-                  ((!isQuestCompleted(world, entity, addEntity) &&
-                    selections.length === 0 &&
-                    requireComponent(addEntity, POPUP).focuses[
-                      requireComponent(addEntity, POPUP).horizontalIndex
-                    ]) ||
-                    (isQuestCompleted(world, entity, addEntity) &&
-                      selections.length === 0 &&
-                      requireComponent(addEntity, POPUP).choices.length > 0))))
-            ) {
-              add_ = addEntity;
-              action = add_;
-            }
-          }
-        }
-      }
-
-      // check inventory actions
-      const castableEntity = entity[FRAGMENT]
-        ? world.getEntityByIdAndComponents(entity[FRAGMENT].structure, [
-            EQUIPPABLE,
-          ])
-        : entity;
-      const spell = world.getEntityById(castableEntity?.[EQUIPPABLE]?.spell);
-      const skill = world.getEntityById(castableEntity?.[EQUIPPABLE]?.skill);
-      const tool = world.getEntityById(castableEntity?.[EQUIPPABLE]?.tool);
-
-      const usePopup = getPlayerInterface(world, entity, "use", [POPUP]);
-      const currentPopup = world.getEntityByIdAndComponents(
-        entity[PLAYER]?.popup,
-        [POPUP]
-      );
-      const popupSelections = currentPopup
-        ? getTabSelections(world, currentPopup)
-        : [];
-
-      const useId =
-        usePopup &&
-        (isInTab(world, entity, "inspect") || isInTab(world, entity, "equip"))
-          ? world.getEntityId(usePopup)
-          : currentPopup &&
-            isInTab(world, entity, "forge") &&
-            popupSelections.length === 3 &&
-            !forgingCompleted(currentPopup)
-          ? world.getEntityId(currentPopup)
-          : undefined;
-
-      if (
-        !action &&
-        usePopup &&
-        (isInTab(world, entity, "plant") ||
-          isInTab(world, entity, "build") ||
-          (isInTab(world, entity, "use") &&
-            getTabSelections(world, usePopup).length <= 2))
-      ) {
-        add_ = usePopup;
-        action = add_;
-      }
-
-      const warpId = warp && world.getEntityId(warp);
-      const unlockId = unlock && world.getEntityId(unlock);
-      const plantId = plant && world.getEntityId(plant);
-      const mountId = mount && world.getEntityId(mount);
-      const popupId = popup && world.getEntityId(popup);
-      const tradeId = trade && world.getEntityId(trade);
-      const addId = add_ && world.getEntityId(add_);
-      const spawnId = spawn && world.getEntityId(spawn);
-      const spellId = spell && world.getEntityId(spell);
-      const skillId = skill && world.getEntityId(skill);
-      const toolId = tool && world.getEntityId(tool);
-
-      if (
-        entity[ACTIONABLE].warp !== warpId ||
-        entity[ACTIONABLE].unlock !== unlockId ||
-        entity[ACTIONABLE].plant !== plantId ||
-        entity[ACTIONABLE].mount !== mountId ||
-        entity[ACTIONABLE].popup !== popupId ||
-        entity[ACTIONABLE].trade !== tradeId ||
-        entity[ACTIONABLE].use !== useId ||
-        entity[ACTIONABLE].add !== addId ||
-        entity[ACTIONABLE].spawn !== spawnId ||
-        entity[ACTIONABLE].spell !== spellId ||
-        entity[ACTIONABLE].skill !== skillId ||
-        entity[ACTIONABLE].tool !== toolId
-      ) {
-        entity[ACTIONABLE].warp = warpId;
-        entity[ACTIONABLE].unlock = unlockId;
-        entity[ACTIONABLE].plant = plantId;
-        entity[ACTIONABLE].mount = mountId;
-        entity[ACTIONABLE].popup = popupId;
-        entity[ACTIONABLE].trade = tradeId;
-        entity[ACTIONABLE].use = useId;
-        entity[ACTIONABLE].add = addId;
-        entity[ACTIONABLE].spawn = spawnId;
-        entity[ACTIONABLE].spell = spellId;
-        entity[ACTIONABLE].skill = skillId;
-        entity[ACTIONABLE].tool = toolId;
-        rerenderEntity(world, entity);
-      }
-    }
+    updateActions(world, world.getEntities([POSITION, ACTIONABLE, MOVABLE, RENDERABLE]));
   };
 
   return { onUpdate };
 }
+
+export const updateActions = (
+  world: World,
+  entities: TypedEntity<"POSITION" | "ACTIONABLE" | "MOVABLE" | "RENDERABLE">[]
+) => {
+  for (const entity of entities) {
+    let action: TypedEntity | undefined = undefined;
+    let warp: TypedEntity | undefined = undefined;
+    let unlock: TypedEntity | undefined = undefined;
+    let plant: TypedEntity | undefined = undefined;
+    let mount: TypedEntity | undefined = undefined;
+    let popup: TypedEntity | undefined = undefined;
+    let trade: TypedEntity | undefined = undefined;
+    let add_: TypedEntity | undefined = undefined;
+    let spawn: TypedEntity | undefined = undefined;
+
+    // check direct actions
+
+    // tombstones can revive player
+    const spawnEntity = getRevivable(world, entity[POSITION], entity);
+    if (isDead(world, entity)) {
+      if (spawnEntity && canRevive(world, spawnEntity, entity)) {
+        spawn = spawnEntity;
+        action = spawn;
+      }
+    } else {
+      const farmable = getFarmable(world, entity[POSITION]);
+      if (canPlant(world, entity)) {
+        plant = farmable;
+        action = plant;
+      }
+
+      for (let offsetX = -1; offsetX <= 1; offsetX += 1) {
+        for (let offsetY = -1; offsetY <= 1; offsetY += 1) {
+          // check any adjacent actions
+          const delta = { x: offsetX, y: offsetY };
+          const targetPosition = add(entity[POSITION], delta);
+          const adjacent = getCellEntities(world, targetPosition);
+          const warpableEntity = adjacent.find((entity) => hasComponent(entity, WARPABLE));
+          const lockableEntity = adjacent.find((entity) => hasComponent(entity, LOCKABLE));
+          const adjacentPopup = adjacent.find((entity): entity is TypedEntity<"POSITION" | "POPUP"> =>
+            isPopupAvailable(world, entity)
+          );
+          const mountableEntity = adjacent.find((entity) => hasComponent(entity, MOUNTABLE));
+          const currentPopup = world.getEntityByIdAndComponents(entity[PLAYER]?.popup, [POPUP, POSITION]);
+          const popupEntity =
+            currentPopup ||
+            (adjacentPopup === entity ? undefined : adjacentPopup);
+          const selections = popupEntity
+            ? getTabSelections(world, popupEntity)
+            : [];
+          const tradeEntity = popupEntity;
+          const addEntity = popupEntity;
+
+          // portals can warp players
+          if (
+            !action &&
+            entity[PLAYER] &&
+            warpableEntity &&
+            isInTab(world, entity, "warp")
+          ) {
+            warp = popupEntity?.[WARPABLE] ? popupEntity : warpableEntity;
+            action = warp;
+          }
+
+          // players can mount vessels
+          if (
+            !action &&
+            entity[PLAYER] &&
+            mountableEntity &&
+            canMount(world, entity, mountableEntity)
+          ) {
+            mount = mountableEntity;
+            action = mount;
+          }
+
+          // only locked doors can be unlocked
+          if (
+            !action &&
+            lockableEntity &&
+            !isInPopup(world, entity) &&
+            isUnlockable(world, lockableEntity) &&
+            !isDead(world, entity)
+          ) {
+            unlock = lockableEntity;
+            action = unlock;
+          }
+
+          // only available popups can be opened when not already viewing one
+          if (
+            !action &&
+            entity[PLAYER] &&
+            !isInPopup(world, entity) &&
+            popupEntity &&
+            isPopupAvailable(world, popupEntity) &&
+            entity !== popupEntity
+          ) {
+            popup = popupEntity;
+            action = popup;
+          }
+
+          // trading only while in shops or finished forging
+          if (
+            !action &&
+            entity[PLAYER] &&
+            tradeEntity &&
+            (isInTab(world, entity, "buy") ||
+              isInTab(world, entity, "sell") ||
+              (isInTab(world, entity, "forge") &&
+                selections.length === 3 &&
+                forgingCompleted(popupEntity)) ||
+              isInTab(world, entity, "craft") ||
+              (isInTab(world, entity, "brew") && selections.length === 2) ||
+              (isInTab(world, entity, "quest") &&
+                isQuestCompleted(world, entity, tradeEntity) &&
+                ((selections.length === 0 &&
+                  requireComponent(tradeEntity, POPUP).choices.length === 0) ||
+                  selections.length === 1)))
+          ) {
+            trade = tradeEntity;
+            action = trade;
+          }
+
+          // adding only while in certain popup states
+          if (
+            !action &&
+            entity[PLAYER] &&
+            addEntity &&
+            ((isInTab(world, entity, "forge") && selections.length < 3) ||
+              (isInTab(world, entity, "brew") && selections.length < 2) ||
+              ((isInTab(world, entity, "class") ||
+                isInTab(world, entity, "style")) &&
+                selections.length <= 1) ||
+              (isInTab(world, entity, "quest") &&
+                ((!isQuestCompleted(world, entity, addEntity) &&
+                  selections.length === 0 &&
+                  requireComponent(addEntity, POPUP).focuses[
+                    requireComponent(addEntity, POPUP).horizontalIndex
+                  ]) ||
+                  (isQuestCompleted(world, entity, addEntity) &&
+                    selections.length === 0 &&
+                    requireComponent(addEntity, POPUP).choices.length > 0))))
+          ) {
+            add_ = addEntity;
+            action = add_;
+          }
+        }
+      }
+    }
+
+    // check inventory actions
+    const castableEntity = entity[FRAGMENT]
+      ? world.getEntityByIdAndComponents(entity[FRAGMENT].structure, [
+          EQUIPPABLE,
+        ])
+      : entity;
+    const spell = world.getEntityById(castableEntity?.[EQUIPPABLE]?.spell);
+    const skill = world.getEntityById(castableEntity?.[EQUIPPABLE]?.skill);
+    const tool = world.getEntityById(castableEntity?.[EQUIPPABLE]?.tool);
+
+    const usePopup = getPlayerInterface(world, entity, "use", [POPUP]);
+    const currentPopup = world.getEntityByIdAndComponents(
+      entity[PLAYER]?.popup,
+      [POPUP]
+    );
+    const popupSelections = currentPopup
+      ? getTabSelections(world, currentPopup)
+      : [];
+
+    const useId =
+      usePopup &&
+      (isInTab(world, entity, "inspect") || isInTab(world, entity, "equip"))
+        ? world.getEntityId(usePopup)
+        : currentPopup &&
+          isInTab(world, entity, "forge") &&
+          popupSelections.length === 3 &&
+          !forgingCompleted(currentPopup)
+        ? world.getEntityId(currentPopup)
+        : undefined;
+
+    if (
+      !action &&
+      usePopup &&
+      (isInTab(world, entity, "plant") ||
+        isInTab(world, entity, "build") ||
+        (isInTab(world, entity, "use") &&
+          getTabSelections(world, usePopup).length <= 2))
+    ) {
+      add_ = usePopup;
+      action = add_;
+    }
+
+    const warpId = warp && world.getEntityId(warp);
+    const unlockId = unlock && world.getEntityId(unlock);
+    const plantId = plant && world.getEntityId(plant);
+    const mountId = mount && world.getEntityId(mount);
+    const popupId = popup && world.getEntityId(popup);
+    const tradeId = trade && world.getEntityId(trade);
+    const addId = add_ && world.getEntityId(add_);
+    const spawnId = spawn && world.getEntityId(spawn);
+    const spellId = spell && world.getEntityId(spell);
+    const skillId = skill && world.getEntityId(skill);
+    const toolId = tool && world.getEntityId(tool);
+
+    if (
+      entity[ACTIONABLE].warp !== warpId ||
+      entity[ACTIONABLE].unlock !== unlockId ||
+      entity[ACTIONABLE].plant !== plantId ||
+      entity[ACTIONABLE].mount !== mountId ||
+      entity[ACTIONABLE].popup !== popupId ||
+      entity[ACTIONABLE].trade !== tradeId ||
+      entity[ACTIONABLE].use !== useId ||
+      entity[ACTIONABLE].add !== addId ||
+      entity[ACTIONABLE].spawn !== spawnId ||
+      entity[ACTIONABLE].spell !== spellId ||
+      entity[ACTIONABLE].skill !== skillId ||
+      entity[ACTIONABLE].tool !== toolId
+    ) {
+      entity[ACTIONABLE].warp = warpId;
+      entity[ACTIONABLE].unlock = unlockId;
+      entity[ACTIONABLE].plant = plantId;
+      entity[ACTIONABLE].mount = mountId;
+      entity[ACTIONABLE].popup = popupId;
+      entity[ACTIONABLE].trade = tradeId;
+      entity[ACTIONABLE].use = useId;
+      entity[ACTIONABLE].add = addId;
+      entity[ACTIONABLE].spawn = spawnId;
+      entity[ACTIONABLE].spell = spellId;
+      entity[ACTIONABLE].skill = skillId;
+      entity[ACTIONABLE].tool = toolId;
+      rerenderEntity(world, entity);
+    }
+  }
+};

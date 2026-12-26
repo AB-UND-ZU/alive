@@ -1,3 +1,4 @@
+import { popupTarget } from "../systems/popupInput";
 import { sendHostCommand } from "../../testing/hostCommands";
 import { createCell } from "../../bindings/creation";
 import { moveEntity, getCellEntities, registerEntity } from "../systems/map";
@@ -285,7 +286,7 @@ it("lets the second player buy the dungeon key from the freshly generated Guide"
   expect(view[POPUP].owner).toBe(world.getEntityId(shopper));
   expect(guide[POPUP].owner).toBe(world.getEntityId(shopper));
   expect(player(host, "first")[PLAYER].popup).toBeUndefined();
-  sendHostCommand(host, "second", { kind: "right" });
+  sendHostCommand(host, "second", { kind: "right", target: popupTarget(world, shopper, view) });
   for (let frame = 0; frame < 30; frame++) host.step();
   expect(getItems(world, shopper)).toEqual(
     expect.arrayContaining([

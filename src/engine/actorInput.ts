@@ -1,3 +1,4 @@
+import { applyPopupTarget } from "./systems/popupInput";
 import { actorTick } from "./network/axes";
 import { requestAction } from "./playerInput";
 import { setMovementOrientations } from "./systems/movement";
@@ -6,7 +7,7 @@ import { isDead } from "./systems/damage";
 import { POPUP } from "./components/popup";
 import { activeMap } from "./mapPresentation";
 import { frameWidth, frameHeight } from "../game/assets/utils";
-import { typeChat, navigateChat, completeChat, isStrikingAnvil } from "./systems/popup";
+import { isStrikingAnvil } from "./systems/popup";
 import {
   keyboardPages,
   keyboardColumns,
@@ -19,10 +20,9 @@ import { PLAYER } from "./components/player";
 import { REFERENCE } from "./components/reference";
 import { RENDERABLE } from "./components/renderable";
 import { Orientation } from "./components/orientable";
-import { NativeRank, popupResult } from "./nativeOrder";
+import { NativeRank } from "./nativeOrder";
 import type { createAxesLease } from "./network/axes";
 import type { TerminalResult } from "./network/commandLedger";
-
 import type { NativeVerb, InputAction } from "./network/input";
 
 type QueuedAction = {
@@ -67,17 +67,9 @@ export const createPlayerInput = (world: World, playerId: number) => {
   };
   const enqueueCommand = (verb: NativeVerb, ordinal: number, deadline: number, resolve: NonNullable<QueuedAction["resolve"]>) => {
     const player = world.getEntityByIdAndComponents(playerId, [PLAYER]);
-    if (!player || (player[PLAYER].naming && !["text", "type", "right", "left", "history"].includes(verb.kind))) return false;
-    const action = "erase" in verb ? { kind: "text" as const } : verb;
-    actions.push({ action, ordinal, deadline, resolve });
+    if (!player || (player[PLAYER].naming && verb.kind !== "right")) return false;
+    actions.push({ action: verb, ordinal, deadline, resolve });
     return true;
-  };
-
-  const editPopup = (queued: QueuedAction, player: Parameters<typeof popupResult>[1], edit: () => void) => {
-    const before = queued.resolve && popupResult(world, player);
-    edit();
-    if (before !== undefined && before !== popupResult(world, player)) commit(queued);
-    else settle(queued, "native-block");
   };
 
   const clearTriggers = (player = world.getEntityById(playerId)) => {
@@ -143,10 +135,6 @@ export const createPlayerInput = (world: World, playerId: number) => {
     if (!triggered()) {
       settle(activeAction, "native-block");
       activeAction = undefined;
-      for (let count = 0; count < 4 && actions[0]?.action.kind === "text"; count++) {
-        const queued = actions.shift()!;
-        editPopup(queued, player, () => typeChat(world, player, queued.action.indices || queued.action.index));
-      }
     }
     control = commandAxes?.control(commandNow, player[PLAYER].popup !== undefined);
     if (commandAxes) {
@@ -188,7 +176,6 @@ export const createPlayerInput = (world: World, playerId: number) => {
       frame[REFERENCE].suspended = false;
     }
     if (
-      actions[0]?.action.kind === "text" ||
       !actions.length ||
       lastActionGeneration === frame[RENDERABLE].generation ||
       triggered()
@@ -238,15 +225,10 @@ export const createPlayerInput = (world: World, playerId: number) => {
         (action.tab !== undefined && action.tab >= keyboardPages.length))
     )
       return settle(next, "invalid-target");
-    if (action.kind === "history" && action.index !== 0 && action.index !== 1)
-      return settle(next, "invalid-target");
     if (action.kind === "use" && action.index !== undefined && action.index > 9)
       return settle(next, "invalid-target");
     lastActionGeneration = frame[RENDERABLE].generation;
-    if (action.kind === "complete") editPopup(next, player, () => completeChat(world, player));
-    else if (action.kind === "history")
-      editPopup(next, player, () => navigateChat(world, player, action.index === 0 ? -1 : 1));
-    else if (!requestAction(world, player, action)) return settle(next, "native-block");
+    if (!requestAction(world, player, action)) return settle(next, "native-block");
     if (triggered()) activeAction = next;
     if (frame[REFERENCE].suspensionCounter !== -1)
       frame[REFERENCE].suspensionCounter = 1;
@@ -266,6 +248,12 @@ export const createPlayerInput = (world: World, playerId: number) => {
       isActionable(world, player) ||
       (pending?.action.kind === "interact" && isDead(world, player))
     ) && isTriggered(player);
+    if (pending && actionReady && !applyPopupTarget(world, player, pending.action)) {
+      settle(pending, "invalid-target");
+      activeAction = undefined;
+      clearTriggers(player);
+      return intents;
+    }
     if (pending?.ordinal !== undefined && actionReady) {
       intents.push({
         kind: "verb",

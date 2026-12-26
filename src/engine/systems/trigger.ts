@@ -4,7 +4,7 @@ import { resolveSprite, spriteRef } from "../../game/assets/spriteIds";
 import { SPAWNABLE } from "../components/spawnable";
 import type { Destination } from "../../game/levels/generation";
 import { World } from "../ecs";
-import { observePopupResult, orderNativeAttempts, reportNativeVerb } from "../nativeOrder";
+import { orderNativeAttempts, reportNativeVerb } from "../nativeOrder";
 import { noteEffect } from "../effectEvents";
 import { isTestMode } from "../mode";
 import { synchronizeRewards, shareQuestRewards } from "./cooperation";
@@ -680,24 +680,24 @@ export const castConditionable = (
       condition !== "hook" &&
       condition !== "hammer")
   )
-    return;
+    return false;
 
   // unequip tools if active
   const hookCondition = (entity[CONDITIONABLE] as Conditionable).hook;
   if (condition === "axe" && requireComponent(entity, CONDITIONABLE).axe) {
     delete requireComponent(entity, CONDITIONABLE).axe;
     play(world, entity, "tool", { variant: 2 });
-    return;
+    return true;
   } else if (condition === "pickaxe" && requireComponent(entity, CONDITIONABLE).pickaxe) {
     delete requireComponent(entity, CONDITIONABLE).pickaxe;
     play(world, entity, "tool", { variant: 2 });
-    return;
+    return true;
   } else if (condition === "hammer") {
     const conditions = requireComponent(entity, CONDITIONABLE);
     if (conditions.hammer) {
       delete requireComponent(entity, CONDITIONABLE).hammer;
       play(world, entity, "tool", { variant: 2 });
-      return;
+      return true;
     } else if (conditions.build) {
       delete requireComponent(entity, CONDITIONABLE).build;
     } else {
@@ -746,7 +746,7 @@ export const castConditionable = (
       play(world, entity, "tool", { variant: 2 });
     }
 
-    return;
+    return true;
   }
 
   const itemStats = getItemStats(item[ITEM]);
@@ -781,6 +781,7 @@ export const castConditionable = (
   } else {
     play(world, entity, "tool", { variant: 1 });
   }
+  return true;
 };
 
 export const digShovel = (
@@ -1333,21 +1334,23 @@ export default function setupTrigger(world: World) {
             });
             continue;
           }
-          observePopupResult(world, entity, () => {
-            if (item.type === "drop") {
-              dropBagItem(
-                world,
-                world.assertComponents(entity, [INVENTORY, POSITION]),
-                world.assertComponents(owned, [ITEM, SPRITE])
-              );
-              play(world, undefined, "back");
-            } else {
-              const consumption = getItemConsumption(owned);
-              if (consumption) consumeItem(world, entity, consumption);
-              else if (selected) stashItem(world, entity, owned);
-              else equipItem(world, entity, owned);
-            }
-          });
+          if (item.type === "drop") {
+            dropBagItem(
+              world,
+              world.assertComponents(entity, [INVENTORY, POSITION]),
+              world.assertComponents(owned, [ITEM, SPRITE])
+            );
+            play(world, undefined, "back");
+          } else {
+            const consumption = getItemConsumption(owned);
+            if (consumption) {
+              consumeItem(world, entity, consumption);
+              rerenderEntity(world, useEntity);
+              continue;
+            } else if (selected) stashItem(world, entity, owned);
+            else equipItem(world, entity, owned);
+          }
+          reportNativeVerb(world, entity);
           rerenderEntity(world, useEntity);
           continue;
         }
@@ -1700,7 +1703,7 @@ export default function setupTrigger(world: World) {
             skillEntity[ITEM].skill === "zap" ||
             skillEntity[ITEM].skill === "block"
           ) {
-            observePopupResult(world, entity, () => castConditionable(world, entity, skillEntity));
+            if (castConditionable(world, entity, skillEntity)) reportNativeVerb(world, entity);
           } else if (skillEntity[ITEM].skill) {
             const effect = castSkill(world, entity, skillEntity);
             if (effect) {
@@ -1748,9 +1751,10 @@ export default function setupTrigger(world: World) {
             toolEntity[ITEM].tool === "hook" ||
             toolEntity[ITEM].tool === "hammer"
           ) {
-            observePopupResult(world, entity, () => castConditionable(world, entity, toolEntity));
+            if (castConditionable(world, entity, toolEntity)) reportNativeVerb(world, entity);
           } else if (toolEntity[ITEM].tool === "shovel") {
-            observePopupResult(world, entity, () => digShovel(world, entity, toolEntity));
+            digShovel(world, entity, toolEntity);
+            reportNativeVerb(world, entity);
           }
         }
       }

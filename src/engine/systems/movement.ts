@@ -60,7 +60,7 @@ import { ACTIONABLE } from "../components/actionable";
 import { orderNativeAttempts, reportNativeMotion } from "../nativeOrder";
 
 const chatHaste = -1001;
-const popupHaste = -1002;
+export const popupHaste = -1002;
 export const boatHaste = 12;
 
 export const getHasteInterval = (world: World, haste: number) =>

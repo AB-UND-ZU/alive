@@ -45,27 +45,6 @@ export const reportNativeVerb = (world: World, entity: TypedEntity, effectId?: n
   }
 };
 
-/** Snapshot only the fields a popup operation can commit; never count a redraw. */
-export const popupResult = (world: World, entity: TypedEntity) => {
-  const player = entity.PLAYER;
-  const popup = world.getEntityById(player?.popup)?.POPUP;
-  const anvil = world.getEntityById(entity.ACTIONABLE?.use)?.FORGABLE;
-  return JSON.stringify([
-    player?.popup, player?.chatHistory, player?.quickItems, player?.naming,
-    popup?.horizontalIndex, popup?.verticalIndezes, popup?.selections, popup?.chatSuggestion,
-    popup?.deals.map(({ stock }) => stock), popup?.sprite,
-    entity.EQUIPPABLE, entity.INVENTORY?.items.map((id) => [id, world.getEntityById(id)?.ITEM]),
-    entity.STATS, entity.CONDITIONABLE, anvil,
-  ]);
-};
-
-export const observePopupResult = (world: World, entity: TypedEntity, update: () => void) => {
-  const watching = orderFor(world, entity)?.verb;
-  const before = watching && popupResult(world, entity);
-  update();
-  if (watching && before !== popupResult(world, entity)) reportNativeVerb(world, entity);
-};
-
 export const withNativeOrder = (
   world: World,
   prepare: () => ReadonlyMap<number, NativeOrder>,

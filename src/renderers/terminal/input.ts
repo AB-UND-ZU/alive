@@ -82,14 +82,6 @@ export const createTerminalInput = (
   let release: ReturnType<typeof setTimeout> | undefined;
   let movementKey: string | undefined;
   const getHero = () => getLocalPlayer(world, [ACTIONABLE]);
-  let text: number[] = [];
-  const flushText = () => {
-    while (text.length)
-      world.metadata.network?.action({
-        kind: "text",
-        indices: text.splice(0, 128),
-      });
-  };
   const stop = () => {
     clearTimeout(release);
     movementKey = undefined;
@@ -103,29 +95,17 @@ export const createTerminalInput = (
     const name = key.name || key.sequence || "";
     const popup = world.getEntityByIdAndComponents(hero[PLAYER].popup, [POPUP]);
     const chat = popup && isChatInput(world, popup);
-    const send = (kind: "text" | "history" | "complete", index?: number) => {
-      if (kind === "text" && index !== undefined) {
-        if (!text.length) queueMicrotask(flushText);
-        text.push(index);
-      } else {
-        flushText();
-        world.metadata.network?.action({ kind, index });
-      }
-    };
     if (chat) {
       if (name === "backspace") {
-        if (world.metadata.network) send("text");
-        else typeChat(world, hero);
+        typeChat(world, hero);
         return;
       }
       if (name === "tab") {
-        if (world.metadata.network) send("complete");
-        else completeChat(world, hero);
+        completeChat(world, hero);
         return;
       }
       if (name === "up" || name === "down") {
-        if (world.metadata.network) send("history", name === "up" ? 0 : 1);
-        else navigateChat(world, hero, name === "up" ? -1 : 1);
+        navigateChat(world, hero, name === "up" ? -1 : 1);
         return;
       }
       const char = key.sequence;
@@ -136,12 +116,10 @@ export const createTerminalInput = (
           index.tab * keyboardSize +
           index.offset * keyboardColumns +
           index.content;
-        if (world.metadata.network) send("text", value);
-        else typeChat(world, hero, value);
+        typeChat(world, hero, value);
         return;
       }
     }
-    flushText();
     const direction = directions[name];
     if (direction && !key.ctrl && !isDead(world, hero)) {
       if (

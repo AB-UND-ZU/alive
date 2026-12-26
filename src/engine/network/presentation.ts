@@ -11,7 +11,6 @@ import { SEQUENCABLE } from "../components/sequencable";
 import {
   isPresentationSequence,
   presentations,
-  presentationTabs,
   presentationGenerations,
 } from "../presentation";
 import { disposeParticles } from "../systems/map";
@@ -150,42 +149,10 @@ export const renderPresentations = (world: World, sequenceTime: number) => {
           }
         } else if (state.name === "displayPopup") {
           const popup = entity.POPUP!;
-          const handlers: Record<
-            (typeof presentationTabs)[number],
-            typeof sequences.displayInfo
-          > = {
-            info: sequences.displayInfo,
-            talk: sequences.displayInfo,
-            buy: sequences.displayBuy,
-            sell: sequences.displaySell,
-            craft: sequences.displayCraft,
-            brew: sequences.displayBrew,
-            quest: sequences.displayQuest,
-            inspect: sequences.displayInspect,
-            stats: sequences.displayStats,
-            gear: sequences.displayGear,
-            equip: sequences.displayEquip,
-            use: sequences.displayUse,
-            map: sequences.displayMap,
-            class: sequences.displayClass,
-            style: sequences.displayStyle,
-            warp: sequences.displayWarp,
-            chat: sequences.displayChat,
-            server: sequences.displayChat,
-            plant: sequences.displayPlant,
-            credits: sequences.displayCredits,
-          };
-          const render =
-            handlers[
-              popup.tabs[
-                popup.horizontalIndex
-              ] as (typeof presentationTabs)[number]
-            ];
-          if (render)
-            changed = captureSounds(
-              () => {},
-              () => render(world, world.assertComponents(entity, ["POPUP"]), state as never)
-            ).updated;
+          changed = captureSounds(
+            () => {},
+            () => sequences.displayPopup(world, world.assertComponents(entity, ["POPUP"]), state as never)
+          ).updated;
           for (const id of Object.values(state.particles)) {
             const particle = world.getEntityByIdAndComponents(id, [PARTICLE]);
             if (particle) particle[PARTICLE].owner = popup.owner;

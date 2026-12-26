@@ -1,3 +1,4 @@
+import { popupInput } from "./systems/popupInput";
 import type { World } from "./ecs";
 import type { TypedEntity } from "./entities";
 import type { InputAction } from "./network/input";
@@ -14,7 +15,8 @@ export const requestAction = (
   action: InputAction
 ) => {
   if (world.metadata.network) {
-    world.metadata.network.action(action);
+    const command = popupInput(world, hero, action);
+    if (command) world.metadata.network.action(command);
     return true;
   }
   const actions = hero[ACTIONABLE];
@@ -28,7 +30,6 @@ export const requestAction = (
   if (kind === "spell") actions.spellTriggered = true;
   else if (kind === "skill") actions.skillTriggered = true;
   else if (kind === "interact") actions.interactTriggered = true;
-  else if (kind === "text" || kind === "history" || kind === "complete") return false;
   else {
     player.actionTriggered = kind;
     player.contentTriggered = index;

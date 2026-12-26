@@ -61,7 +61,7 @@ it("sends hosted Map zoom as one action per terminal keypress", () => {
   input.stop();
 });
 
-it("sends a pasted server name as one text batch before confirming the prompt", () => {
+it("keeps the name draft local and sends one bounded confirmation", () => {
   const host = createHost();
   const id = host.join("name");
   host.requestUsername("name");
@@ -76,18 +76,14 @@ it("sends a pasted server name as one text batch before confirming the prompt", 
     pause: jest.fn(),
     render: jest.fn(),
   };
-  const before = createSnapshot(replica.world);
   const input = createTerminalInput(replica.world);
   for (const char of "TerminalPlayerName")
     input.press({ name: char.toLowerCase(), sequence: char });
+  expect(action).not.toHaveBeenCalled();
   input.press({ name: "return" });
-  expect(action.mock.calls[0][0]).toMatchObject({
-    kind: "text",
-    indices: expect.any(Array),
-  });
-  expect(action.mock.calls[0][0].indices).toHaveLength(18);
-  expect(action.mock.calls[1][0]).toMatchObject({ kind: "right" });
-  expect(createSnapshot(replica.world)).toEqual(before);
+  expect(action).toHaveBeenCalledTimes(1);
+  expect(action.mock.calls[0][0]).toMatchObject({ kind: "right", indices: expect.any(Array) });
+  expect(action.mock.calls[0][0].indices).toHaveLength(16);
   input.stop();
 });
 

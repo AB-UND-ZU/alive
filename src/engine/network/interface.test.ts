@@ -1,3 +1,8 @@
+import { createReplica } from "./replica";
+import { createHost } from "./host";
+import { requestAction } from "../playerInput";
+import { createPopup, getVerticalIndex, openPopup } from "../systems/popup";
+import { createPopupControl } from "../systems/popupInput";
 import {
   createAreaWorld,
   assertHero,
@@ -147,4 +152,45 @@ it("restores personal interface IDs and selections instead of sharing or duplica
     assertPlayerInterface(restored, two, "use", [POPUP])[POPUP].horizontalIndex
   ).toBe(4);
   expect(one[PLAYER].interface!.use).not.toBe(two[PLAYER].interface!.use);
+});
+
+it("keeps local readers on their own row when shared stock changes", () => {
+  const host = createHost();
+  const ids = ["first", "second"].map(name => host.join(name));
+  const world = host.world;
+  const shop = world.getEntities([POPUP, POSITION]).find(entity => entity.POPUP.tabs.includes("info"))!;
+  const deal = { item: { stackable: "stick", amount: 1 }, stock: 1 } as const;
+  createPopup(world, shop, { tabs: ["buy", "sell"], deals: [0, 1, 2].map(() => ({ ...deal, prices: [{ stackable: "coin", amount: 1 }] })) });
+  for (const id of ids) openPopup(world, world.getEntityById(id)!, shop, true);
+  for (let frame = 0; frame < 20; frame++) host.step();
+  const action = jest.fn();
+  const readers = ["first", "second"].map((seat, index) => {
+    const replica = createReplica();
+    replica.world.metadata.localPlayerId = ids[index];
+    replica.world.metadata.network = { action, move: jest.fn(), render: jest.fn(), pause: jest.fn() };
+    replica.receive(host.frame(seat));
+    replica.render(34);
+    const hero = replica.world.assertByIdAndComponents(ids[index], [PLAYER]);
+    const view = replica.world.assertByIdAndComponents(hero.PLAYER.popup, [POPUP]);
+    const control = createPopupControl(replica.world);
+    control.move("down");
+    if (index) control.render(200);
+    control.stop();
+    return { replica, seat, hero, view };
+  });
+  shop.POPUP.deals[0].stock = 0;
+  host.step();
+  readers.forEach(({ replica, seat, view }, index) => {
+    replica.receive(host.frame(seat));
+    expect(view.POPUP.deals[0].stock).toBe(0);
+    expect(getVerticalIndex(replica.world, view)).toBe(index + 1);
+  });
+  const { replica, hero } = readers[0];
+  requestAction(replica.world, hero, { kind: "tab" });
+  requestAction(replica.world, hero, { kind: "backtab" });
+  expect(action).not.toHaveBeenCalled();
+  requestAction(replica.world, hero, { kind: "right" });
+  expect(action).toHaveBeenCalledWith(expect.objectContaining({
+    kind: "right", target: expect.objectContaining({ row: 1, tab: 0 }),
+  }));
 });

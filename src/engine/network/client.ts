@@ -1,3 +1,4 @@
+import { createPopupControl } from "../systems/popupInput";
 import { createSoundPlayer } from "./sound";
 import { createReplica } from "./replica";
 import type { InputAction } from "./input";
@@ -86,7 +87,9 @@ export const connectServer = (
     if (remember) reliable.set(keyOf({ conn, seq: sent }), { conn, seq: sent });
     return sent;
   };
+  const popup = createPopupControl(replica.world);
   const disarm = (fence = true, sequence?: number) => {
+    popup.stop();
     if (fence && armed.length) needsRelease = true;
     armed = [];
     edgeSeq = undefined;
@@ -305,6 +308,10 @@ export const connectServer = (
   const connection = {
     world: replica.world,
     move(directions: Orientation[]) {
+      if (!paused && popup.move(directions[0])) {
+        if (!armed.length) return;
+        directions = [];
+      }
       if (!directions.length) {
         needsRelease = false;
         if (!armed.length || !reset) return;
@@ -332,9 +339,7 @@ export const connectServer = (
       };
       if (paused || reliable.size >= keysMax) return notSent();
       const plain = Object.fromEntries(Object.entries(action).filter(([, value]) => value !== undefined));
-      const verb = action.kind === "text" && action.index === undefined && action.indices === undefined
-        ? { kind: "text", erase: true } as const : plain as CommandVerb;
-      const sent = command(verb, true);
+      const sent = command(plain as CommandVerb, true);
       if (sent === undefined) return notSent();
       feedback.start(action.kind, sent);
       replica.prediction.action(action.kind);
@@ -348,7 +353,7 @@ export const connectServer = (
       sounds.reset();
       if (status === "connected" && rev !== null && repairAt === undefined) pauseCommand();
     },
-    render(delta: number) { replica.render(delta); },
+    render(delta: number) { popup.render(delta); replica.render(delta); },
     reconnect() {
       if (stopped || status !== "connected") return;
       cut();
