@@ -12,12 +12,12 @@ const overscan = { x: 12, y: 8 };
 const anchors = new WeakMap<TypedEntity, Position[]>();
 
 /** Keep dependencies outside the view without streaming unrelated terrain. */
-export const selectNetworkView = (world: World, viewer: number) => {
+export const selectNetworkView = (world: World, viewer: number, local = false) => {
   const player = world.assertByIdAndComponents(viewer, [PLAYER, POSITION]);
   const camera = selectViewable(
     world.getEntities(["VIEWABLE", POSITION]),
     world,
-    viewer
+    local ? undefined : viewer
   );
   const positions = [player[POSITION]];
   if (camera) positions.push(camera[POSITION]);

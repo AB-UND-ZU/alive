@@ -687,7 +687,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       const current = actor(accountId);
       if (!current) throw Error("Missing player for network view");
       const { world, player } = current;
-      const view = selectNetworkView(world, world.getEntityId(player));
+      const view = selectNetworkView(world, world.getEntityId(player), !!local);
       let capture = publication?.get(world);
       if (publication && !capture) {
         capture = createSnapshotCapture(world, previousPublication.get(world));

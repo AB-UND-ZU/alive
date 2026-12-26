@@ -7,7 +7,7 @@ import { systemsFrame } from "../../renderers/interface/clock";
 import { setMovementOrientations } from "../systems/movement";
 import { requestAction } from "../playerInput";
 import { isRemote } from "../mode";
-import { getLocalPlayer } from "../players";
+import { getLocalPlayer, selectViewable } from "../players";
 
 it("installs an isolated view and sends commands, decisions and acknowledged deltas through memory", () => {
   const local = createTestWorld();
@@ -180,5 +180,37 @@ it("reads and scrolls the built-in release history without a repair or lost sele
     expect(hero.PLAYER.popup).toBeUndefined();
     expect(messages.filter(type => type === "reset")).toHaveLength(1);
     expect(messages).not.toContain("resync");
+  } finally { connection.close(); }
+});
+
+it("keeps the solo dungeon room centered when walking and closing gear", () => {
+  const local = createTestWorld({ level: "LEVEL_TUTORIAL" });
+  const connection = connectLocal(local);
+  const { world } = connection;
+  const advance = () => {
+    for (let frame = 0; frame < 20; frame++) connection.render(systemsFrame);
+  };
+  const camera = (scene: typeof world) =>
+    selectViewable(scene.getEntities(["VIEWABLE", "POSITION"]), scene)!;
+  try {
+    advance();
+    const hero = assertHero(world);
+    const room = camera(local);
+    expect(room.SEQUENCABLE?.states.npc?.name).toBe("tutorialNpc");
+    connection.move(["right"]);
+    advance();
+    connection.move([]);
+    expect(hero.POSITION.x).not.toBe(room.POSITION.x);
+    expect(world.getEntityId(camera(world))).toBe(local.getEntityId(room));
+    requestAction(world, hero, { kind: "gear" });
+    for (let frame = 0; frame < 20; frame++) {
+      connection.render(systemsFrame);
+      expect(camera(world).POSITION).toEqual(room.POSITION);
+    }
+    expect(hero.PLAYER.popup).toBeDefined();
+    requestAction(world, hero, { kind: "close" });
+    advance();
+    expect(hero.PLAYER.popup).toBeUndefined();
+    expect(world.getEntityId(camera(world))).toBe(local.getEntityId(room));
   } finally { connection.close(); }
 });

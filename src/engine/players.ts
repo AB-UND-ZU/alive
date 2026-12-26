@@ -58,9 +58,9 @@ export const getClosestPlayer = <C extends keyof Entity>(
 export const selectViewable = (
   viewables: TypedEntity<"VIEWABLE" | "POSITION">[],
   world?: World,
-  actorId = world?.metadata.localPlayerId
+  // Solo rooms and scripted cameras have no multiplayer owner.
+  id = world?.metadata.network?.local ? undefined : world?.metadata.localPlayerId
 ) => {
-  const id = actorId;
   const player =
     id === undefined
       ? undefined

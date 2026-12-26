@@ -1391,7 +1391,7 @@ export default function setupTrigger(world: World) {
           const viewable = selectViewable(
             viewables,
             world,
-            world.getEntityId(entity)
+            entity[PLAYER]?.accountId ? world.getEntityId(entity) : undefined
           )!;
           moveEntity(world, inspectEntity, viewable[POSITION]);
           moveEntity(
@@ -1541,7 +1541,7 @@ export default function setupTrigger(world: World) {
             const viewable = selectViewable(
               viewables,
               world,
-              world.getEntityId(entity)
+              entity[PLAYER]?.accountId ? world.getEntityId(entity) : undefined
             )!;
             moveEntity(world, inspectEntity, viewable[POSITION]);
             moveEntity(
