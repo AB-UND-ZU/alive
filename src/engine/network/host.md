@@ -1,10 +1,10 @@
 # Authoritative host
 
-`createHost` constructs the native menu world or restores a server-owned snapshot and installs the authoritative systems. `step` advances a fixed 30 Hz simulation, retaining the slower world reference and each actor's own reference phase. Transport handlers only place validated intent into actor mailboxes. They cannot provide positions, clock deltas, inventory or character IDs.
+`createHost` accepts a generated or restored solo world with its systems attached. On a dedicated server it creates the menu or restores the saved worlds and installs their systems. Both use the same [protocol](../protocol/index.md). `step` advances a fixed 30 Hz simulation, retaining the slower world reference and each actor's own reference phase. Transport handlers only place validated intent into actor mailboxes. They cannot provide positions, clock deltas, inventory or character IDs.
 
 Authenticated account IDs bind to the optional `PLAYER.accountId` component field. Existing actors reconnect by account ID. Death and respawn carry ownership to the replacement ghost and hero. The saved host includes each level world’s snapshot and spawn template, plus elapsed simulation time; reconnect credentials remain separate in server persistence.
 
-Hosted portal transitions enqueue a transfer at the simulation boundary. Menu, Dungeon, Island and Glacier have independent worlds; another character may remain in a previous level. Native single-player warps retain their existing behavior. A transfer creates a native hero at the destination spawn, carries persistent player data and inventory, remaps equipment to the new item IDs and primes applied equipment bonuses. Owned pets also travel with their character, retaining their skills, stats and inventory. Conditions, open interfaces, cumulative effect counters and temporary sequences do not carry across levels. Source cleanup completes before ownership resolves to the new actor. Each actor gets new private interfaces in the destination world.
+Hosted portal transitions enqueue a transfer at the simulation boundary. Menu, Dungeon, Island and Glacier have independent worlds; another character may remain in a previous level. Solo play loads the destination on the device and starts a new memory session. A transfer creates a native hero at the destination spawn, carries persistent player data and inventory, remaps equipment to the new item IDs and primes applied equipment bonuses. Owned pets also travel with their character, retaining their skills, stats and inventory. Conditions, open interfaces, cumulative effect counters and temporary sequences do not carry across levels. Source cleanup completes before ownership resolves to the new actor. Each actor gets new private interfaces in the destination world.
 
 Terrain initializes around every hosted player, rather than one global camera. Fog remains cooperative. Snapshots are selected by the authenticated account’s current world, and a client discards old entity identities when changing realms. The same numeric ID may refer to different entities in different worlds.
 
@@ -18,44 +18,8 @@ The transport configures username selection and administration callbacks on each
 
 Public popups have per-reader views: selection, scroll, viewpoint and forging progress belong to the reader, while quest/shop/brewing data remain linked to the source. Saved readers are closed and private views are removed before restoring authoritative systems. Dungeon barriers close for multiplayer fights, and each actor has a room camera. Named players use their username in tooltips.
 
-## Spawn
+Each view covers nearby cells around the player and camera. It keeps named entities, points of interest, non-spatial state and referenced parents and particles. Opening the map requests explored rows separately. Saves retain the complete world.
 
-```ts src/engine/network/host.ts
-type Spawn = {
-  POSITION: Position;
-  SPAWNABLE: Spawnable;
-  BELONGABLE: Belongable;
-};
-```
-
-## Realm
-
-```ts src/engine/network/host.ts
-type Realm = { world: World; spawn: Spawn };
-```
-
-## HostedWorld
-
-```ts src/engine/network/host.ts
-export type HostedWorld = {
-  elapsed: number;
-  realms: { snapshot: WorldSnapshot; spawn: Spawn }[];
-};
-```
-
-## Transfer
-
-```ts src/engine/network/host.ts
-type Transfer = {
-  accountId: string;
-  level: LevelName;
-  classKey: ClassKey;
-  hairColor: string;
-  resetClass: boolean;
-};
-```
-
-Transport frames request a nearby view around the owned character and active camera. Named entities, points of interest, non-spatial state and referenced parents/particles remain available. Normal frames omit generation matrices; opening the native map supplies the full explored-world data. Saves always retain the complete world.
 <!-- source-types -->
 
 ## Spawn

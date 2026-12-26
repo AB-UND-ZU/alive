@@ -1,10 +1,10 @@
 # Network client
 
-`connectServer` maintains an authenticated WebSocket connection, sends bounded player intents, and applies confirmed snapshots to a replica. Reconnect credentials belong to local storage; reconnects clear held movement and never replay actions.
+`createClient` sends player input and applies confirmed snapshots to a replica. Solo play uses `connectLocal` and multiplayer uses `connectServer`. Both use the same [protocol](../protocol/index.md).
 
-The client acknowledges a revision after applying a full view or delta. A gap or invalid state requests a fresh view. Handshake, initial state and repair watchdogs retire stalled sockets; the active-play watchdog ignores time spent paused. Heartbeats keep the connection live, not the player moving.
+The client acknowledges a revision after applying a full view or delta. A gap or invalid state requests a fresh view. On WebSockets, timeouts cover the handshake, initial state and repair. The active-play timeout ignores pauses. Heartbeats keep the connection live. Held movement needs separate renewals.
 
-After reconnect, the server sends a fresh full view. The client can query the outcomes of previously sent actions, but never resends those actions. Movement prediction and action feedback affect presentation only; see [prediction.md](prediction.md).
+The device stores reconnect credentials for each server. Reconnecting clears held movement and requests a fresh view. The client can query previous outcomes without sending the actions again. [Prediction](prediction.md) affects presentation only.
 
 <!-- source-types -->
 

@@ -1,6 +1,15 @@
 # Protocol catalog
 
-The simulation decides what happened. The view decides how to show it. Each entry describes where to split the work and what information the view needs. The data listed for each entry is a design constraint for reducing traffic. Today the protocol can carry more, including complete changed components and particles for callbacks that still mix rules with drawing.
+Each entry lists the rules the host runs, what the view can draw locally and the data it needs. Some callbacks still mix rules and drawing. For those, the protocol can send complete changed components and particles until the two jobs are split.
+
+## Transports
+
+The [client](../network/client.md) sends JSON through `Channel`. A `Receiver` handles incoming messages. The [host](../network/host.md) sends replies through `ReplyChannel`. The two implementations live in `websocket.ts` and `memory.ts`.
+
+Both use `createMessageReader` to validate input, `createPeer` to process commands and publish state, and `createClient` to apply replies to a separate [replica](../network/replica.md). The renderer only reads the replica and its local presentation. Predicted movement and popup cursors never write to the simulation.
+
+- In solo play, the browser or terminal runs one host with one player. The memory channel queues replies until the sender has recorded its command or revision. Pausing stops the local clock. The device saves the simulation.
+- In multiplayer, the server authenticates each player and runs the clock. WebSockets carry the same messages. Heartbeats detect a stalled connection. Pausing releases that player's input while the world keeps running. The server saves the simulation.
 
 ## Messages
 
@@ -12,7 +21,7 @@ Use a confirmed state change for anything needed after a reconnect. Use an event
 
 ## Systems
 
-Entries follow the update order in `createSystems`. Input drains before the tick. The optional hook after AI grants contested actions before Trigger. Direct input, network arrival and frame painting cannot grant an extra turn.
+Entries follow the update order in `createSystems`. Input drains before the tick. After AI, the host grants contested actions before Trigger. Direct input, network arrival and frame painting cannot grant an extra turn.
 
 `Initialize`
 
@@ -990,7 +999,7 @@ These handlers share displayPopup. Browse locally when the view has enough data.
 
 - Authority - Load or erase local save
 - View - Browse slots
-- Data - Local save ID only
+- Data - Selected row and confirmation, with the save ID held locally
 
 `displayForge`
 

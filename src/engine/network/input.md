@@ -1,6 +1,6 @@
 # Authoritative player input
 
-Browser, touch and terminal controls use `requestAction` and `setMovementOrientations`. Solo play fills the actor's input slot directly. The host uses `createPlayerInput` to fill the same slot from admitted commands before the next simulation update. Both paths use the same [movement rules](../systems/movement.md) and action systems.
+Browser, touch and terminal controls use `requestAction` and `setMovementOrientations`. Solo and multiplayer send the same commands through the [protocol](../protocol/index.md). The host uses `createPlayerInput` to fill the actor's slot before the next simulation update. The [movement rules](../systems/movement.md) and action systems decide when the actor can act.
 
 A command carries a server-issued scope, a sequence number and a verb. The host checks ownership and limits intake. A receipt acknowledges queuing. The outcome records the decision when the actor can act. Eligible attempts on the same target follow receipt order. The server keeps recent outcomes for reconnects and never replays old actions.
 
