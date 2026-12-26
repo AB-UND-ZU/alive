@@ -1,6 +1,5 @@
 const { createAdministration } = require("./administration.cjs");
 const { WebSocketServer, WebSocket } = require("ws");
-const { createWirePeer, stateCompressionBytes } = require("./wire.cjs");
 const { createStepClock } = require("./step-clock.cjs");
 const {
   createCredential,
@@ -41,7 +40,7 @@ exports.createGameServer = async ({
     host,
     port,
     maxPayload: 4096,
-    perMessageDeflate: { threshold: stateCompressionBytes, clientNoContextTakeover: true, concurrencyLimit: 2,
+    perMessageDeflate: { threshold: engine.stateCompressionBytes, clientNoContextTakeover: true, concurrencyLimit: 2,
       zlibDeflateOptions: { level: 6 } },
   });
   await new Promise((resolve, reject) => {
@@ -255,8 +254,8 @@ exports.createGameServer = async ({
             ledger = engine.createCommandLedger();
             ledgers.set(account.id, ledger);
           }
-          client.wire = createWirePeer({ socket, simulation, id: account.id,
-            conn: ++connectionNumber, ledger, engine, clock, observe,
+          client.wire = engine.createPeer({ channel: engine.webSocketReplies(socket), simulation, id: account.id,
+            conn: ++connectionNumber, ledger, clock, observe,
             nextView: () => ++viewNumber, nextScope: () => ++scopeNumber, reason: token ? "join" : "resume" });
           client.claimingId = undefined;
           client.wire.welcome(token);
@@ -267,7 +266,7 @@ exports.createGameServer = async ({
           }, () => socket.close(1011, "Unable to save player"));
         } else activate();
       } catch {
-        send(socket, { v: 2, type: "error", code: "join" });
+        send(socket, { v: engine.protocolVersion, type: "error", code: "join" });
         socket.close(1011, "Server request failed");
       }
     };
@@ -288,7 +287,7 @@ exports.createGameServer = async ({
         return reject(socket);
       const parsed = engine.parseClientMessage(message);
       if (!parsed) {
-        send(socket, { v: 2, type: "error", code: message.v !== 2 ? "version" : "protocol" });
+        send(socket, { v: engine.protocolVersion, type: "error", code: message.v !== engine.protocolVersion ? "version" : "protocol" });
         return reject(socket);
       }
       if (parsed.type !== "join") {

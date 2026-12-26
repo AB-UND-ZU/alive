@@ -122,11 +122,7 @@ test.beforeAll(async () => {
   const outfile = path.join(directory, "engine.cjs");
   await buildServer({
     stdin: {
-      contents: `export { createHost } from "./src/engine/network/host";
-        export { encodeWireState } from "./src/engine/network/codec";
-        export { parseClientMessage } from "./src/engine/network/protocol";
-        export { createCommandLedger } from "./src/engine/network/commandLedger";
-        export { createBudget } from "./src/engine/network/commandSession";
+      contents: `export * from "./src/engine/protocol/server";
         export { getKeyFromIndex } from "./src/components/Keyboard";
         export { moveEntity } from "./src/engine/systems/map";
         export { createPopup, openPopup } from "./src/engine/systems/popup";

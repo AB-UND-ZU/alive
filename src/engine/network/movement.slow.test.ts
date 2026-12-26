@@ -3,7 +3,7 @@ import { encodeWireState } from "./codec";
 import { connectServer } from "./client";
 import { createCommandLedger } from "./commandLedger";
 import { createHost } from "./host";
-import { parseClientMessage } from "./protocol";
+import { parseClientMessage } from "../protocol";
 import { getRenderedPosition, getMotion, sampleMotion } from "../motion";
 import type { Orientation } from "../components/orientable";
 import { isWalkable } from "../systems/movement";

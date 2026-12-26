@@ -4,7 +4,7 @@ import type { World } from "../ecs";
 import { activeMap, mapView } from "../mapPresentation";
 import { mapScroll } from "../systems/popup";
 import { utf8Bytes } from "./networkState";
-import { isWireInteger as uint, isWireRecord as record, wireFields } from "./protocol";
+import { isWireInteger as uint, isWireRecord as record, wireFields } from "../protocol";
 
 const readMap = (json: string) => {
   const map: unknown = JSON.parse(json);

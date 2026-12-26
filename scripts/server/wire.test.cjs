@@ -16,11 +16,8 @@ before(async () => {
     stdin: {
       contents: `export { popupTarget } from "./src/engine/systems/popupInput";
         export { submitChat } from "./src/engine/systems/popup";
-        export { createHost } from "./src/engine/network/host";
-        export { encodeWireState, decodeWireState } from "./src/engine/network/codec";
-        export { parseClientMessage } from "./src/engine/network/protocol";
-        export { createCommandLedger } from "./src/engine/network/commandLedger";
-        export { createBudget } from "./src/engine/network/commandSession";
+        export * from "./src/engine/protocol/server";
+        export { decodeWireState } from "./src/engine/network/codec";
         export { placeDrop } from "./src/features/items/helpers";
         export { moveEntity } from "./src/engine/systems/map";
         export { createCell } from "./src/bindings/creation";

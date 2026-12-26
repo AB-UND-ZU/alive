@@ -1,5 +1,5 @@
 import { Orientation, orientations } from "../components/orientable";
-import { NativeVerb, isNativeVerb, keys, integer } from "./input";
+import { NativeVerb, isNativeVerb, keys, integer } from "../network/input";
 
 export const protocolVersion = 2 as const;
 
@@ -83,3 +83,25 @@ export const parseClientMessage = (message: unknown): ClientMessage | undefined 
   }
   return valid ? (message as ClientMessage) : undefined;
 };
+
+export interface Receiver {
+  open(): void;
+  message(data: unknown): void;
+  close(code: number): void;
+  error(): void;
+}
+
+export interface Channel {
+  readonly open: boolean;
+  readonly bufferedAmount: number;
+  listen(receiver: Receiver): void;
+  send(data: string): void;
+  close(code?: number): void;
+}
+
+export interface ReplyChannel {
+  readonly open: boolean;
+  readonly bufferedAmount: number;
+  send(data: string, compress: boolean, done: (error?: Error) => void): void;
+  close(code: number, reason: string): void;
+}

@@ -1,4 +1,4 @@
-import { protocolVersion } from "./protocol";
+import { protocolVersion } from "../protocol";
 
 export type CommandKey = { conn: number; seq: number };
 type NoCommitReason =

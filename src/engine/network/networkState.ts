@@ -4,7 +4,7 @@ import type { Entity, TypedEntity } from "../entities";
 import type { World } from "../ecs";
 import type { WorldSnapshot } from "../snapshot";
 import { decodeWireState } from "./codec";
-import { isWireInteger as uint, isWireRecord as record, wireFields } from "./protocol";
+import { isWireInteger as uint, isWireRecord as record, wireFields } from "../protocol";
 import type { Motion } from "../actorInput";
 import type { StateFrame } from "./replica";
 import type { Effect } from "../effectEvents";

@@ -1,5 +1,52 @@
-const { WebSocket } = require("ws");
-const { isDeepStrictEqual } = require("node:util");
+import type { ClientMessage, ReplyChannel } from ".";
+import { protocolVersion } from ".";
+import { createBudget } from "../network/commandSession";
+import type { createCommandLedger } from "../network/commandLedger";
+import type { createHost } from "../network/host";
+import { encodeWireState } from "../network/codec";
+import { utf8Bytes } from "../network/networkState";
+
+type Simulation = ReturnType<typeof createHost>;
+type Frame = ReturnType<Simulation["frame"]>;
+type Fields = Record<string, unknown>;
+type Clock = [string, number, Fields?];
+type Diff = { changed: Fields; removed: string[]; clocks?: Clock[] };
+type Compared = WeakMap<Fields, WeakMap<Fields, Diff>>;
+type Update = Omit<Frame, "visibleCells"> & {
+  visibleCells?: number[];
+  removed?: number[];
+  removedComponents?: [number, string[]][];
+  sight?: [number[], number[]];
+  clocks?: [number, ...Clock][];
+};
+type Parts = { chunks: string[]; bytes: number; next: number };
+type View = {
+  number: number;
+  scope: number;
+  tick: number;
+  publishedAt: number;
+  full?: Parts;
+  previous: Frame;
+  applied: number;
+  sent: number;
+  unapplied: { rev: number; at: number }[];
+  mapRev: number;
+  mapSource?: object;
+  map?: Parts & { atRev: number; rev: number; at: number };
+  writingDelta?: boolean;
+};
+
+// Projected components are graphs of arrays, plain objects and primitives.
+const equal = (a: unknown, b: unknown, seen = new WeakMap<object, object>()): boolean => {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" ||
+      Array.isArray(a) !== Array.isArray(b)) return false;
+  if (seen.has(a)) return seen.get(a) === b;
+  seen.set(a, b);
+  const names = Object.keys(a);
+  return names.length === Object.keys(b).length &&
+    names.every(key => Object.hasOwn(b, key) && equal((a as Fields)[key], (b as Fields)[key], seen));
+};
 
 const hardBytes = 256 * 1024;
 const beforeStateBytes = 128 * 1024;
@@ -10,39 +57,40 @@ const mapBytes = 384 * 1024;
 const mapParts = 16;
 const controlBytesMax = 64 * 1024;
 const windowSize = 4;
-const stateCompressionBytes = exports.stateCompressionBytes = 1024;
-const partHeaderBytes = Buffer.byteLength(JSON.stringify({ v: 2, type: "fullPart",
+export const stateCompressionBytes = 1024;
+const partHeaderBytes = utf8Bytes(JSON.stringify({ v: protocolVersion, type: "fullPart",
   view: Number.MAX_SAFE_INTEGER, rev: 0, tick: Number.MAX_SAFE_INTEGER,
   part: fullParts - 1, parts: fullParts, bytes: fullBytes, data: "" }));
 
-const mapHeaderBytes = Buffer.byteLength(JSON.stringify({ v: 2, type: "mapPart",
+const mapHeaderBytes = utf8Bytes(JSON.stringify({ v: protocolVersion, type: "mapPart",
   view: Number.MAX_SAFE_INTEGER, atRev: Number.MAX_SAFE_INTEGER,
   mapRev: Number.MAX_SAFE_INTEGER, part: mapParts - 1, parts: mapParts, bytes: mapBytes, data: "" }));
 
-const splitBody = (graph, bytesMax = fullBytes, partsMax = fullParts, header = partHeaderBytes) => {
-  const body = Buffer.from(JSON.stringify(graph));
-  if (body.length > bytesMax) return;
-  const chunks = [];
-  for (let start = 0; start < body.length;) {
-    let end = start;
-    let size = header;
-    // The body is already JSON, so only its quotes and backslashes add
-    // another byte when embedded in the envelope's data string.
-    while (end < body.length) {
-      const byte = body[end];
-      size += byte === 0x22 || byte === 0x5C ? 2 : 1;
-      if (size > envelopeBytes) break;
-      end++;
+const splitBody = (graph: unknown, bytesMax = fullBytes, partsMax = fullParts, header = partHeaderBytes) => {
+  const body = JSON.stringify(graph);
+  const bytes = utf8Bytes(body);
+  if (bytes > bytesMax) return;
+  const chunks: string[] = [];
+  let start = 0, size = header;
+  for (let i = 0; i < body.length; i++) {
+    // JSON in an envelope escapes quotes and backslashes a second time.
+    const code = body.codePointAt(i)!;
+    const width = code === 34 || code === 92 ? 2 :
+      code < 128 ? 1 : code < 2048 ? 2 : code < 65536 ? 3 : 4;
+    if (size + width > envelopeBytes) {
+      chunks.push(body.slice(start, i));
+      start = i;
+      size = header;
     }
-    while (end < body.length && (body[end] & 0xC0) === 0x80) end--;
-    chunks.push(body.toString("utf8", start, end));
-    start = end;
+    size += width;
+    if (code > 65535) i++;
   }
+  chunks.push(body.slice(start));
   if (chunks.length > partsMax) return;
-  return { bytes: body.length, chunks };
+  return { bytes, chunks };
 };
 
-const stateBody = (frame, actor, full) => ({
+const stateBody = (frame: Update, actor: number, full: boolean) => ({
   snapshot: frame.snapshot,
   removed: frame.removed ?? [],
   removedComponents: frame.removedComponents ?? [],
@@ -58,11 +106,11 @@ const stateBody = (frame, actor, full) => ({
   ].sort((a, b) => a.id - b.id).slice(-256),
 });
 
-const dialogTiming = (before, after) => {
+const dialogTiming = (before: Fields, after: Fields) => {
   if (!before || !after) return;
   const keys = Object.keys(after);
   if (keys.length !== Object.keys(before).length) return;
-  const patch = {};
+  const patch: Fields = {};
   for (const key of keys) {
     if (!Object.hasOwn(before, key)) return;
     if (Object.is(before[key], after[key])) continue;
@@ -74,12 +122,13 @@ const dialogTiming = (before, after) => {
 
 // Reuse the exact children of the last sent sequence. A retained dialog can
 // update scalar timing without resending the glyphs it shares with initialArgs.
-const sequenceClocks = (saved, next) => {
+type SequenceData = { states: Record<string, Fields & { args: Fields; elapsed: number }> };
+const sequenceClocks = (saved: SequenceData, next: SequenceData) => {
   if (!saved?.states || !next?.states || Object.keys(saved).length !== 1 || Object.keys(next).length !== 1)
     return;
   const keys = Object.keys(next.states);
   if (keys.length !== Object.keys(saved.states).length) return;
-  const clocks = [];
+  const clocks: Clock[] = [];
   for (const key of keys) {
     if (!Object.hasOwn(saved.states, key)) return;
     const before = saved.states[key], after = next.states[key];
@@ -100,18 +149,18 @@ const sequenceClocks = (saved, next) => {
   return clocks;
 };
 
-const diffRecord = (saved, components, compared) => {
+const diffRecord = (saved: Fields, components: Fields, compared: Compared) => {
   let matches = compared.get(saved);
   if (!matches) compared.set(saved, matches = new WeakMap());
   let diff = matches.get(components);
   if (diff) return diff;
-  const changed = {};
-  const removed = [];
+  const changed: Fields = {};
+  const removed: string[] = [];
   let clocks;
   for (const key of Object.keys(components)) {
     if (Object.is(components[key], saved[key])) continue;
-    if (key === "SEQUENCABLE" && (clocks = sequenceClocks(saved[key], components[key]))) continue;
-    if (!isDeepStrictEqual(components[key], saved[key])) changed[key] = components[key];
+    if (key === "SEQUENCABLE" && (clocks = sequenceClocks(saved[key] as SequenceData, components[key] as SequenceData))) continue;
+    if (!equal(components[key], saved[key])) changed[key] = components[key];
   }
   for (const key of Object.keys(saved))
     if (!Object.hasOwn(components, key)) removed.push(key);
@@ -120,11 +169,11 @@ const diffRecord = (saved, components, compared) => {
   return diff;
 };
 
-const deltaFrame = (before, frame, compared) => {
+const deltaFrame = (before: Frame, frame: Frame, compared: Compared): Update => {
   const previous = new Map(before.snapshot.entities);
-  const removedComponents = [];
-  const clocks = [];
-  const entities = frame.snapshot.entities.flatMap(([id, components]) => {
+  const removedComponents: [number, string[]][] = [];
+  const clocks: [number, ...Clock][] = [];
+  const entities = frame.snapshot.entities.flatMap<[number, Fields]>(([id, components]) => {
     const saved = previous.get(id);
     previous.delete(id);
     if (!saved) return [[id, components]];
@@ -134,8 +183,8 @@ const deltaFrame = (before, frame, compared) => {
     if (ticks) for (const tick of ticks) clocks.push([id, ...tick]);
     return Object.keys(changed).length ? [[id, changed]] : [];
   });
-  let visibleCells, sight;
-  if (!isDeepStrictEqual(before.visibleCells, frame.visibleCells)) {
+  let visibleCells, sight: Update["sight"];
+  if (!equal(before.visibleCells, frame.visibleCells)) {
     const previousSight = new Set(before.visibleCells);
     const currentSight = new Set(frame.visibleCells);
     const hidden = before.visibleCells.filter(cell => !currentSight.has(cell));
@@ -151,7 +200,7 @@ const deltaFrame = (before, frame, compared) => {
     removed: [...previous.keys()],
     removedComponents,
     clocks,
-    cells: isDeepStrictEqual(before.cells, frame.cells) ? undefined : frame.cells,
+    cells: equal(before.cells, frame.cells) ? undefined : frame.cells,
     visibleCells,
     sight,
     sounds: frame.sounds.filter(({ tick }) => tick > before.sequence),
@@ -159,35 +208,46 @@ const deltaFrame = (before, frame, compared) => {
   };
 };
 
-/** An attached socket owns one command binding and one replication lineage. */
-exports.createWirePeer = ({ socket, simulation, id, conn, ledger, engine, nextView, nextScope, clock, reason, observe }) => {
-  let view, axesEpoch;
-  let pendingReset = reason;
+/** One command binding and one replication lineage per actor connection. */
+export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, nextScope, clock, reason, observe }: {
+  channel: ReplyChannel;
+  simulation: Simulation;
+  id: string;
+  conn: number;
+  ledger: ReturnType<typeof createCommandLedger>;
+  nextView: () => number;
+  nextScope: () => number;
+  clock: () => number;
+  reason: "join" | "resume";
+  observe?: (event: Fields) => void;
+}) => {
+  let view: View | undefined, axesEpoch: number | undefined;
+  let pendingReset: typeof reason | "repair" | "transfer" | undefined = reason;
   let writing = 0;
   let controlBytes = 0;
-  const statusBudget = engine.createBudget(2, 2);
-  const repairBudget = engine.createBudget(1, 2);
-  const fail = (code, phase) => {
-    if (socket.readyState !== WebSocket.OPEN) return;
+  const statusBudget = createBudget(2, 2);
+  const repairBudget = createBudget(1, 2);
+  const fail = (code: string, phase?: string) => {
+    if (!channel.open) return;
     if (code === "slow") {
       const oldest = view?.unapplied[0];
       observe?.({ kind: "state-stall", conn, view: view?.number, phase, tick: simulation.tick,
-        buffered: socket.bufferedAmount, pending: view?.unapplied.length, writing,
+        buffered: channel.bufferedAmount, pending: view?.unapplied.length, writing,
         oldest: oldest?.rev, age: oldest && clock() - oldest.at });
     }
-    if (socket.bufferedAmount < beforeStateBytes)
-      socket.send(JSON.stringify({ v: 2, type: "error", code }), { compress: false });
-    socket.close(code === "slow" || code === "full" ? 1013 : 1008, code);
+    if (channel.bufferedAmount < beforeStateBytes)
+      channel.send(JSON.stringify({ v: protocolVersion, type: "error", code }), false, () => {});
+    channel.close(code === "slow" || code === "full" ? 1013 : 1008, code);
   };
-  const send = (message, state = false, callback) => {
-    if (socket.readyState !== WebSocket.OPEN) return false;
-    const json = JSON.stringify({ v: 2, ...message });
-    const size = Buffer.byteLength(json);
+  const send = (message: Fields, state = false, callback?: (error?: Error) => void) => {
+    if (!channel.open) return false;
+    const json = JSON.stringify({ v: protocolVersion, ...message });
+    const size = utf8Bytes(json);
     if (state && size > envelopeBytes) {
       observe?.({ kind: "state-limit", type: message.type, bytes: size, tick: message.tick });
       return false;
     }
-    if (socket.bufferedAmount + size > hardBytes || (!state && controlBytes + size > controlBytesMax)) {
+    if (channel.bufferedAmount + size > hardBytes || (!state && controlBytes + size > controlBytesMax)) {
       fail("slow", "buffer");
       return false;
     }
@@ -195,9 +255,8 @@ exports.createWirePeer = ({ socket, simulation, id, conn, ledger, engine, nextVi
     // ws skips small messages by threshold only in no-context mode. Keep the
     // same floor when a peer negotiated context reuse, and never compress control.
     const compress = state && size >= stateCompressionBytes;
-    socket.send(json, { compress }, (error) => {
+    channel.send(json, compress, (error) => {
       if (!state) controlBytes -= size;
-      if (error) socket.terminate();
       callback?.(error);
     });
     return true;
@@ -207,45 +266,48 @@ exports.createWirePeer = ({ socket, simulation, id, conn, ledger, engine, nextVi
     if (message.type === "outcome" && message.commitTick !== null) ownerChanged = true;
     send(message);
   }, nextScope);
-  const reset = (why) => {
+  const reset = (why: "repair" | "transfer") => {
     commands.setReady(false);
     pendingReset = why;
     if (view) view.full = view.map = undefined;
   };
+  const wrotePart = (error?: Error) => {
+    writing--;
+    if (!error) pump();
+  };
+  const wroteMapPart = (error?: Error) => {
+    writing--;
+    if (!error) pumpMap();
+  };
   const pump = () => {
-    if (!view?.full || socket.readyState !== WebSocket.OPEN) return;
+    if (!view?.full || !channel.open) return;
     const { full, number: current, tick } = view;
     // Keep a small pipeline instead of paying a write callback for each part.
-    while (writing < windowSize && full.next < full.chunks.length && socket.bufferedAmount < beforeStateBytes) {
+    while (writing < windowSize && full.next < full.chunks.length && channel.bufferedAmount < beforeStateBytes) {
       const part = full.next++;
       writing++;
       if (!send({ type: "fullPart", view: current, rev: 0, tick, part,
         parts: full.chunks.length, bytes: full.bytes, data: full.chunks[part],
-      }, true, (error) => {
-        writing--;
-        if (!error) pump();
-      })) {
+      }, true, wrotePart)) {
         writing--;
         return fail("full");
       }
     }
   };
   const pumpMap = () => {
-    if (!view?.map || socket.readyState !== WebSocket.OPEN) return;
+    if (!view?.map || !channel.open) return;
     const { map, number } = view;
-    while (writing < windowSize && map.next < map.chunks.length && socket.bufferedAmount < beforeStateBytes) {
+    while (writing < windowSize && map.next < map.chunks.length && channel.bufferedAmount < beforeStateBytes) {
       const part = map.next++;
       writing++;
       if (!send({ type: "mapPart", view: number, atRev: map.atRev, mapRev: map.rev,
         parts: map.chunks.length, bytes: map.bytes, data: map.chunks[part], part,
-      }, true, (error) => {
-        writing--;
-        if (!error) pumpMap();
-      })) { writing--; break; }
+      }, true, wroteMapPart)) { writing--; break; }
     }
     if (map.next === map.chunks.length) view.map = undefined;
   };
-  const publishMap = (now) => {
+  const publishMap = (now: number) => {
+    if (!view) return;
     const map = simulation.mapProjection(id);
     if (map !== view.mapSource) {
       view.mapSource = map;
@@ -256,10 +318,10 @@ exports.createWirePeer = ({ socket, simulation, id, conn, ledger, engine, nextVi
     pumpMap();
   };
   return {
-    welcome(token) {
+    welcome(token?: string) {
       send({ type: "welcome", id, conn, ...(token ? { token } : {}), resumed: !token });
     },
-    receive(message, ordinal, now) {
+    receive(message: ClientMessage, ordinal: number, now: number) {
       if (message.type === "cmd") {
         if (!commands.receive(message, ordinal, now)) fail("protocol");
       } else if (message.type === "hold") commands.renew(message, now);
@@ -269,7 +331,7 @@ exports.createWirePeer = ({ socket, simulation, id, conn, ledger, engine, nextVi
         for (const key of message.keys) send(ledger.lookup(key, now));
       } else if (message.type === "applied") {
         if (!view || pendingReset || message.view !== view.number || message.rev <= view.applied) return;
-        if (message.rev > view.sent || view.full && view.full.next !== view.full.chunks.length) return fail("protocol");
+        if (message.rev > view.sent || (view.full && view.full.next !== view.full.chunks.length)) return fail("protocol");
         view.full = undefined;
         view.applied = message.rev;
         view.unapplied = view.unapplied.filter(({ rev }) => rev > message.rev);
@@ -287,8 +349,8 @@ exports.createWirePeer = ({ socket, simulation, id, conn, ledger, engine, nextVi
         send({ type: "axesReset", scope: commands.scope, axesEpoch, tick: simulation.tick });
       }
     },
-    publish(compared = new WeakMap(), interval = 0) {
-      if (socket.readyState !== WebSocket.OPEN) return;
+    publish(compared: Compared = new WeakMap(), interval = 0) {
+      if (!channel.open) return;
       const actor = simulation.actorId(id);
       if (actor === undefined) return fail("unavailable");
       if (view && view.scope !== commands.scope) reset("transfer");
@@ -297,9 +359,9 @@ exports.createWirePeer = ({ socket, simulation, id, conn, ledger, engine, nextVi
       if (pendingReset) {
         // An obsolete full may still have queued parts. Let those writes
         // drain within the same deadline; don't queue another full over them.
-        if (socket.bufferedAmount >= beforeStateBytes) return;
+        if (channel.bufferedAmount >= beforeStateBytes) return;
         const frame = simulation.frame(id, true, true);
-        const full = splitBody(engine.encodeWireState(stateBody(frame, actor, true)));
+        const full = splitBody(encodeWireState(stateBody(frame, actor, true)));
         if (!full) return fail("full");
         const number = nextView();
         axesEpoch = commands.axesEpoch;
@@ -310,30 +372,31 @@ exports.createWirePeer = ({ socket, simulation, id, conn, ledger, engine, nextVi
           realm: frame.realm, tick: frame.sequence, reason: pendingReset });
         pendingReset = undefined;
       }
+      if (!view) return;
       if (view.full) return pump();
       // A socket can have spare ACK slots but a stalled write/compressor.
       // Keep only the newest dirty state until the in-progress write drains.
       if (view.writingDelta || view.sent - view.applied >= windowSize ||
-          socket.bufferedAmount >= beforeStateBytes) return;
+          channel.bufferedAmount >= beforeStateBytes) return;
       if (view.previous.sequence >= simulation.tick) return publishMap(now);
       // Quiet state follows the world tick. New owner movement feedback can
       // settle prediction early; repeating a known block need not rebuild the view.
       // New Map rows must wait for the state that contains their popup or zoom.
       const age = now - view.publishedAt;
       if (!ownerChanged && age < interval &&
-          !(age >= 100 && simulation.nearbyActivity(id, view.previous.sequence, view.previous.cells))) {
+          !(age >= 100 && simulation.nearbyActivity(id, view.previous.sequence, view.previous.cells ?? []))) {
         const motion = simulation.motion(id), previous = view.previous.motion;
         if (motion?.tick === previous?.tick) return;
         if (motion?.result === "blocked" && previous?.result === "blocked" &&
             motion.axisSeq === previous.axisSeq) {
-          const before = view.previous.snapshot.entities.find(([entity]) => entity === actor)?.[1].POSITION;
+          const before = view.previous.snapshot.entities.find(([entity]) => entity === actor)?.[1].POSITION as { x: number; y: number } | undefined;
           const position = simulation.worldFor(id)?.getEntityById(actor)?.POSITION;
           if (before && position && before.x === position.x && before.y === position.y) return;
         }
       }
       const frame = simulation.frame(id, true, true);
       const body = stateBody(deltaFrame(view.previous, frame, compared), actor, false);
-      const data = engine.encodeWireState(body);
+      const data = encodeWireState(body);
       const base = view.sent, rev = base + 1;
       const current = view;
       current.writingDelta = true;
@@ -346,7 +409,7 @@ exports.createWirePeer = ({ socket, simulation, id, conn, ledger, engine, nextVi
         ownerChanged = false;
         view.unapplied.push({ rev, at: now });
         publishMap(now);
-      } else if (socket.readyState === WebSocket.OPEN) {
+      } else if (channel.open) {
         reset("repair");
       }
     },

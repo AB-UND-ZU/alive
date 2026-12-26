@@ -1,7 +1,7 @@
 import { createAxesLease } from "./axes";
 import { maxPendingAxes, maxPendingReleases, maxPendingVerbs } from "./commandLedger";
 import type { CommandOutcome, CommandReceipt, TerminalResult, createCommandLedger } from "./commandLedger";
-import type { ClientMessage } from "./protocol";
+import type { ClientMessage } from "../protocol";
 import type { createPlayerInput } from "../actorInput";
 
 export const createBudget = (rate: number, burst: number) => {

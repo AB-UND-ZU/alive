@@ -12,11 +12,7 @@ before(async () => {
   const outfile = path.join(directory, "engine.cjs");
   await buildServer({
     stdin: {
-      contents: `export {createHost} from "./src/engine/network/host";
-    export {parseClientMessage} from "./src/engine/network/protocol";
-    export {createCommandLedger} from "./src/engine/network/commandLedger";
-    export {createBudget} from "./src/engine/network/commandSession";
-    export {encodeWireState} from "./src/engine/network/codec";
+      contents: `export * from "./src/engine/protocol/server";
     export {createServerList} from "./src/engine/network/servers";
     export {getTerminalFrame} from "./src/renderers/terminal/screen"; export {connectTerminalServer,createServerStorage} from "./src/renderers/terminal/network";`,
       resolveDir: process.cwd(),

@@ -1,6 +1,6 @@
 import { frameHeight, frameWidth } from "../../game/assets/utils";
 import { keyboardColumns, keyboardPages, keyboardRows } from "../../game/assets/keyboard";
-import { parseClientMessage } from "./protocol";
+import { parseClientMessage } from ".";
 
 const target = { popup: 1, reference: 2, revision: 1, row: 0, tab: 1, path: [], items: [] };
 const cmd = (verb: unknown) => ({ v: 2, type: "cmd", scope: 1, seq: 0, verb });

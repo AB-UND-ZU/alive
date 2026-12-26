@@ -1,5 +1,5 @@
 import { axesLeaseMs, createAxesLease } from "./axes";
-import type { AxesVerb } from "./protocol";
+import type { AxesVerb } from "../protocol";
 
 const frame = (mode: AxesVerb["mode"], axesEpoch = 0): AxesVerb => ({
   kind: "axes", axesEpoch, mode, dirs: mode === "neutral" ? [] : ["right"],
