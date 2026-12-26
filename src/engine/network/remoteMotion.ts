@@ -4,7 +4,7 @@ import type { Position } from "../components/position";
 import { signedDistance } from "../../game/math/std";
 import { getMotion, moveMotion, retargetMotion, setPredictedPosition } from "../motion";
 
-type Sample = { at: number; position: Position };
+type Sample = { time: number; at: number; position: Position };
 type Actor = TypedEntity<"POSITION">;
 
 // Render confirmed remote turns a little behind real time. The existing
@@ -35,7 +35,11 @@ export const createRemoteMotion = (world: World) => {
         if (!getMotion(actor)) moveMotion(world, actor, actor.POSITION.x, actor.POSITION.y, size, true);
       }
       if (track.length >= 4) track.shift();
-      track.push({ at: time + offset + 100, position: { ...position } });
+      const last = track.at(-1);
+      const at = last
+        ? Math.min(arrival + 350, last.at + time - last.time)
+        : time + offset + 100;
+      track.push({ time, at, position: { ...position } });
     },
     forget,
     render() {

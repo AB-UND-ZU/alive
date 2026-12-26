@@ -351,3 +351,14 @@ it("clears speculative movement on pause and previews an available action withou
   expect(getBumpMotion(actor)).toBeDefined();
   expect(createSnapshot(replica.world)).toEqual(before);
 });
+
+it("retires a refused edge without dropping the newer held direction", () => {
+  const { server, replica, send, actor } = setup();
+  replica.prediction.move(["down"], 10);
+  replica.prediction.move(["right"], 11);
+  replica.prediction.rejected(10);
+  walk(server, "right", 1);
+  send(2, 11);
+  replica.render(310);
+  expect(getRenderedPosition(actor)).toEqual({ x: 3, y: 1 });
+});

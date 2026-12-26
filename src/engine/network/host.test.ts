@@ -60,6 +60,34 @@ it.each([3, 7])("matches solo when a second tap starts %i frames into a stride",
   expect(actor.POSITION.x).toBe(at === 3 ? 5 : 4);
 });
 
+it.each([0, 4, 8])("keeps solo stride timing across a two-turn interruption starting on frame %i", phase => {
+  const solo = createAreaWorld("|                  |\n| ♀                |\n|                  |");
+  const host = createHost();
+  const id = host.join("walker");
+  const actor = host.world.assertByIdAndComponents(id, [POSITION, "MOVABLE"]);
+  const tick = host.world.assertByIdAndComponents(actor.MOVABLE.reference, ["REFERENCE"]).REFERENCE.tick;
+  const session = host.openCommands("walker", 1, createCommandLedger(), () => {});
+  session.setReady(true);
+  const x = actor.POSITION.x;
+  const start = assertHero(solo).POSITION.x;
+  const scope = session.scope, axesEpoch = session.axesEpoch;
+  for (let frame = -30; frame < 45; frame++) {
+    const time = (frame + 30) * 1000 / 30;
+    if (frame === 0) {
+      holdMove(solo, ["right"]);
+      session.receive({ v: 2, type: "cmd", seq: 0, scope,
+        verb: { kind: "axes", mode: "edge", axesEpoch, dirs: ["right"] } }, 1, time);
+    } else if (frame > 0 && frame % 3 === 0 &&
+        (frame < phase || (frame - phase) * 1000 / 30 >= 2 * tick)) {
+      session.renew({ v: 2, type: "hold", scope, seq: 0, axesEpoch }, time);
+    }
+    step(solo);
+    host.step(time);
+    expect(actor.POSITION.x - x).toBe(assertHero(solo).POSITION.x - start);
+  }
+  expect(actor.POSITION.x - x).toBeGreaterThan(4);
+});
+
 const stageContest = () => {
   const host = createHost();
   const { world } = host;

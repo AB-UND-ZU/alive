@@ -286,7 +286,14 @@ export const connectServer = (
             // Other denials may leave it live, so close rather than assume.
             if (!committed && (control !== "neutral" || !releaseFenced.has(String(message.reason)))) return cut();
           }
-          if (message.conn === conn && message.seq === edgeSeq && !committed) disarm();
+          if (message.conn === conn && message.scope === reset?.scope && !committed) {
+            replica.prediction.rejected(message.seq);
+            if (message.seq === edgeSeq) {
+              // A refused turn may leave the previous direction live.
+              connection.move([]);
+              disarm();
+            }
+          }
           if (reliable.delete(keyOf({ conn: message.conn, seq: message.seq }))) {
             if (message.conn === conn && message.scope === reset?.scope)
               feedback.outcome(message as CommandOutcome, tick);

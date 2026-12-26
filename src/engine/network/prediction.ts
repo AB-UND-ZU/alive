@@ -175,6 +175,10 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
       const input = inputs.find(entry => entry.seq === seq);
       if (input) input.tick = tick;
     },
+    rejected(seq: number) {
+      const index = inputs.findIndex(input => input.seq === seq);
+      if (index >= 0) inputs.splice(index, 1);
+    },
     action(kind: string) {
       const hero = actor();
       if (

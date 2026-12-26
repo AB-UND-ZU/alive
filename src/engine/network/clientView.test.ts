@@ -615,3 +615,17 @@ it("keeps the transport open for five taps awaiting a 400 ms round trip", () => 
     expect(socket.readyState).toBe(1);
   } finally { connection.close(); }
 });
+
+it("stops a previous hold when a newer direction is refused", () => {
+  const { connection, socket, ready } = setup();
+  try {
+    ready();
+    connection.move(["right"]);
+    connection.move(["up"]);
+    socket.receive({ type: "outcome", conn: 1, scope: 1, seq: 1, status: "rejected",
+      reason: "rate", attemptTick: null, commitTick: null });
+    expect(socket.messages.at(-1)).toMatchObject({ seq: 2, verb: { mode: "neutral" } });
+    jest.advanceTimersByTime(200);
+    expect(socket.messages.at(-1)).toMatchObject({ seq: 2 });
+  } finally { connection.close(); }
+});

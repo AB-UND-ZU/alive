@@ -21,6 +21,7 @@ type Press = {
   dirs: Orientation[];
   ordinal: number;
   seq: number;
+  renewed: number;
   tapDeadline: number;
   deadline: number;
   attempted: boolean;
@@ -49,12 +50,13 @@ export const createAxesLease = () => {
     expire,
     interval(tick: number) {
       const next = axesLeaseMs(tick);
-      if (hold && next > duration) hold.deadline += next - duration;
+      if (hold) hold.deadline = Math.max(hold.deadline, hold.renewed + next);
       duration = next;
     },
     renew(seq: number, arrival: number) {
       if (!hold || hold.seq !== seq || arrival >= hold.deadline) return false;
-      hold.deadline = Math.max(hold.deadline, arrival + duration);
+      hold.renewed = Math.max(hold.renewed, arrival);
+      hold.deadline = Math.max(hold.deadline, hold.renewed + duration);
       return true;
     },
     apply(verb: AxesVerb, ordinal: number, arrival: number, now: number, seq = ordinal) {
@@ -71,7 +73,7 @@ export const createAxesLease = () => {
       if (hold && same(verb.dirs, hold.dirs)) return "invalid-target";
       tap = undefined;
       hold = {
-        dirs: [...verb.dirs], ordinal, seq, deadline: arrival + duration,
+        dirs: [...verb.dirs], ordinal, seq, renewed: arrival, deadline: arrival + duration,
         tapDeadline: arrival + worldTickMs, attempted: false,
       };
       return "ok";

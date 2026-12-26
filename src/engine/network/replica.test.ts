@@ -464,13 +464,17 @@ it("buffers only remote positions and discards queued samples on teleport", () =
   const remote = replica.world.assertByIdAndComponents(guest, [POSITION]);
   moveEntity(host.world, actor, { x: 2, y: 1 });
   send();
+  // Two turns delivered in one burst must still have distinct animation starts.
+  for (let i = 0; i < 7; i++) host.step();
   moveEntity(host.world, actor, { x: 2, y: 2 });
   send();
   expect(remote.POSITION).toEqual({ x: 2, y: 2 });
   expect(getRenderedPosition(remote)).toEqual({ x: 1, y: 1 });
   replica.render(101);
   expect(getRenderedPosition(remote)).toEqual({ x: 2, y: 1 });
-  replica.render(36);
+  replica.render(180);
+  expect(getRenderedPosition(remote)).toEqual({ x: 2, y: 1 });
+  replica.render(80);
   expect(getRenderedPosition(remote)).toEqual({ x: 2, y: 2 });
   moveEntity(host.world, actor, { x: 3, y: 2 });
   send();

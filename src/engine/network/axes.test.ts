@@ -105,3 +105,16 @@ it.each([175, 200, 250, 293, 350, 1475])("covers two %i ms turns including sampl
     }
   }
 });
+
+it("does not accumulate time by changing haste without fresh input", () => {
+  const lease = createAxesLease();
+  lease.interval(175);
+  lease.apply(frame("edge"), 1, 0, 0);
+  lease.renew(1, 100);
+  for (let i = 0; i < 4; i++) {
+    lease.interval(350);
+    lease.interval(175);
+  }
+  expect(lease.expire(100 + axesLeaseMs(350) - 1)).toBe(false);
+  expect(lease.expire(100 + axesLeaseMs(350))).toBe(true);
+});

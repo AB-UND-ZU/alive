@@ -22,6 +22,8 @@ it.each([0, 50, 150, 240, 400])("converges after direction changes at %i ms RTT 
   expect(tile).toBeDefined();
   moveEntity(world, hero, tile!);
   let ordinal = 0, rev = 0, lastOutgoing = 0, holdStall = false;
+  const ref = hero.MOVABLE.reference;
+  const reference = world.assertByIdAndComponents(ref, ["REFERENCE"]);
   let applied = 0, moves = 0, lastPose = { ...hero.POSITION };
   const outbound: string[] = [];
   const socket = {
@@ -40,7 +42,7 @@ it.each([0, 50, 150, 240, 400])("converges after direction changes at %i ms RTT 
   };
   const deliver = (message: object) => {
     const now = performance.now();
-    const at = Math.max(lastOutgoing, now + rtt / 2 + (holdStall ? 450 : 0));
+    const at = Math.max(lastOutgoing, now + rtt / 2 + (holdStall ? 2 * reference.REFERENCE.tick : 0));
     lastOutgoing = at;
     setTimeout(() => socket.onmessage?.({ data: JSON.stringify({ v: 2, ...message }) }), at - now);
   };
@@ -80,9 +82,12 @@ it.each([0, 50, 150, 240, 400])("converges after direction changes at %i ms RTT 
         moves++;
       }
       if (frame % 3 === 0) {
-        // This fixture transmits only the pose to isolate the presentation clock.
-        const changed = { ...body, cells: null, visibleCells: null, snapshot: {
-          ...snapshot, entities: [[actorId, { POSITION: { ...hero.POSITION } }]],
+        // Supply the owner's actual movement result and clock with each pose.
+        const changed = { ...body, motion: host.motion("motion"), cells: null, visibleCells: null, snapshot: {
+          ...snapshot, entities: [
+            [actorId, { POSITION: hero.POSITION, MOVABLE: hero.MOVABLE }],
+            [ref, { REFERENCE: reference.REFERENCE }],
+          ],
         }};
         deliver({ type: "delta", view: 1, base: rev, rev: ++rev, tick: host.tick, data: encodeWireState(changed) });
       }
@@ -101,6 +106,7 @@ it.each([0, 50, 150, 240, 400])("converges after direction changes at %i ms RTT 
     connection.move([]);
     holdStall = false;
     for (let frame = 0; frame < 45; frame++) step(frame);
+    expect(outbound).not.toContain("resync");
     expect(applied).toBeGreaterThan(30);
     expect(moves).toBeGreaterThan(5);
     expect(getRenderedPosition(assertHero(connection.world))).toEqual(hero.POSITION);
