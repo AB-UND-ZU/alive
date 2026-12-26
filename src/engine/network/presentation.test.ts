@@ -643,3 +643,47 @@ it("types an NPC line locally between snapshots without progressing its script",
   expect(new Set(counts).size).toBeGreaterThanOrEqual(9);
   expect(local.TOOLTIP).toEqual(initial);
 });
+
+it("can reveal the same tooltip to a second player who walks up later", () => {
+  const host = createHost();
+  const first = host.join("first");
+  const second = host.join("second");
+  const { world } = host;
+  const hero = world.assertByIdAndComponents(second, ["POSITION"]);
+  moveEntity(world, hero, { x: 6, y: 0 });
+  const neighbor = world.assertByIdAndComponents(first, ["POSITION", "TOOLTIP"]);
+  createSequence(world, neighbor, "dialog", "dialogText", {
+    text: createText("First"), timestamp: 0, active: true, isDialog: false,
+    isIdle: false, isEnemy: false, lengthOffset: 0, overridden: false,
+  });
+  const own = createReplica();
+  own.world.metadata.localPlayerId = first;
+  own.receive(host.frame("first"));
+  own.render(240);
+  expect(getSequence(own.world, own.world.assertById(first), "dialog")!.particles).toEqual({});
+
+  const replica = createReplica();
+  replica.world.metadata.localPlayerId = second;
+  replica.receive(host.frame("second"));
+  const local = replica.world.assertById(first);
+  const visible = () => Object.entries(getSequence(replica.world, local, "dialog")!.particles)
+    .filter(([name, id]) => name.startsWith("char-") && replica.world.assertById(id).SPRITE?.id !== none.id);
+  for (let frame = 0; frame < 60; frame++) replica.render(34);
+  expect(visible()).toHaveLength(0);
+  moveEntity(world, hero, { x: neighbor.POSITION.x + 1, y: neighbor.POSITION.y });
+  host.step();
+  expect(replica.receive(host.frame("second"))).toBe(true);
+  for (let frame = 0; frame < 8; frame++) replica.render(34);
+  expect(visible()).toHaveLength(5);
+  for (let frame = 0; frame < 50; frame++) replica.render(34);
+  expect(visible()).toHaveLength(0);
+  moveEntity(world, hero, { x: 6, y: 0 });
+  host.step();
+  replica.receive(host.frame("second"));
+  replica.render(34);
+  moveEntity(world, hero, { x: neighbor.POSITION.x + 1, y: neighbor.POSITION.y });
+  host.step();
+  replica.receive(host.frame("second"));
+  for (let frame = 0; frame < 8; frame++) replica.render(34);
+  expect(visible()).toHaveLength(5);
+});

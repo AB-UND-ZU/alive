@@ -195,20 +195,23 @@ export const retargetMotion = (
     : config;
 };
 
+const particleTime = (world: World) =>
+  world.metadata.presentation ? world.metadata.renderTime : world.metadata.elapsed;
+
 export const initializeParticleMotion = (world: World, entity: TypedEntity) => {
   const particle = entity[PARTICLE];
   if (!particle?.animatedOrigin) return;
   const motion = createMotion(
     particle.animatedOrigin.x,
     particle.animatedOrigin.y,
-    world.metadata.renderTime,
+    particleTime(world),
     { duration: particle.duration || 200 }
   );
   retargetMotion(
     motion,
     particle.offsetX,
     particle.offsetY,
-    world.metadata.renderTime
+    particleTime(world)
   );
   motions.set(entity, motion);
   let tracked = particles.get(world);
@@ -235,7 +238,7 @@ export const updateParticleMotion = (world: World, entity: TypedEntity) => {
       motion,
       particle.offsetX,
       particle.offsetY,
-      world.metadata.renderTime,
+      particleTime(world),
       { duration: particle.duration || 200 }
     );
   }

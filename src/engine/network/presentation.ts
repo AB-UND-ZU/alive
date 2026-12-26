@@ -121,7 +121,10 @@ export const renderPresentations = (world: World, sequenceTime: number, delta: n
           state.args.active = (playing.args as InteractSequence).active;
         // A preview starts on the input frame. Keep its unfolding and typing
         // clock through confirmation, tab changes and irregular snapshots.
-        state.elapsed = state.name === "popupInteract" || (state.name === "displayPopup" && (!initial || playing.started === undefined))
+        const localClock = state.name === "popupInteract" ||
+          (state.name === "dialogText" && !state.args.overridden && !state.args.isIdle) ||
+          (state.name === "displayPopup" && (!initial || playing.started === undefined));
+        state.elapsed = localClock
           ? state.elapsed + delta
           : Math.max(0, sequenceTime - playing.started!);
         if (completed.has(state)) continue;

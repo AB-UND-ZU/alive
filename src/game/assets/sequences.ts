@@ -66,7 +66,7 @@ import { RENDERABLE } from "../../engine/components/renderable";
 import { REVIVABLE } from "../../engine/components/revivable";
 import { Sprite, SPRITE, SpriteRef } from "../../engine/components/sprite";
 import { TOOLTIP } from "../../engine/components/tooltip";
-import { TRACKABLE } from "../../engine/components/trackable";
+import { getPlayerFocus } from "../../engine/utils";
 import { isUnlocked } from "../../engine/systems/action";
 import {
   addToInventory,
@@ -9310,6 +9310,7 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
           state.elapsed / charDelay > totalLength * 1.3 + 20));
   const isCloseBy =
     isAdjacent &&
+    (!world.metadata.presentation || heroEntity !== entity) &&
     !!heroEntity &&
     !isDead(world, heroEntity) &&
     !isInPopup(world, heroEntity) &&
@@ -9356,6 +9357,14 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
   const charsLength = Object.keys(state.particles).filter(
     (key) => key.startsWith("char-") || key === "bubble"
   ).length;
+  // A nearby player can keep the same tooltip alive for several visits.
+  // Count the reading time from this viewer's approach.
+  const proximity = world.metadata.presentation && !state.args.overridden && !state.args.isIdle;
+  if (proximity && !active && !charsLength) {
+    if (!isCloseBy) state.elapsed = 0;
+    state.args.active = false;
+    return { finished: false, updated };
+  }
   if (charsLength === 0 && !expired) {
     for (let i = 0; i < totalLength; i += 1) {
       const origin = add(orientationPoints[state.args.orientation], {
@@ -9613,7 +9622,7 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
     entity[TOOLTIP].override = undefined;
     entity[TOOLTIP].enemy = false;
   }
-  return { finished, updated };
+  return { finished: finished && !proximity, updated };
 };
 
 const pointerX = 5;
@@ -9628,11 +9637,7 @@ export const pointerArrow: Sequence<PointerSequence, "POSITION"> = (
   let updated = false;
   let finished = false;
 
-  const highlightEntity = world.getEntities([
-    FOCUSABLE,
-    TRACKABLE,
-    ORIENTABLE,
-  ])[0];
+  const highlightEntity = getPlayerFocus(world, entity);
   const targetId = highlightEntity?.[FOCUSABLE].target;
   const highlight = highlightEntity?.[FOCUSABLE].highlight;
   const targetEntity = world.getEntityByIdAndComponents(targetId, [POSITION]);
@@ -9702,7 +9707,7 @@ export const pointerArrow: Sequence<PointerSequence, "POSITION"> = (
     updated = true;
   } else if (highlightEntity && targetEntity && shouldDisplay) {
     // invert orientation as needle from highlight is pointing to hero
-    const orientation = highlightEntity[ORIENTABLE].facing;
+    const orientation = highlightEntity[ORIENTABLE]?.facing;
     const invertedOrientation = orientation && invertOrientation(orientation);
     if (
       invertedOrientation &&

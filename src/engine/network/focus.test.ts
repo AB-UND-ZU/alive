@@ -17,7 +17,7 @@ import { FOCUSABLE } from "../components/focusable";
 import { PLAYER } from "../components/player";
 import { EQUIPPABLE } from "../components/equippable";
 import { TRACKABLE } from "../components/trackable";
-import { getParticles } from "../systems/sequence";
+import { getParticles, getSequence } from "../systems/sequence";
 
 const setup = () => {
   const world = createAreaWorld(
@@ -58,6 +58,19 @@ it("keeps individual waypoint targets and displays both players' highlights", ()
   setHighlight(world, undefined, undefined, undefined, first);
   expect(one[FOCUSABLE].pendingTarget).toBeUndefined();
   expect(two[FOCUSABLE].pendingTarget).toBe(world.getEntityId(first));
+});
+
+it("points each teammate at their own distant target", () => {
+  const { world, first, second } = setup();
+  moveEntity(world, second, { x: 12, y: 1 });
+  setHighlight(world, "quest", second, undefined, first);
+  setHighlight(world, "enemy", first, undefined, second);
+  advance(world, 700);
+  for (const [hero, target] of [[first, second], [second, first]]) {
+    const pointer = getSequence(world, hero, "pointer")!;
+    expect(pointer.args.target).toBe(world.getEntityId(target));
+    expect(pointer.particles.pointer).toBeDefined();
+  }
 });
 
 it("changes only the selected player's compass, including clearing it on death", () => {
