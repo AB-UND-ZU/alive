@@ -46,7 +46,7 @@ const same = (a: Position, b: Position) => a.x === b.x && a.y === b.y;
 /** Only the local actor's movement and clock are replayed. Never run side effects. */
 export const createPrediction = (world: World, onCameraRetarget: () => void, now: () => number) => {
   let nextActionAt = 0;
-  let anchorTick = -1;
+  let anchor: StateFrame["motion"];
   let rollback: {
     actor: NonNullable<ReturnType<typeof actor>>;
     position: Position;
@@ -58,6 +58,9 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
   let applied: Input | undefined;
   let deadline: number | undefined;
   let simulation: ReturnType<typeof begin>;
+  let lastPress = -Infinity;
+  let uncertainFrom = Infinity;
+  let uncertainUntil = -Infinity;
   let receivedAt = 0;
   let origin: number | undefined;
   let confirmed: Position | undefined;
@@ -99,7 +102,7 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
     if (!frame?.REFERENCE || !canPreviewStep(hero) || hero.MOVABLE.momentum) return;
     return {
       hero, at, position: { ...hero.POSITION }, reference: { ...frame.REFERENCE },
-      movement: { ...hero.MOVABLE }, sequence: -1, action: -1,
+      movement: { ...hero.MOVABLE }, sequence: -1, action: -1, waiting: false,
     };
   };
   const display = (hero: NonNullable<ReturnType<typeof actor>>, position: Position) => {
@@ -120,6 +123,8 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
     actions.length = 0;
     applied = undefined;
     origin = undefined;
+    lastPress = uncertainUntil = -Infinity;
+    uncertainFrom = Infinity;
     simulation = undefined;
     deadline = undefined;
     if (!hero) return;
@@ -133,7 +138,7 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
   // Changes are sampled at the next native update. In particular, changing
   // direction cannot restart a stride that has already consumed its turn.
   const advance = (until: number) => {
-    if (!simulation) return;
+    if (!simulation || simulation.waiting) return;
     const { hero, movement, reference } = simulation;
     while (simulation.at <= until + 0.001) {
       for (const input of inputs) {
@@ -153,6 +158,12 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
       if (action && action.time <= at + 0.001) {
         simulation.action = action.seq;
         continue;
+      }
+      // When presses straddle the host's sampling boundary, the next
+      // stride also needs the confirmed position. A new frame restarts replay.
+      if (at >= uncertainFrom && at + 0.001 < uncertainUntil) {
+        simulation.waiting = true;
+        return;
       }
       const walk = walkTarget(world, hero, simulation.position, dirs);
       if (walk) simulation.position = walk.target;
@@ -174,6 +185,13 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
         for (let t = receivedAt + systemsFrame; t <= time && !isProcessable(simulation.reference); t += systemsFrame)
           advanceReference(simulation.reference, systemsFrame);
       if (!isProcessable(simulation.reference)) simulation.at += systemsFrame;
+    }
+    if (dirs.length) {
+      if (time - lastPress < 2 * systemsFrame) {
+        if (lastPress > uncertainUntil) uncertainFrom = time;
+        uncertainUntil = lastPress + 2 * systemsFrame;
+      }
+      lastPress = time;
     }
     inputs.push({ dirs: [...dirs], seq, time: Math.max(simulation.at, time) });
     if (dirs.length && simulation.at === time) advance(time);
@@ -215,8 +233,10 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
     receive(frame: StateFrame, reset: boolean) {
       receivedAt = world.metadata.renderTime;
       const motion = frame.motion;
-      const fresh = !!motion && motion.tick > anchorTick;
-      if (reset || fresh) anchorTick = motion?.tick ?? -1;
+      const fresh = !!motion && motion.tick > (anchor?.tick ?? -1);
+      const turns = fresh && anchor && motion.axisSeq === anchor.axisSeq
+        ? motion.nativeRef - anchor.nativeRef : 0;
+      if (reset || fresh) anchor = motion;
       const hero = actor();
       while (actions[0]?.tick !== undefined && actions[0].tick <= frame.sequence)
         actions.shift();
@@ -244,7 +264,10 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
         if (distance) return clear(distance > 2);
         return;
       }
-      if (distance > 2 || (distance > 1 && !same(simulation.position, hero.POSITION)))
+      // One packet can confirm several turns of the same hold. Rebase the
+      // remaining turns even when the predicted actor is already further on.
+      const continued = motion?.axisSeq === applied.seq && turns >= distance;
+      if (distance > 2 || (distance > 1 && !continued && !same(simulation.position, hero.POSITION)))
         return clear(distance > 2);
       if (fresh && motion.result === "blocked" && !inputs.some(input => input.dirs.length)) return clear();
       if (!applied.dirs.length && !inputs.length && !hero.MOVABLE.pendingOrientation) return clear();

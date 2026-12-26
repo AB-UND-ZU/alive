@@ -73,6 +73,46 @@ it("samples rapid direction changes once per turn and replays after an older con
   expect(getRenderedPosition(actor).x).toBe(2);
 });
 
+it("waits for the sampled direction when keys alternate across a stride boundary", () => {
+  const { server, replica, send, actor } = setup();
+  replica.prediction.move(["right"], 10);
+  for (let i = 0; i < 9; i++) {
+    replica.render(27);
+    replica.prediction.move([i % 2 ? "right" : "left"], 11 + i);
+  }
+  replica.render(30);
+  expect(getRenderedPosition(actor).x).toBe(2);
+  walk(server, "right");
+  send(2, 10);
+  expect(getRenderedPosition(actor).x).toBe(2);
+  // A second stride cannot start from a guess about the first one.
+  replica.render(300);
+  expect(getRenderedPosition(actor).x).toBe(2);
+  // The host sampled right just before the last left edge.
+  walk(server, "right");
+  for (let i = 11; i <= 18; i++) replica.prediction.applied(i, 10);
+  send(10, 18);
+  expect(actor.POSITION.x).toBe(3);
+  expect(getRenderedPosition(actor).x).toBe(2);
+  replica.render(300);
+  expect(getRenderedPosition(actor).x).toBe(1);
+});
+
+it("keeps a held stride ahead of two coalesced confirmations of the same input", () => {
+  const { server, replica, send, actor } = setup();
+  replica.prediction.move(["right"], 10);
+  walk(server, "right");
+  send(2, 10);
+  replica.render(300);
+  replica.render(300);
+  replica.render(300);
+  expect(getRenderedPosition(actor).x).toBe(5);
+  walk(server, "right", 2);
+  send(18, 10);
+  expect(actor.POSITION.x).toBe(4);
+  expect(getRenderedPosition(actor).x).toBe(5);
+});
+
 it.each(["spell", "skill", "use", "interact"] as const)(
   "reserves one walking turn for %s even across an older confirmation",
   kind => {
@@ -191,6 +231,19 @@ it("keeps a coalesced walk and displacement authoritative", () => {
   send(2, 10);
   replica.render(400);
   expect(actor.POSITION).toEqual({ x: 3, y: 1 });
+  expect(getRenderedPosition(actor)).toEqual(actor.POSITION);
+});
+
+it("does not mistake a shove during a hold for two walking turns", () => {
+  const { server, replica, send, actor } = setup();
+  replica.prediction.move(["right"], 10);
+  walk(server, "right");
+  send(2, 10);
+  replica.render(300);
+  walk(server, "right");
+  moveEntity(server, assertHero(server), { x: 4, y: 1 });
+  send(3, 10);
+  replica.render(300);
   expect(getRenderedPosition(actor)).toEqual(actor.POSITION);
 });
 
