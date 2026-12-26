@@ -59,7 +59,7 @@ export const createAxesLease = () => {
       hold.deadline = Math.max(hold.deadline, hold.renewed + duration);
       return true;
     },
-    apply(verb: AxesVerb, ordinal: number, arrival: number, now: number, seq = ordinal) {
+    apply(verb: AxesVerb, ordinal: number, arrival: number, now: number, seq = ordinal, changed = false) {
       expire(now);
       if (verb.axesEpoch !== epoch) return "lease";
       // A late release still stops the current grant. Unlike an edge or
@@ -70,7 +70,7 @@ export const createAxesLease = () => {
         return "ok";
       }
       if (now >= arrival + worldTickMs) return "lease";
-      if (hold && same(verb.dirs, hold.dirs)) return "invalid-target";
+      if (hold && !changed && same(verb.dirs, hold.dirs)) return "invalid-target";
       tap = undefined;
       hold = {
         dirs: [...verb.dirs], ordinal, seq, renewed: arrival, deadline: arrival + duration,

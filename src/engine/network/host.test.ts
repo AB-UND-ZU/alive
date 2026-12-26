@@ -39,6 +39,40 @@ it("preserves the owner's reference phase without leaking it to other viewers", 
   } finally { done(); }
 });
 
+it.each([13, 14])("samples only the final direction of %i turns delivered after a stall", count => {
+  const host = createHost();
+  const id = host.join("walker");
+  const hero = host.world.assertByIdAndComponents(id, [POSITION, "MOVABLE"]);
+  moveEntity(host.world, hero, { x: 4, y: 1 });
+  const results: CommandOutcome[] = [];
+  const session = host.openCommands("walker", 1, createCommandLedger(), message => {
+    if (message.type === "outcome") results.push(message);
+  });
+  session.setReady(true);
+  const { scope, axesEpoch } = session;
+  const edge = (seq: number, arrival: number) => session.receive({
+    v: 2, type: "cmd", scope, seq,
+    verb: { kind: "axes", mode: "edge", axesEpoch, dirs: [seq % 2 ? "left" : "right"] },
+  }, seq + 1, arrival);
+  edge(0, 0);
+  host.step(0);
+  for (let frame = 1; frame < 14; frame++) host.step(frame * 34);
+  const before = hero.POSITION.x;
+  for (let i = 1; i <= count; i++) edge(i, 460);
+  host.step(476);
+  const direction = count % 2 ? "left" : "right";
+  expect(hero.MOVABLE.orientations).toEqual([direction]);
+  expect(hero.POSITION.x).toBe(before);
+  expect(results.at(-1)).toMatchObject({ seq: count, status: "applied" });
+  expect(results.filter(result => result.status === "superseded")).toHaveLength(count - 1);
+  for (let frame = 15; frame <= 29; frame++) {
+    session.renew({ v: 2, type: "hold", scope, seq: count, axesEpoch }, frame * 34);
+    host.step(frame * 34);
+  }
+  expect(hero.POSITION.x).toBe(before + (count % 2 ? -2 : 2));
+  expect(results).toHaveLength(count + 1);
+});
+
 it.each([3, 7])("matches solo when a second tap starts %i frames into a stride", (at) => {
   const solo = createAreaWorld("|          |\n|    ♀     |\n|          |");
   const host = createHost();

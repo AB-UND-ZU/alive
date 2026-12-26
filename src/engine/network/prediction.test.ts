@@ -188,6 +188,26 @@ it("keeps the hero and camera continuous when a late step arrives after reversin
   expect(sampleMotion(camera, replica.world.metadata.renderTime).x).toBeCloseTo(beforeCamera.x);
 });
 
+it("eases a two-cell conflict at walking speed and restores the normal spring", () => {
+  const { server, replica, send, actor } = setup();
+  replica.prediction.move(["right"], 1);
+  const position = () => sampleMotion(getMotion(actor)!, replica.world.metadata.renderTime).x;
+  replica.render(16);
+  const stride = position() - 1;
+  replica.render(230);
+  const before = position();
+  moveEntity(server, assertHero(server), { x: 0, y: 1 });
+  send(2, 0);
+  expect(position()).toBeCloseTo(before);
+  replica.render(16);
+  expect(before - position()).toBeLessThanOrEqual(stride * 1.1);
+  replica.render(600);
+  expect(position()).toBeCloseTo(0);
+  replica.prediction.move(["right"], 2);
+  replica.render(16);
+  expect(position()).toBeCloseTo(stride);
+});
+
 it("keeps a released step continuous when its matching position arrives within one world tick", () => {
   const { replica, server, send, actor } = setup();
   replica.prediction.move(["right"], 10);

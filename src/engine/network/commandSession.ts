@@ -17,7 +17,7 @@ export const createBudget = (rate: number, burst: number) => {
 };
 
 type Command = Extract<ClientMessage, { type: "cmd" }>;
-type Envelope = { command: Command; ordinal: number; arrival: number };
+type Envelope = { command: Command; ordinal: number; arrival: number; changed?: boolean };
 type Failure = Extract<TerminalResult, { commitTick: null }>;
 const failure = (reason: Failure["reason"], attemptTick: number | null = null,
   status: Failure["status"] = "rejected"): Failure => ({ status, reason, attemptTick, commitTick: null });
@@ -104,6 +104,19 @@ export const createCommandSession = (
       // even when an earlier control is still waiting for the host tick.
       if (reserved && release && verb.axesEpoch < axes.epoch)
         return deny("lease");
+      // Only the final steering change between native updates can be sampled.
+      // Keep its actual arrival rank. Never cross a release, pause or action.
+      const last = queue.at(-1);
+      const previous = last?.command.verb;
+      if (verb.kind === "axes" && verb.mode === "edge" && last &&
+          previous?.kind === "axes" && previous.mode === "edge" &&
+          previous.axesEpoch === verb.axesEpoch && verb.axesEpoch === axes.epoch &&
+          (previous.dirs.length !== verb.dirs.length || previous.dirs.some((dir, i) => dir !== verb.dirs[i]))) {
+        emit(ledger.finish({ conn, seq: last.command.seq }, failure("coalesced", null, "superseded"), arrival));
+        queue[queue.length - 1] = { command, ordinal, arrival, changed: true };
+        emit(ledger.admit(key, scope, nextTick(), ordinal, arrival));
+        return true;
+      }
       if (release) {
         // A release of the current grant must be allowed to stop it even if
         // earlier input was refused or belongs to a stale grant. The existing
@@ -132,7 +145,7 @@ export const createCommandSession = (
       axes.interval(input.actorTick());
       axes.expire(now);
       while (queue.length && queue[0].ordinal <= cutoff) {
-        const { command: { verb, seq }, ordinal, arrival } = queue.shift()!;
+        const { command: { verb, seq }, ordinal, arrival, changed } = queue.shift()!;
         if (verb.kind === "pause") {
           pendingPause = undefined;
           paused = verb.paused;
@@ -144,7 +157,7 @@ export const createCommandSession = (
           if (paused) finish(seq, failure("paused", tick));
           else if (verb.mode !== "neutral" && !input.allowsAxes()) finish(seq, failure("invalid-target", tick));
           else {
-            const result = axes.apply(verb, ordinal, arrival, now, seq);
+            const result = axes.apply(verb, ordinal, arrival, now, seq, changed);
             finish(seq, result === "ok" ? applied(tick) : failure(result, tick, result === "lease" ? "expired" : "rejected"));
           }
         } else {

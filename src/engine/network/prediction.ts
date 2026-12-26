@@ -73,13 +73,16 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
     if (!getMotion(entity))
       moveMotion(world, entity, entity.POSITION.x, entity.POSITION.y, size, true);
     const motion = getMotion(entity);
-    if (motion)
-      retargetMotion(
-        motion,
-        motion.x + signedDistance(motion.x, position.x, size),
-        motion.y + signedDistance(motion.y, position.y, size),
-        world.metadata.renderTime
-      );
+    if (motion) {
+      const dx = signedDistance(motion.x, position.x, size);
+      const dy = signedDistance(motion.y, position.y, size);
+      const spring = entity.MOVABLE?.spring ?? motion.config;
+      // A reversal can put the confirmed cell two steps away. Limit the
+      // initial spring force to one stride without changing normal steps.
+      const distance = Math.hypot(dx, dy);
+      retargetMotion(motion, motion.x + dx, motion.y + dy, world.metadata.renderTime,
+        distance > 1 && spring.tension ? { ...spring, tension: spring.tension / distance } : spring);
+    }
     const camera = getCameraMotion(world);
     const x = camera?.x, y = camera?.y;
     const target = updateCameraMotion(world, true, world.metadata.renderTime);
