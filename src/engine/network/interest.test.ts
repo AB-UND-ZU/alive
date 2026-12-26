@@ -23,7 +23,7 @@ it("keeps unchanged nested records across scoped captures without sharing live m
   const hero = assertHero(world), id = world.getEntityId(hero);
   const selected = new Set([id]);
   const first = createSnapshotCapture(world);
-  const project = (capture: typeof first) => createSnapshot(world, true, selected, id, capture).entities[0][1];
+  const project = (capture: typeof first) => createSnapshot(world, { viewer: id, entities: selected }, capture).entities[0][1];
   const before = project(first);
   const unchanged = createSnapshotCapture(world, first);
   expect(project(unchanged).INVENTORY).toBe(before.INVENTORY);
@@ -41,16 +41,16 @@ it("keeps a detached inventory when its actor leaves and re-enters the capture",
   const inventory = world.assertComponents(hero, ["INVENTORY", "POSITION"]);
   const selected = new Set([id]);
   const capture = createSnapshotCapture(world);
-  const before = createSnapshot(world, true, selected, id, capture).entities[0][1].INVENTORY;
+  const before = createSnapshot(world, { viewer: id, entities: selected }, capture).entities[0][1].INVENTORY;
   const absent = createSnapshotCapture(world, capture);
-  expect(createSnapshot(world, true, new Set(), id, absent).entities).toEqual([]);
+  expect(createSnapshot(world, { viewer: id, entities: new Set() }, absent).entities).toEqual([]);
   const returned = createSnapshotCapture(world, absent);
-  expect(createSnapshot(world, true, selected, id, returned).entities[0][1].INVENTORY).toBe(before);
+  expect(createSnapshot(world, { viewer: id, entities: selected }, returned).entities[0][1].INVENTORY).toBe(before);
 
   const absentAgain = createSnapshotCapture(world, returned);
-  createSnapshot(world, true, new Set(), id, absentAgain);
+  createSnapshot(world, { viewer: id, entities: new Set() }, absentAgain);
   giveItems(world, inventory, [{ weapon: "sword", material: "iron", amount: 1 }]);
-  const changed = createSnapshot(world, true, selected, id, createSnapshotCapture(world, absentAgain)).entities[0][1].INVENTORY;
+  const changed = createSnapshot(world, { viewer: id, entities: selected }, createSnapshotCapture(world, absentAgain)).entities[0][1].INVENTORY;
   expect(changed).not.toBe(before);
   expect(changed).toEqual(inventory.INVENTORY);
 });
@@ -68,7 +68,7 @@ it("retains normalized presentation args and particles without missing an exact 
   const live = getSequence(world, entity, "discovery")!;
   const first = createSnapshotCapture(world);
   const read = (capture: typeof first) =>
-    (createSnapshot(world, true, selected, viewer, capture).entities[0][1].SEQUENCABLE as Sequencable).states.discovery!;
+    (createSnapshot(world, { viewer, entities: selected }, capture).entities[0][1].SEQUENCABLE as Sequencable).states.discovery!;
   const before = read(first), second = createSnapshotCapture(world, first);
   live.elapsed = 100;
   const same = read(second);
@@ -99,7 +99,7 @@ it("keeps live cycles and detached prior records across repeated captures", () =
   const selected = new Set([id]);
   let capture = createSnapshotCapture(world);
   const read = () => {
-    const components = createSnapshot(world, true, selected, viewer, capture).entities[0][1];
+    const components = createSnapshot(world, { viewer, entities: selected }, capture).entities[0][1];
     return (components.SEQUENCABLE as { states: { pointer: { args: typeof args } } }).states.pointer.args;
   };
   const initial = read();
@@ -131,7 +131,7 @@ it("keeps enumerable field order when a retained sequence member is reinserted",
   createSequence(world, entity, "pointer", "pointerArrow", source as unknown as PointerSequence);
   const selected = new Set([world.getEntityId(entity)]), first = createSnapshotCapture(world);
   const read = (capture: typeof first) =>
-    (createSnapshot(world, true, selected, viewer, capture).entities[0][1].SEQUENCABLE as Sequencable).states.pointer!.args;
+    (createSnapshot(world, { viewer, entities: selected }, capture).entities[0][1].SEQUENCABLE as Sequencable).states.pointer!.args;
   const before = read(first);
   delete source.first;
   source.first = 1;
@@ -149,12 +149,12 @@ it("streams nearby terrain and inventory while keeping distant initialized cells
   giveItems(world, world.assertComponents(hero, ["INVENTORY", "POSITION"]), [
     { weapon: "sword", material: "iron", amount: 1 },
   ]);
-  const full = createSnapshot(world, true);
-  const scoped = createSnapshot(
-    world,
-    true,
-    selectNetworkView(world, id)?.entities
-  );
+  const view = selectNetworkView(world, id);
+  const full = createSnapshot(world, {
+    viewer: id,
+    entities: new Set(world.getEntities([]).map(entity => world.getEntityId(entity))),
+  });
+  const scoped = createSnapshot(world, view);
   expect(JSON.stringify(encodeWireState(scoped)).length).toBeLessThan(
     JSON.stringify(encodeWireState(full)).length * 0.6
   );
@@ -164,6 +164,7 @@ it("streams nearby terrain and inventory while keeping distant initialized cells
     sequence: 1,
     serverTime: world.metadata.elapsed,
     snapshot: scoped,
+    cells: [...view.cells],
   });
   const actor = replica.world.assertByIdAndComponents(id, [
     "INVENTORY",
@@ -188,8 +189,8 @@ it("selects independent views for distant players and includes their camera and 
   world.addComponentToEntity(edge, "POSITION", { x: 127, y: 1 });
   world.addComponentToEntity(edge, "LEVEL_TUTORIAL", {});
   world.cleanup();
-  const a = selectNetworkView(world, world.getEntityId(first))!.entities!;
-  const b = selectNetworkView(world, world.getEntityId(second))!.entities!;
+  const a = selectNetworkView(world, world.getEntityId(first)).entities;
+  const b = selectNetworkView(world, world.getEntityId(second)).entities;
   const distant = world
     .getEntities(["POSITION"])
     .find((e) => e.POSITION.x === 64 && e.POSITION.y === 63)!;
@@ -221,11 +222,10 @@ it("keeps attached particles with their native sequence owner in a scoped view",
   const near = attach(2);
   const far = attach(64);
   world.cleanup();
-  const view = selectNetworkView(world, viewer, true)!.entities!;
+  const view = selectNetworkView(world, viewer).entities;
   expect([...view]).toEqual(expect.arrayContaining([near.owner, near.id]));
   expect(view.has(far.owner)).toBe(false);
   expect(view.has(far.id)).toBe(false);
-  expect(selectNetworkView(world, viewer)!.entities!.has(far.id)).toBe(true);
 });
 
 it("keeps a targeted storm only for views near its anchor or an active landing cell", () => {
@@ -235,7 +235,7 @@ it("keeps a targeted storm only for views near its anchor or an active landing c
   registerEntity(world, distant);
   moveEntity(world, distant, { x: 64, y: 64 });
   const observerId = world.getEntityId(observer), distantId = world.getEntityId(distant);
-  const view = (id: number) => selectNetworkView(world, id, true)!.entities!;
+  const view = (id: number) => selectNetworkView(world, id).entities;
   const origin = { ...observer.POSITION };
   view(observerId);
   const landing = { x: origin.x, y: origin.y + 7 };
@@ -276,16 +276,17 @@ it("keeps a targeted storm only for views near its anchor or an active landing c
   expect(view(observerId).has(dropId)).toBe(false);
 });
 
-it("provides the complete explored map while its native dialog is open", () => {
+it("keeps explored terrain out of the player view when the map opens", () => {
   const world = createAreaWorld("|      |\n| ♀    |\n|      |", { size: 128 });
   const hero = assertHero(world);
   const ui = ensurePlayerInterface(world, hero);
   const popup = world.assertByIdAndComponents(ui.use, ["POPUP"]);
   popup.POPUP.horizontalIndex = popup.POPUP.tabs.indexOf("map");
   openPopup(world, hero, popup, true);
-  expect(
-    selectNetworkView(world, world.getEntityId(hero))?.entities
-  ).toBeUndefined();
+  initializeArea(world, { x: 60, y: 60 }, { x: 68, y: 68 });
+  const view = selectNetworkView(world, world.getEntityId(hero));
+  expect(view.cells).not.toContain(64 * 128 + 64);
+  expect(view.entities.has(world.getEntityId(popup))).toBe(true);
 });
 
 it("keeps the existing terrain window when a nearby dialog takes the camera", () => {
@@ -300,7 +301,7 @@ it("keeps the existing terrain window when a nearby dialog takes the camera", ()
   registerEntity(world, camera);
   const edge = { x: 2, y: 128 - Math.ceil(world.metadata.dimensions.renderedRows / 2) - 10 };
   world.metadata.gameEntity.LEVEL.initialized[edge.x][edge.y] = true;
-  const cells = () => selectNetworkView(world, player, true)!.cells;
+  const cells = () => selectNetworkView(world, player).cells;
   const before = cells();
   camera.VIEWABLE.active = true;
   expect(cells()).toEqual(before);
@@ -314,7 +315,7 @@ it("streams the next dungeon row on each step even without a multiplayer camera"
   const player = world.getEntityId(hero);
   const edge = 128 - Math.ceil(world.metadata.dimensions.renderedRows / 2) - 9;
   world.metadata.gameEntity.LEVEL.initialized[1][edge] = true;
-  const cells = () => selectNetworkView(world, player, true)!.cells;
+  const cells = () => selectNetworkView(world, player).cells;
   expect(cells()).not.toContain(128 + edge);
   moveEntity(world, hero, { x: 1, y: 127 });
   expect(cells()).toContain(128 + edge);

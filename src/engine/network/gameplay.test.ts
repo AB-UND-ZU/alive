@@ -14,6 +14,7 @@ import { ensurePlayerInterface } from "../../bindings/interface";
 import { createPlayerInput } from "../actorInput";
 import { createReplica } from "./replica";
 import { createSnapshot } from "../snapshot";
+import { selectNetworkView } from "./interest";
 import { PLAYER } from "../components/player";
 import { POSITION } from "../components/position";
 import { STATS } from "../components/stats";
@@ -93,14 +94,14 @@ it.each(attacks)(
           replica.receive({
             sequence: frame,
             serverTime: world.metadata.elapsed,
-            snapshot: createSnapshot(world, true),
+            snapshot: createSnapshot(world, selectNetworkView(world, world.getEntityId(hero))),
           });
         replica.render(1000 / 30);
       }
       replica.receive({
         sequence: 151,
         serverTime: world.metadata.elapsed,
-        snapshot: createSnapshot(world, true),
+        snapshot: createSnapshot(world, selectNetworkView(world, world.getEntityId(hero))),
       });
       expect(
         replica.world.assertByIdAndComponents(world.getEntityId(target), [

@@ -9,6 +9,7 @@ import {
 } from "../../testing/harness";
 import { createCell } from "../../bindings/creation";
 import { createSnapshot } from "../snapshot";
+import { selectNetworkView } from "./interest";
 import { mountVessel } from "../systems/vessel";
 import { moveEntity, registerEntity } from "../systems/map";
 import { createReplica } from "./replica";
@@ -33,7 +34,7 @@ const setup = (now?: () => number) => {
       sequence,
       motion: axisSeq === undefined ? null : { axisSeq, nativeRef: tick, tick, result },
       serverTime: server.metadata.elapsed,
-      snapshot: createSnapshot(server, true, undefined, id),
+      snapshot: createSnapshot(server, selectNetworkView(server, id)),
       cells: server.metadata.gameEntity.LEVEL.initialized.flatMap((column, x) =>
         column.flatMap((known, y) => (known ? [x * 32 + y] : []))
       ),

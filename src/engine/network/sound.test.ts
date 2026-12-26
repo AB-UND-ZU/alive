@@ -88,7 +88,8 @@ it("transmits native movement and private dialog sounds from the authoritative s
   );
   sendHostCommand(host, "first", { kind: "gear" });
   for (let frame = 0; frame < 20; frame++) host.step();
-  expect(host.frame("second").sounds).toContainEqual(
+  expect(host.frame("second").sounds.some((event) => event.source?.owner === id)).toBe(false);
+  expect(host.frame("first").sounds).toContainEqual(
     expect.objectContaining({
       preset: "open",
       source: expect.objectContaining({ owner: id }),

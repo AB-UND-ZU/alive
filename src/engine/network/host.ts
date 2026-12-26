@@ -692,43 +692,37 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
         publication = undefined;
       };
     },
-    frame: (accountId?: string, nearby = false, privateProjection = false) => {
-      const current = accountId ? actor(accountId) : undefined;
-      const world = current?.world || menu.world;
-      const view =
-        nearby && current
-          ? selectNetworkView(world, world.getEntityId(current.player), privateProjection)
-          : undefined;
+    frame(accountId: string, since = -1) {
+      const current = actor(accountId);
+      if (!current) throw Error("Missing player for network view");
+      const { world, player } = current;
+      const view = selectNetworkView(world, world.getEntityId(player));
       let capture = publication?.get(world);
-      if (publication && view?.entities && privateProjection && !capture) {
+      if (publication && !capture) {
         capture = createSnapshotCapture(world, previousPublication.get(world));
         publication.set(world, capture);
       }
-      const snapshot = createSnapshot(world, true, view?.entities,
-        privateProjection && current ? world.getEntityId(current.player) : undefined,
-        privateProjection && view?.entities ? capture : undefined);
-      const recentEffects = effects.get(world) || [];
-      const covered = recentEffects.length && view?.cells ? new Set(view.cells) : undefined;
+      const snapshot = createSnapshot(world, view, capture);
+      const cells = [...view.cells].sort((a, b) => a - b);
       return {
         sequence,
         serverTime: elapsed,
-        motion: accountId ? inputs.get(accountId)?.input.motion ?? null : null,
+        motion: inputs.get(accountId)?.input.motion ?? null,
         realm: world.metadata.gameEntity[LEVEL].name,
         snapshot,
-        cells: view?.cells,
-        visibleCells: privateProjection && view?.cells
-          ? view.cells.filter((cell) => world.metadata.visibleCells.has(cell))
-          : [...world.metadata.visibleCells],
-        effects: recentEffects.flatMap((event) => {
-          if (sequence - event.tick > 150) return [];
-          const cells = covered ? event.cells.filter((cell) => covered.has(cell)) : event.cells;
+        cells,
+        visibleCells: cells.filter((cell) => world.metadata.visibleCells.has(cell)),
+        effects: (effects.get(world) || []).flatMap((event) => {
+          if (event.tick <= since || sequence - event.tick > 150) return [];
+          const cells = event.cells.filter((cell) => view.cells.has(cell));
           if (!cells.length) return [];
-          const targets = view?.entities ? event.targets.filter((id) => view.entities!.has(id)) : event.targets;
-          const source = event.source !== null && view?.entities && !view.entities.has(event.source) ? null : event.source;
+          const targets = event.targets.filter((id) => view.entities.has(id));
+          const source = event.source !== null && view.entities.has(event.source) ? event.source : null;
           return [{ ...event, cells, targets, source }];
         }),
         sounds: (sounds.get(world) || []).filter(
-          (event) => event.time >= elapsed - 1000
+          (event) => event.tick > since && event.time >= elapsed - 1000 &&
+            (event.source?.owner === undefined || event.source.owner === view.viewer)
         ),
       };
     },

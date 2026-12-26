@@ -246,7 +246,7 @@ describe("Entity", () => {
     for (let i = 0; i < 12; i++) host.step();
     const replica = createReplica();
     replica.world.metadata.localPlayerId = id;
-    replica.receive(host.frame("rain", true, true));
+    replica.receive(host.frame("rain"));
     const anchorId = world.getEntityId(storm);
     const copy = collectScene(replica.world, {
       position: view, columns: 15, rows: 13, fraction: { x: 0, y: 0 }, overscan: { x: 0, y: 0 },

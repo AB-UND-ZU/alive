@@ -13,6 +13,7 @@ import {
   walk,
 } from "../../testing/harness";
 import { createSnapshot } from "../snapshot";
+import { selectNetworkView } from "./interest";
 import { createReplica } from "./replica";
 
 it("updates the selected actor view from ordinary confirmed frames without resetting the world", () => {
@@ -61,7 +62,7 @@ it("uses the locally rendered dialog layout for content, scrollbar and button hi
   replica.receive({
     sequence: 1,
     serverTime: server.metadata.elapsed,
-    snapshot: createSnapshot(server, true),
+    snapshot: createSnapshot(server, selectNetworkView(server, server.getEntityId(player))),
   });
   const view = renderHud(replica.world, <Controls />);
   // eslint-disable-next-line testing-library/no-unnecessary-act -- advances ECS presentation and notifies React subscribers

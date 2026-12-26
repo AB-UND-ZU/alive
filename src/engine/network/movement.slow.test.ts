@@ -55,7 +55,7 @@ it.each([0, 50, 150, 240, 400])("converges after direction changes at %i ms RTT 
   try {
     socket.onopen?.();
     deliver({ type: "welcome", id: "local-seat", conn: 1, resumed: false, token: "a".repeat(43) });
-    const { sequence: tick, realm, snapshot, cells, visibleCells } = host.frame("motion", true, true);
+    const { sequence: tick, realm, snapshot, cells, visibleCells } = host.frame("motion");
     const reset = { view: 1, scope: session.scope, axesEpoch: session.axesEpoch, actor: actorId, realm, tick };
     deliver({ type: "reset", ...reset, reason: "join" });
     const body = { snapshot, removed: [], removedComponents: [], cells: cells ?? [], visibleCells, motion: null, events: [] };

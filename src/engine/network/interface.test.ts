@@ -223,7 +223,7 @@ it("renders an anvil locally while only the host resolves its hit", () => {
   const world = replica.world;
   world.metadata.localPlayerId = id;
   const receive = () => {
-    replica.receive(host.frame("smith", true, true));
+    replica.receive(host.frame("smith"));
     replica.render(34);
   };
   receive();

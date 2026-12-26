@@ -164,7 +164,7 @@ it("draws the same falling drop for both replicas even with its storm anchor off
   const views = ([["first", first], ["second", second]] as const).map(([account, id]) => {
     const replica = createReplica();
     replica.world.metadata.localPlayerId = id;
-    const receive = () => expect(replica.receive(host.frame(account, true, true))).toBe(true);
+    const receive = () => expect(replica.receive(host.frame(account))).toBe(true);
     receive();
     expect(replica.world.getEntityById(drop)).toBeDefined();
     const glyphs = (instant: boolean) => getSceneFrame(replica.world, 15, 13, undefined, { instant })

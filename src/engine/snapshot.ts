@@ -189,14 +189,14 @@ const projectPresentation = (
   entity: TypedEntity,
   key: string,
   state: SequenceState<unknown>,
-  cache?: CopyCache
+  cache: CopyCache
 ) => {
   // Messages can be appended after the sequence starts. Keep the live queue.
   if (state.name === "transientMessage")
     return { ...state, initialArgs: undefined, elapsed: 0, particles: {} };
-  let slots = cache?.presentations.get(entity);
-  if (cache && !slots) cache.presentations.set(entity, slots = new Map());
-  const previous = slots?.get(key);
+  let slots = cache.presentations.get(entity);
+  if (!slots) cache.presentations.set(entity, slots = new Map());
+  const previous = slots.get(key);
   const args: Record<string, unknown> = {
     ...(state.initialArgs as object),
     ...(state.name === "discoveryIdle" ? { force: (state.args as DiscoverySequence).force } : {}),
@@ -208,11 +208,11 @@ const projectPresentation = (
     const fields = Object.keys(previous.args), keys = Object.keys(args);
     if (keys.length === fields.length &&
         keys.every((field, index) => field === fields[index] && Object.is(args[field], previous.args[field])))
-      return { ...state, started: state.started, elapsed: 0, ...previous };
+      return { ...state, elapsed: 0, ...previous };
   }
   const projection = { args, particles: previous?.particles ?? {} };
-  slots?.set(key, projection);
-  return { ...state, started: state.started, elapsed: 0, ...projection };
+  slots.set(key, projection);
+  return { ...state, elapsed: 0, ...projection };
 };
 
 // Let go of cached copies of terrain that is still in the world but has left
@@ -241,18 +241,17 @@ export const createSnapshotCapture = (world: World, previous?: SnapshotRecords) 
 
 export const createSnapshot = (
   world: World,
-  network = false,
-  selected?: Set<number>,
-  viewer?: number,
-  capture?: ReturnType<typeof createSnapshotCapture>
+  view?: { viewer: number; entities: Set<number> },
+  capture = view && createSnapshotCapture(world)
 ): WorldSnapshot => {
+  const viewer = view?.viewer;
   const ecs = world.metadata.ecs;
   const copies = new Map<unknown, unknown>();
   const replace = (value: object) => {
     const entityId = ecs.entityIds.get(value);
     if (entityId) return { $entity: entityId } as EntityToken;
   };
-  const presentation = capture?.presentation ?? (network ? findPresentationRecords(world) : undefined);
+  const presentation = capture?.presentation;
   const copyComponent = (value: unknown) => capture
     ? copyNetworkValue(value, replace, capture.copies)
     : copyValue(value, replace, copies);
@@ -261,93 +260,75 @@ export const createSnapshot = (
   for (const entity of ecs.entities) {
     const id = world.getEntityId(entity as TypedEntity);
     const data = entity as TypedEntity;
+    if ((view && !view.entities.has(id)) || ecs.deferredRemovals.entities.has(entity) ||
+        presentation?.omitted.has(id)) continue;
     const owner = data.POPUP?.owner;
-    const privatePopup = owner !== undefined && (data.POPUP?.source !== undefined ||
-      (data.VIEWABLE?.owner === owner && !data.POPUP?.viewers));
-    if (
-      (selected && !selected.has(id)) ||
-      ecs.deferredRemovals.entities.has(entity) ||
-      presentation?.omitted.has(id) ||
-      (viewer !== undefined && privatePopup && owner !== viewer)
-    )
+    if (view && owner !== undefined && owner !== viewer &&
+        (data.POPUP?.source !== undefined || (data.VIEWABLE?.owner === owner && !data.POPUP?.viewers)))
       continue;
 
     let components = capture?.common.get(id);
     if (!components) {
       components = {};
       const previous = capture?.previous?.common.get(id);
+      const cosmetic = presentation?.cosmeticFrames.has(id) && !presentation.authoritativeFrames.has(id);
       let same = !!previous;
       let count = 0;
       for (const componentName in entity) {
-      if (componentName === SEQUENCABLE_ACTIVE || componentName === BURNABLE_COMBUSTED ||
-          componentName === DROPPABLE_PENDING) continue;
-      let value: unknown = entity[componentName as keyof Entity];
-      if (network) {
-        if (viewer !== undefined && componentName === "PLAYER" && data.PLAYER) {
-          const { accountId, ...player } = data.PLAYER;
-          value = !capture && viewer === id ? player : {
-            ...player, popup: undefined, interface: undefined, interact: undefined,
-            quickItems: {}, chatHistory: [], naming: undefined, nameError: undefined,
-          };
-        }
-        if (viewer !== undefined && componentName === "POPUP" && data.POPUP?.viewers) {
-          const { viewers, ...popup } = data.POPUP;
-          value = popup;
-        }
-        if (componentName === LEVEL)
-          value = {
-            ...(value as object),
-            map: {},
-            walkable: [],
-            initialized: [],
-            ...(selected
-              ? { cells: [], objects: [], biomes: [], cellPositions: {} }
-              : {}),
-          };
-        if (componentName === SEQUENCABLE) {
-          const states = (
-            value as import("./components/sequencable").Sequencable
-          ).states;
-          const entries = Object.entries(states);
-          const before = previous?.[SEQUENCABLE] as { states: object } | undefined;
-          if (!entries.length && before && !Object.keys(before.states).length) {
-            components[componentName] = before;
-            count++;
-            continue;
+        if (componentName === SEQUENCABLE_ACTIVE || componentName === BURNABLE_COMBUSTED ||
+            componentName === DROPPABLE_PENDING) continue;
+        let value: unknown = entity[componentName as keyof Entity];
+        if (capture) {
+          if (componentName === "PLAYER" && data.PLAYER) {
+            const { accountId, ...player } = data.PLAYER;
+            value = {
+              ...player, popup: undefined, interface: undefined, interact: undefined,
+              quickItems: {}, chatHistory: [], naming: undefined, nameError: undefined,
+            };
           }
-          value = {
-            states: Object.fromEntries(
-              entries.map(([key, state]) => [
-                key,
-                isPresentationSequence(entity as TypedEntity, state!)
-                  ? projectPresentation(data, key, state!, capture?.copies)
-                  : state,
-              ])
-            ),
-          };
+          if (componentName === "POPUP" && data.POPUP?.viewers) {
+            const { viewers, ...popup } = data.POPUP;
+            value = popup;
+          }
+          if (componentName === LEVEL)
+            value = {
+              ...(value as object),
+              map: {},
+              walkable: [],
+              initialized: [],
+              cells: [], objects: [], biomes: [], cellPositions: {},
+            };
+          if (componentName === SEQUENCABLE) {
+            const entries = Object.entries((value as Sequencable).states);
+            const before = previous?.[SEQUENCABLE] as { states: object } | undefined;
+            if (!entries.length && before && !Object.keys(before.states).length) {
+              components[componentName] = before;
+              count++;
+              continue;
+            }
+            value = {
+              states: Object.fromEntries(
+                entries.map(([key, state]) => [
+                  key,
+                  isPresentationSequence(data, state!)
+                    ? projectPresentation(data, key, state!, capture.copies)
+                    : state,
+                ])
+              ),
+            };
+          }
+          if (componentName === LIQUID && data.SEQUENCABLE?.states.splash?.name === "bubbleSplash")
+            value = { ...(value as object), amount: 0 };
+          if (componentName === RENDERABLE && cosmetic) value = { generation: 0 };
+          if (componentName === REFERENCE && (entity !== world.metadata.gameEntity || cosmetic))
+            value = { ...(value as object), delta: 0 };
         }
-        if (
-          componentName === LIQUID &&
-          (
-            entity[SEQUENCABLE] as
-              | import("./components/sequencable").Sequencable
-              | undefined
-          )?.states.splash?.name === "bubbleSplash"
-        )
-          value = { ...(value as object), amount: 0 };
-        if (presentation?.cosmeticFrames.has(id) && !presentation.authoritativeFrames.has(id)) {
-          if (componentName === RENDERABLE) value = { generation: 0 };
-        }
-        if (componentName === REFERENCE && ((viewer !== undefined && entity !== world.metadata.gameEntity) ||
-            (presentation?.cosmeticFrames.has(id) && !presentation.authoritativeFrames.has(id))))
-          value = { ...(value as object), delta: 0 };
-      }
-      const old = previous?.[componentName];
-      const copy = old !== undefined && value !== entity[componentName as keyof Entity] && sameScalars(value, old)
-        ? old : copyComponent(value);
-      components[componentName] = copy;
-      same &&= Object.is(copy, old);
-      count++;
+        const old = previous?.[componentName];
+        const copy = old !== undefined && value !== entity[componentName as keyof Entity] && sameScalars(value, old)
+          ? old : copyComponent(value);
+        components[componentName] = copy;
+        same &&= Object.is(copy, old);
+        count++;
       }
       if (same && previous && count === Object.keys(previous).length) components = previous;
       capture?.common.set(id, components);
@@ -372,7 +353,7 @@ export const createSnapshot = (
         ...player, interact: player.interact ?? (accountId ? undefined : world.metadata.interact),
       }) };
     }
-    entities.push([world.getEntityId(entity), components]);
+    entities.push([id, components]);
   }
 
   return {
@@ -393,28 +374,23 @@ export const restoreSnapshot = (
   removed?: number[],
   removedComponents: [number, string[]][] = []
 ) => {
-  const records = new Map(snapshot.entities);
-  const current = (world.metadata.ecs as unknown as { entities: TypedEntity[] })
-    .entities;
-  for (const id of removed || []) {
-    const entity = world.getEntityById(id);
-    if (entity) world.removeEntity(entity, false);
-  }
-  for (const entity of removed
-    ? snapshot.entities.flatMap(([id]) => {
-        const entity = world.getEntityById(id);
-        return entity ? [entity] : [];
-      })
-    : [...current]) {
-    const components = records.get(world.getEntityId(entity));
-    if (!components) {
-      if (world.getEntityId(entity) < 0) continue;
-      world.removeEntity(entity, false);
-      continue;
+  if (removed) {
+    for (const id of removed) {
+      const entity = world.getEntityById(id);
+      if (entity) world.removeEntity(entity, false);
     }
-    for (const name in entity) {
-      if (removed === undefined && !(name in components))
-        world.removeComponentFromEntity(entity, name as never, false);
+  } else if (world.metadata.ecs.entities.length) {
+    const records = new Map(snapshot.entities);
+    for (const entity of [...world.metadata.ecs.entities] as TypedEntity[]) {
+      const id = world.getEntityId(entity);
+      const components = records.get(id);
+      if (!components) {
+        if (id >= 0) world.removeEntity(entity, false);
+        continue;
+      }
+      for (const name in entity)
+        if (!(name in components))
+          world.removeComponentFromEntity(entity, name as never, false);
     }
   }
   for (const [id, names] of removedComponents) {

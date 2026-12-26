@@ -31,7 +31,7 @@ it("filters the captured message queue even when the live queue changes between 
     try {
       const replica = createReplica();
       replica.world.metadata.localPlayerId = host.actorId(account);
-      replica.receive(host.frame(account, true, true));
+      replica.receive(host.frame(account));
       return replica.world.assertByIdAndComponents(id, ["SEQUENCABLE"]).SEQUENCABLE.states.message;
     } finally { finish(); }
   };
@@ -63,7 +63,7 @@ it("shares damage text without sending a teammate's equipment feedback", () => {
   const messages = (player: string) => {
     const replica = createReplica();
     replica.world.metadata.localPlayerId = host.actorId(player);
-    replica.receive(host.frame(player, true, true));
+    replica.receive(host.frame(player));
     return replica.world.assertByIdAndComponents(id, ["SEQUENCABLE"])
       .SEQUENCABLE.states.message!.args.messages.map(message => message.line.length);
   };
@@ -84,7 +84,7 @@ it("renders each confirmed message locally once, including additions to the same
       line: createText(text), orientation: "up", fast: true, delay: 0,
     });
     host.step();
-    const frame = host.frame("a", true, true);
+    const frame = host.frame("a");
     const ids: number[] = Object.values(actor.SEQUENCABLE.states.message!.particles);
     expect(ids.length).toBeGreaterThan(0);
     expect(frame.snapshot.entities.some(([id]) => ids.includes(id))).toBe(false);
@@ -468,7 +468,7 @@ it("remembers a read sign for its reader alone after a server restart", () => {
   const visible = (name: string) => {
     const replica = createReplica();
     replica.world.metadata.localPlayerId = resumed.actorId(name);
-    replica.receive(resumed.frame(name, true, true));
+    replica.receive(resumed.frame(name));
     replica.render(100);
     const source = replica.world.assertById(signId);
     return getSequence(replica.world, source, "discovery")?.particles.discovery;

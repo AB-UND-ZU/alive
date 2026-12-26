@@ -2,6 +2,7 @@ import { getSceneFrame } from "../interface/frame";
 import { getSequence } from "../../engine/systems/sequence";
 import { createReplica } from "../../engine/network/replica";
 import { createSnapshot } from "../../engine/snapshot";
+import { selectNetworkView } from "../../engine/network/interest";
 import { advance, assertHero, createAreaWorld } from "../../testing/harness";
 import { getTerminalFrame } from "./screen";
 import { mkdtempSync, rmSync, writeFileSync } from "fs";
@@ -46,7 +47,7 @@ it("renders discovery prompts from network snapshots without client-only idle ar
   replica.receive({
     sequence: 1,
     serverTime: server.metadata.elapsed,
-    snapshot: createSnapshot(server, true),
+    snapshot: createSnapshot(server, selectNetworkView(server, server.getEntityId(assertHero(server)))),
   });
   replica.render(33);
   for (const entity of replica.world.getEntities(["SEQUENCABLE"])) {

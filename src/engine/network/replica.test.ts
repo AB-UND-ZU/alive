@@ -4,6 +4,7 @@ import { initializeArea } from "../systems/initialize";
 import { getMotion, sampleMotion, getCameraMotion, getRenderedPosition } from "../motion";
 import { createReplica } from "./replica";
 import { createSnapshot } from "../snapshot";
+import { selectNetworkView } from "./interest";
 import { ACTIONABLE } from "../components/actionable";
 import { POSITION } from "../components/position";
 import { PLAYER } from "../components/player";
@@ -345,7 +346,7 @@ it("keeps known empty floor predictable when a roster update replaces level data
   const level = replica.world.metadata.gameEntity.LEVEL;
   const { map, initialized, walkable } = level;
   const hero = assertHero(replica.world);
-  const snapshot = createSnapshot(server, true);
+  const snapshot = createSnapshot(server, selectNetworkView(server, server.getEntityId(assertHero(server))));
   const game = snapshot.entities.find(([id]) => id === snapshot.game)!;
   // A party change sends the level metadata without a new list of cells.
   replica.receive({

@@ -49,7 +49,7 @@ describe("signs", () => {
     const { world, sign } = setupSign("menu_sign");
     const id = world.getEntityId(sign);
     const capture = createSnapshotCapture(world);
-    const read = (cache: typeof capture) => createSnapshot(world, true, new Set([id]), id, cache)
+    const read = (cache: typeof capture) => createSnapshot(world, { viewer: id, entities: new Set([id]) }, cache)
       .entities[0][1].POPUP as Popup;
     const first = read(capture);
     const glyph = sign.POPUP.lines[0][1][0];
@@ -124,7 +124,7 @@ describe("signs", () => {
     const viewer = world.getEntityId(hero), id = world.getEntityId(sign);
     const selected = new Set([id]), capture = createSnapshotCapture(world);
     const snapshotDialogs = (current: typeof capture) =>
-      (createSnapshot(world, true, selected, viewer, current).entities[0][1].POPUP as Popup).dialogs;
+      (createSnapshot(world, { viewer, entities: selected }, current).entities[0][1].POPUP as Popup).dialogs;
     const authored = sign.POPUP.dialogs!;
     expect(snapshotDialogs(capture)).toBe(authored);
     expect(Object.isFrozen(authored)).toBe(true);

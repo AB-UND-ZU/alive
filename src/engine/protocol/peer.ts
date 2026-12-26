@@ -12,7 +12,8 @@ type Fields = Record<string, unknown>;
 type Clock = [string, number, Fields?];
 type Diff = { changed: Fields; removed: string[]; clocks?: Clock[] };
 type Compared = WeakMap<Fields, WeakMap<Fields, Diff>>;
-type Update = Omit<Frame, "visibleCells"> & {
+type Update = Omit<Frame, "cells" | "visibleCells"> & {
+  cells?: number[];
   visibleCells?: number[];
   removed?: number[];
   removedComponents?: [number, string[]][];
@@ -90,19 +91,19 @@ const splitBody = (graph: unknown, bytesMax = fullBytes, partsMax = fullParts, h
   return { bytes, chunks };
 };
 
-const stateBody = (frame: Update, actor: number, full: boolean) => ({
+const stateBody = (frame: Update) => ({
   snapshot: frame.snapshot,
   removed: frame.removed ?? [],
   removedComponents: frame.removedComponents ?? [],
-  cells: frame.cells ?? (full ? [] : null),
-  visibleCells: frame.visibleCells ?? (full ? [] : null),
+  cells: frame.cells ?? null,
+  visibleCells: frame.visibleCells ?? null,
   ...(frame.sight ? { sight: frame.sight } : {}),
   ...(frame.clocks?.length ? { clocks: frame.clocks } : {}),
   motion: frame.motion,
   events: [
-    ...frame.sounds.filter((event) => event.source?.owner === undefined || event.source.owner === actor)
+    ...frame.sounds
       .map(({ id, tick, time, ...event }) => ({ kind: "sound", id, tick, event })),
-    ...(frame.effects ?? []),
+    ...frame.effects,
   ].sort((a, b) => a.id - b.id).slice(-256),
 });
 
@@ -203,8 +204,6 @@ const deltaFrame = (before: Frame, frame: Frame, compared: Compared): Update => 
     cells: equal(before.cells, frame.cells) ? undefined : frame.cells,
     visibleCells,
     sight,
-    sounds: frame.sounds.filter(({ tick }) => tick > before.sequence),
-    effects: frame.effects?.filter(({ tick }) => tick > before.sequence),
   };
 };
 
@@ -374,8 +373,8 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, ne
         // An obsolete full may still have queued parts. Let those writes
         // drain within the same deadline; don't queue another full over them.
         if (channel.bufferedAmount >= beforeStateBytes) return;
-        const frame = simulation.frame(id, true, true);
-        const full = splitBody(encodeWireState(stateBody(frame, actor, true)));
+        const frame = simulation.frame(id);
+        const full = splitBody(encodeWireState(stateBody(frame)));
         if (!full) return fail("full");
         const number = nextView();
         axesEpoch = commands.axesEpoch;
@@ -398,7 +397,7 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, ne
       // New Map rows must wait for the state that contains their popup or zoom.
       const age = now - view.publishedAt;
       if (!ownerChanged && age < interval &&
-          !(age >= 100 && simulation.nearbyActivity(id, view.previous.sequence, view.previous.cells ?? []))) {
+          !(age >= 100 && simulation.nearbyActivity(id, view.previous.sequence, view.previous.cells))) {
         const motion = simulation.motion(id), previous = view.previous.motion;
         if (motion?.tick === previous?.tick) return;
         if (motion?.result === "blocked" && previous?.result === "blocked" &&
@@ -408,8 +407,8 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, ne
           if (before && position && before.x === position.x && before.y === position.y) return;
         }
       }
-      const frame = simulation.frame(id, true, true);
-      const body = stateBody(deltaFrame(view.previous, frame, compared), actor, false);
+      const frame = simulation.frame(id, view.previous.sequence);
+      const body = stateBody(deltaFrame(view.previous, frame, compared));
       const data = encodeWireState(body);
       const base = view.sent, rev = base + 1;
       const current = view;

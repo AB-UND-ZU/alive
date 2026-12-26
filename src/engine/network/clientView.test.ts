@@ -1,6 +1,7 @@
 import { connectServer } from "./client";
 import { createAreaWorld, assertHero, advance } from "../../testing/harness";
 import { createSnapshot } from "../snapshot";
+import { selectNetworkView } from "./interest";
 import { encodeWireState } from "./codec";
 import { getInteraction } from "../players";
 import { getRenderedPosition, getMotion, sampleMotion } from "../motion";
@@ -43,8 +44,8 @@ const setup = (username?: string, areaSize?: number) => {
   socket.onopen?.();
   const world = createAreaWorld("|       |\n| ♀     |\n|       |", { size: areaSize });
   advance(world, 2500);
-  const snapshot = createSnapshot(world, true);
   const actor = world.getEntityId(assertHero(world));
+  const snapshot = createSnapshot(world, selectNetworkView(world, actor));
   const realm = world.metadata.gameEntity.LEVEL.name;
   const { size, initialized } = world.metadata.gameEntity.LEVEL;
   const cells = initialized.flatMap((column, x) => column.flatMap((known, y) => known ? [x * size + y] : []));
@@ -295,7 +296,7 @@ it("settles a blocked first preview without committing position, inventory or pr
     ready();
     const world = connection.world;
     const hero = world.assertByIdAndComponents(actor, ["POSITION", "INVENTORY", "STATS", "PLAYER"]);
-    const confirmed = () => createSnapshot(world, false, new Set([actor]));
+    const confirmed = () => createSnapshot(world).entities.find(([id]) => id === actor);
     const before = confirmed();
     const sample = () => sampleMotion(getMotion(hero)!, world.metadata.renderTime);
 

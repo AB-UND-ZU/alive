@@ -32,7 +32,7 @@ it("preserves the owner's reference phase without leaking it to other viewers", 
   expect(phase).toBeGreaterThan(0);
   const done = host.beginPublication();
   try {
-    const clock = (seat: string) => host.frame(seat, true, true).snapshot.entities
+    const clock = (seat: string) => host.frame(seat).snapshot.entities
       .find(([entity]) => entity === ref)?.[1].REFERENCE;
     expect(clock("watcher")).toMatchObject({ delta: 0 });
     expect(clock("walker")).toMatchObject({ delta: phase });
@@ -332,7 +332,7 @@ it("resolves native moves in receive order without blocking overlapping players"
   host.step();
   expect(second.POSITION).toEqual(target);
   expect(first.POSITION).toEqual(target);
-  expect(host.frame().sounds.filter((event) => event.preset === "move")
+  expect(host.frame("first").sounds.filter((event) => event.preset === "move")
     .map((event) => event.source?.entity)
     .filter((id) => id !== undefined && ids.includes(id))).toEqual(ids);
 });
@@ -344,7 +344,7 @@ it("captures a completed movement reference without mutating actor controls", ()
     host.step();
   expect(first.POSITION).toEqual(target);
   const before = { ...first.MOVABLE, orientations: [...first.MOVABLE.orientations] };
-  expect(host.frame("first", true).motion?.axisSeq).toBe(0);
+  expect(host.frame("first").motion?.axisSeq).toBe(0);
   expect(first.MOVABLE).toEqual(before);
 });
 

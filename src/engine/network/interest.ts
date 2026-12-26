@@ -12,50 +12,33 @@ const overscan = { x: 12, y: 8 };
 const anchors = new WeakMap<TypedEntity, Position[]>();
 
 /** Keep dependencies outside the view without streaming unrelated terrain. */
-export const selectNetworkView = (world: World, playerId: number, scopedMap = false) => {
-  const player = world.getEntityByIdAndComponents(playerId, [PLAYER, POSITION]);
-  if (!player) return;
-  const popup = world.getEntityById(player[PLAYER].popup)?.POPUP;
-  if (!scopedMap && popup?.active && popup.tabs[popup.horizontalIndex] === "map") {
-    const level = world.metadata.gameEntity[LEVEL];
-    return {
-      entities: undefined,
-      cells: level.initialized.flatMap((column, x) =>
-        column.flatMap((initialized, y) =>
-          initialized ? [x * level.size + y] : []
-        )
-      ),
-    };
-  }
+export const selectNetworkView = (world: World, viewer: number) => {
+  const player = world.assertByIdAndComponents(viewer, [PLAYER, POSITION]);
   const camera = selectViewable(
     world.getEntities(["VIEWABLE", POSITION]),
     world,
-    playerId
+    viewer
   );
-  const positions = [player[POSITION], camera?.[POSITION]].filter(
-    Boolean
-  ) as (typeof player.POSITION)[];
+  const positions = [player[POSITION]];
+  if (camera) positions.push(camera[POSITION]);
   const level = world.metadata.gameEntity[LEVEL];
   const { size } = level;
-  let centers = positions;
-  if (scopedMap) {
-    // Reuse the off-screen margin between small moves. A room or dialog
-    // camera inside that margin needs no second copy of the surroundings.
-    // Dungeon cameras jump a room at a time. Follow the hero cell by cell
-    // there so crossing the doorway never shifts both windows at once.
-    const previous = level.name === "LEVEL_TUTORIAL" ? undefined : anchors.get(player);
-    centers = positions.map((position, i) => {
-      const anchor = previous?.[i];
-      return anchor && Math.abs(signedDistance(anchor.x, position.x, size)) <= interestMargin &&
-        Math.abs(signedDistance(anchor.y, position.y, size)) <= interestMargin
-        ? anchor : { x: Math.floor(position.x), y: Math.floor(position.y) };
-    });
-    if (camera &&
-        Math.abs(signedDistance(centers[0].x, camera.POSITION.x, size)) <= overscan.x &&
-        Math.abs(signedDistance(centers[0].y, camera.POSITION.y, size)) <= overscan.y)
-      centers.length = 1;
-    anchors.set(player, centers);
-  }
+  // Reuse the off-screen margin between small moves. A room or dialog
+  // camera inside that margin needs no second copy of the surroundings.
+  // Dungeon cameras jump a room at a time. Follow the hero cell by cell
+  // there so crossing the doorway never shifts both windows at once.
+  const previous = level.name === "LEVEL_TUTORIAL" ? undefined : anchors.get(player);
+  const centers = positions.map((position, i) => {
+    const anchor = previous?.[i];
+    return anchor && Math.abs(signedDistance(anchor.x, position.x, size)) <= interestMargin &&
+      Math.abs(signedDistance(anchor.y, position.y, size)) <= interestMargin
+      ? anchor : { x: Math.floor(position.x), y: Math.floor(position.y) };
+  });
+  if (camera &&
+      Math.abs(signedDistance(centers[0].x, camera.POSITION.x, size)) <= overscan.x &&
+      Math.abs(signedDistance(centers[0].y, camera.POSITION.y, size)) <= overscan.y)
+    centers.length = 1;
+  anchors.set(player, centers);
   const width = Math.ceil(world.metadata.dimensions.renderedColumns / 2) + overscan.x;
   const height = Math.ceil(world.metadata.dimensions.renderedRows / 2) + overscan.y;
   const nearby = (position: Position) => centers.some((center) =>
@@ -68,12 +51,11 @@ export const selectNetworkView = (world: World, playerId: number, scopedMap = fa
     .filter((entity) => {
       // An offset-only particle renders through its sequence owner. The
       // dependency walk below adds it when that owner is in this view.
-      if (!entity.POSITION) return !scopedMap || !entity.PARTICLE;
-      const weather = scopedMap ? entity.SEQUENCABLE?.states.weather?.args : undefined;
+      if (!entity.POSITION) return !entity.PARTICLE;
+      const weather = entity.SEQUENCABLE?.states.weather?.args;
       return (
         entity.IDENTIFIABLE ||
         entity.VIEWABLE ||
-        (!scopedMap && entity.POI) ||
         (weather && !weather.local) ||
         nearby(entity.POSITION) ||
         // A retained view may cover a landing cell but not the storm's origin.
@@ -130,5 +112,5 @@ export const selectNetworkView = (world: World, playerId: number, scopedMap = fa
           y = normalize(center.y + dy, size);
         if (initialized[x]?.[y]) cells.add(x * size + y);
       }
-  return { entities: selected, cells: [...cells].sort((a, b) => a - b) };
+  return { viewer, entities: selected, cells };
 };
