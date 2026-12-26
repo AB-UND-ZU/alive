@@ -191,6 +191,7 @@ export default function BrowserPreview({
         sequence: event.key.length === 1 ? event.key : undefined,
         shift: event.shiftKey,
         ctrl: event.ctrlKey,
+        repeat: event.repeat,
       });
     };
     const release = (event: KeyboardEvent) =>

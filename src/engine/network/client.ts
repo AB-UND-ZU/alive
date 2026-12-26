@@ -38,7 +38,7 @@ export const connectServer = (
   const url = serverUrl(address);
   const storage = options.storage || localStorage;
   const key = `alive.server:${url}`;
-  const replica = createReplica();
+  const replica = createReplica(() => performance.now());
   const feedback = createInputFeedback(replica.world);
   const map = createMapReceiver(replica.world);
   const sounds = createSoundPlayer();

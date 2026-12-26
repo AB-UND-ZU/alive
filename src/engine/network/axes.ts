@@ -2,7 +2,10 @@ import type { Orientation } from "../components/orientable";
 import type { NativeRank } from "./nativeOrder";
 import type { AxesVerb } from "./protocol";
 
-const leaseMs = 350;
+export const worldTickMs = 350;
+// Cover one spike plus sampling, small jitter and one native dispatch frame.
+// A queued edge, refresh or tap still cannot gain more than one world tick.
+export const axesLeaseMs = worldTickMs + 100;
 const same = (left: Orientation[], right: Orientation[]) =>
   left.length === right.length && left.every((dir, index) => dir === right[index]);
 
@@ -37,22 +40,25 @@ export const createAxesLease = () => {
     expire,
     apply(verb: AxesVerb, ordinal: number, arrival: number, now: number, seq = ordinal) {
       expire(now);
-      if (verb.axesEpoch !== epoch || now >= arrival + leaseMs) return "lease";
+      if (verb.axesEpoch !== epoch) return "lease";
+      // A late release still stops the current grant. Unlike an edge or
+      // refresh it cannot extend the lease or revive an expired tap.
       if (verb.mode === "neutral") {
         if (hold) tap = !hold.attempted && now < hold.tapDeadline ? hold : undefined;
         hold = undefined;
         return "ok";
       }
+      if (now >= arrival + worldTickMs) return "lease";
       if (verb.mode === "refresh") {
         if (!hold || arrival >= hold.deadline || !same(verb.dirs, hold.dirs)) return "invalid-target";
-        hold.deadline = arrival + leaseMs;
+        hold.deadline = arrival + axesLeaseMs;
         return "ok";
       }
       if (hold && same(verb.dirs, hold.dirs)) return "invalid-target";
       tap = undefined;
       hold = {
-        dirs: [...verb.dirs], ordinal, seq, deadline: arrival + leaseMs,
-        tapDeadline: arrival + leaseMs, attempted: false,
+        dirs: [...verb.dirs], ordinal, seq, deadline: arrival + axesLeaseMs,
+        tapDeadline: arrival + worldTickMs, attempted: false,
       };
       return "ok";
     },

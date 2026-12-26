@@ -358,12 +358,15 @@ export default function Controls({
       // Held directions can change a selection, but must never trap its dialog.
       const touch = gesture.current;
       const steering = touch && !touch.chat && touch.directions?.length;
+      // Hosted Map zoom keys are queued actions, separate from held axes.
+      const zoom = ecs?.metadata.network && (action === "up" || action === "down");
       if (
         currentAction ||
         !heroEntity ||
         !ecs ||
         pausedRef.current ||
         (action !== "close" &&
+          !zoom &&
           (keyDirections.current.length > 0 || steering) &&
           isInPopup(ecs, heroEntity)) ||
         (!isActionable(ecs, heroEntity) && !isDead(ecs, heroEntity))
@@ -987,6 +990,15 @@ export default function Controls({
 
       const current = keyDirections.current;
       const held = current.includes(orientation);
+      if (ecs?.metadata.network && popupTab === "map" &&
+          (orientation === "up" || orientation === "down")) {
+        event.preventDefault();
+        // A quick zoom is one UI action, not a held direction lease.
+        if (event.type === "keydown" && !held) {
+          handleAction(orientation);
+          return;
+        }
+      }
       if (event.type === "keydown" && !held)
         keyDirections.current = [orientation, ...current];
       else if (event.type === "keyup" && held)
@@ -1000,6 +1012,7 @@ export default function Controls({
       interactable,
       setPaused,
       updateMovement,
+      handleAction,
       handleSpell,
       handleSkill,
       handleInteract,

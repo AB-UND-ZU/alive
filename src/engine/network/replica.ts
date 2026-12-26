@@ -1,4 +1,5 @@
 import { createPrediction } from "./prediction";
+import { worldTickMs } from "./axes";
 import { isWalkable } from "../systems/movement";
 import { rebaseAmbientWeather, renderPresentations } from "./presentation";
 import { presentations } from "../presentation";
@@ -9,6 +10,7 @@ import {
   releaseCameraMotion,
   moveMotion,
   bumpEntity,
+  getCameraMotion,
   updateParticleMotion,
   updateCameraMotion,
   resetMotions,
@@ -37,13 +39,14 @@ export type StateFrame = {
 };
 
 /** No gameplay systems are installed in this authoritative-state view. */
-export const createReplica = () => {
+export const createReplica = (now?: () => number) => {
   const world = createWorld();
-  const prediction = createPrediction(world);
+  let retargetedAt: number | undefined;
+  const prediction = createPrediction(world, () => { retargetedAt = undefined; });
   let knownCells = new Set<number>();
   let sequence = -1;
   let serverTime = -1;
-  let dialogTime = 0;
+  let sequenceTime = 0;
   let localPlayerId: number | undefined;
   const receive = (frame: StateFrame) => {
     if (
@@ -82,6 +85,7 @@ export const createReplica = () => {
       releaseCameraMotion(world);
     }
     const size = world.metadata.gameEntity[LEVEL]?.size;
+    let ownerMoved = false;
     if (size && sequence >= 0)
       for (const [id, components] of frame.snapshot.entities) {
         const entity = world.getEntityByIdAndComponents(id, [POSITION]);
@@ -90,11 +94,12 @@ export const createReplica = () => {
           rebaseAmbientWeather(world, id, entity[POSITION], position, size);
         if (
           entity &&
-          !prediction.owns(id) &&
           position &&
           (entity[POSITION].x !== position.x ||
             entity[POSITION].y !== position.y)
         ) {
+          ownerMoved ||= id === world.metadata.localPlayerId;
+          if (prediction.owns(id)) continue;
           // A large player jump has no known path. Keep other entities'
           // native animation, including projectiles and scripted movement.
           const snap = reset || (entity.PLAYER && (
@@ -229,14 +234,19 @@ export const createReplica = () => {
     if (reset) world.metadata.visibleCells.clear();
     if (frame.visibleCells)
       world.metadata.visibleCells = new Set(frame.visibleCells);
+    const camera = getCameraMotion(world);
+    const oldX = camera?.x, oldY = camera?.y;
     prediction.receive(frame, reset);
-    updateCameraMotion(world, true);
+    const target = updateCameraMotion(world, true);
+    if (reset || target !== camera) retargetedAt = undefined;
+    else if (target && (target.x !== oldX || target.y !== oldY))
+      retargetedAt = ownerMoved ? now?.() : undefined;
     world.metadata.elapsed = frame.serverTime;
     world.metadata.initial = false;
     if (rebuild || changedOcclusion) world.metadata.occlusionGeneration += 1;
     sequence = frame.sequence;
     serverTime = frame.serverTime;
-    dialogTime = reset ? serverTime : Math.max(dialogTime, serverTime);
+    sequenceTime = reset ? serverTime : Math.max(sequenceTime, serverTime);
     localPlayerId = world.metadata.localPlayerId;
     for (const listener of Object.values(world.metadata.listeners))
       listener(reset);
@@ -246,6 +256,7 @@ export const createReplica = () => {
     prediction.clear();
     sequence = -1;
     serverTime = -1;
+    retargetedAt = undefined;
     world.metadata.renderTime = 0;
     resetMotions(world);
   };
@@ -268,15 +279,20 @@ export const createReplica = () => {
     render(delta: number) {
       if (serverTime < 0) return;
       const step = Math.max(0, delta);
-      const lag = Math.max(0, serverTime - world.metadata.renderTime);
       const limit = serverTime + 1000;
+      // When a paint was missed for a whole world tick, don't spend the
+      // time before the newest target arrived animating toward that target.
+      const motionStep = step > worldTickMs && retargetedAt !== undefined && now
+        ? Math.min(step, Math.max(0, now() - retargetedAt))
+        : step;
+      retargetedAt = undefined;
       world.metadata.renderTime = Math.min(
         limit,
-        world.metadata.renderTime + step + Math.min(lag, step / 4)
+        world.metadata.renderTime + motionStep
       );
-      dialogTime = Math.min(limit, dialogTime + step);
+      sequenceTime = Math.min(limit, sequenceTime + step);
       prediction.render(step, world.metadata.renderTime === limit);
-      renderPresentations(world, dialogTime);
+      renderPresentations(world, sequenceTime);
     },
     get sequence() {
       return sequence;

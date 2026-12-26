@@ -282,7 +282,7 @@ exports.createWirePeer = ({ socket, simulation, id, conn, ledger, engine, nextVi
         send({ type: "axesReset", scope: commands.scope, axesEpoch, tick: simulation.tick });
       }
     },
-    publish(compared = new WeakMap()) {
+    publish(compared = new WeakMap(), interval = 0) {
       if (socket.readyState !== WebSocket.OPEN) return;
       const actor = simulation.actorId(id);
       if (actor === undefined) return fail("unavailable");
@@ -298,7 +298,7 @@ exports.createWirePeer = ({ socket, simulation, id, conn, ledger, engine, nextVi
         if (!full) return fail("full");
         const number = nextView();
         axesEpoch = commands.axesEpoch;
-        view = { number, scope: commands.scope, tick: frame.sequence,
+        view = { number, scope: commands.scope, tick: frame.sequence, publishedAt: now,
           full: { ...full, next: 0 }, previous: frame, applied: -1, sent: 0,
           unapplied: [{ rev: 0, at: now }], mapRev: 0 };
         send({ type: "reset", view: number, scope: view.scope, axesEpoch, actor,
@@ -311,6 +311,11 @@ exports.createWirePeer = ({ socket, simulation, id, conn, ledger, engine, nextVi
       if (view.writingDelta || view.sent - view.applied >= windowSize ||
           socket.bufferedAmount >= beforeStateBytes) return;
       if (view.previous.sequence >= simulation.tick) return publishMap(now);
+      // Quiet state follows the world tick. A new native footstep (including
+      // a blocked attempt) can settle local prediction before that heartbeat.
+      // New Map rows must wait for the state that contains their popup or zoom.
+      if (now - view.publishedAt < interval &&
+          simulation.motionTick(id) === view.previous.motion?.tick) return;
       const frame = simulation.frame(id, true, true);
       const body = stateBody(deltaFrame(view.previous, frame, compared), actor, false);
       const data = engine.encodeWireState(body);
@@ -321,6 +326,7 @@ exports.createWirePeer = ({ socket, simulation, id, conn, ledger, engine, nextVi
         current.writingDelta = false;
       })) {
         view.sent = rev;
+        view.publishedAt = now;
         view.previous = frame;
         view.unapplied.push({ rev, at: now });
         publishMap(now);

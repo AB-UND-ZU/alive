@@ -244,7 +244,9 @@ it("expires the last visual step if releasing a hold does not yield a confirmed 
     connection.move([]);
     expect(socket.messages.at(-1)).toMatchObject({ verb: { kind: "axes", mode: "neutral" } });
     expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 1 });
-    connection.render(160);
+    connection.render(349);
+    expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 1 });
+    connection.render(1);
     expect(getRenderedPosition(hero)).toEqual(hero.POSITION);
     expect(getMotion(hero)?.x).toBe(hero.POSITION.x);
   } finally { connection.close(); }
@@ -259,7 +261,7 @@ it("clears a released visual step when the animation clock is already stalled", 
     connection.render(1000);
     connection.move([]);
     expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 1 });
-    connection.render(160);
+    connection.render(350);
     expect(getRenderedPosition(hero)).toEqual(hero.POSITION);
     expect(getMotion(hero)).toBeUndefined();
   } finally { connection.close(); }

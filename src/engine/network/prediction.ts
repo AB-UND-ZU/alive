@@ -7,6 +7,7 @@ import { getLocalPlayer } from "../players";
 import { isActionable } from "../systems/freeze";
 import { isWalkable } from "../systems/movement";
 import { normalize, signedDistance } from "../../game/math/std";
+import { worldTickMs } from "./axes";
 import {
   getCameraMotion,
   getMotion,
@@ -19,9 +20,6 @@ import {
   releaseCameraMotion,
   sampleMotion,
 } from "../motion";
-
-// Let one in-flight state update settle a released step before easing back.
-const releaseGraceMs = 150;
 
 const trackMotion = (motion: ReturnType<typeof getMotion>) =>
   motion && { motion, x: motion.x, y: motion.y, startedAt: motion.startedAt };
@@ -40,7 +38,7 @@ const activeCorrection = (
 };
 
 /** One speculative visual step; confirmed components are never modified. */
-export const createPrediction = (world: World) => {
+export const createPrediction = (world: World, onCameraRetarget: () => void) => {
   let nextActionAt = 0;
   let anchorTick = -1;
   let rollback: {
@@ -80,7 +78,10 @@ export const createPrediction = (world: World) => {
         motion.y + signedDistance(motion.y, position.y, size),
         world.metadata.renderTime
       );
-    updateCameraMotion(world, true, world.metadata.renderTime);
+    const camera = getCameraMotion(world);
+    const x = camera?.x, y = camera?.y;
+    const target = updateCameraMotion(world, true, world.metadata.renderTime);
+    if (target !== camera || target?.x !== x || target?.y !== y) onCameraRetarget();
   };
   const snapHero = (hero: NonNullable<ReturnType<typeof actor>>) => {
     moveMotion(world, hero, hero.POSITION.x, hero.POSITION.y,
@@ -200,7 +201,8 @@ export const createPrediction = (world: World) => {
     },
     release() {
       intent = undefined;
-      if (pending) pending.releaseRemaining = releaseGraceMs;
+      // Let one in-flight world tick settle this already displayed step.
+      if (pending) pending.releaseRemaining = worldTickMs;
     },
     render(delta: number, stalled: boolean) {
       // A packet confirms a step; it doesn't set the walking tempo. Reuse

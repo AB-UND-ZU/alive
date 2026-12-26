@@ -1,6 +1,7 @@
 import { isActionable } from "../systems/freeze";
 import { isDead } from "../systems/damage";
 import { POPUP } from "../components/popup";
+import { activeMap } from "../mapPresentation";
 import { frameWidth, frameHeight } from "../../game/assets/utils";
 import { typeChat, navigateChat, completeChat, isStrikingAnvil } from "../systems/popup";
 import {
@@ -225,8 +226,6 @@ export const createPlayerInput = (world: World, playerId: number) => {
         "close",
         "left",
         "right",
-        "up",
-        "down",
         "content",
         "scroll",
         "tab",
@@ -234,6 +233,10 @@ export const createPlayerInput = (world: World, playerId: number) => {
         "type",
       ].includes(action.kind)
     )
+      return settle(next, "invalid-target");
+    // Zoom is a native queued action and must not turn into Chat history or
+    // another tab's navigation if an earlier action changed the dialog.
+    if ((action.kind === "up" || action.kind === "down") && !activeMap(world, playerId))
       return settle(next, "invalid-target");
     if (
       action.kind === "tab" &&

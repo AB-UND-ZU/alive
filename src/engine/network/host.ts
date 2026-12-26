@@ -608,6 +608,7 @@ export const createHost = (saved?: HostedWorld) => {
       return elapsed;
     },
     get tick() { return sequence; },
+    motionTick: (accountId: string) => inputs.get(accountId)?.input.motion?.tick,
     openCommands(accountId: string, conn: number, ledger: Parameters<typeof createCommandSession>[2], send: Parameters<typeof createCommandSession>[3], issueScope = () => ++scopeCounter) {
       const session = createCommandSession(conn, issueScope, ledger, send, () => sequence + 1);
       commandSessions.get(accountId)?.invalidate(inputs.get(accountId)?.input, "disconnect", wallNow);

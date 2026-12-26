@@ -1586,14 +1586,15 @@ export default function setupPopup(world: World) {
     const lines = getPopupLength(world, heroEntity, popupEntity);
 
     const previousIndex = getVerticalIndex(world, popupEntity);
+    const action = heroEntity[PLAYER].actionTriggered;
+    const zoom = transaction === "map" && (action === "up" || action === "down");
     if (
       targetOrientation === "up" ||
       targetOrientation === "down" ||
-      heroEntity[PLAYER].actionTriggered === "up" ||
-      heroEntity[PLAYER].actionTriggered === "down"
+      action === "up" ||
+      action === "down"
     ) {
-      const orientation =
-        targetOrientation || heroEntity[PLAYER].actionTriggered;
+      const orientation = zoom ? action : targetOrientation || action;
       if (transaction === "chat") {
         navigateChat(world, heroEntity, orientation === "up" ? -1 : 1);
         heroEntity[PLAYER].actionTriggered = undefined;
@@ -1610,10 +1611,7 @@ export default function setupPopup(world: World) {
         play(world, undefined, "select", { variant: targetScroll === "up" ? 2 : 1 });
       }
 
-      if (
-        heroEntity[PLAYER].actionTriggered === "up" ||
-        heroEntity[PLAYER].actionTriggered === "down"
-      ) {
+      if (action === "up" || action === "down") {
         heroEntity[PLAYER].actionTriggered = undefined;
       }
     } else if (heroEntity[PLAYER].actionTriggered === "content") {

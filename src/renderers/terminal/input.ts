@@ -71,6 +71,7 @@ export type TerminalKey = {
   sequence?: string;
   shift?: boolean;
   ctrl?: boolean;
+  repeat?: boolean;
 };
 
 export const createTerminalInput = (
@@ -143,6 +144,13 @@ export const createTerminalInput = (
     flushText();
     const direction = directions[name];
     if (direction && !key.ctrl && !isDead(world, hero)) {
+      if (
+        world.metadata.network && popup && getTab(world, popup) === "map" &&
+        (direction === "up" || direction === "down")
+      ) {
+        if (!key.repeat) world.metadata.network.action({ kind: direction });
+        return;
+      }
       setMovementOrientations(world, hero, [direction]);
       clearTimeout(release);
       movementKey = name;

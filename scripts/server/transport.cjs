@@ -168,7 +168,8 @@ exports.createGameServer = async ({
     )
       socket.send(JSON.stringify(message));
   };
-  const publishGroups = 4;
+  const publishGroups = 5;
+  const worldTick = simulation.world.metadata.gameEntity.REFERENCE.tick;
   let nextPublishSlot = 0;
   let publishGroup = 0;
   const publish = (group) => {
@@ -177,7 +178,8 @@ exports.createGameServer = async ({
     const compared = new WeakMap();
     try {
       for (const client of clients.values())
-        if (client.account && (group === undefined || client.publishSlot === group)) client.wire?.publish(compared);
+        if (client.account && (group === undefined || client.publishSlot === group))
+          client.wire?.publish(compared, group === undefined ? 0 : worldTick);
     } finally { done(); }
   };
   const reject = (socket) =>
@@ -305,7 +307,7 @@ exports.createGameServer = async ({
     timers.push(setInterval(() => {
       publish(publishGroup);
       publishGroup = (publishGroup + 1) % publishGroups;
-    }, 100 / publishGroups));
+    }, 50 / publishGroups));
     let saving = false;
     if (persistence)
       timers.push(

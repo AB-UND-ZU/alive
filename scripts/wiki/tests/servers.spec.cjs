@@ -50,7 +50,7 @@ const trackConnections = (page, port) => page.addInitScript((port) => {
           entry.resyncs = (entry.resyncs || 0) + 1;
         if (typeof data === "string" && data.startsWith('{"v":2,"type":"cmd"')) {
           const { seq, verb } = JSON.parse(data);
-          if (["map", "gear", "chat", "close", "interact"].includes(verb.kind))
+          if (["map", "gear", "chat", "close", "interact", "down"].includes(verb.kind))
             entry.lastAction = { seq, kind: verb.kind };
         }
         if (typeof data === "string" && data.startsWith('{"v":2,"type":"applied"')) {
@@ -790,7 +790,7 @@ test("isolated renderers share one server with owned controls, dialogs and recon
       const client = { page, renderer };
       clients.push(client);
       await trackConnections(page, server.address.port);
-      const folder = renderer === "three-js" ? "/" : `/${renderer}/`;
+      const folder = renderer === "three-js" ? "" : `${renderer}/`;
       await page.goto(
         new URL(
           `${folder}preview.html?server=127.0.0.1:${server.address.port}&username=Renderer${clients.length}#servers`,
@@ -872,7 +872,15 @@ test("isolated renderers share one server with owned controls, dialogs and recon
       expect(map?.rev).toBeGreaterThan(0);
       await capture(page, `${renderer}-map.png`);
       await page.setViewportSize({ width: 390, height: 844 });
-      await page.keyboard.press("ArrowDown");
+      const readAction = async () => (await readConnections(page)).findLast(({ closed }) => !closed)?.lastAction;
+      await page.keyboard.down("ArrowRight");
+      await page.keyboard.down("ArrowDown");
+      const zoom = await readAction();
+      await page.keyboard.down("ArrowDown"); // trusted repeated keydown, without keyup
+      await page.keyboard.up("ArrowDown");
+      await page.keyboard.up("ArrowRight");
+      expect(zoom?.kind).toBe("down");
+      expect((await readAction())?.seq).toBe(zoom.seq);
       await expect.poll(async () => (await readMap())?.rev).toBeGreaterThan(map.rev);
       expect((await readMap())?.view).toBe(map.view);
       await expect.poll(async () => (await read(page))?.mapGlyphs).toBeGreaterThan(30);

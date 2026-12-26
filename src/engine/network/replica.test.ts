@@ -14,15 +14,18 @@ import {
   walk,
 } from "../../testing/harness";
 
-const setup = () => {
+const setup = (now?: () => number) => {
   const server = createAreaWorld("|          |\n| ♀        |\n|          |");
   advance(server, 2500);
-  const replica = createReplica();
+  const replica = createReplica(now);
   const send = (sequence: number) =>
     replica.receive({
       sequence,
       serverTime: server.metadata.elapsed,
       snapshot: createSnapshot(server),
+      cells: server.metadata.gameEntity.LEVEL.initialized.flatMap((column, x) =>
+        column.flatMap((known, y) => known ? [x * column.length + y] : [])
+      ),
     });
   send(0);
   return { server, replica, send };
@@ -114,16 +117,79 @@ it("advances only presentation time and finishes confirmed movement during a sta
   expect(assertHero(server)[POSITION]).toEqual(confirmed);
 });
 
-it("does not skip animation frames when a newer state arrives after a delayed update", () => {
+it("keeps walking springs at local speed when a delayed authoritative frame starts a move", () => {
   const { server, replica, send } = setup();
+  const actor = assertHero(replica.world);
+  replica.world.metadata.localPlayerId = replica.world.getEntityId(actor);
+  send(1);
   const { renderTime: start } = replica.world.metadata;
   advance(server, 900);
-  send(1);
+  walk(server, "right", 1);
+  send(2);
   expect(replica.world.metadata.elapsed).toBeGreaterThan(start + 500);
   expect(replica.world.metadata.renderTime).toBe(start);
+  const hero = getMotion(actor)!;
+  const camera = getCameraMotion(replica.world)!;
+  const expectedHero = sampleMotion(hero, start + 40).x;
+  const expectedCamera = sampleMotion(camera, start + 40).x;
   replica.render(40);
-  expect(replica.world.metadata.renderTime - start).toBeGreaterThan(40);
-  expect(replica.world.metadata.renderTime - start).toBeLessThanOrEqual(50);
+  const { renderTime } = replica.world.metadata;
+  expect(sampleMotion(hero, renderTime).x).toBeCloseTo(expectedHero, 6);
+  expect(sampleMotion(camera, renderTime).x).toBeCloseTo(expectedCamera, 6);
+});
+
+it("does not fast-forward a new camera target by the preceding missed frames", () => {
+  let now = 0;
+  const { server, replica, send } = setup(() => now);
+  const actor = assertHero(replica.world);
+  replica.world.metadata.localPlayerId = replica.world.getEntityId(actor);
+  send(1);
+  const initial = actor.POSITION.x;
+  const { renderTime: frameTime } = replica.world.metadata;
+  now = 169;
+  walk(server, "right", 1);
+  send(2);
+  now = 443;
+  walk(server, "right", 1);
+  send(3);
+  const camera = getCameraMotion(replica.world)!;
+  expect(actor.POSITION.x).toBe(initial + 2);
+  expect(sampleMotion(camera, frameTime).x).toBeCloseTo(initial, 6);
+  now = 533;
+  replica.render(533);
+  expect(sampleMotion(camera, replica.world.metadata.renderTime).x)
+    .toBeCloseTo(sampleMotion(camera, frameTime + 90).x, 6);
+  for (let i = 0; i < 30; i++) {
+    now += 33;
+    replica.render(33);
+  }
+  expect(sampleMotion(camera, replica.world.metadata.renderTime).x).toBeCloseTo(initial + 2, 1);
+  expect(actor.POSITION).toEqual(assertHero(server).POSITION);
+});
+
+it("does not reuse a confirmed retarget time after a local turn replaces it", () => {
+  let now = 0;
+  const { server, replica, send } = setup(() => now);
+  const actor = assertHero(replica.world);
+  replica.world.metadata.localPlayerId = replica.world.getEntityId(actor);
+  send(1);
+  const { renderTime: before } = replica.world.metadata;
+  now = 100;
+  walk(server, "right", 1);
+  send(2);
+  now = 390;
+  walk(server, "right", 1);
+  send(3);
+  const camera = getCameraMotion(replica.world)!;
+  const confirmedTarget = camera.x;
+  now = 395;
+  replica.prediction.move(["left"], 10);
+  expect(camera.x).toBe(confirmedTarget - 1);
+  expect(actor.POSITION).toEqual(assertHero(server).POSITION);
+  now = 400;
+  replica.render(400);
+  expect(sampleMotion(camera, replica.world.metadata.renderTime).x)
+    .toBeCloseTo(sampleMotion(camera, before + 400).x, 6);
 });
 
 it("interpolates a remote actor to the last confirmed position during a stall", () => {

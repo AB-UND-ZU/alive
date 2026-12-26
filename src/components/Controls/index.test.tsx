@@ -432,6 +432,39 @@ describe("action keys", () => {
     expect(getTab(world, getMenu(world))).toBe("map");
   });
 
+  it("sends quick hosted Map arrow presses as one-shot zoom actions, not held axes", () => {
+    const { world, hero } = setup([{ accessory: "map", material: "gold", amount: 1 }]);
+    press("m");
+    runUntil(world, () => !!isInPopup(world, hero));
+    const popup = getMenu(world);
+    expect(getTab(world, popup)).toBe("map");
+    const action = jest.fn(), move = jest.fn();
+    world.metadata.network = { action, move, pause: jest.fn(), render: jest.fn() };
+    const zoom = getVerticalIndex(world, popup);
+    press("ArrowDown");
+    press("ArrowDown", { repeat: true });
+    release("ArrowDown");
+    press("ArrowUp");
+    release("ArrowUp");
+    expect(action.mock.calls.map(([command]) => command.kind)).toEqual(["down", "up"]);
+    expect(move).not.toHaveBeenCalled();
+    expect(getVerticalIndex(world, popup)).toBe(zoom);
+  });
+
+  it("sends hosted Map zoom even while Right is held", () => {
+    const { world, hero } = setup([{ accessory: "map", material: "gold", amount: 1 }]);
+    press("m");
+    runUntil(world, () => !!isInPopup(world, hero));
+    const action = jest.fn(), move = jest.fn();
+    world.metadata.network = { action, move, pause: jest.fn(), render: jest.fn() };
+    press("ArrowRight");
+    press("ArrowDown");
+    release("ArrowDown");
+    expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: "down" }));
+    release("ArrowRight");
+    expect(move.mock.calls).toEqual([[["right"]], [[]]]);
+  });
+
   it("M doesn't open a map without one", () => {
     const { world, hero, tick } = setup();
 

@@ -152,6 +152,24 @@ it("keeps the hero and camera continuous when a late step arrives after reversin
   expect(sampleMotion(camera, replica.world.metadata.renderTime).x).toBeCloseTo(beforeCamera.x);
 });
 
+it("keeps a released step continuous when its matching position arrives within one world tick", () => {
+  const { replica, server, send, actor } = setup();
+  replica.prediction.move(["right"], 10);
+  replica.render(30);
+  replica.prediction.release();
+  replica.render(290);
+  expect(getRenderedPosition(actor)).toEqual({ x: 2, y: 1 });
+  const { renderTime } = replica.world.metadata;
+  const camera = getCameraMotion(replica.world)!;
+  const before = sampleMotion(camera, renderTime).x;
+  walk(server, "right", 1);
+  send(2, 10);
+  expect(actor.POSITION).toEqual({ x: 2, y: 1 });
+  expect(sampleMotion(getCameraMotion(replica.world)!, renderTime).x).toBeCloseTo(before);
+  replica.render(350);
+  expect(getRenderedPosition(actor)).toEqual(actor.POSITION);
+});
+
 it("settles both hero and camera if an unconfirmed release starts correcting just before the render cap", () => {
   const { replica, actor } = setup();
   const { world } = replica;
@@ -162,9 +180,9 @@ it("settles both hero and camera if an unconfirmed release starts correcting jus
   };
   const confirmedCamera = camera();
   replica.prediction.move(["right"], 10);
-  replica.render(849);
+  replica.render(649);
   replica.prediction.release();
-  replica.render(150);
+  replica.render(350);
   expect(hero()).toBeGreaterThan(actor.POSITION.x);
   expect(camera()).toBeGreaterThan(confirmedCamera);
   replica.render(1);
@@ -200,13 +218,13 @@ it.each([false, true])("keeps a later authoritative step smooth after release (o
   replica.prediction.move(["right"], 10);
   replica.render(30);
   replica.prediction.release();
-  replica.render(150);
+  replica.render(350);
   if (settled) {
     advance(server, 3000);
     send(2);
-    replica.render(2880);
+    replica.render(2680);
   } else {
-    replica.render(719);
+    replica.render(519);
   }
   expect(Math.abs(camera() - 1) < 0.005).toBe(settled);
   // Time the new position so its animation is still in flight at the cap.

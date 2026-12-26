@@ -45,7 +45,7 @@ export const rebaseAmbientWeather = (world: World, id: number, from: Position, t
 };
 
 /** Run only audited presentation callbacks; gameplay sequences never execute here. */
-export const renderPresentations = (world: World, dialogTime: number) => {
+export const renderPresentations = (world: World, sequenceTime: number) => {
   let local = presentations.get(world);
   if (!local) presentations.set(world, (local = new Map()));
   let updated = false;
@@ -103,11 +103,8 @@ export const renderPresentations = (world: World, dialogTime: number) => {
           state.args.force = (playing.args as DiscoverySequence).force;
         if (playing.name === "popupInteract")
           state.args.active = (playing.args as InteractSequence).active;
-        // A newly received dialog must not wait for the visual clock to catch
-        // up before showing text or honoring the server's chat lifetime.
-        const time = state.name === "displayPopup" || state.name === "dialogText"
-          ? dialogTime : world.metadata.renderTime;
-        state.elapsed = Math.max(0, time - playing.started!);
+        // Replicated sequence starts are host timestamps, not spring starts.
+        state.elapsed = Math.max(0, sequenceTime - playing.started!);
         if (completed.has(state)) continue;
         let changed = false;
         if (state.name === "bubbleSplash") {

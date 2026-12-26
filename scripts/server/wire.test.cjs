@@ -104,6 +104,31 @@ test("rejects unsupported protocol versions", async () => {
   } finally { await server.close(); }
 });
 
+test("publishes quiet world state once per 350 ms but does not wait on a native footstep", async () => {
+  let now = 0;
+  const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
+  try {
+    const peer = await attach(server, "WorldCadence");
+    const { simulation } = server;
+    simulation.step(now = 349);
+    server.publish(0);
+    await peer.delivered();
+    assert.ok(!peer.inbox.some(({ type }) => type === "delta"), "early idle publication");
+    simulation.step(now = 350);
+    server.publish(0);
+    const idle = await peer.take("delta");
+    assert.equal(idle.tick, simulation.tick);
+    const { actor, x, y } = stageLane(server, peer);
+    axes(peer, 0, "edge");
+    await peer.take("receipt");
+    simulation.step(now += 34);
+    assert.deepEqual(actor.POSITION, { x: x + 1, y });
+    server.publish(0);
+    const moved = await peer.take("delta");
+    assert.equal(moved.tick, simulation.tick);
+  } finally { await server.close(); }
+});
+
 test("observers agree on targeted rain and wet soil through repair", async () => {
   const server = await createGameServer({ engine, manual: true, transient: true });
   try {
@@ -516,7 +541,7 @@ test("reports an already-fenced release even when its control slot is occupied",
     await peer.take("receipt");
     server.step(now += 34);
     assert.equal((await peer.take("outcome")).status, "applied");
-    server.step(now += 400);
+    server.step(now += 500);
     const { axesEpoch } = await peer.take("axesReset");
     assert.ok(axesEpoch > peer.reset.axesEpoch);
 
@@ -639,14 +664,15 @@ test("full state never includes another seat's private chat, popup or account bi
   } finally { await server.close(); }
 });
 
-test("Map sends native DOS rows to its owner without replacing the state lineage", async () => {
+test("Map sends native DOS rows only after the quiet publication that owns them", async () => {
+  let now = 0;
   const limits = [];
-  const server = await createGameServer({ engine, manual: true, transient: true,
+  const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now,
     observe: (event) => { if (event.kind === "state-limit") limits.push(event); } });
   try {
     const owner = await attach(server, "MapOwner"), witness = await attach(server, "MapWitness");
     const { simulation } = server;
-    for (let i = 0; i < 80; i++) simulation.step();
+    for (let i = 0; i < 80; i++) simulation.step(now);
     const world = simulation.world;
     const hero = world.getEntityById(owner.reset.actor);
     engine.giveItems(world, hero, [{ accessory: "map", material: "gold", amount: 1 }]);
@@ -659,12 +685,19 @@ test("Map sends native DOS rows to its owner without replacing the state lineage
     const [main, other] = views.map(({ reset }) => reset.view);
     owner.send({ type: "cmd", scope: views[0].reset.scope, seq: 0, verb: { kind: "map" } });
     await owner.delivered();
-    for (let i = 0; i < 18; i++) simulation.step();
+    for (let i = 0; i < 18; i++) simulation.step(now);
     const outcome = await owner.take("outcome");
     assert.equal(outcome.status, "applied");
     const popup = world.getEntityById(hero.PLAYER.popup);
     assert.equal(popup.POPUP.tabs[popup.POPUP.horizontalIndex], "map");
-    server.publish();
+    now = 349;
+    server.publish(0);
+    await owner.delivered();
+    assert.equal(owner.inbox.some(({ type }) => type === "mapPart"), false,
+      "Map must wait for the state that contains its popup");
+    now = 350;
+    server.publish(0);
+    server.publish(1);
     assert.deepEqual(limits, [], "Map must not exceed the gameplay state envelope");
     const [delta, side] = await Promise.all([
       owner.take("delta", (frame) => frame.view === main),
@@ -687,6 +720,79 @@ test("Map sends native DOS rows to its owner without replacing the state lineage
       JSON.parse(JSON.stringify(engine.buildMapView(world, popup).content)));
     await witness.delivered();
     assert.equal(witness.inbox.some(({ type }) => type === "mapPart"), false);
+  } finally { await server.close(); }
+});
+
+for (const contextChange of ["close", "chat", "backtab"]) {
+  test(`one-shot Map zoom cannot pass an earlier ${contextChange}`, async () => {
+    let now = 0;
+    const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
+    try {
+      const owner = await attach(server, "MapOwner");
+      const { simulation } = server;
+      for (let i = 0; i < 80; i++) simulation.step(now);
+      const world = simulation.world, hero = world.getEntityById(owner.reset.actor);
+      engine.giveItems(world, hero, [{ accessory: "map", material: "gold", amount: 1 }]);
+      const { scope } = owner.reset;
+      const send = (seq, verb) => owner.send({ type: "cmd", scope, seq, verb });
+      const outcome = (seq) => owner.take("outcome", (frame) => frame.seq === seq);
+      const advance = async () => {
+        await owner.delivered();
+        for (let i = 0; i < 17; i++) simulation.step(now += 30);
+      };
+      send(0, { kind: "map" });
+      await advance();
+      assert.equal((await outcome(0)).status, "applied");
+      const popup = world.getEntityById(hero.PLAYER.popup);
+      const tab = popup.POPUP.horizontalIndex, position = { ...hero.POSITION };
+      assert.equal(popup.POPUP.tabs[tab], "map");
+      send(1, { kind: "down" });
+      await advance();
+      assert.equal((await outcome(1)).status, "applied");
+      assert.equal(popup.POPUP.verticalIndezes[tab], 1);
+
+      const change = contextChange === "chat" ? { kind: "chat", index: 0 } : { kind: contextChange };
+      send(2, change);
+      send(3, { kind: "down" });
+      await advance();
+      assert.equal((await outcome(2)).status, "applied");
+      assert.equal((await outcome(3)).reason, "invalid-target");
+      assert.equal(popup.POPUP.verticalIndezes[tab], 1);
+      assert.deepEqual(hero.POSITION, position);
+    } finally { await server.close(); }
+  });
+}
+
+test("one-shot Map zoom advances once while Right is held", async () => {
+  let now = 0;
+  const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
+  try {
+    const owner = await attach(server, "MapOwner");
+    const { simulation } = server;
+    for (let i = 0; i < 80; i++) simulation.step(now);
+    const world = simulation.world, hero = world.getEntityById(owner.reset.actor);
+    engine.giveItems(world, hero, [{ accessory: "map", material: "gold", amount: 1 }]);
+    const send = (seq, verb) => owner.send({ type: "cmd", scope: owner.reset.scope, seq, verb });
+    const advance = async (ticks) => {
+      await owner.delivered();
+      for (let i = 0; i < ticks; i++) simulation.step(now += 30);
+    };
+    send(0, { kind: "map" });
+    await advance(17);
+    assert.equal((await owner.take("outcome", ({ seq }) => seq === 0)).status, "applied");
+    const popup = world.getEntityById(hero.PLAYER.popup);
+    const tab = popup.POPUP.horizontalIndex, position = { ...hero.POSITION };
+    assert.equal(popup.POPUP.tabs[tab], "map");
+    axes(owner, 1, "edge");
+    send(2, { kind: "down" });
+    await advance(10);
+    assert.equal((await owner.take("outcome", ({ seq }) => seq === 2)).status, "applied");
+    assert.deepEqual(hero.MOVABLE.orientations, ["right"]);
+    assert.equal(popup.POPUP.verticalIndezes[tab], 1);
+    axes(owner, 3, "neutral");
+    await advance(17);
+    assert.equal(popup.POPUP.verticalIndezes[tab], 1);
+    assert.deepEqual(hero.POSITION, position);
   } finally { await server.close(); }
 });
 
