@@ -96,7 +96,10 @@ export const renderPresentations = (world: World, sequenceTime: number) => {
         if (playing.name === "popupInteract")
           state.args.active = (playing.args as InteractSequence).active;
         // Replicated sequence starts are host timestamps, not spring starts.
-        state.elapsed = Math.max(0, sequenceTime - playing.started!);
+        state.elapsed = Math.max(
+          state.name === "displayPopup" ? state.elapsed : 0,
+          sequenceTime - playing.started!
+        );
         if (completed.has(state)) continue;
         let changed = false;
         if (state.name === "displayPopup") {

@@ -286,3 +286,23 @@ it("provides the complete explored map while its native dialog is open", () => {
     selectNetworkView(world, world.getEntityId(hero))?.entities
   ).toBeUndefined();
 });
+
+it("keeps the existing terrain window when a nearby dialog takes the camera", () => {
+  const world = createAreaWorld("| ♀    |", { size: 128 });
+  const hero = assertHero(world);
+  const player = world.getEntityId(hero);
+  const camera = entities.createViewpoint(world, {
+    POSITION: { x: 2, y: 123 },
+    RENDERABLE: { generation: 1 },
+    VIEWABLE: { active: false, owner: player, priority: 90 },
+  });
+  registerEntity(world, camera);
+  const edge = { x: 2, y: 128 - Math.ceil(world.metadata.dimensions.renderedRows / 2) - 10 };
+  world.metadata.gameEntity.LEVEL.initialized[edge.x][edge.y] = true;
+  const cells = () => selectNetworkView(world, player, true)!.cells;
+  const before = cells();
+  camera.VIEWABLE.active = true;
+  expect(cells()).toEqual(before);
+  camera.POSITION.y = 110;
+  expect(cells()).toContain(edge.x * 128 + edge.y);
+});

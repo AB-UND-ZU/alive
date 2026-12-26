@@ -1,39 +1,49 @@
 import type { World } from "./ecs";
 import type { InputAction } from "./network/input";
 import { getLocalPlayer, getPlayerInterface, selectViewable } from "./players";
-import { presentations, presentationGenerations } from "./presentation";
+import { presentations, presentationGenerations, presentationTabs } from "./presentation";
 import { frameHeight } from "../game/assets/utils";
-import { getRenderedPosition, previewBump } from "./motion";
+import { getRenderedPosition, previewBump, updateCameraMotion } from "./motion";
 import { getItemConsumption, pendingUses } from "./systems/consume";
 import { moveEntity } from "./systems/map";
 import { popupArgs } from "./systems/popup";
 import type { PopupSequence, SequenceState } from "./components/sequencable";
 
-const personalPopup = (world: World, action: InputAction) => {
+const previewPopup = (world: World, action: InputAction) => {
   const hero = getLocalPlayer(world, ["MOVABLE", "POSITION"]);
+  const shared = action.kind === "interact";
   if (!hero?.PLAYER.interface || hero.PLAYER.popup || action.index !== undefined ||
-      !["stats", "gear", "equip", "inspect", "use", "chat"].includes(action.kind)) return;
-  const view = getPlayerInterface(world, hero, "use", ["POPUP", "POSITION", "SEQUENCABLE"]);
-  if (!view || view.POPUP.active) return;
+      (!shared && !["stats", "gear", "equip", "inspect", "use", "chat"].includes(action.kind))) return;
+  const view = shared
+    ? world.getEntityByIdAndComponents(hero.ACTIONABLE?.popup, ["POPUP", "POSITION", "SEQUENCABLE"])
+    : getPlayerInterface(world, hero, "use", ["POPUP", "POSITION", "SEQUENCABLE"]);
+  if (!view || view.SEQUENCABLE.states.popup || view.POPUP.sprite) return;
   const id = world.getEntityId(view);
-  const tab = view.POPUP.tabs.findIndex(name => name === action.kind);
-  if (tab < 0) return;
-  const popup = { ...view.POPUP, active: true, horizontalIndex: tab,
-    verticalIndezes: [...view.POPUP.verticalIndezes],
-    selections: view.POPUP.selections.map(list => [...list]) };
+  const tab = shared ? 0 : view.POPUP.tabs.findIndex(name => name === action.kind);
+  if (!presentationTabs.some(name => name === view.POPUP.tabs[tab])) return;
+  const popup = { ...view.POPUP, active: true, owner: world.getEntityId(hero), horizontalIndex: tab,
+    verticalIndezes: view.POPUP.verticalIndezes.map(row => shared ? 0 : row),
+    selections: view.POPUP.selections.map(list => shared ? [] : [...list]) };
   const state: SequenceState<PopupSequence> = {
     name: "displayPopup", reference: hero.MOVABLE.reference, started: world.metadata.elapsed,
-    elapsed: 0, args: popupArgs(popup.tabs[tab], true), particles: {},
+    elapsed: 0, args: popupArgs(popup.tabs[tab], !shared), particles: {},
   };
   let undo: (() => void) | undefined;
   return {
     id,
     show() {
-      if (hero.PLAYER.popup || !view.POPUP) return;
+      if (hero.PLAYER.popup || !view.SEQUENCABLE || view.POPUP?.revision !== popup.revision) return;
       const previous = view.POPUP, position = { ...view.POSITION };
-      const camera = selectViewable(world.getEntities(["VIEWABLE", "POSITION"]), world);
-      const center = getRenderedPosition(camera || hero);
-      moveEntity(world, view, { x: center.x, y: center.y + (frameHeight + 1) / 2 }, false);
+      const camera = shared && world.getEntityByIdAndComponents(previous.viewpoint, ["VIEWABLE"]);
+      const original = camera && camera.VIEWABLE;
+      if (camera) {
+        camera.VIEWABLE = { ...camera.VIEWABLE, active: true, owner: popup.owner };
+        updateCameraMotion(world, true, world.metadata.renderTime);
+      } else if (!shared) {
+        const anchor = selectViewable(world.getEntities(["VIEWABLE", "POSITION"]), world);
+        const center = getRenderedPosition(anchor || hero);
+        moveEntity(world, view, { x: center.x, y: center.y + (frameHeight + 1) / 2 }, false);
+      }
       const previousStates = view.SEQUENCABLE.states;
       view.SEQUENCABLE.states = { ...previousStates, popup: state };
       view.POPUP = popup;
@@ -42,23 +52,33 @@ const personalPopup = (world: World, action: InputAction) => {
         delete hero.PLAYER.popup;
         view.POPUP = previous;
         view.SEQUENCABLE.states = previousStates;
-        moveEntity(world, view, position, false);
+        if (camera && original) camera.VIEWABLE = original;
+        if (!shared) moveEntity(world, view, position, false);
       };
     },
     hide() { undo?.(); undo = undefined; },
     adopt() {
-      const confirmed = view.SEQUENCABLE?.states.popup;
-      if (!confirmed || hero.PLAYER.popup !== id || !view.POPUP.active) return;
-      view.POPUP.horizontalIndex = popup.horizontalIndex;
-      view.POPUP.verticalIndezes = popup.verticalIndezes;
+      const target = hero.PLAYER.popup;
+      const reader = world.getEntityByIdAndComponents(target, ["POPUP", "SEQUENCABLE"]);
+      const confirmed = reader?.SEQUENCABLE.states.popup;
+      if (!target || !confirmed || !reader.POPUP.active ||
+          (shared ? reader.POPUP.source !== id || reader.POPUP.sourceRevision !== popup.revision : target !== id))
+        return;
+      reader.POPUP.horizontalIndex = popup.horizontalIndex;
+      reader.POPUP.verticalIndezes = popup.verticalIndezes;
       const chat = popup.tabs.indexOf("chat");
-      if (chat >= 0) view.POPUP.selections[chat] = popup.selections[chat];
-      const drawn = presentations.get(world)?.get(id)?.popup;
-      if (drawn) {
-        drawn.reference = confirmed.reference;
-        drawn.started = confirmed.started;
+      if (chat >= 0) reader.POPUP.selections[chat] = popup.selections[chat];
+      const local = presentations.get(world);
+      const states = local?.get(id);
+      if (states?.popup && local) {
+        states.popup.reference = confirmed.reference;
+        states.popup.started = confirmed.started;
+        if (target !== id) {
+          local.set(target, { ...local.get(target), popup: states.popup });
+          delete states.popup;
+        }
       }
-      return confirmed.reference;
+      return { popup: target, reference: confirmed.reference };
     },
   };
 };
@@ -67,7 +87,7 @@ const personalPopup = (world: World, action: InputAction) => {
 // its commit. Remove temporary view data before applying any server delta.
 export const createActionPreviews = (world: World) => {
   const effects = new Map<number, { tick?: number; finish: (rejected?: boolean) => void }>();
-  let opening: { seq: number; tick?: number; view: NonNullable<ReturnType<typeof personalPopup>>;
+  let opening: { seq: number; tick?: number; view: NonNullable<ReturnType<typeof previewPopup>>;
     confirm?: InputAction } | undefined;
   return {
     defer(action: InputAction) {
@@ -81,7 +101,7 @@ export const createActionPreviews = (world: World) => {
         return true;
       }
       if (!opening) {
-        const view = personalPopup(world, action);
+        const view = previewPopup(world, action);
         if (view) {
           opening = { seq, view };
           view.show();
@@ -107,7 +127,11 @@ export const createActionPreviews = (world: World) => {
     beforeFrame() { opening?.view.hide(); },
     outcome(seq: number, tick: number | null) {
       if (opening?.seq === seq) {
-        if (tick === null) { opening.view.hide(); opening = undefined; }
+        if (tick === null) {
+          opening.view.hide();
+          updateCameraMotion(world, true, world.metadata.renderTime);
+          opening = undefined;
+        }
         else opening.tick = tick;
       }
       const use = effects.get(seq);
@@ -123,9 +147,9 @@ export const createActionPreviews = (world: World) => {
       if (opening.tick === undefined || tick < opening.tick) return opening.view.show();
       const { view, confirm } = opening;
       opening = undefined;
-      const reference = view.adopt();
-      if (reference && confirm?.target)
-        return { ...confirm, target: { ...confirm.target, reference } };
+      const target = view.adopt();
+      if (target && confirm?.target)
+        return { ...confirm, target: { ...confirm.target, ...target } };
     },
     clear() {
       opening?.view.hide();

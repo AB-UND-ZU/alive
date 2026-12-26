@@ -1,3 +1,6 @@
+import { createPopup, openPopup } from "./systems/popup";
+import { moveEntity } from "./systems/map";
+import { getSequence } from "./systems/sequence";
 import { requestAction } from "./playerInput";
 import { createActionPreviews } from "./actionPreviews";
 import { createHost } from "./network/host";
@@ -87,4 +90,47 @@ it("switches personal tabs and opens a command draft without sending keys", () =
   expect(world.metadata.network!.action).toHaveBeenCalledWith(
     expect.objectContaining({ kind: "right", indices: [2] })
   );
+});
+
+it("adopts a cached shop only for the matching private view and keeps its selected row", () => {
+  const { host, world, replica, hero, previews } = setup();
+  const server = host.world;
+  const actor = server.assertByIdAndComponents(host.actorId("reader"), ["PLAYER", "ACTIONABLE", "POSITION"]);
+  const shop = server.getEntities(["POPUP", "POSITION"]).find(e => e.POPUP.tabs.includes("info"))!;
+  moveEntity(server, shop, { x: 1, y: 0 });
+  createPopup(server, shop, {
+    tabs: ["buy"],
+    deals: [1, 2].map(stock => ({
+      stock, item: { stackable: "stick", amount: 1 }, prices: [{ stackable: "coin", amount: 1 }],
+    })),
+  });
+  host.step();
+  actor.ACTIONABLE.popup = server.getEntityId(shop);
+  replica.receive(host.frame("reader"));
+  const source = world.assertByIdAndComponents(actor.ACTIONABLE.popup, ["POPUP"]);
+  expect(previews.start({ kind: "interact" }, 1)).toBe(true);
+  replica.render(100);
+  expect(hero.PLAYER.popup).toBe(actor.ACTIONABLE.popup);
+  previews.outcome(1, null);
+  expect(hero.PLAYER.popup).toBeUndefined();
+  expect(source.POPUP.active).toBe(false);
+  replica.render(30);
+  expect(previews.start({ kind: "interact" }, 2)).toBe(true);
+  replica.render(150);
+  const drawn = getSequence(world, source, "popup");
+  expect(drawn).toBeDefined();
+  popupInput(world, hero, { kind: "down" });
+  expect(previews.defer(popupInput(world, hero, { kind: "right" })!)).toBe(true);
+  openPopup(server, actor, shop);
+  host.step();
+  previews.outcome(2, host.tick);
+  previews.beforeFrame();
+  replica.receive(host.frame("reader"));
+  const command = previews.applied(host.tick);
+  replica.render(34);
+  const reader = world.assertByIdAndComponents(hero.PLAYER.popup, ["POPUP"]);
+  expect(reader).not.toBe(source);
+  expect(command?.target).toMatchObject({ popup: actor.PLAYER.popup, row: 1 });
+  expect(reader.POPUP.verticalIndezes[0]).toBe(1);
+  expect(getSequence(world, reader, "popup")).toBe(drawn);
 });

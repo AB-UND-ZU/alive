@@ -37,24 +37,24 @@ export const selectNetworkView = (world: World, playerId: number, scopedMap = fa
   ) as (typeof player.POSITION)[];
   const level = world.metadata.gameEntity[LEVEL];
   const { size } = level;
-  const roomCameraCovered = scopedMap && level.name === "LEVEL_TUTORIAL" &&
-    camera && world.getEntityId(camera) === player[PLAYER].interface?.camera &&
-    Math.abs(signedDistance(player[POSITION].x, camera[POSITION].x, size)) <= overscan.x &&
-    Math.abs(signedDistance(player[POSITION].y, camera[POSITION].y, size)) <= overscan.y;
   let centers = positions;
-  if (roomCameraCovered) {
-    // The actor window already covers the viewport. A second window jumps a
-    // whole room on entry and can force a full repair.
-    centers = [player[POSITION]];
-  } else if (scopedMap) {
-    // Reuse the off-screen margin between small moves; recenter on large jumps.
-    const previous = anchors.get(player);
+  if (scopedMap) {
+    // Reuse the off-screen margin between small moves. A room or dialog
+    // camera inside that margin needs no second copy of the surroundings.
+    // Dungeon cameras jump a room at a time. Follow the hero cell by cell
+    // there so crossing the doorway never shifts both windows at once.
+    const room = level.name === "LEVEL_TUTORIAL" && player.PLAYER.interface?.camera;
+    const previous = room ? undefined : anchors.get(player);
     centers = positions.map((position, i) => {
       const anchor = previous?.[i];
       return anchor && Math.abs(signedDistance(anchor.x, position.x, size)) <= interestMargin &&
         Math.abs(signedDistance(anchor.y, position.y, size)) <= interestMargin
         ? anchor : { x: Math.floor(position.x), y: Math.floor(position.y) };
     });
+    if (camera &&
+        Math.abs(signedDistance(centers[0].x, camera.POSITION.x, size)) <= overscan.x &&
+        Math.abs(signedDistance(centers[0].y, camera.POSITION.y, size)) <= overscan.y)
+      centers.length = 1;
     anchors.set(player, centers);
   }
   const width = Math.ceil(world.metadata.dimensions.renderedColumns / 2) + overscan.x;
