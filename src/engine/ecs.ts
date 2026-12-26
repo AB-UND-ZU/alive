@@ -1,3 +1,4 @@
+import { prepareNativeOrder } from "./nativeOrder";
 import { spriteRef } from "../game/assets/spriteIds";
 import type { LevelDestination } from "../game/levels/generation";
 import { SPRITE, type Sprite, type SpriteRef } from "./components/sprite";
@@ -276,6 +277,7 @@ export default function createWorld() {
       network: undefined as
         | undefined
         | {
+            local?: boolean;
             move: (
               orientations: import("./components/orientable").Orientation[]
             ) => void;
@@ -381,14 +383,14 @@ export const createLevel = (world: World, name: LevelName, size: number) => {
   return world.metadata.gameEntity;
 };
 
-export const createSystems = (world: World, beforeActions?: () => void) => {
+export const createSystems = (world: World) => {
   // start ordered systems
   world.addSystem(systems.setupInitialize);
   world.addSystem(systems.setupTick);
   world.addSystem(systems.setupFreeze);
   world.addSystem(systems.setupCooperation);
   world.addSystem(systems.setupAi);
-  if (beforeActions) world.addSystem(() => ({ onUpdate: beforeActions }));
+  world.addSystem(() => ({ onUpdate: () => prepareNativeOrder(world) }));
   world.addSystem(systems.setupTrigger);
   world.addSystem(systems.setupPopup);
   world.addSystem(systems.setupFishing);

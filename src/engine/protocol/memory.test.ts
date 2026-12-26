@@ -1,0 +1,105 @@
+import { connectServer } from "../network/client";
+import { createTestWorld, assertHero } from "../../testing/harness";
+import { connectLocal } from "./memory";
+import { systemsFrame } from "../../renderers/interface/clock";
+import { setMovementOrientations } from "../systems/movement";
+import { requestAction } from "../playerInput";
+import { isRemote } from "../mode";
+import { getLocalPlayer } from "../players";
+
+it("installs an isolated view and sends commands, decisions and acknowledged deltas through memory", () => {
+  const local = createTestWorld();
+  const messages: string[] = [];
+  const connection = connectLocal(local, (direction, json) => {
+    const message = JSON.parse(json);
+    messages.push(direction + " " + message.type);
+  });
+  const world = connection.world;
+  try {
+    expect(messages[0]).toBe("client join");
+    expect(messages[1]).toBe("server welcome");
+    expect(messages[2]).toBe("server reset");
+    expect(messages.at(-1)).toBe("client applied");
+    expect(isRemote(world)).toBe(false);
+    const hero = assertHero(world);
+    const actor = assertHero(local);
+    expect(hero).not.toBe(actor);
+    expect(hero.POSITION).not.toBe(actor.POSITION);
+    for (let frame = 0; frame < 12; frame++) connection.render(systemsFrame);
+    const before = actor.POSITION.x;
+    setMovementOrientations(world, hero, ["right"]);
+    expect(actor.POSITION.x).toBe(before);
+    connection.render(systemsFrame);
+    expect(actor.POSITION.x).toBe(before + 1);
+    expect(hero.POSITION).toEqual(actor.POSITION);
+    expect(messages.slice(-5)).toEqual(["client cmd", "server receipt", "server outcome", "server delta", "client applied"]);
+    connection.pause(true);
+    expect(actor.MOVABLE.orientations).toEqual([]);
+    connection.pause(false);
+    requestAction(world, hero, { kind: "chat" });
+    for (let i = 0; i < 12; i++) connection.render(systemsFrame);
+    expect(actor.PLAYER.popup).toBeDefined();
+    expect(hero.PLAYER.popup).toBe(actor.PLAYER.popup);
+    expect(getLocalPlayer(world, ["PLAYER"])).toBe(hero);
+    expect(messages).not.toContain("client resync");
+  } finally { connection.close(); }
+});
+
+it("processes a memory session over the WebSocket adapter with byte-identical client messages", () => {
+  jest.useFakeTimers();
+  const outgoing: string[] = [];
+  const replies: string[] = [];
+  const sent: string[] = [];
+  const socket = {
+    readyState: 1,
+    bufferedAmount: 0,
+    onopen: () => {},
+    onmessage: (event: { data: string }) => {},
+    send: (data: string) => sent.push(data),
+    close: () => {},
+  };
+  const local = connectLocal(createTestWorld(), (direction, json) =>
+    (direction === "client" ? outgoing : replies).push(json));
+  const remote = connectServer("localhost:3001", {
+    storage: { getItem: () => null, setItem: () => {} },
+    socket: () => socket as unknown as WebSocket,
+  });
+  const flush = () => {
+    for (const data of replies.splice(0)) socket.onmessage({ data });
+    expect(sent).toEqual(outgoing);
+  };
+  const advance = (count: number) => {
+    for (let frame = 0; frame < count; frame++) {
+      jest.advanceTimersByTime(34);
+      local.render(systemsFrame);
+      flush();
+      remote.render(systemsFrame);
+    }
+    const hero = assertHero(local.world);
+    const other = assertHero(remote.world);
+    expect(other.POSITION).toEqual(hero.POSITION);
+    expect(other.MOVABLE).toEqual(hero.MOVABLE);
+    expect(other.PLAYER.popup).toEqual(hero.PLAYER.popup);
+  };
+  try {
+    socket.onopen();
+    flush();
+    advance(12);
+    for (const client of [local, remote]) client.move(["right"]);
+    advance(8);
+    for (const client of [local, remote]) client.move([]);
+    advance(5);
+    for (const client of [local, remote]) client.action({ kind: "chat" });
+    advance(12);
+    expect(assertHero(local.world).PLAYER.popup).toBeDefined();
+    for (const client of [local, remote]) client.pause(true);
+    flush();
+    const types = sent.map(data => JSON.parse(data).type);
+    expect(types).toEqual(expect.arrayContaining(["join", "applied", "cmd", "hold"]));
+    expect(types).not.toContain("resync");
+  } finally {
+    local.close();
+    remote.close();
+    jest.useRealTimers();
+  }
+});

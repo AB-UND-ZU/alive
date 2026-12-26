@@ -354,7 +354,9 @@ export const createSnapshot = (
       components = { ...components, REFERENCE: { ...data.REFERENCE } };
     if (capture && viewer === id && data.PLAYER) {
       const { accountId, ...player } = data.PLAYER;
-      components = { ...components, PLAYER: copyComponent(player) };
+      components = { ...components, PLAYER: copyComponent({
+        ...player, interact: player.interact ?? (accountId ? undefined : world.metadata.interact),
+      }) };
     }
     entities.push([world.getEntityId(entity), components]);
   }

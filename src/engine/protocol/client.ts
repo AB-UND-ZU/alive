@@ -10,10 +10,10 @@ import { isClaim, isWireInteger as uint, isWireRecord as record, parseClientMess
 import type { Claim, ClientMessage, CommandVerb } from ".";
 import type { CommandKey, CommandOutcome } from "../network/commandLedger";
 import type { Channel } from ".";
+import type { ConnectionStatus } from "../network/client";
 import { createInputFeedback } from "../network/feedback";
 import { createMapReceiver } from "../network/mapReceiver";
 
-export type ConnectionStatus = "connecting" | "connected" | "reconnecting" | "rejected" | "closed";
 
 type Outgoing = ClientMessage extends infer M ? M extends ClientMessage ? Omit<M, "v"> : never : never;
 const envelopeMax = 64 * 1024;
@@ -30,6 +30,7 @@ export const createClient = (
     storage?: Pick<Storage, "getItem" | "setItem">;
     username?: string;
     key?: string;
+    local?: boolean;
     onStatus?: (status: ConnectionStatus) => void;
     onReady?: (world: ReturnType<typeof createReplica>["world"]) => void;
     onOutcome?: (outcome: CommandOutcome) => void;
@@ -159,7 +160,7 @@ export const createClient = (
       const frame = readNetworkFrame(data, replica.world, reset, at, revision === 0);
       // Only our local actor gets the account binding already known from welcome.
       const owner = frame.snapshot.entities.find(([id]) => id === reset?.actor)?.[1];
-      if (claim && owner && record(owner.PLAYER)) owner.PLAYER = { ...owner.PLAYER, accountId: claim.id };
+      if (!options.local && claim && owner && record(owner.PLAYER)) owner.PLAYER = { ...owner.PLAYER, accountId: claim.id };
       replica.world.metadata.localPlayerId = reset.actor;
       changed = true;
       if (!replica.receive(frame)) throw Error("Stale authoritative frame");
@@ -306,7 +307,7 @@ export const createClient = (
       error: () => { if (socket === current) cut(); },
     });
   }
-  const timer = setInterval(() => {
+  const timer = options.local ? undefined : setInterval(() => {
     if (!socket) return;
     map.expire();
     const now = Date.now();

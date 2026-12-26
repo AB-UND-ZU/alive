@@ -193,7 +193,7 @@ exports.createGameServer = async ({
       connectedAt: Date.now(),
       account: undefined,
       alive: Date.now(),
-      budget: engine.createBudget(120, 40),
+      read: engine.createMessageReader(),
     };
     clients.set(socket, client);
     socket.on("error", () => socket.terminate());
@@ -276,18 +276,10 @@ exports.createGameServer = async ({
       const ordinal = ++receiveOrdinal;
       const arrival = clock();
       if (binary) return reject(socket);
-      if (!client.budget(arrival)) return socket.close(1013, "Input burst");
-      let message;
-      try {
-        message = JSON.parse(bytes.toString());
-      } catch {
-        return reject(socket);
-      }
-      if (!message || typeof message !== "object" || Array.isArray(message))
-        return reject(socket);
-      const parsed = engine.parseClientMessage(message);
-      if (!parsed) {
-        send(socket, { v: engine.protocolVersion, type: "error", code: message.v !== engine.protocolVersion ? "version" : "protocol" });
+      const parsed = client.read(bytes.toString(), arrival);
+      if (parsed === "busy") return socket.close(1013, "Input burst");
+      if (typeof parsed === "string") {
+        send(socket, { v: engine.protocolVersion, type: "error", code: parsed });
         return reject(socket);
       }
       if (parsed.type !== "join") {

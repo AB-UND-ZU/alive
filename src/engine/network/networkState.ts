@@ -119,10 +119,13 @@ export const readNetworkFrame = (data: unknown, world: World, reset: Reset, tick
     }
   }
   const level = component(snapshot.game, "LEVEL");
+  // Movement can be suspended during a transition. Validate its reference
+  // whenever the actor has movement, independent of which system owns it.
   const movable = component(reset.actor, "MOVABLE");
   if (!record(level) || !uint(level.size, 512) || level.size < 1 || level.name !== reset.realm ||
     !record(component(reset.actor, "PLAYER")) || !position(component(reset.actor, "POSITION")) ||
-    !record(movable) || !uint(movable.reference) || !record(component(movable.reference, "REFERENCE")) ||
+    (movable !== undefined && (!record(movable) || !uint(movable.reference) ||
+      !record(component(movable.reference, "REFERENCE")))) ||
     !record(component(snapshot.sequence, "RENDERABLE")) || !record(component(snapshot.render, "RENDERABLE"))) throw Error("Missing state anchor");
   const maxCell = level.size * level.size - 1;
   const validCellList = (value: unknown): value is number[] => Array.isArray(value) &&

@@ -1,3 +1,4 @@
+import { isRemote } from "../../engine/mode";
 import { bringPetsToHero } from "../levels/tutorial/barrier";
 import { hasTrap } from "../../engine/systems/magic";
 import { getEntityEquipmentStats } from "../../engine/systems/damage";
@@ -826,7 +827,7 @@ export const executeCommand = (
   command: CommandCall
 ) => {
   if (
-    (world.metadata.warpPlayer || world.metadata.network) &&
+    (world.metadata.warpPlayer || isRemote(world)) &&
     !isTestMode(world, entity)
   )
     return "Commands disabled!";

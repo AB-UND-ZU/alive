@@ -1,3 +1,6 @@
+import { connectLocal } from "../protocol/memory";
+import { requestAction } from "../playerInput";
+import { systemsFrame } from "../../renderers/interface/clock";
 import { restoreUpgradedSave } from "../../testing/saves";
 import {
   act,
@@ -108,6 +111,57 @@ describe("continue portal", () => {
   afterEach(() => {
     jest.useRealTimers();
     setSaveSummaries([]);
+  });
+
+  it("selects a row locally and confirms the selected save on the memory host", () => {
+    setSaveSummaries([createSummary({ name: "a" }), createSummary({ name: "b" })]);
+    const { world, popup } = openSaves();
+    const selected = getSaveSummaries()[1];
+    const erase = jest.fn();
+    world.metadata.eraseGame = erase;
+    const client = connectLocal(world);
+    try {
+      const hero = assertHero(client.world);
+      const view = client.world.assertByIdAndComponents(hero.PLAYER.popup!, [POPUP]);
+      for (let i = 0; i < 15; i++) client.render(systemsFrame);
+      requestAction(client.world, hero, { kind: "content", index: 1, offset: 0 });
+      expect(getVerticalIndex(client.world, view)).toBe(1);
+      expect(getVerticalIndex(world, popup)).toBe(0);
+      requestAction(client.world, hero, { kind: "left" });
+      for (let i = 0; i < 15; i++) client.render(systemsFrame);
+      expect(getTabSelections(world, popup)).toEqual([1]);
+      expect(erase).not.toHaveBeenCalled();
+      requestAction(client.world, hero, { kind: "right" });
+      for (let i = 0; i < 50; i++) client.render(systemsFrame);
+      expect(erase).toHaveBeenCalledWith(selected.id);
+      expect(getTabSelections(client.world, view)).toEqual([]);
+    } finally { client.close(); }
+  });
+
+  it("keeps applying frames while a portal holds the traveler’s movement", () => {
+    const save = createSummary({ name: "test" });
+    setSaveSummaries([save]);
+    const { world } = openSaves();
+    const load = jest.fn();
+    world.metadata.loadGame = load;
+    const commands: string[] = [];
+    const client = connectLocal(world, (direction, data) => {
+      if (direction === "client") commands.push(JSON.parse(data).type);
+    });
+    try {
+      const hero = assertHero(client.world);
+      requestAction(client.world, hero, { kind: "right" });
+      let inTransit = false;
+      for (let i = 0; i < 150 && !load.mock.calls.length; i++) {
+        client.render(systemsFrame);
+        if (!hero.MOVABLE) inTransit = true;
+      }
+      expect(inTransit).toBe(true);
+      expect(load).toHaveBeenCalledWith(save.id);
+      expect(hero.MOVABLE).toBeDefined();
+      expect(commands).not.toContain("resync");
+      expect(commands.at(-1)).toBe("applied");
+    } finally { client.close(); }
   });
 
   it("lists saves to choose from", () => {

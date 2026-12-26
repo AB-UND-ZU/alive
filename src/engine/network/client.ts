@@ -3,11 +3,11 @@ import { webSocketChannel } from "../protocol/websocket";
 import { serverUrl } from "./url";
 
 export { serverUrl } from "./url";
-export type { ConnectionStatus } from "../protocol/client";
+export type ConnectionStatus = "connecting" | "connected" | "reconnecting" | "rejected" | "closed";
 
 export const connectServer = (
   address: string,
-  options: Omit<NonNullable<Parameters<typeof createClient>[1]>, "key"> & {
+  options: Omit<NonNullable<Parameters<typeof createClient>[1]>, "key" | "local"> & {
     socket?: (url: string) => WebSocket;
   } = {}
 ) => {

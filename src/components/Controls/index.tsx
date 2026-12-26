@@ -1,3 +1,4 @@
+import { isRemote } from "../../engine/mode";
 import { requestAction } from "../../engine/playerInput";
 import { isChatInput, hasPopupBackButton } from "../../engine/systems/popup";
 import { setMovementOrientations } from "../../engine/systems/movement";
@@ -510,7 +511,7 @@ export default function Controls({
       const hero = heroRef.current;
       event.preventDefault();
       if (
-        (inMenu && !ecs?.metadata.network) ||
+        (inMenu && !isRemote(ecs)) ||
         !ecs ||
         !hero ||
         !isActionable(ecs, hero)
@@ -540,7 +541,7 @@ export default function Controls({
       event.preventDefault();
       if (
         (inMenu &&
-          !ecs?.metadata.network &&
+          !isRemote(ecs) &&
           !(hero && !!getActivePopup(ecs!, hero)?.POPUP?.server?.adding)) ||
         !ecs ||
         !hero ||
@@ -646,7 +647,7 @@ export default function Controls({
       event.preventDefault();
 
       if (
-        ecs?.metadata.network &&
+        ecs && isRemote(ecs) &&
         (popupTab === "server" ||
           (heroRef.current?.PLAYER.naming &&
             popup &&
@@ -823,7 +824,7 @@ export default function Controls({
               !!ecs &&
               (popupTab === "chat" ||
                 (popupTab === "server" &&
-                  !ecs?.metadata.network &&
+                  !isRemote(ecs) &&
                   !!popup?.POPUP?.server?.adding)) &&
               (getIndexFromKey(event.key) || backspaceKeys.includes(event.key))
             )))
@@ -834,7 +835,7 @@ export default function Controls({
         !!ecs &&
         (popupTab === "chat" ||
           (popupTab === "server" &&
-            !ecs?.metadata.network &&
+            !isRemote(ecs) &&
             !!popup?.POPUP?.server?.adding)) &&
         !interactKeys.includes(event.key) &&
         !closeKeys.includes(event.key) &&
@@ -1494,7 +1495,7 @@ export default function Controls({
           />
           {(popupTab === "chat" ||
             (popupTab === "server" &&
-              !ecs?.metadata.network &&
+              !isRemote(ecs) &&
               !!popup?.POPUP?.server?.adding)) && <Keyboard />}
         </>
       )}

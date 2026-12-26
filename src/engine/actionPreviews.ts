@@ -12,7 +12,7 @@ import type { PopupSequence, SequenceState } from "./components/sequencable";
 const previewPopup = (world: World, action: InputAction) => {
   const hero = getLocalPlayer(world, ["MOVABLE", "POSITION"]);
   const shared = action.kind === "interact";
-  if (!hero?.PLAYER.interface || hero.PLAYER.popup || action.index !== undefined ||
+  if (!hero || (!hero.PLAYER.interface && !world.metadata.network?.local) || hero.PLAYER.popup || action.index !== undefined ||
       (!shared && !["stats", "gear", "equip", "inspect", "use", "chat"].includes(action.kind))) return;
   const view = shared
     ? world.getEntityByIdAndComponents(hero.ACTIONABLE?.popup, ["POPUP", "POSITION", "SEQUENCABLE"])
@@ -62,7 +62,7 @@ const previewPopup = (world: World, action: InputAction) => {
       const reader = world.getEntityByIdAndComponents(target, ["POPUP", "SEQUENCABLE"]);
       const confirmed = reader?.SEQUENCABLE.states.popup;
       if (!target || !confirmed || !reader.POPUP.active ||
-          (shared ? reader.POPUP.source !== id || reader.POPUP.sourceRevision !== popup.revision : target !== id))
+          (shared ? target !== id && (reader.POPUP.source !== id || reader.POPUP.sourceRevision !== popup.revision) : target !== id))
         return;
       reader.POPUP.horizontalIndex = popup.horizontalIndex;
       reader.POPUP.verticalIndezes = popup.verticalIndezes;

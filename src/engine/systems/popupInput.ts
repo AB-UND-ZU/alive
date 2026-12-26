@@ -3,7 +3,7 @@ import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
 import type { InputAction, PopupTarget } from "../network/input";
 import { POPUP } from "../components/popup";
-import { getLocalPlayer } from "../players";
+import { getLocalPlayer, getPlayerInterface } from "../players";
 import { slots } from "../components/equippable";
 import { updateActions } from "./action";
 import { isPlantable } from "./harvest";
@@ -11,7 +11,7 @@ import { updateMovementInterval, getHasteInterval, popupHaste } from "./movement
 import { rerenderEntity } from "./renderer";
 import {
   clearChat, gearSlots, getPopupLength, getQuickOptions, getQuickSlot,
-  getTab, getTabSelections, getVerticalIndex, navigatePopup, updatePopupSelection,
+  getTab, isChatInput, getTabSelections, getVerticalIndex, navigatePopup, updatePopupSelection,
 } from "./popup";
 import { presentationTabs } from "../presentation";
 
@@ -27,7 +27,7 @@ const quickItem = (world: World, hero: TypedEntity, index: number) => {
 const selection = (world: World, hero: TypedEntity, view: View, tab: number, row: number) => {
   const popup = view.POPUP;
   const name = popup.tabs[tab];
-  const path = name === "chat" ? [] : popup.selections[tab] || [];
+  const path = name === "chat" || name === "server" ? [] : popup.selections[tab] || [];
   const inventory = hero.INVENTORY?.items || [];
   const items: number[] = [];
   if (name === "forge") {
@@ -90,7 +90,7 @@ export const applyPopupTarget = (world: World, hero: TypedEntity<"PLAYER">, acti
           Math.abs(signedDistance(hero.POSITION.y, source.POSITION.y, size)) > 1) return false;
     }
   }
-  if (indices && (name !== "chat" || indices.length > (hero.PLAYER.naming ? 16 : 128))) return false;
+  if (indices && ((name !== "chat" && !(name === "server" && popup.server?.adding && !world.metadata.warpPlayer)) || indices.length > (hero.PLAYER.naming ? 16 : 128))) return false;
   const current = selection(world, hero, view, tab, row);
   if (!same(target.path, current.path) || !same(target.items, current.items)) return false;
   const previous = popup.horizontalIndex;
@@ -125,7 +125,7 @@ export const popupInput = (world: World, hero: TypedEntity, action: InputAction)
   const tabs = view.POPUP.tabs;
   // Personal shortcuts and tab clicks share a cursor. The host may still be
   // on the originally opened tab until the first transaction.
-  if (hero.PLAYER?.interface?.use === hero.PLAYER?.popup && localTab(tab)) {
+  if (getPlayerInterface(world, hero, "use", [POPUP]) === view && localTab(tab)) {
     const next = tabs.findIndex(name => name === action.kind);
     if (next >= 0 && localTab(tabs[next])) {
       if (next === view.POPUP.horizontalIndex || action.kind === "use")
@@ -148,7 +148,7 @@ export const popupInput = (world: World, hero: TypedEntity, action: InputAction)
       return;
     }
   }
-  if (tab === "chat" && action.kind === "left") {
+  if (isChatInput(world, view) && action.kind === "left" && (tab === "chat" || getTabSelections(world, view).length)) {
     clearChat(world, view);
     return;
   }
@@ -165,7 +165,7 @@ export const popupInput = (world: World, hero: TypedEntity, action: InputAction)
   if (action.kind === "type" || action.kind === "content" || action.kind === "scroll") return;
   if (action.kind === "left" || action.kind === "right") {
     return { kind: action.kind, target: popupTarget(world, hero, view),
-      indices: tab === "chat" && action.kind === "right" ? [...getTabSelections(world, view)] : undefined };
+      indices: isChatInput(world, view) && action.kind === "right" ? [...getTabSelections(world, view)] : undefined };
   }
   return action;
 };
@@ -186,6 +186,7 @@ export const preservePopup = (world: World) => {
         reference !== view.SEQUENCABLE?.states.popup?.reference ||
         next.sourceRevision !== popup.sourceRevision || next.revision !== popup.revision ||
         next.tabs[tab] !== popup.tabs[tab] || next.tabs[next.horizontalIndex] === "map") return;
+    if (popup.tabs[tab] === "server" && popup.server?.adding && next.server?.adding && popup.server.address === next.server.address) next.selections[tab] = [...popup.selections[tab]];
     if (!same(popup.selections[tab], next.selections[tab]) && tab !== chat && popup.tabs[tab] !== "dialog") return;
     if (popup.tabs[tab] === "dialog") next.selections[tab] = [...popup.selections[tab]];
     next.horizontalIndex = tab;

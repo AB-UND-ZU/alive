@@ -1,5 +1,5 @@
 import type { ClientMessage, ReplyChannel } from ".";
-import { protocolVersion } from ".";
+import { parseClientMessage, protocolVersion } from ".";
 import { createBudget } from "../network/commandSession";
 import type { createCommandLedger } from "../network/commandLedger";
 import type { createHost } from "../network/host";
@@ -205,6 +205,20 @@ const deltaFrame = (before: Frame, frame: Frame, compared: Compared): Update => 
     sight,
     sounds: frame.sounds.filter(({ tick }) => tick > before.sequence),
     effects: frame.effects?.filter(({ tick }) => tick > before.sequence),
+  };
+};
+
+export const createMessageReader = () => {
+  const budget = createBudget(120, 40);
+  return (data: string, arrival: number) => {
+    if (!budget(arrival)) return "busy";
+    if (data.length > 4096 || utf8Bytes(data) > 4096) return "protocol";
+    try {
+      const value = JSON.parse(data);
+      return parseClientMessage(value) ?? (value?.v === protocolVersion ? "protocol" : "version");
+    } catch {
+      return "protocol";
+    }
   };
 };
 

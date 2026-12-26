@@ -45,6 +45,7 @@ export const presentationTabs = [
   "warp",
   "chat",
   "server",
+  "load",
   "plant",
   "credits",
   "dialog",

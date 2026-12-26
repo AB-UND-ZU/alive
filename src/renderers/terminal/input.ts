@@ -1,3 +1,4 @@
+import { isRemote } from "../../engine/mode";
 import type { InputAction } from "../../engine/network/input";
 import {
   getLocalPlayer,
@@ -143,7 +144,7 @@ export const createTerminalInput = (
       action = popup
         ? "right"
         : !hero[PLAYER].ghost &&
-          (world.metadata.network ||
+          (isRemote(world) ||
             world.metadata.gameEntity[LEVEL].name !== "LEVEL_MENU" ||
             isTestMode(world, hero)) &&
           !getInteraction(world, hero).active
@@ -182,7 +183,7 @@ export const createTerminalInput = (
       return;
     }
     if (
-      world.metadata.network &&
+      isRemote(world) &&
       action === "left" &&
       popup &&
       (getTab(world, popup) === "server" ||

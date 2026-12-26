@@ -1,3 +1,5 @@
+import { connectLocal } from "../../engine/protocol/memory";
+import { isRemote } from "../../engine/mode";
 import { createServerList } from "../../engine/network/servers";
 import { connectTerminalServer, createServerStorage } from "./network";
 import { serverUrl } from "../../engine/network/url";
@@ -90,6 +92,8 @@ export const runTerminal = async () => {
     (name) => name.toLowerCase().replace("level_", "") === levelArg
   ) as LevelName | undefined;
   let world = createWorld();
+  let local: ReturnType<typeof connectLocal> | undefined;
+  let authority = world;
   createLevel(world, "LEVEL_MENU", levelConfig.LEVEL_MENU.size);
   let loading: Sprite[] | undefined;
   let flipped = false;
@@ -144,7 +148,7 @@ export const runTerminal = async () => {
         onStatus(status) {
           serverStatus = status;
           if (status === "reconnecting" || status === "rejected") {
-            if (world.metadata.network) {
+            if (isRemote(world)) {
               paused = true;
               connection?.pause(true);
             } else origin.metadata.serverError = "Connection failed!";
@@ -167,11 +171,11 @@ export const runTerminal = async () => {
   };
   const save = (snapshot?: WorldSnapshot) => {
     saveAt = 0;
-    if (world.metadata.network || !canSave(world)) return;
+    if (isRemote(world) || !canSave(authority)) return;
     try {
-      checkUnlocks(world);
-      saved = createSave(world, undefined, snapshot);
-      world.metadata.saveId = saved.id;
+      checkUnlocks(authority);
+      saved = createSave(authority, undefined, snapshot);
+      authority.metadata.saveId = saved.id;
       mkdirSync(dirname(savePath()), { recursive: true });
       writeFileSync(savePath(), serialize(saved));
       setSaveSummaries([getSummary(saved)]);
@@ -181,10 +185,9 @@ export const runTerminal = async () => {
     }
   };
   const attach = (next: World) => {
-    world = next;
     input.stop();
-    input = createTerminalInput(world, openTerminalLink);
-    clock = createGameClock(world);
+    local?.close();
+    authority = world = next;
     state = { castableQuadrants: {} };
     world.metadata.connectServer = joinServer;
     world.metadata.listServers = servers.list;
@@ -201,8 +204,8 @@ export const runTerminal = async () => {
       flipped = value;
     };
     world.metadata.generateLevel = (destination) => {
-      checkUnlocks(world);
-      void generate(destination, createSnapshot(world)).catch((error) =>
+      checkUnlocks(next);
+      void generate(destination, createSnapshot(next)).catch((error) =>
         console.error("Loading failed:", error)
       );
     };
@@ -225,6 +228,10 @@ export const runTerminal = async () => {
       rmSync(savePath(), { force: true });
       setSaveSummaries([]);
     };
+    local = !next.metadata.network && next.getEntity([PLAYER]) ? connectLocal(next) : undefined;
+    world = local?.world ?? next;
+    input = createTerminalInput(world, openTerminalLink);
+    clock = createGameClock(world);
   };
   attach(world);
   const dimensions = () => {
@@ -311,6 +318,7 @@ export const runTerminal = async () => {
       (colored ? frameToAnsi(frame) : frameToText(frame)) + "\n"
     );
     disconnect();
+    local?.close();
     return;
   }
   if (!process.stdin.isTTY || !process.stdout.isTTY)
@@ -383,6 +391,7 @@ export const runTerminal = async () => {
     input.stop();
     if (!suspended) save();
     disconnect();
+    local?.close();
     root.unmount();
     process.stdin.off("keypress", keypress);
     process.stdout.off("resize", render);

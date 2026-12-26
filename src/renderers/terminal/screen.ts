@@ -6,7 +6,7 @@ import { getLocalPlayer } from "../../engine/players";
 import { projectLayers } from "./sprites";
 import { popupHeight } from "../interface/segments";
 import { World } from "../../engine";
-import { isTestMode } from "../../engine/mode";
+import { isRemote, isTestMode } from "../../engine/mode";
 import { TypedEntity } from "../../engine/entities";
 import { getPopupTitle } from "../../engine/systems/popup";
 import { POPUP } from "../../engine/components/popup";
@@ -82,11 +82,11 @@ export const getTerminalLayout = (columns: number, rows: number) => {
 export const getPauseActions = (world: World, saving = false) => [
   { name: "RESUME", palette: "lime" as const, disabled: false },
   ...(world.metadata.gameEntity[LEVEL].name === "LEVEL_MENU" &&
-  !world.metadata.network
+  !isRemote(world)
     ? []
     : [
         { name: "MENU", palette: "red" as const, disabled: false },
-        { name: saving ? "SAVING" : "SAVE", palette: "white" as const, disabled: saving || !!world.metadata.network || !canSave(world) },
+        { name: saving ? "SAVING" : "SAVE", palette: "white" as const, disabled: saving || isRemote(world) || !canSave(world) },
       ]),
 ];
 
@@ -414,7 +414,7 @@ export const getTerminalFrame = (
     if (actions.length > 1)
       overlay.push(
         createText(
-          world.metadata.network ? (session.serverStatus === "connected" ? "Server autosaves" : "Reconnecting...") : session.saving ? "" : session.failed ? "Failed!" : session.saveName || "",
+          isRemote(world) ? (session.serverStatus === "connected" ? "Server autosaves" : "Reconnecting...") : session.saving ? "" : session.failed ? "Failed!" : session.saveName || "",
           session.failed ? colors.red : colors.grey
         )
       );

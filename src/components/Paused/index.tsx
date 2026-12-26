@@ -1,3 +1,4 @@
+import { isRemote } from "../../engine/mode";
 import { backdrop } from "../../game/assets/sprites";
 import { isTouch, useDimensions } from "../Dimensions";
 import Row from "../Row";
@@ -68,7 +69,7 @@ export default function Paused({ preparingMap = false }: { preparingMap?: boolea
     serverStatus,
   } = useWorld();
   const dimensions = useDimensions();
-  const remote = !!ecs?.metadata.network;
+  const remote = !!ecs && isRemote(ecs);
   const inGame = !!ecs && ecs.metadata.gameEntity[LEVEL]?.name !== "LEVEL_MENU";
   const canMenu = inGame || remote;
   const saveable = inGame && !remote && !saveStatus?.saving && canSave(ecs);
@@ -201,7 +202,7 @@ export default function Paused({ preparingMap = false }: { preparingMap?: boolea
                           colors.grey
                         )
                       : addBackground(
-                          getSaveText(ecs, saveStatus),
+                          getSaveText(ecs!, saveStatus),
                           colors.black
                         )
                   }

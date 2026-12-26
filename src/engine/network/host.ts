@@ -52,7 +52,7 @@ import { restorePlayerConsumption } from "../systems/consume";
 import { calculateVision } from "../systems/visibility";
 import { levelConfig } from "../../game/levels";
 import { createPlayerInput } from "../actorInput";
-import { prepareNativeOrder, withNativeOrder } from "../nativeOrder";
+import { withNativeOrder } from "../nativeOrder";
 import { grantNativePermits } from "../nativePermits";
 import { createCommandSession } from "./commandSession";
 import { ensurePlayerInterface } from "../../bindings/interface";
@@ -148,13 +148,13 @@ const transferPets = (
 };
 
 /** Simulation owner. Transport callbacks enqueue intent; only step runs systems. */
-export const createHost = (saved?: HostedWorld) => {
+export const createHost = (saved?: HostedWorld, local?: World) => {
   let serverCommand: World["metadata"]["serverCommand"];
   let chooseUsername: World["metadata"]["chooseUsername"];
   let roster: NonNullable<
     World["metadata"]["gameEntity"]["LEVEL"]["serverPlayers"]
   > = [];
-  let elapsed = saved?.elapsed || 0;
+  let elapsed = local?.metadata.elapsed ?? saved?.elapsed ?? 0;
   let sequence = Math.round(elapsed / (1000 / 30));
   let receiveOrdinal = 0;
   let scopeCounter = 0;
@@ -201,7 +201,7 @@ export const createHost = (saved?: HostedWorld) => {
     for (const realm of realms.values()) {
       const player = realm.world
         .getEntities([PLAYER, POSITION])
-        .find((player) => player[PLAYER].accountId === accountId);
+        .find((player) => local || player[PLAYER].accountId === accountId);
       if (player) return { ...realm, player };
     }
   };
@@ -255,7 +255,7 @@ export const createHost = (saved?: HostedWorld) => {
         if (popup) closePopup(world, player, popup);
         player[PLAYER].popup = undefined;
       }
-    createSystems(world, () => prepareNativeOrder(world));
+    createSystems(world);
     world.metadata.initial = false;
     bindRealm({ world, spawn: data.spawn });
     preloadLevel(world);
@@ -263,13 +263,15 @@ export const createHost = (saved?: HostedWorld) => {
   const getRealm = (name: LevelName) => {
     const existing = realms.get(name);
     if (existing) return existing;
-    const world = createWorld();
-    world.metadata.elapsed = elapsed;
-    createLevel(world, name, levelConfig[name].size);
-    createSystems(world, () => prepareNativeOrder(world));
-    const generation = levelConfig[name].generator(world);
-    while (!generation.next().done) { /* fully generate the hosted realm */ }
-    world.metadata.initial = false;
+    const world = local ?? createWorld();
+    if (!local) {
+      world.metadata.elapsed = elapsed;
+      createLevel(world, name, levelConfig[name].size);
+      createSystems(world);
+      const generation = levelConfig[name].generator(world);
+      while (!generation.next().done) { /* fully generate the hosted realm */ }
+      world.metadata.initial = false;
+    }
     const template = world.getEntity([PLAYER, POSITION, SPAWNABLE, BELONGABLE]);
     if (!template) throw new Error("The server world has no player spawn");
     const spawn: Spawn = {
@@ -282,6 +284,11 @@ export const createHost = (saved?: HostedWorld) => {
       },
       BELONGABLE: { ...template[BELONGABLE] },
     };
+    if (local) {
+      const realm = { world, spawn };
+      realms.set(name, realm);
+      return realm;
+    }
     disposeEntity(world, template);
     world.cleanup();
     preloadLevel(world);
@@ -289,7 +296,7 @@ export const createHost = (saved?: HostedWorld) => {
     bindRealm(realm);
     return realm;
   };
-  const menu = getRealm("LEVEL_MENU");
+  const menu = getRealm(local?.metadata.gameEntity.LEVEL.name ?? "LEVEL_MENU");
   const getInput = (accountId: string) => {
     const current = actor(accountId);
     const previous = inputs.get(accountId);
@@ -303,7 +310,7 @@ export const createHost = (saved?: HostedWorld) => {
     if (previous && commandSessions.has(accountId))
       commandSessions.get(accountId)!.invalidate(previous.input, "transfer", wallNow);
     else previous?.input.release();
-    ensurePlayerInterface(world, player);
+    if (!local) ensurePlayerInterface(world, player);
     const input = createPlayerInput(world, id);
     const seat = seats.get(accountId) ?? ++seatCounter;
     seats.set(accountId, seat);
@@ -368,6 +375,10 @@ export const createHost = (saved?: HostedWorld) => {
   const join = (accountId: string) => {
     let current = actor(accountId);
     if (!current) current = { ...menu, player: createActor(menu, accountId) };
+    if (local) {
+      getInput(accountId);
+      return current.world.getEntityId(current.player);
+    }
     current.player[PLAYER].connected = true;
     updateWalkable(current.world, current.player[POSITION]);
     rerenderEntity(current.world, current.player);
@@ -622,6 +633,11 @@ export const createHost = (saved?: HostedWorld) => {
           return session.receive(...args);
         },
       };
+    },
+    // A paused local clock still has to acknowledge pause and release the controls.
+    drainControls(accountId: string, now: number) {
+      const input = inputs.get(accountId)?.input;
+      if (input) commandSessions.get(accountId)?.drain(input, sequence + 1, now, receiveOrdinal);
     },
     closeCommands(accountId: string, now: number) {
       commandSessions.get(accountId)?.invalidate(inputs.get(accountId)?.input, "disconnect", now);

@@ -1,3 +1,4 @@
+import { connectLocal } from "../../engine/protocol/memory";
 import { createDialog } from "../../game/assets/ui";
 import { createServerList } from "../../engine/network/servers";
 import {
@@ -87,6 +88,7 @@ export default function World({
   const [flipped, setFlipped] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>();
   const [serverStatus, setServerStatus] = useState<ConnectionStatus>();
+  const localRef = useRef<ReturnType<typeof connectLocal>>();
   const connectionRef = useRef<ReturnType<typeof connectServer>>();
   const connectionGeneration = useRef(0);
   const pauseRef = useRef(paused);
@@ -131,12 +133,15 @@ export default function World({
     };
 
     // switching worlds remounts all children to drop old entity references
-    const showWorld = (world: WorldType, boot = false) =>
+    const showWorld = (world: WorldType, boot = false) => {
+      localRef.current?.close();
+      localRef.current = !boot && !world.metadata.network ? connectLocal(world) : undefined;
       setCurrent((previous) => ({
         ecs: world,
         key: previous.key + 1,
         boot,
       }));
+    };
 
     const createMenu = () => {
       const world = createWorld();
@@ -299,6 +304,7 @@ export default function World({
     return { ecs: world, key: 0, boot: false };
   });
   const { ecs } = current;
+  const view = localRef.current?.world ?? ecs;
 
   useEffect(() => {
     if (!current.boot) return;
@@ -379,7 +385,7 @@ export default function World({
 
       if (!newPause && suspendedRef.current) return;
       ecs.metadata.initial = false;
-      ecs.metadata.network?.pause(newPause);
+      view.metadata.network?.pause(newPause);
 
       // toggle sound and save when pausing
       if (newPause) {
@@ -393,7 +399,7 @@ export default function World({
       setPaused(newPause);
       pauseRef.current = newPause;
     },
-    [setPaused, pauseRef, ecs, saveGame]
+    [setPaused, pauseRef, ecs, view, saveGame]
   );
 
   const openMenu = useCallback(() => {
@@ -404,7 +410,7 @@ export default function World({
 
   const context = useMemo(
     () => ({
-      ecs,
+      ecs: view,
       suspended,
       setSuspended,
       paused,
@@ -420,7 +426,7 @@ export default function World({
       serverStatus,
     }),
     [
-      ecs,
+      view,
       suspended,
       setSuspended,
       paused,
@@ -455,14 +461,15 @@ export default function World({
     () => () => {
       connectionGeneration.current += 1;
       connectionRef.current?.close();
+      localRef.current?.close();
     },
     []
   );
 
   // expose utilities to world metadata
   useEffect(() => {
-    ecs.metadata.dimensions = dimensions;
-  }, [ecs.metadata, dimensions]);
+    ecs.metadata.dimensions = view.metadata.dimensions = dimensions;
+  }, [ecs.metadata, view.metadata, dimensions]);
 
   return (
     <WorldProvider value={context}>

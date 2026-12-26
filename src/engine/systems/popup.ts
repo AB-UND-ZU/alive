@@ -1,3 +1,4 @@
+import { isRemote } from "../mode";
 import type { InputAction } from "../network/input";
 import { spriteRef } from "../../game/assets/spriteIds";
 import { withSoundSource, soundSource } from "../../game/sound/events";
@@ -227,7 +228,7 @@ export const clearChat = (world: World, popupEntity: TypedEntity<"POPUP">) => {
 export const isChatInput = (world: World, popup: TypedEntity<"POPUP">) =>
   getTab(world, popup) === "chat" ||
   (getTab(world, popup) === "server" &&
-    !world.metadata.network &&
+    !isRemote(world) &&
     !!popup[POPUP].server?.adding);
 
 export const hasPopupBackButton = (world: World, popup: TypedEntity<"POPUP">) => {
@@ -250,13 +251,9 @@ export const typeChat = (
   ]);
   if (!popup || !isChatInput(world, popup)) return;
 
-  if (
-    (world.metadata.warpPlayer || world.metadata.network) &&
-    keyIndex !== undefined &&
-    getTabSelections(world, popup).length >=
-      (heroEntity[PLAYER]?.naming ? 16 : 128)
-  )
-    return;
+  const remaining = (heroEntity[PLAYER]?.naming ? 16 : 128) -
+    getTabSelections(world, popup).length;
+  if (keyIndex !== undefined && remaining <= 0) return;
 
   popup[POPUP].chatSuggestion = 0;
   setVerticalIndex(world, popup, 0);
@@ -273,15 +270,7 @@ export const typeChat = (
 
   if (keyIndex !== undefined) {
     const indices = Array.isArray(keyIndex) ? keyIndex : [keyIndex];
-    getTabSelections(world, popup).push(
-      ...indices.slice(
-        0,
-        (world.metadata.warpPlayer || world.metadata.network)
-          ? (heroEntity[PLAYER]?.naming ? 16 : 128) -
-              getTabSelections(world, popup).length
-          : undefined
-      )
-    );
+    getTabSelections(world, popup).push(...indices.slice(0, remaining));
     rerenderEntity(world, popup);
     play(world, undefined, "type", { notes: 2, spacing: 16 });
   } else {
@@ -310,7 +299,7 @@ export const navigateChat = (
     }
     return;
   }
-  const history = world.metadata.warpPlayer || world.metadata.network
+  const history = world.metadata.warpPlayer || isRemote(world)
     ? heroEntity[PLAYER].chatHistory
     : loadChatHistory(heroEntity[PLAYER].chatHistory);
   heroEntity[PLAYER].chatHistory = history;
@@ -357,7 +346,7 @@ export const submitChat = (
     [POPUP]
   );
   if (serverPopup && getTab(world, serverPopup) === "server") {
-    if (world.metadata.warpPlayer || world.metadata.network) return;
+    if (world.metadata.warpPlayer || isRemote(world)) return;
     const input = [...line].join("").trim();
     const config = (serverPopup[POPUP].server ||= {});
     world.metadata.serverError = "";
@@ -762,7 +751,7 @@ export const popupTitles = {
 
 export const getPopupAction = (world: World, entity: TypedEntity) =>
   getDiscoveryTab(world, entity) === "server" &&
-  (world.metadata.network || world.metadata.warpPlayer)
+  (isRemote(world) || world.metadata.warpPlayer)
     ? "INFO"
     : popupActions[getDiscoveryTab(world, entity)];
 
@@ -772,7 +761,7 @@ export const getPopupTitle = (
   tab = getTab(world, entity)
 ) => {
   if (tab === "server")
-    return world.metadata.network || world.metadata.warpPlayer
+    return isRemote(world) || world.metadata.warpPlayer
       ? "INFO"
       : !entity[POPUP].server?.adding
       ? "LIST"
@@ -1359,7 +1348,7 @@ export const getPopupLength = (world: World, hero: TypedEntity, entity: TypedEnt
     case "server":
       return entity[POPUP].server?.adding ||
         world.metadata.warpPlayer ||
-        world.metadata.network
+        isRemote(world)
         ? 1
         : world.metadata.listServers().length + 1;
     case "chat":
@@ -2189,6 +2178,7 @@ export default function setupPopup(world: World) {
         } else {
           popupEntity[POPUP].server = {};
         }
+        committed();
       } else if (tab === "chat") {
         clearChat(world, popupEntity);
         play(world, undefined, "back", { actor: heroEntity });

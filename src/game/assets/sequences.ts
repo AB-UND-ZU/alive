@@ -1,3 +1,4 @@
+import { isRemote } from "../../engine/mode";
 import { getPopupPlayer, getScriptPlayer, getLocalPlayer } from "../../engine/players";
 import { noteEffect } from "../../engine/effectEvents";
 import { mapView } from "../../engine/mapPresentation";
@@ -7294,7 +7295,7 @@ export const displayChat = displayPopupView((world, entity, state) => {
   const player = getPopupPlayer(world, entity, [PLAYER]);
   const server = getTab(world, entity) === "server";
   const connected =
-    server && !!(world.metadata.warpPlayer || world.metadata.network);
+    server && !!(world.metadata.warpPlayer || isRemote(world));
   if (connected)
     return {
       icon: popupIdles.server,
