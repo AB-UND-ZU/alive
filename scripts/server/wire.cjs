@@ -311,11 +311,19 @@ exports.createWirePeer = ({ socket, simulation, id, conn, ledger, engine, nextVi
       if (view.writingDelta || view.sent - view.applied >= windowSize ||
           socket.bufferedAmount >= beforeStateBytes) return;
       if (view.previous.sequence >= simulation.tick) return publishMap(now);
-      // Quiet state follows the world tick. A new native footstep (including
-      // a blocked attempt) can settle local prediction before that heartbeat.
+      // Quiet state follows the world tick. New owner movement feedback can
+      // settle prediction early; repeating a known block need not rebuild the view.
       // New Map rows must wait for the state that contains their popup or zoom.
-      if (now - view.publishedAt < interval &&
-          simulation.motionTick(id) === view.previous.motion?.tick) return;
+      if (now - view.publishedAt < interval) {
+        const motion = simulation.motion(id), previous = view.previous.motion;
+        if (motion?.tick === previous?.tick) return;
+        if (motion?.result === "blocked" && previous?.result === "blocked" &&
+            motion.axisSeq === previous.axisSeq) {
+          const before = view.previous.snapshot.entities.find(([entity]) => entity === actor)?.[1].POSITION;
+          const position = simulation.worldFor(id)?.getEntityById(actor)?.POSITION;
+          if (before && position && before.x === position.x && before.y === position.y) return;
+        }
+      }
       const frame = simulation.frame(id, true, true);
       const body = stateBody(deltaFrame(view.previous, frame, compared), actor, false);
       const data = engine.encodeWireState(body);

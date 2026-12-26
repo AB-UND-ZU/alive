@@ -129,6 +129,70 @@ test("publishes quiet world state once per 350 ms but does not wait on a native 
   } finally { await server.close(); }
 });
 
+test("keeps repeated wall holds on the world clock without delaying a new edge or pose", async () => {
+  let now = 0;
+  const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
+  try {
+    const peer = await attach(server, "WallCadence");
+    const { simulation } = server;
+    const { world, actor, x, y } = stageLane(server, peer, 5);
+    const { REFERENCE: ref } = world.getEntityById(actor.MOVABLE.reference);
+    for (const dx of [2, 4]) {
+      const position = { x: x + dx, y };
+      const { cell } = engine.createCell(world, position, "rock", "visible", false);
+      engine.registerEntity(world, cell);
+      assert.equal(engine.isWalkable(world, position, actor), false);
+    }
+    engine.moveEntity(world, actor, { x: x + 1, y });
+    const step = (at, seq) => {
+      ref.delta = ref.tick;
+      simulation.step(now = at);
+      const { motion } = simulation.frame(peer.welcome.id);
+      assert.deepEqual([motion.tick, motion.axisSeq, motion.result], [simulation.tick, seq, "blocked"]);
+      server.publish(0);
+    };
+    const edge = async (seq) => {
+      axes(peer, seq, "edge");
+      await peer.take("receipt", (message) => message.seq === seq);
+    };
+    const delta = async (seq) => {
+      const message = await peer.take("delta");
+      const state = engine.decodeWireState(message.data);
+      assert.equal(message.tick, simulation.tick);
+      assert.equal(state.motion.axisSeq, seq);
+      assert.equal(state.motion.result, "blocked");
+      peer.send({ type: "applied", view: peer.reset.view, rev: message.rev });
+      await peer.delivered();
+      return state;
+    };
+
+    await edge(0);
+    const first = 34;
+    step(first, 0);
+    await delta(0);
+    step(first + 100, 0);
+    await peer.delivered();
+    assert.ok(!peer.inbox.some(({ type }) => type === "delta"), "early duplicate blocked state");
+    step(first + 349, 0);
+    await peer.delivered();
+    assert.ok(!peer.inbox.some(({ type }) => type === "delta"), "quiet interval advanced before 350 ms");
+    step(first + 350, 0);
+    await delta(0);
+
+    axes(peer, 1, "neutral");
+    await peer.take("receipt", ({ seq }) => seq === 1);
+    simulation.step(now += 34);
+    assert.equal((await peer.take("outcome", ({ seq }) => seq === 1)).status, "applied");
+    await edge(2);
+    step(now + 34, 2);
+    await delta(2);
+    engine.moveEntity(world, actor, { x: x + 3, y });
+    step(now + 34, 2);
+    const { snapshot } = await delta(2);
+    assert.deepEqual(snapshot.entities.find(([id]) => id === peer.reset.actor)[1].POSITION, { x: x + 3, y });
+  } finally { await server.close(); }
+});
+
 test("observers agree on targeted rain and wet soil through repair", async () => {
   const server = await createGameServer({ engine, manual: true, transient: true });
   try {

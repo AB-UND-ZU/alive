@@ -17,13 +17,13 @@ import {
   getBumpMotion,
 } from "../motion";
 
-const setup = () => {
+const setup = (now?: () => number) => {
   const server = createAreaWorld("|         |\n| ♀    █  |\n|         |", {
     size: 32,
   });
   advance(server, 2500);
   const id = server.getEntityId(assertHero(server));
-  const replica = createReplica();
+  const replica = createReplica(now);
   replica.world.metadata.localPlayerId = id;
   const send = (sequence: number, axisSeq?: number, result: "moved" | "blocked" = "moved", tick = sequence) =>
     replica.receive({
@@ -167,6 +167,37 @@ it("keeps a released step continuous when its matching position arrives within o
   expect(actor.POSITION).toEqual({ x: 2, y: 1 });
   expect(sampleMotion(getCameraMotion(replica.world)!, renderTime).x).toBeCloseTo(before);
   replica.render(350);
+  expect(getRenderedPosition(actor)).toEqual(actor.POSITION);
+});
+
+it("keeps a released preview when most of the missed draw was before keyup", () => {
+  let now = 0;
+  const { replica, actor } = setup(() => now);
+  replica.prediction.move(["right"], 10);
+  now = 30;
+  replica.render(30);
+
+  now = 425;
+  replica.prediction.release();
+  now = 430;
+  replica.render(400);
+  expect(actor.POSITION).toEqual({ x: 1, y: 1 });
+  expect(getRenderedPosition(actor)).toEqual({ x: 2, y: 1 });
+});
+
+it("expires the released preview one world tick after keyup even with a short next draw", () => {
+  let now = 0;
+  const { replica, actor } = setup(() => now);
+  replica.prediction.move(["right"], 10);
+  now = 30;
+  replica.render(30);
+  replica.prediction.release();
+
+  now = 379;
+  replica.render(16);
+  expect(getRenderedPosition(actor)).toEqual({ x: 2, y: 1 });
+  now = 380;
+  replica.render(1);
   expect(getRenderedPosition(actor)).toEqual(actor.POSITION);
 });
 

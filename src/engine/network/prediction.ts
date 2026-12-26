@@ -38,7 +38,7 @@ const activeCorrection = (
 };
 
 /** One speculative visual step; confirmed components are never modified. */
-export const createPrediction = (world: World, onCameraRetarget: () => void) => {
+export const createPrediction = (world: World, onCameraRetarget: () => void, now: () => number) => {
   let nextActionAt = 0;
   let anchorTick = -1;
   let rollback: {
@@ -54,7 +54,7 @@ export const createPrediction = (world: World, onCameraRetarget: () => void) => 
         from: Position;
         to: Position;
         sequence: number;
-        releaseRemaining?: number;
+        releaseDeadline?: number;
       }
     | undefined;
   const actor = () => getLocalPlayer(world, ["POSITION", "MOVABLE", "PLAYER"]);
@@ -201,10 +201,10 @@ export const createPrediction = (world: World, onCameraRetarget: () => void) => 
     },
     release() {
       intent = undefined;
-      // Let one in-flight world tick settle this already displayed step.
-      if (pending) pending.releaseRemaining = worldTickMs;
+      // Older missed frames must not count against this release's grace.
+      if (pending) pending.releaseDeadline = now() + worldTickMs;
     },
-    render(delta: number, stalled: boolean) {
+    render(stalled: boolean) {
       // A packet confirms a step; it doesn't set the walking tempo. Reuse
       // the native stride interval from the start of the displayed step.
       if (!stalled && intent?.confirmed && !pending) {
@@ -216,10 +216,7 @@ export const createPrediction = (world: World, onCameraRetarget: () => void) => 
           predict(intent.held, intent.sequence);
         }
       }
-      if (pending?.releaseRemaining !== undefined) {
-        pending.releaseRemaining -= delta;
-        if (pending.releaseRemaining <= 0) cancel();
-      }
+      if (pending?.releaseDeadline !== undefined && now() >= pending.releaseDeadline) cancel();
       if (!rollback) return;
       const { actor: owner, position } = rollback;
       const time = world.metadata.renderTime;

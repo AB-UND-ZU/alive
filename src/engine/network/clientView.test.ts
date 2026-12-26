@@ -236,35 +236,44 @@ it("paces prediction by native strides, not receipts or repeated anchors", () =>
 
 it("expires the last visual step if releasing a hold does not yield a confirmed move", () => {
   const { connection, socket, ready, actor } = setup();
+  let now = 0;
+  const clock = jest.spyOn(performance, "now").mockImplementation(() => now);
   try {
     ready();
     const hero = connection.world.assertByIdAndComponents(actor, ["POSITION"]);
     connection.move(["right"]);
+    now = 60;
     connection.render(60);
     connection.move([]);
     expect(socket.messages.at(-1)).toMatchObject({ verb: { kind: "axes", mode: "neutral" } });
     expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 1 });
+    now = 409;
     connection.render(349);
     expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 1 });
+    now = 410;
     connection.render(1);
     expect(getRenderedPosition(hero)).toEqual(hero.POSITION);
     expect(getMotion(hero)?.x).toBe(hero.POSITION.x);
-  } finally { connection.close(); }
+  } finally { clock.mockRestore(); connection.close(); }
 });
 
 it("clears a released visual step when the animation clock is already stalled", () => {
   const { connection, ready, actor } = setup();
+  let now = 0;
+  const clock = jest.spyOn(performance, "now").mockImplementation(() => now);
   try {
     ready();
     const hero = connection.world.assertByIdAndComponents(actor, ["POSITION"]);
     connection.move(["right"]);
+    now = 1000;
     connection.render(1000);
     connection.move([]);
     expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 1 });
+    now = 1350;
     connection.render(350);
     expect(getRenderedPosition(hero)).toEqual(hero.POSITION);
     expect(getMotion(hero)).toBeUndefined();
-  } finally { connection.close(); }
+  } finally { clock.mockRestore(); connection.close(); }
 });
 
 it("settles a blocked first preview without committing position, inventory or progression", () => {

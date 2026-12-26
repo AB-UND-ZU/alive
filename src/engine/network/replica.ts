@@ -42,7 +42,8 @@ export type StateFrame = {
 export const createReplica = (now?: () => number) => {
   const world = createWorld();
   let retargetedAt: number | undefined;
-  const prediction = createPrediction(world, () => { retargetedAt = undefined; });
+  let drawElapsed = 0;
+  const prediction = createPrediction(world, () => { retargetedAt = undefined; }, now ?? (() => drawElapsed));
   let knownCells = new Set<number>();
   let sequence = -1;
   let serverTime = -1;
@@ -279,6 +280,7 @@ export const createReplica = (now?: () => number) => {
     render(delta: number) {
       if (serverTime < 0) return;
       const step = Math.max(0, delta);
+      if (!now) drawElapsed += step;
       const limit = serverTime + 1000;
       // When a paint was missed for a whole world tick, don't spend the
       // time before the newest target arrived animating toward that target.
@@ -291,7 +293,7 @@ export const createReplica = (now?: () => number) => {
         world.metadata.renderTime + motionStep
       );
       sequenceTime = Math.min(limit, sequenceTime + step);
-      prediction.render(step, world.metadata.renderTime === limit);
+      prediction.render(world.metadata.renderTime === limit);
       renderPresentations(world, sequenceTime);
     },
     get sequence() {
