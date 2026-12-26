@@ -195,11 +195,18 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     { world: World; id: number; seat: number; input: ReturnType<typeof createPlayerInput> }
   >();
   const actor = (accountId: string) => {
+    const slot = inputs.get(accountId);
+    if (slot) {
+      const player = slot.world.getEntityByIdAndComponents(slot.id, [PLAYER, POSITION]);
+      if (player && (local || player[PLAYER].accountId === accountId))
+        return { world: slot.world, player };
+    }
+    // Joining, respawning or transferring may have replaced the actor.
     for (const realm of realms.values()) {
       const player = realm.world
         .getEntities([PLAYER, POSITION])
         .find((player) => local || player[PLAYER].accountId === accountId);
-      if (player) return { ...realm, player };
+      if (player) return { world: realm.world, player };
     }
   };
   const bindRealm = (realm: Realm) => {
@@ -511,6 +518,8 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     identify(accountId: string, username: string | undefined, admin: boolean) {
       const current = actor(accountId);
       if (!current) return;
+      if (current.player[PLAYER].username === username && current.player[PLAYER].admin === admin)
+        return;
       Object.assign(current.player[PLAYER], { username, admin });
       rerenderEntity(current.world, current.player);
     },

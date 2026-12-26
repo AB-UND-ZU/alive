@@ -24,6 +24,10 @@ export default function setupFocus(world: World) {
     const firstUpdate = referenceGenerations === -1;
     referenceGenerations = generation;
 
+    const compassEntity = getIdentifierAndComponents(world, "compass", [ITEM]);
+    const carrierEntity =
+      compassEntity && world.getEntityById(compassEntity[ITEM].carrier);
+
     // handle focus highlights and trigger on any reference frame changes for simplicity
     for (const entity of world.getEntities([FOCUSABLE, RENDERABLE, POSITION])) {
       const owner = entity[FOCUSABLE].owner;
@@ -38,13 +42,7 @@ export default function setupFocus(world: World) {
       let targetId = entity[FOCUSABLE].target;
       let pendingId = entity[FOCUSABLE].pendingTarget;
 
-      // focus compass on inital drop
-      const compassEntity = getIdentifierAndComponents(world, "compass", [
-        ITEM,
-      ]);
-      const carrierEntity =
-        compassEntity && world.getEntityById(compassEntity[ITEM].carrier);
-
+      // focus compass on initial drop
       if (
         !targetId &&
         !pendingId &&

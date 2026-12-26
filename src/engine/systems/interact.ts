@@ -51,7 +51,8 @@ export default function setupInteract(world: World) {
   const updatePlayer = (
     heroEntity: TypedEntity<
       "PLAYER" | "POSITION" | "RENDERABLE" | "SEQUENCABLE"
-    >
+    >,
+    interactEntities: TypedEntity<"POSITION" | "RENDERABLE" | "SEQUENCABLE">[]
   ) => {
     const size = world.metadata.gameEntity[LEVEL].size;
     const interaction = getInteraction(world, heroEntity);
@@ -62,27 +63,26 @@ export default function setupInteract(world: World) {
     if (personal) personal.prompts ||= {};
 
     let activated = false;
-    const interactEntities: TypedEntity<
-      "POSITION" | "RENDERABLE" | "SEQUENCABLE"
-    >[] = [
-      ...world.getEntities([POSITION, POPUP, RENDERABLE, SEQUENCABLE]),
-      ...world.getEntities([POSITION, LOCKABLE, RENDERABLE, SEQUENCABLE]),
-      ...world.getEntities([POSITION, REVIVABLE, RENDERABLE, SEQUENCABLE]),
-      ...world.getEntities([POSITION, FARMABLE, RENDERABLE, SEQUENCABLE]),
-      ...world.getEntities([POSITION, MOUNTABLE, RENDERABLE, SEQUENCABLE]),
-    ];
+    if (interaction.active && !world.getEntityById(interaction.active))
+      interaction.active = undefined;
 
-    if (heroEntity) {
-      interactEntities.unshift(heroEntity);
-    }
+    // The hero's build action takes precedence over nearby interactions.
+    for (let index = -1; index < interactEntities.length; index++) {
+      const entity = index < 0 ? heroEntity : interactEntities[index];
+      const entityId = world.getEntityId(entity);
+      const distance = getDistance(
+        entity[POSITION], heroEntity[POSITION], size, 1, false
+      );
+      // A departing prompt still needs to finish its sequence.
+      if (
+        distance > 1 &&
+        interaction.last !== entityId &&
+        !(personal ? personal.prompts![entityId] : entity[SEQUENCABLE].states.interact)
+      )
+        continue;
 
-    for (const entity of interactEntities) {
       const buildCondition = entity[CONDITIONABLE]?.build;
       const buildOrientation = entity[ORIENTABLE]?.facing || "up";
-      const entityId = world.getEntityId(entity);
-      const distance = heroEntity
-        ? getDistance(entity[POSITION], heroEntity[POSITION], size, 1, false)
-        : Infinity;
       let prompt =
         personal &&
         world.getEntityByIdAndComponents(personal.prompts![entityId], [
@@ -94,7 +94,6 @@ export default function setupInteract(world: World) {
         ? prompt && getSequence(world, prompt, "interact")
         : getSequence(world, entity, "interact");
       const isAdjacent =
-        !!heroEntity &&
         !isMounting(world, heroEntity) &&
         (!entity[POPUP] ||
           (entity[POPUP] && isCooperating(world, heroEntity, entity))) &&
@@ -122,15 +121,8 @@ export default function setupInteract(world: World) {
         ((entity[FARMABLE] && distance === 0 && canPlant(world, heroEntity)) ||
           (!entity[FARMABLE] && distance <= 1));
 
-      // reset stale active interact
-      const activeEntity = world.getEntityById(interaction.active);
-      if (interaction.active && !activeEntity) {
-        interaction.active = undefined;
-      }
-
       // reset last viewed popup
       if (
-        heroEntity &&
         interaction.last === entityId &&
         ((!isAdjacent && !isInPopup(world, heroEntity)) ||
           getDistance(heroEntity[POSITION], interaction.origin, size) !== 0)
@@ -276,13 +268,25 @@ export default function setupInteract(world: World) {
       .reduce((sum, entity) => sum + entity[RENDERABLE].generation, 0);
     if (referenceGenerations === generation) return;
     referenceGenerations = generation;
+    const interactEntities: TypedEntity<
+      "POSITION" | "RENDERABLE" | "SEQUENCABLE"
+    >[] = [
+      ...world
+        .getEntities([POSITION, POPUP, RENDERABLE, SEQUENCABLE])
+        .filter((entity) => entity[IDENTIFIABLE]?.name !== "use"),
+      ...world.getEntities([POSITION, LOCKABLE, RENDERABLE, SEQUENCABLE]),
+      ...world.getEntities([POSITION, REVIVABLE, RENDERABLE, SEQUENCABLE]),
+      ...world.getEntities([POSITION, FARMABLE, RENDERABLE, SEQUENCABLE]),
+      ...world.getEntities([POSITION, MOUNTABLE, RENDERABLE, SEQUENCABLE]),
+    ];
+
     for (const player of world.getEntities([
       PLAYER,
       POSITION,
       RENDERABLE,
       SEQUENCABLE,
     ]))
-      updatePlayer(player);
+      updatePlayer(player, interactEntities);
   };
   return { onUpdate };
 }

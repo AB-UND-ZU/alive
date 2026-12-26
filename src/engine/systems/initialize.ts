@@ -33,12 +33,12 @@ export const initializeCell = (world: World, x: number, y: number) => {
   world.metadata.gameEntity[LEVEL].initialized[x][y] = true;
 };
 
-export const getUninitializedCells = (
+const queueCells = (
+  cells: Set<number>,
   world: World,
   topLeft: Position,
   bottomRight: Position
 ) => {
-  const cells = [];
   const size = world.metadata.gameEntity[LEVEL].size;
   const delta = {
     x: directedDistance(topLeft.x, bottomRight.x, size),
@@ -51,11 +51,10 @@ export const getUninitializedCells = (
       const y = normalize(topLeft.y + offsetY, size);
 
       if (!world.metadata.gameEntity[LEVEL].initialized[x][y]) {
-        cells.push({ x, y });
+        cells.add(x * size + y);
       }
     }
   }
-  return cells;
 };
 
 export const initializeArea = (
@@ -83,7 +82,7 @@ export const initializeArea = (
 export default function setupInitialize(world: World) {
   const positions = new Map<number, Position>();
   let worldName = "";
-  let pendingCells: Position[] = [];
+  const pendingCells = new Set<number>();
 
   const onUpdate = (delta: number) => {
     const level = world.metadata.gameEntity[LEVEL];
@@ -93,6 +92,7 @@ export default function setupInitialize(world: World) {
     if (reset) {
       worldName = level.name;
       positions.clear();
+      pendingCells.clear();
     }
 
     const size = world.metadata.gameEntity[LEVEL].size;
@@ -143,12 +143,11 @@ export default function setupInitialize(world: World) {
           ),
         };
 
-        pendingCells.push(
-          ...getUninitializedCells(
-            world,
-            initializeCorner,
-            add(initializeCorner, initializeSize)
-          )
+        queueCells(
+          pendingCells,
+          world,
+          initializeCorner,
+          add(initializeCorner, initializeSize)
         );
 
         positions.set(id, { ...currentPosition });
@@ -156,11 +155,11 @@ export default function setupInitialize(world: World) {
     }
 
     // gradually initialize more cells
-    const pendingCount = pendingCells.length;
-    const factor = reset ? 1 : 0.1;
-    for (let index = 0; index < pendingCount * factor; index += 1) {
-      const cell = pendingCells.shift();
-      initializeCell(world, cell!.x, cell!.y);
+    let remaining = reset ? pendingCells.size : Math.ceil(pendingCells.size / 10);
+    for (const cell of pendingCells) {
+      pendingCells.delete(cell);
+      initializeCell(world, Math.floor(cell / size), cell % size);
+      if (--remaining === 0) break;
     }
 
     // initally create walkable matrix

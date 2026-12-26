@@ -225,11 +225,21 @@ export default function setupVisibility(world: World) {
 
     // cells in sight and within hero layer
     const visibleCells: Position[] = [];
+    const origins = new Map<number, Sight>();
     for (const revealable of revealables) {
       const radius = revealable[LIGHT].visibility;
       const flooredRadius = radius < aspectRatio ? 0 : radius;
 
       if (flooredRadius === 0) continue;
+
+      // Co-located players see the same obstructions during this update.
+      const origin = revealable[POSITION].x * size + revealable[POSITION].y;
+      const shared = origins.get(origin);
+      if (shared?.radius === flooredRadius) {
+        sights.set(revealable, shared);
+        visibleCells.push(...getLayerCells(world, revealable));
+        continue;
+      }
 
       let sight = sights.get(revealable);
       if (
@@ -240,6 +250,7 @@ export default function setupVisibility(world: World) {
         sights.set(revealable, sight);
       }
 
+      origins.set(origin, sight);
       visibleCells.push(...sight.cells, ...getLayerCells(world, revealable));
     }
 
