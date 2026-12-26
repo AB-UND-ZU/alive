@@ -1,3 +1,5 @@
+import { createHost } from "./host";
+import { moveEntity } from "../systems/map";
 import { initializeArea } from "../systems/initialize";
 import { getMotion, sampleMotion, getCameraMotion, getRenderedPosition } from "../motion";
 import { createReplica } from "./replica";
@@ -448,4 +450,33 @@ it("keeps cached shadows for render-only deltas and invalidates real occluder ch
   expect(revision()).toBe(start + 2);
   patch(5, {}, ["LIGHT"]);
   expect(revision()).toBe(start + 3);
+});
+
+it("buffers only remote positions and discards queued samples on teleport", () => {
+  const host = createHost();
+  const owner = host.join("owner"), guest = host.join("guest");
+  const replica = createReplica();
+  replica.world.metadata.localPlayerId = owner;
+  const actor = host.world.assertByIdAndComponents(guest, [POSITION]);
+  const send = () => { host.step(); replica.receive(host.frame("owner")); };
+  moveEntity(host.world, actor, { x: 1, y: 1 });
+  send();
+  const remote = replica.world.assertByIdAndComponents(guest, [POSITION]);
+  moveEntity(host.world, actor, { x: 2, y: 1 });
+  send();
+  moveEntity(host.world, actor, { x: 2, y: 2 });
+  send();
+  expect(remote.POSITION).toEqual({ x: 2, y: 2 });
+  expect(getRenderedPosition(remote)).toEqual({ x: 1, y: 1 });
+  replica.render(101);
+  expect(getRenderedPosition(remote)).toEqual({ x: 2, y: 1 });
+  replica.render(36);
+  expect(getRenderedPosition(remote)).toEqual({ x: 2, y: 2 });
+  moveEntity(host.world, actor, { x: 3, y: 2 });
+  send();
+  moveEntity(host.world, actor, { x: 10, y: 5 });
+  send();
+  replica.render(200);
+  expect(getRenderedPosition(remote)).toEqual({ x: 10, y: 5 });
+  expect(getMotion(remote)).toBeUndefined();
 });

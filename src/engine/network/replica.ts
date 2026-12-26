@@ -1,3 +1,4 @@
+import { createRemoteMotion } from "./remoteMotion";
 import { preservePopup } from "../systems/popupInput";
 import { createPrediction } from "./prediction";
 import { actorTick, worldTickMs } from "./axes";
@@ -42,6 +43,7 @@ export type StateFrame = {
 /** No gameplay systems are installed in this authoritative-state view. */
 export const createReplica = (now?: () => number) => {
   const world = createWorld();
+  const remote = createRemoteMotion(world);
   let retargetedAt: number | undefined;
   let drawElapsed = 0;
   const prediction = createPrediction(world, () => { retargetedAt = undefined; }, now ?? (() => drawElapsed));
@@ -69,6 +71,7 @@ export const createReplica = (now?: () => number) => {
     world.metadata.elapsed = presentationTime;
     world.metadata.renderTime = presentationTime;
     if (reset) {
+      remote.clear();
       for (const states of presentations.get(world)?.values() || [])
         for (const state of Object.values(states))
           for (const id of Object.values(state.particles)) {
@@ -108,7 +111,13 @@ export const createReplica = (now?: () => number) => {
             Math.abs(signedDistance(entity[POSITION].x, position.x, size)) +
             Math.abs(signedDistance(entity[POSITION].y, position.y, size)) > 2
           ));
-          moveMotion(world, entity, position.x, position.y, size, !snap);
+          if (!snap && entity.PLAYER && world.metadata.localPlayerId !== undefined &&
+              id !== world.metadata.localPlayerId) {
+            remote.sample(entity, position, frame.serverTime, size);
+          } else {
+            if (entity.PLAYER) remote.forget(entity);
+            moveMotion(world, entity, position.x, position.y, size, !snap);
+          }
         }
       }
     const bumps =
@@ -262,6 +271,7 @@ export const createReplica = (now?: () => number) => {
     serverTime = -1;
     retargetedAt = undefined;
     world.metadata.renderTime = 0;
+    remote.clear();
     resetMotions(world);
   };
   return {
@@ -297,6 +307,7 @@ export const createReplica = (now?: () => number) => {
       );
       sequenceTime = Math.min(limit, sequenceTime + step);
       prediction.render(world.metadata.renderTime === limit);
+      remote.render();
       renderPresentations(world, sequenceTime);
     },
     get sequence() {

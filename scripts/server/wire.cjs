@@ -319,7 +319,9 @@ exports.createWirePeer = ({ socket, simulation, id, conn, ledger, engine, nextVi
       // Quiet state follows the world tick. New owner movement feedback can
       // settle prediction early; repeating a known block need not rebuild the view.
       // New Map rows must wait for the state that contains their popup or zoom.
-      if (!ownerChanged && now - view.publishedAt < interval) {
+      const age = now - view.publishedAt;
+      if (!ownerChanged && age < interval &&
+          !(age >= 100 && simulation.nearbyActivity(id, view.previous.sequence, view.previous.cells))) {
         const motion = simulation.motion(id), previous = view.previous.motion;
         if (motion?.tick === previous?.tick) return;
         if (motion?.result === "blocked" && previous?.result === "blocked" &&

@@ -654,6 +654,20 @@ export const createHost = (saved?: HostedWorld) => {
       return current && current.world.getEntityId(current.player);
     },
     worldFor: (accountId: string) => actor(accountId)?.world,
+    nearbyActivity(accountId: string, since: number, cells: number[]) {
+      const current = inputs.get(accountId);
+      if (!current) return false;
+      const { world } = current;
+      for (const slot of inputs.values()) {
+        const motion = slot.input.motion;
+        if (slot === current || slot.world !== world || !motion || motion.tick <= since || motion.result !== "moved")
+          continue;
+        const position = world.getEntityById(slot.id)?.POSITION;
+        if (position && cells.includes(position.x * world.metadata.gameEntity.LEVEL.size + position.y)) return true;
+      }
+      const latest = effects.get(world)?.at(-1);
+      return !!latest && latest.tick > since && latest.cells.some(cell => cells.includes(cell));
+    },
     beginPublication(shareTurn = false) {
       if (!shareTurn || turn?.tick !== sequence) turn = { tick: sequence, frames: new Map() };
       const current = publication = turn.frames;
