@@ -48,6 +48,41 @@ const setup = (now?: () => number) => {
   };
 };
 
+it("samples rapid direction changes once per turn and replays after an older confirmation", () => {
+  const { server, replica, send, actor } = setup();
+  const camera = getCameraMotion(replica.world)!;
+  replica.prediction.move(["right"], 10);
+  const target = camera.x;
+  for (let i = 0; i < 5; i++) {
+    replica.render(50);
+    replica.prediction.move([i % 2 ? "right" : "left"], 11 + i);
+    expect(getRenderedPosition(actor).x).toBe(2);
+    expect(camera.x).toBe(target);
+  }
+  replica.render(50);
+  expect(getRenderedPosition(actor).x).toBe(1);
+  const before = getMotion(actor)!.startedAt;
+  // The host has only consumed the first rightward stride.
+  walk(server, "right", 1);
+  send(2, 10);
+  expect(actor.POSITION.x).toBe(2);
+  expect(getRenderedPosition(actor).x).toBe(1);
+  expect(getMotion(actor)!.startedAt).toBe(before);
+  replica.prediction.move(["right"], 16);
+  replica.render(300);
+  expect(getRenderedPosition(actor).x).toBe(2);
+});
+
+it("continues an established hold for two strides without incoming frames", () => {
+  const { replica, actor } = setup();
+  replica.prediction.move(["right"], 10);
+  replica.render(300);
+  expect(getRenderedPosition(actor).x).toBe(3);
+  replica.render(300);
+  expect(getRenderedPosition(actor).x).toBe(4);
+  expect(actor.POSITION.x).toBe(1);
+});
+
 it("keeps an early confirmation from starting a second stride immediately", () => {
   const { server, replica, send, actor } = setup();
   const before = createSnapshot(replica.world);
@@ -118,7 +153,7 @@ it("uses confirmed motion after a snap until the next input edge", () => {
   expect(getRenderedPosition(actor)).toEqual({ x: 4, y: 1 });
 });
 
-it("corrects a rejected movement and never predicts beyond one unconfirmed cell during a stall", () => {
+it("does not catch up omitted inputs on a stalled render and corrects a rejection", () => {
   const { server, replica, send, actor } = setup();
   replica.prediction.move(["right"], 10);
   replica.render(5000);
@@ -133,6 +168,7 @@ it("corrects a rejected movement and never predicts beyond one unconfirmed cell 
 it("keeps the hero and camera continuous when a late step arrives after reversing direction", () => {
   const { server, replica, send, actor } = setup();
   walk(server, "right", 2);
+  advance(server, 350);
   send(2);
   replica.render(500);
   replica.prediction.move(["left"], 10);

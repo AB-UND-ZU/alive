@@ -19,6 +19,25 @@ import { placeDrop } from "../../features/items/helpers";
 import { getSequence } from "../systems/sequence";
 import { createCommandLedger, CommandOutcome, CommandReceipt } from "./commandLedger";
 
+it("preserves the owner's reference phase without leaking it to other viewers", () => {
+  const host = createHost();
+  const id = host.join("walker");
+  host.join("watcher");
+  const actor = host.world.assertByIdAndComponents(id, ["MOVABLE"]);
+  const ref = actor.MOVABLE.reference;
+  sendHostCommand(host, "walker", ["right"]);
+  host.step();
+  const phase = host.world.assertByIdAndComponents(ref, ["REFERENCE"]).REFERENCE.delta;
+  expect(phase).toBeGreaterThan(0);
+  const done = host.beginPublication();
+  try {
+    const clock = (seat: string) => host.frame(seat, true, true).snapshot.entities
+      .find(([entity]) => entity === ref)?.[1].REFERENCE;
+    expect(clock("watcher")).toMatchObject({ delta: 0 });
+    expect(clock("walker")).toMatchObject({ delta: phase });
+  } finally { done(); }
+});
+
 it.each([3, 7])("matches solo when a second tap starts %i frames into a stride", (at) => {
   const solo = createAreaWorld("|          |\n|    ♀     |\n|          |");
   const host = createHost();

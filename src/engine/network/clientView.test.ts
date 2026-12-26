@@ -330,7 +330,7 @@ it("snaps a pending pose to an unpredicted large authoritative displacement", ()
   } finally { connection.close(); }
 });
 
-it("retargets a new direction from the confirmed cell while an earlier edge is pending", () => {
+it("retains a new direction for the next eligible stride, even before a receipt", () => {
   const { connection, socket, ready, actor } = setup();
   try {
     ready();
@@ -339,10 +339,12 @@ it("retargets a new direction from the confirmed cell while an earlier edge is p
     expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 1 });
 
     connection.move(["down"]);
-    expect(getRenderedPosition(hero)).toEqual({ x: 1, y: 2 });
+    expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 1 });
     expect(hero.POSITION).toEqual({ x: 1, y: 1 });
     socket.receive({ type: "receipt", conn: 1, seq: 0, assignedTick: 21, ordinal: 1 });
-    expect(getRenderedPosition(hero)).toEqual({ x: 1, y: 2 });
+    expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 1 });
+    connection.render(300);
+    expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 2 });
   } finally { connection.close(); }
 });
 

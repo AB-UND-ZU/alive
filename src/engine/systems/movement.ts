@@ -247,7 +247,17 @@ export const isLimbWalkable = (
   return isWalkable(world, position,
     pet && pet[TAMEABLE]?.owner === world.getEntityId(entity)
       ? pet
-      : world.metadata.warpPlayer && entity[PLAYER] ? entity : undefined);
+      : entity[PLAYER] ? entity : undefined);
+};
+
+export const walkTarget = (
+  world: World, entity: TypedEntity, origin: Position, directions: Orientation[]
+) => {
+  for (const direction of directions) {
+    const target = combine(world.metadata.gameEntity[LEVEL].size, origin, orientationPoints[direction]);
+    if (isLimbWalkable(world, entity, target)) return { direction, target };
+  }
+  return undefined;
 };
 
 export const isFlyable = (world: World, position: Position) => {
@@ -382,7 +392,11 @@ export default function setupMovement(world: World) {
       const limbs = rigid ? getLimbs(world, entity) : [entity];
       let movedOrientation: Orientation | undefined;
 
-      for (const orientation of attemptedOrientations) {
+      // Ordinary walkers and the owner's replay use the same direction priority.
+      const walking = !rigid && !entity[MOVABLE].swimming && !entity[MOVABLE].flying &&
+        !isImmersible(world, entity[POSITION]);
+      if (walking) movedOrientation = walkTarget(world, entity, entity[POSITION], attemptedOrientations)?.direction;
+      else for (const orientation of attemptedOrientations) {
         const delta = orientationPoints[orientation];
         let obstructed = false;
 

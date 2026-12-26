@@ -253,6 +253,7 @@ export const createSnapshot = (
     ? copyNetworkValue(value, replace, capture.copies)
     : copyValue(value, replace, copies);
   const entities: WorldSnapshot["entities"] = [];
+  const ownerClock = viewer === undefined ? undefined : world.getEntityById(viewer)?.MOVABLE?.reference;
   for (const entity of ecs.entities) {
     const id = world.getEntityId(entity as TypedEntity);
     const data = entity as TypedEntity;
@@ -347,6 +348,10 @@ export const createSnapshot = (
       if (same && previous && count === Object.keys(previous).length) components = previous;
       capture?.common.set(id, components);
     }
+    // The shared capture omits changing clock offsets. Only the controlling
+    // player needs the exact remainder for replay, including after haste changes.
+    if (id === ownerClock && data.REFERENCE)
+      components = { ...components, REFERENCE: { ...data.REFERENCE } };
     if (capture && viewer === id && data.PLAYER) {
       const { accountId, ...player } = data.PLAYER;
       components = { ...components, PLAYER: copyComponent(player) };

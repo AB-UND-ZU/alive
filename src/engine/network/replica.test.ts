@@ -167,7 +167,7 @@ it("does not fast-forward a new camera target by the preceding missed frames", (
   expect(actor.POSITION).toEqual(assertHero(server).POSITION);
 });
 
-it("does not reuse a confirmed retarget time after a local turn replaces it", () => {
+it("keeps a confirmed retarget through a local turn during cooldown", () => {
   let now = 0;
   const { server, replica, send } = setup(() => now);
   const actor = assertHero(replica.world);
@@ -184,12 +184,12 @@ it("does not reuse a confirmed retarget time after a local turn replaces it", ()
   const confirmedTarget = camera.x;
   now = 395;
   replica.prediction.move(["left"], 10);
-  expect(camera.x).toBe(confirmedTarget - 1);
+  expect(camera.x).toBe(confirmedTarget);
   expect(actor.POSITION).toEqual(assertHero(server).POSITION);
   now = 400;
   replica.render(400);
   expect(sampleMotion(camera, replica.world.metadata.renderTime).x)
-    .toBeCloseTo(sampleMotion(camera, before + 400).x, 6);
+    .toBeCloseTo(sampleMotion(camera, before + 10).x, 6);
 });
 
 it("interpolates a remote actor to the last confirmed position during a stall", () => {

@@ -86,14 +86,14 @@ export const connectServer = (
     if (remember) reliable.set(keyOf({ conn, seq: sent }), { conn, seq: sent });
     return sent;
   };
-  const disarm = (fence = true) => {
+  const disarm = (fence = true, sequence?: number) => {
     if (fence && armed.length) needsRelease = true;
     armed = [];
     edgeSeq = undefined;
     clearTimeout(sample);
     sample = undefined;
     if (fence) replica.prediction.clear();
-    else replica.prediction.release();
+    else replica.prediction.release(sequence);
   };
   const detach = (discard = false) => {
     disarm();
@@ -269,6 +269,8 @@ export const connectServer = (
         } else if (message.type === "outcome") {
           if (!uint(message.conn) || !uint(message.seq)) return cut(1002);
           const committed = message.status === "applied" || message.status === "started";
+          if (message.conn === conn && committed && uint(message.commitTick))
+            replica.prediction.applied(message.seq, message.commitTick);
           const control = message.conn === conn ? critical.get(message.seq) : undefined;
           if (control) {
             critical.delete(message.seq);
@@ -309,10 +311,12 @@ export const connectServer = (
       if (!directions.length) {
         needsRelease = false;
         if (!armed.length || !reset) return;
-        disarm(false);
         const sent = command({ kind: "axes", axesEpoch: reset.axesEpoch, mode: "neutral", dirs: [] });
         if (sent === undefined || critical.size >= 4) cut();
-        else critical.set(sent, "neutral");
+        else {
+          critical.set(sent, "neutral");
+          disarm(false, sent);
+        }
         return;
       }
       if (!reset || rev === null || repairAt !== undefined || paused || status !== "connected" || needsRelease || same(armed, directions)) return;
