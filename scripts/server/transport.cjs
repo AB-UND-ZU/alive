@@ -227,8 +227,8 @@ exports.createGameServer = async ({
             }
           }
         }
-        if ([...clients.values()].filter((other) => other !== client && other.account).length >= 8)
-          return socket.close(1013, "Server full");
+        if ([...clients.values()].filter((other) => other !== client && other.account).length >= 10)
+          return socket.close(1008, "Server full");
         if (!account) {
           if (accounts.size >= 64) return reject(socket);
           const credential = createCredential();

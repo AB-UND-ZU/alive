@@ -66,6 +66,20 @@ const setup = (username?: string, areaSize?: number) => {
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
+it("ignores movement before the first world and accepts the first press after joining", () => {
+  const { connection, socket, ready } = setup();
+  try {
+    connection.move(["right"]);
+    connection.move([]);
+    expect(socket.messages.map(message => message.type)).toEqual(["join"]);
+    ready();
+    connection.move(["right"]);
+    expect(socket.messages.at(-1)).toMatchObject({
+      type: "cmd", seq: 0, verb: { kind: "axes", dirs: ["right"] },
+    });
+  } finally { connection.close(); }
+});
+
 it("updates sight relative to the installed mask and leaves it intact on an invalid removal", () => {
   const { connection, socket, ready, body } = setup();
   try {

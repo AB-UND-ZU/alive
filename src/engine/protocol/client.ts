@@ -321,7 +321,7 @@ export const createClient = (
   const connection = {
     world: replica.world,
     move(directions: Orientation[]) {
-      if (!paused && popup.move(directions[0])) {
+      if (!paused && rev !== null && popup.move(directions[0])) {
         if (!armed.length) return;
         directions = [];
       }

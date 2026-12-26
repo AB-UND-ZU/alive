@@ -930,7 +930,7 @@ test("only the owner can reclaim a full server seat", async () => {
   try {
     const owner = await attach(server, "Owner");
     const { id, token } = owner.welcome;
-    for (let i = 0; i < 7; i++) await attach(server, `Player${i}`);
+    for (let i = 0; i < 9; i++) await attach(server, `Player${i}`);
     const denied = async (message, code) => {
       const peer = await open(server);
       const closed = once(peer.socket, "close", { signal: AbortSignal.timeout(3000) });
@@ -940,7 +940,7 @@ test("only the owner can reclaim a full server seat", async () => {
       assert.equal((await closed)[0], code);
     };
     await denied({ claim: { id, token: "x".repeat(43) } }, 1008);
-    await denied({ username: "Extra" }, 1013);
+    await denied({ username: "Extra" }, 1008);
     const closed = once(owner.socket, "close", { signal: AbortSignal.timeout(3000) });
     const resumed = await attach(server, undefined, { id, token });
     assert.equal((await closed)[0], 1008);
