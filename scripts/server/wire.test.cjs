@@ -674,6 +674,11 @@ test("transfer waits for already queued chunks instead of closing a responsive r
   const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
   try {
     const peer = await open(server);
+    // Built-in signs fit in the initial write window. Use a custom sign to
+    // guarantee the old view still has unsent parts when the player transfers.
+    const sign = server.simulation.world.getEntities(["IDENTIFIABLE", "POPUP"])
+      .find(entity => entity.IDENTIFIABLE.name === "updates_sign");
+    sign.POPUP.dialogs = [{ title: "x".repeat(256 * 1024), content: [] }];
     peer.send({ type: "join", username: "Queued" });
     await peer.delivered();
     server.step(now += 34);

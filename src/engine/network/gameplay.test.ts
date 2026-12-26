@@ -8,6 +8,7 @@ import {
   GivenItem,
   countItems,
 } from "../../testing/harness";
+import { getSequence } from "../systems/sequence";
 import { createHero } from "../systems/fate";
 import { registerEntity, moveEntity } from "../systems/map";
 import { ensurePlayerInterface } from "../../bindings/interface";
@@ -123,5 +124,50 @@ it.each(attacks)(
     });
     expect(outcomes[0].damage).toBeGreaterThan(0);
     expect(outcomes.slice(1)).toEqual([outcomes[0], outcomes[0], outcomes[0]]);
+  }
+);
+
+it.each(["slash", "spear", "beam"] as const)(
+  "animates %s between packets without creating or removing hit areas on the client",
+  attack => {
+    const world = createAreaWorld("| ♀          |", { size: 40 });
+    const hero = world.assertComponents(assertHero(world), [PLAYER, STATS, ORIENTABLE]);
+    const item = attacks.find(item => item.spell === attack || item.skill === attack)!;
+    giveItems(world, hero, [
+      ...(attack === "slash" ? [{ weapon: "sword", material: "iron", amount: 1 } as const] : []),
+      item,
+      { stackable: "charge", amount: 20 },
+    ]);
+    advance(world, 1000);
+    hero.STATS.mp = hero.STATS.maxMp = 20;
+    hero.ORIENTABLE.facing = "right";
+    trigger(world, item.spell ? "spell" : "skill");
+    const slot = item.spell ? "spell" : "slash";
+    const casting = () => world.getEntities(["SEQUENCABLE"])
+      .find(entity => entity.SEQUENCABLE.states[slot]);
+    for (let frame = 0; frame < 15 && !casting(); frame++) step(world);
+    const spell = casting()!;
+    const replica = createReplica();
+    const view = replica.world;
+    const id = world.getEntityId(hero);
+    view.metadata.localPlayerId = id;
+    replica.receive({
+      sequence: 1,
+      serverTime: world.metadata.elapsed,
+      snapshot: createSnapshot(world, selectNetworkView(world, id)),
+    });
+    const local = view.assertByIdAndComponents(world.getEntityId(spell), ["SEQUENCABLE"]);
+    expect(local.SEQUENCABLE.states[slot]?.particles).toEqual({});
+    const areas = () => view.getEntities(["EXERTABLE"]).map(e => view.getEntityId(e));
+    const before = areas();
+    const poses = new Set<string>();
+    for (let frame = 0; frame < 24; frame++) {
+      replica.render(33);
+      const particles = Object.values(getSequence(view, local, slot)!.particles);
+      expect(particles.every(key => key < 0)).toBe(true);
+      poses.add(particles.join());
+      expect(areas()).toEqual(before);
+    }
+    expect(poses.size).toBeGreaterThanOrEqual(attack === "slash" ? 8 : 2);
   }
 );

@@ -1,8 +1,11 @@
 import type { TypedEntity } from "./entities";
 import type { World } from "./ecs";
-import type { SequenceState } from "./components/sequencable";
+import type { SequenceState, SlashSequence } from "./components/sequencable";
 
 export const presentationNames = new Set([
+  "chargeSlash",
+  "chargeSpear",
+  "castBeam1",
   "weatherStorm",
   "smokeWind",
   "vortexDots",
@@ -58,6 +61,7 @@ export const isPresentationSequence = (
   state: SequenceState<any>
 ) =>
   presentationNames.has(state.name) &&
+  (state.name !== "chargeSlash" || !(state.args as SlashSequence).sweep) &&
   (state.name !== "dialogText" || !!entity.TOOLTIP) &&
   (state.name !== "displayPopup" ||
     (!!entity.POPUP &&

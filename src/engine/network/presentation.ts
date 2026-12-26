@@ -3,6 +3,7 @@ import type {
   DiscoverySequence,
   InteractSequence,
   MessageSequence,
+  SpellSequence,
   WeatherSequence,
 } from "../components/sequencable";
 import type { Position } from "../components/position";
@@ -113,6 +114,7 @@ export const renderPresentations = (world: World, sequenceTime: number, delta: n
           state.args.end = weather.end;
           if (weather.local) state.args.drops = weather.drops;
         }
+        if (playing.name === "castBeam1") state.args.duration = (playing.args as SpellSequence).duration;
         if (playing.name === "dialogText")
           state.args.text = (playing.args as DialogSequence).text;
         if (playing.name === "discoveryIdle")

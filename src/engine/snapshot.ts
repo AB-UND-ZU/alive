@@ -3,6 +3,7 @@ import { BURNABLE_COMBUSTED } from "./components/burnable";
 import { DROPPABLE_PENDING } from "./components/droppable";
 import type {
   DialogSequence,
+  SpellSequence,
   WeatherSequence,
   DiscoverySequence,
   InteractSequence,
@@ -204,6 +205,7 @@ const projectPresentation = (
   const weather = state.name === "weatherStorm" && state.args as WeatherSequence;
   const args: Record<string, unknown> = {
     ...(state.initialArgs as object),
+    ...(state.name === "castBeam1" && { duration: (state.args as SpellSequence).duration }),
     ...(weather && { position: weather.position, end: weather.end }),
     ...(weather && weather.local && { drops: weather.drops }),
     ...(state.name === "dialogText" && { text: (state.args as DialogSequence).text }),

@@ -164,6 +164,8 @@ export const createSequence = <T extends keyof Sequencable["states"], A>(
           started: world.metadata.elapsed,
           initialArgs: {
             ...(args as object),
+            ...(name === "castBeam1" ? { areas: [], memory: undefined } : {}),
+            ...(name === "chargeSlash" || name === "chargeSpear" ? { exertables: [] } : {}),
             ...(name === "weatherStorm" ? {
               drops: [],
               // Only confirmed landings are visible. The future target queue is private.

@@ -1797,7 +1797,7 @@ export const chargeSlash: Sequence<SlashSequence> = (world, entity, state) => {
   let updated = !!warned;
 
   // create spell AoE
-  if (!sweep && state.args.exertables.length === 0 && !finished) {
+  if (!world.metadata.presentation && !sweep && state.args.exertables.length === 0 && !finished) {
     // create ring around castable
     for (const iteration of iterations) {
       const sidePosition = combine(
@@ -1983,9 +1983,9 @@ export const chargeSpear: Sequence<SlashSequence, "CASTABLE"> = (world, entity, 
   const orientation = (castableEntity[ORIENTABLE]?.facing ||
     "right") as Orientation;
 
-  if (state.args.exertables.length === 0 && !finished) {
+  if (!state.particles["spear-0"] && !finished) {
     // orient weapon
-    if (heldSpear) {
+    if (!world.metadata.presentation && heldSpear) {
       heldSpear[ORIENTABLE].facing = orientation;
       rerenderEntity(world, heldSpear);
     }
@@ -1996,13 +1996,15 @@ export const chargeSpear: Sequence<SlashSequence, "CASTABLE"> = (world, entity, 
         x: delta.x * (rangeIndex + 1),
         y: delta.y * (rangeIndex + 1),
       };
-      const rangePosition = combine(size, castableEntity[POSITION], offset);
-      const area = entities.createEffect(world, {
-        [EXERTABLE]: { castable: state.args.castable },
-        [ORIENTABLE]: { facing: orientation },
-        [POSITION]: rangePosition,
-      });
-      state.args.exertables.push(world.getEntityId(area));
+      if (!world.metadata.presentation) {
+        const rangePosition = combine(size, castableEntity[POSITION], offset);
+        const area = entities.createEffect(world, {
+          [EXERTABLE]: { castable: state.args.castable },
+          [ORIENTABLE]: { facing: orientation },
+          [POSITION]: rangePosition,
+        });
+        state.args.exertables.push(world.getEntityId(area));
+      }
 
       const template = rangeIndex === spearRange - 1 ? spearTip : spearLine;
       const spearParticle = entities.createFibre(world, {
@@ -2026,6 +2028,7 @@ export const chargeSpear: Sequence<SlashSequence, "CASTABLE"> = (world, entity, 
   }
 
   if (finished) {
+    if (world.metadata.presentation) return { finished, updated };
     // reset weapon
     casterEntity[MELEE].facing = undefined;
     if (heldSpear) {
@@ -2069,7 +2072,7 @@ export const castBeam1: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POS
 
   // stop casting if caster is dead
   const casterEntity = world.getEntityById(entity[CASTABLE].caster);
-  const abort = !casterEntity || isDead(world, casterEntity);
+  const abort = !world.metadata.presentation && (!casterEntity || isDead(world, casterEntity));
 
   if (abort && state.args.duration > progress + state.args.range) {
     state.args.duration = progress + state.args.range;
@@ -2078,7 +2081,7 @@ export const castBeam1: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POS
   let finished = progress > state.args.duration;
   let updated = false;
 
-  if (!abort && !finished && !state.args.memory?.heard && progress !== state.args.progress) {
+  if (!world.metadata.presentation && !abort && !finished && !state.args.memory?.heard && progress !== state.args.progress) {
     state.args.memory ??= {};
     state.args.memory.heard = play(world, entity, "beam", {
       actor: casterEntity,
@@ -2120,40 +2123,42 @@ export const castBeam1: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POS
     state.particles.end = world.getEntityId(endParticle);
   }
 
-  // create effect areas
-  for (
-    let aoeProgress = state.args.progress;
-    aoeProgress < progress && aoeProgress < state.args.range;
-    aoeProgress += 1
-  ) {
-    const offset = {
-      x: delta.x * (aoeProgress + 1),
-      y: delta.y * (aoeProgress + 1),
-    };
-    const aoeEntity = entities.createAoe(world, {
-      [EXERTABLE]: { castable: entityId },
-      [POSITION]: combine(size, entity[POSITION], offset),
-    });
-    registerEntity(world, aoeEntity);
-    state.args.areas.push(world.getEntityId(aoeEntity));
-    updated = true;
-  }
+  if (!world.metadata.presentation) {
+    // create effect areas
+    for (
+      let aoeProgress = state.args.progress;
+      aoeProgress < progress && aoeProgress < state.args.range;
+      aoeProgress += 1
+    ) {
+      const offset = {
+        x: delta.x * (aoeProgress + 1),
+        y: delta.y * (aoeProgress + 1),
+      };
+      const aoeEntity = entities.createAoe(world, {
+        [EXERTABLE]: { castable: entityId },
+        [POSITION]: combine(size, entity[POSITION], offset),
+      });
+      registerEntity(world, aoeEntity);
+      state.args.areas.push(world.getEntityId(aoeEntity));
+      updated = true;
+    }
 
-  // remove effect areas
-  for (
-    let clearProgress =
-      state.args.progress - state.args.duration + state.args.range;
-    clearProgress > 0 &&
-    clearProgress < progress - state.args.duration + state.args.range;
-    clearProgress += 1
-  ) {
-    const aoeId = state.args.areas.shift();
+    // remove effect areas
+    for (
+      let clearProgress =
+        state.args.progress - state.args.duration + state.args.range;
+      clearProgress > 0 &&
+      clearProgress < progress - state.args.duration + state.args.range;
+      clearProgress += 1
+    ) {
+      const aoeId = state.args.areas.shift();
 
-    if (!aoeId) break;
+      if (!aoeId) break;
 
-    const aoeEntity = world.assertById(aoeId);
-    disposeEntity(world, aoeEntity);
-    updated = true;
+      const aoeEntity = world.assertById(aoeId);
+      disposeEntity(world, aoeEntity);
+      updated = true;
+    }
   }
 
   if (state.args.progress !== progress && progress > 3) {
