@@ -340,6 +340,29 @@ it("patches changed collision cells without replacing spatial grids or forgettin
   expect(level.walkable[3][1]).toBe(1);
 });
 
+it("keeps known empty floor predictable when a roster update replaces level data", () => {
+  const { server, replica } = setup();
+  const level = replica.world.metadata.gameEntity.LEVEL;
+  const { map, initialized, walkable } = level;
+  const hero = assertHero(replica.world);
+  const snapshot = createSnapshot(server, true);
+  const game = snapshot.entities.find(([id]) => id === snapshot.game)!;
+  // A party change sends the level metadata without a new list of cells.
+  replica.receive({
+    sequence: 1,
+    serverTime: server.metadata.elapsed,
+    removed: [],
+    snapshot: { ...snapshot, entities: [game] },
+  });
+  expect(level.initialized[2][1]).toBe(true);
+  expect(level.walkable[2][1]).toBe(1);
+  expect(level.map).toBe(map);
+  expect(level.initialized).toBe(initialized);
+  expect(level.walkable).toBe(walkable);
+  replica.prediction.move(["right"], 1);
+  expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 1 });
+});
+
 it("keeps collision cells unchanged when only a render revision advances", () => {
   const { server, replica } = setup();
   const actor = assertHero(replica.world);

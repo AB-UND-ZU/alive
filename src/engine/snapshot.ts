@@ -426,9 +426,12 @@ export const restoreSnapshot = (
     for (const componentName in components) {
       const entity = restored[index];
       const data = copyValue(components[componentName], replace, copies);
-      if (removed !== undefined && componentName === LEVEL && entity[LEVEL])
-        Object.assign(entity[LEVEL], data);
-      else if (componentName in entity)
+      if (removed !== undefined && componentName === LEVEL && entity[LEVEL]) {
+        // Network snapshots omit spatial grids. A metadata delta must keep
+        // the replica's populated grids, including known empty cells.
+        const { map, initialized, walkable } = entity[LEVEL];
+        Object.assign(entity[LEVEL], data, { map, initialized, walkable });
+      } else if (componentName in entity)
         Object.assign(entity, { [componentName]: data });
       else
         world.addComponentToEntity(
