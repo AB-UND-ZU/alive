@@ -154,6 +154,11 @@ export const getConsumption = (
   return getItemConsumption(item);
 };
 
+export const pendingUses = new WeakSet<TypedEntity>();
+
+export const displayedAmount = (item: TypedEntity<"ITEM">) =>
+  Math.max(0, item[ITEM].amount - Number(pendingUses.has(item)));
+
 export const getItemConsumption = (
   item: TypedEntity<"ITEM">
 ): ItemConsumption | undefined => {

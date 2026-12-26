@@ -322,6 +322,7 @@ import { TEMPO } from "../../engine/components/tempo";
 import { EXERTABLE } from "../../engine/components/exertable";
 import {
   consumptionConfigs,
+  displayedAmount,
   getEffectiveStatLimit,
   getItemConsumption,
 } from "../../engine/systems/consume";
@@ -4103,7 +4104,7 @@ export const displaySell = displayPopupView((world, entity, state) => {
         const textColor = selected ? colors.white : colors.grey;
 
         const amountText = [
-          ...createText(`${itemEntity[ITEM].amount}`, textColor),
+          ...createText(`${displayedAmount(itemEntity)}`, textColor),
           recolorSprite(times, {
             [colors.white]: textColor,
             [colors.black]: selected && sellable ? colors.green : colors.black,

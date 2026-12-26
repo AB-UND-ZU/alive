@@ -1,0 +1,72 @@
+import { createActionPreviews } from "./actionPreviews";
+import { createHost } from "./network/host";
+import { createReplica } from "./network/replica";
+import { getTab, getQuickSlot, getTabSelections, typeChat } from "./systems/popup";
+import { getEntityGeneration } from "./systems/renderer";
+import { getBumpMotion } from "./motion";
+import { giveItems } from "../testing/harness";
+import { popupInput } from "./systems/popupInput";
+import { sendHostCommand } from "../testing/hostCommands";
+
+const setup = () => {
+  const host = createHost();
+  const id = host.join("reader");
+  const actor = host.world.assertByIdAndComponents(id, ["PLAYER", "INVENTORY", "POSITION"]);
+  giveItems(host.world, actor, [{ stackable: "apple", amount: 3 }]);
+  actor.PLAYER.quickItems[1] = { stackable: "apple" };
+  for (let frame = 0; frame < 20; frame++) host.step();
+  const replica = createReplica();
+  const { world } = replica;
+  world.metadata.localPlayerId = id;
+  world.metadata.network = { action: jest.fn(), move: jest.fn(), pause: jest.fn(), render: jest.fn() };
+  replica.receive(host.frame("reader"));
+  const hero = world.assertByIdAndComponents(id, ["PLAYER", "STATS"]);
+  return { host, world, replica, hero, previews: createActionPreviews(world) };
+};
+
+it("keeps a draft while opening and binds early confirmation to the real dialog", () => {
+  const { host, replica, world, hero, previews } = setup();
+  expect(previews.start({ kind: "chat" }, 1)).toBe(true);
+  replica.render(34);
+  const view = world.assertByIdAndComponents(hero.PLAYER.popup, ["POPUP", "SEQUENCABLE", "RENDERABLE"]);
+  expect(getTab(world, view)).toBe("chat");
+  typeChat(world, hero, [2, 3]);
+  expect(previews.defer(popupInput(world, hero, { kind: "right" })!)).toBe(true);
+  previews.beforeFrame();
+  expect(hero.PLAYER.popup).toBeUndefined();
+  expect(() => getEntityGeneration(world, view)).not.toThrow();
+  host.step();
+  replica.receive(host.frame("reader"));
+  previews.applied(host.tick);
+  expect(getTabSelections(world, view)).toEqual([2, 3]);
+  sendHostCommand(host, "reader", { kind: "chat" });
+  for (let frame = 0; frame < 20; frame++) host.step();
+  previews.outcome(1, host.tick);
+  previews.beforeFrame();
+  replica.receive(host.frame("reader"));
+  const action = previews.applied(host.tick);
+  expect(action).toMatchObject({
+    kind: "right", indices: [2, 3], target: { reference: view.SEQUENCABLE.states.popup!.reference },
+  });
+  expect(previews.applied(host.tick)).toBeUndefined();
+});
+
+it("discards rejected personal views and item previews without spending or healing", () => {
+  const { world, hero, previews } = setup();
+  expect(previews.start({ kind: "stats" }, 1)).toBe(true);
+  previews.outcome(1, null);
+  expect(hero.PLAYER.popup).toBeUndefined();
+  const slot = () => getQuickSlot(world, hero, 1);
+  const hp = hero.STATS.hp;
+  const item = slot().available!;
+  const amount = item.ITEM.amount;
+  const request = popupInput(world, hero, { kind: "use", index: 1 })!;
+  expect(previews.start(request, 2)).toBe(true);
+  expect(slot().amount).toBe(amount - 1);
+  expect(item.ITEM.amount).toBe(amount);
+  expect(hero.STATS.hp).toBe(hp);
+  expect(getBumpMotion(hero)).toBeDefined();
+  previews.outcome(2, null);
+  expect(slot().amount).toBe(amount);
+  expect(getBumpMotion(hero)).toBeUndefined();
+});

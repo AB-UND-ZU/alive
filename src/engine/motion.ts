@@ -34,7 +34,7 @@ export const setPredictedPosition = (entity: TypedEntity, position?: Position) =
 const particles = new WeakMap<World, Set<TypedEntity>>();
 const bumps = new WeakMap<
   TypedEntity,
-  { generation: number; motion: Motion; orientation?: Orientation }
+  { generation: number; motion: Motion; pending?: boolean; orientation?: Orientation }
 >();
 const point = { x: 0, y: 0, velocityX: 0, velocityY: 0 };
 
@@ -286,7 +286,7 @@ export const bumpEntity = (
   if (
     preview?.generation === -1 &&
     preview.orientation === bump.orientation &&
-    world.metadata.renderTime - preview.motion.startedAt < 350
+    (preview.pending || world.metadata.renderTime - preview.motion.startedAt < 350)
   ) {
     preview.generation = bump.generation;
     return;
@@ -315,7 +315,13 @@ export const previewBump = (
     entity[MOVABLE]?.spring || {}
   );
   motion.x = motion.y = 0;
-  bumps.set(entity, { generation: -1, motion, orientation });
+  const preview = { generation: -1, motion, orientation, pending: true };
+  bumps.set(entity, preview);
+  return (rejected = false) => {
+    preview.pending = false;
+    if (rejected && preview.generation === -1 && bumps.get(entity) === preview)
+      bumps.delete(entity);
+  };
 };
 
 export const getBumpMotion = (entity: TypedEntity) => bumps.get(entity)?.motion;

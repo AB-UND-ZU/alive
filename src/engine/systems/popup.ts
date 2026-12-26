@@ -95,7 +95,7 @@ import {
   castConditionable,
 } from "./trigger";
 import { colors } from "../../game/assets/colors";
-import { consumeItem, getConsumption, getItemConsumption } from "./consume";
+import { consumeItem, getConsumption, getItemConsumption, displayedAmount } from "./consume";
 import { getSelectedLevel } from "../../game/levels";
 import { LEVEL } from "../components/level";
 import { REFERENCE } from "../components/reference";
@@ -994,6 +994,18 @@ const getPopupView = (world: World, player: TypedEntity, source: TypedEntity<"PO
   return view;
 };
 
+export const popupArgs = (transaction: PopupSequence["transaction"], instant: boolean): PopupSequence => ({
+  windowHeight: 0,
+  contentIndex: 0,
+  contentHeight: 0,
+  contentClickable: false,
+  detailsPadding: 0,
+  verticalIndex: 0,
+  horizontalIndex: 0,
+  transaction,
+  instant,
+});
+
 export const openPopup = (
   world: World,
   heroEntity: TypedEntity,
@@ -1101,17 +1113,7 @@ export const openPopup = (
     popupEntity,
     "popup",
     "displayPopup",
-    {
-      windowHeight: 0,
-      contentIndex: 0,
-      contentHeight: 0,
-      contentClickable: false,
-      detailsPadding: 0,
-      verticalIndex: 0,
-      horizontalIndex: 0,
-      transaction: getTab(world, popupEntity),
-      instant,
-    }
+    popupArgs(getTab(world, popupEntity), instant)
   );
 
   // unmark highlight
@@ -1202,7 +1204,7 @@ export const getQuickSlot = (world: World, hero: TypedEntity, key: number) => {
   const worn = item && world.getEntityByIdAndComponents(equippedId(hero, item), [ITEM]);
   const matches = !!worn && matchesItem(world, worn[ITEM], item);
   const owned = matches ? worn : item && existingItem(world, hero, item);
-  const amount = owned?.[ITEM].amount || 0;
+  const amount = owned ? displayedAmount(owned) : 0;
   const selected = matches && isSelected(hero, item);
   const available = amount ? owned : undefined;
   // A spear or wand still attacks on contact while its shortcut can restore the skill.

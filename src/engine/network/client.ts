@@ -1,3 +1,4 @@
+import { createActionPreviews } from "../actionPreviews";
 import { createPopupControl } from "../systems/popupInput";
 import { createSoundPlayer } from "./sound";
 import { createReplica } from "./replica";
@@ -40,6 +41,7 @@ export const connectServer = (
   const storage = options.storage || localStorage;
   const key = `alive.server:${url}`;
   const replica = createReplica(() => performance.now());
+  const previews = createActionPreviews(replica.world);
   const feedback = createInputFeedback(replica.world);
   const map = createMapReceiver(replica.world);
   const sounds = createSoundPlayer();
@@ -100,6 +102,7 @@ export const connectServer = (
   };
   const detach = (discard = false) => {
     disarm();
+    previews.clear();
     feedback.clear();
     map.clear();
     replica.detach(discard);
@@ -155,6 +158,7 @@ export const connectServer = (
     if (!reset) return;
     let changed = false;
     try {
+      previews.beforeFrame();
       const frame = readNetworkFrame(data, replica.world, reset, at, revision === 0);
       // Only our local actor gets the account binding already known from welcome.
       const owner = frame.snapshot.entities.find(([id]) => id === reset?.actor)?.[1];
@@ -168,6 +172,8 @@ export const connectServer = (
     tick = at;
     map.applied(revision);
     feedback.applied(at);
+    const confirm = previews.applied(at);
+    if (confirm) connection.action(confirm);
     lastState = Date.now();
     if (!send({ type: "applied", view: reset.view, rev })) return cut();
     if (status !== "connected") {
@@ -271,6 +277,8 @@ export const connectServer = (
           const committed = message.status === "applied" || message.status === "started";
           if (message.conn === conn && committed && uint(message.commitTick))
             replica.prediction.applied(message.seq, message.commitTick);
+          if (message.conn === conn && message.scope === reset?.scope)
+            previews.outcome(message.seq, committed && uint(message.commitTick) ? message.commitTick : null);
           const control = message.conn === conn ? critical.get(message.seq) : undefined;
           if (control) {
             critical.delete(message.seq);
@@ -338,17 +346,19 @@ export const connectServer = (
         options.onNotSent?.(action.kind);
       };
       if (paused || reliable.size >= keysMax) return notSent();
+      if (previews.defer(action)) return;
       const plain = Object.fromEntries(Object.entries(action).filter(([, value]) => value !== undefined));
       const sent = command(plain as CommandVerb, true);
       if (sent === undefined) return notSent();
-      feedback.start(action.kind, sent);
-      replica.prediction.action(action.kind);
+      const animation = replica.prediction.action(action.kind);
+      if (!previews.start(action, sent, animation)) feedback.start(action.kind, sent);
     },
     pause(next: boolean) {
       if (paused === next) return;
       paused = next;
       pausePending = true;
       disarm();
+      previews.clear();
       feedback.clear();
       sounds.reset();
       if (status === "connected" && rev !== null && repairAt === undefined) pauseCommand();
@@ -363,6 +373,7 @@ export const connectServer = (
     close() {
       stopped = true;
       disarm();
+      previews.clear();
       feedback.clear();
       map.clear();
       clearInterval(timer);

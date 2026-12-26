@@ -188,7 +188,7 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
         nextActionAt =
           world.metadata.renderTime +
           (world.getEntityById(hero.MOVABLE.reference)?.REFERENCE?.tick || 350);
-        previewBump(world, hero, hero.ORIENTABLE?.facing || "up");
+        return previewBump(world, hero, hero.ORIENTABLE?.facing || "up");
       }
     },
     receive(frame: StateFrame, reset: boolean) {
