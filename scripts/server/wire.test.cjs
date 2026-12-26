@@ -482,7 +482,10 @@ test("bounds ordered releases and pause under queue pressure", async (t) => {
       send(seq, { kind: "backtab" });
       await peer.delivered();
     }
-    for (let seq = 16; seq <= 34; seq++) axes(peer, seq, seq % 2 ? "edge" : "neutral");
+    // Fill both queues with redundant inputs. Rapid taps now coalesce.
+    for (let seq = 16; seq <= 22; seq++) axes(peer, seq, "neutral");
+    for (let seq = 23; seq <= 30; seq++) axes(peer, seq, "edge");
+    for (let seq = 31; seq <= 34; seq++) axes(peer, seq, "neutral");
     send(35, { kind: "pause", paused: true });
     send(36, { kind: "backtab" });
     await peer.delivered();

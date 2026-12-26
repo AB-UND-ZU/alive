@@ -20,7 +20,7 @@ const envelopeMax = 64 * 1024;
 const bufferedMax = 16 * 1024;
 const keysMax = 16;
 const bodyMax = 2 * 1024 * 1024;
-const releaseFenced = new Set(["not-ready", "stale-scope", "transfer", "lease", "paused"]);
+const releaseFenced = new Set(["not-ready", "stale-scope", "transfer", "lease", "paused", "coalesced"]);
 const same = (left: Orientation[], right: Orientation[]) =>
   left.length === right.length && left.every((dir, index) => dir === right[index]);
 

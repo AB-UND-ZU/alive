@@ -104,18 +104,25 @@ export const createCommandSession = (
       // even when an earlier control is still waiting for the host tick.
       if (reserved && release && verb.axesEpoch < axes.epoch)
         return deny("lease");
-      // Only the final steering change between native updates can be sampled.
-      // Keep its actual arrival rank. Never cross a release, pause or action.
-      const last = queue.at(-1);
-      const previous = last?.command.verb;
-      if (verb.kind === "axes" && verb.mode === "edge" && last &&
-          previous?.kind === "axes" && previous.mode === "edge" &&
-          previous.axesEpoch === verb.axesEpoch && verb.axesEpoch === axes.epoch &&
-          (previous.dirs.length !== verb.dirs.length || previous.dirs.some((dir, i) => dir !== verb.dirs[i]))) {
-        emit(ledger.finish({ conn, seq: last.command.seq }, failure("coalesced", null, "superseded"), arrival));
-        queue[queue.length - 1] = { command, ordinal, arrival, changed: true };
-        emit(ledger.admit(key, scope, nextTick(), ordinal, arrival));
-        return true;
+      // Only the last turn can be sampled. Keep a release before a fresh
+      // press, so even an expired press cannot leave the old hold running.
+      if (verb.kind === "axes" && verb.mode === "edge" && verb.axesEpoch === axes.epoch) {
+        const mode = (index: number) => {
+          const prior = queue.at(index)?.command.verb;
+          return prior?.kind === "axes" && prior.axesEpoch === axes.epoch ? prior.mode : undefined;
+        };
+        const last = queue.at(-1)?.command.verb;
+        const turn = last?.kind === "axes" && mode(-1) === "edge" &&
+          (last.dirs.length !== verb.dirs.length || last.dirs.some((dir, i) => dir !== verb.dirs[i]));
+        const tap = mode(-1) === "neutral" && mode(-2) === "edge" && mode(-3) === "neutral";
+        if (turn || tap) {
+          if (tap) pendingReleases--;
+          for (const prior of queue.splice(tap ? -2 : -1))
+            emit(ledger.finish({ conn, seq: prior.command.seq }, failure("coalesced", null, "superseded"), arrival));
+          queue.push({ command, ordinal, arrival, changed: true });
+          emit(ledger.admit(key, scope, nextTick(), ordinal, arrival));
+          return true;
+        }
       }
       if (release) {
         // A release of the current grant must be allowed to stop it even if

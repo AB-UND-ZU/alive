@@ -45,6 +45,29 @@ it("installs an isolated view and sends commands, decisions and acknowledged del
   } finally { connection.close(); }
 });
 
+it.each([false, true])("samples only the final tap in a burst without reconnecting (release %s)", release => {
+  const local = createTestWorld();
+  const replies: { type: string; reason?: string }[] = [];
+  const connection = connectLocal(local, (direction, json) => {
+    if (direction === "server") replies.push(JSON.parse(json));
+  });
+  try {
+    const actor = assertHero(local);
+    for (let frame = 0; frame < 12; frame++) connection.render(systemsFrame);
+    const start = actor.POSITION.x;
+    for (let i = 0; i < 13; i++) {
+      connection.move([i % 2 ? "left" : "right"]);
+      if (i < 12 || release) connection.move([]);
+    }
+    for (let frame = 0; frame < 15; frame++) connection.render(systemsFrame);
+    expect(replies.filter(message => message.type === "welcome")).toHaveLength(1);
+    expect(replies.filter(message => message.type === "outcome")).toHaveLength(release ? 26 : 25);
+    expect(replies.some(message => message.reason === "busy" || message.reason === "rate")).toBe(false);
+    expect(actor.POSITION.x).toBe(start + (release ? 1 : 2));
+    expect(assertHero(connection.world).POSITION).toEqual(actor.POSITION);
+  } finally { connection.close(); }
+});
+
 it("processes a memory session over the WebSocket adapter with byte-identical client messages", () => {
   jest.useFakeTimers();
   const outgoing: string[] = [];
