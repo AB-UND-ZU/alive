@@ -4,7 +4,7 @@ import {
   keyboardSize,
   keyboardColumns,
 } from "../../components/Keyboard";
-import { countItems, giveItems } from "../../testing/harness";
+import { assertHero, countItems, createAreaWorld, giveItems, holdMove, step } from "../../testing/harness";
 import { createCell } from "../../bindings/creation";
 import { moveEntity, registerEntity } from "../systems/map";
 import { isWalkable } from "../systems/movement";
@@ -18,6 +18,27 @@ import { POSITION } from "../components/position";
 import { placeDrop } from "../../features/items/helpers";
 import { getSequence } from "../systems/sequence";
 import { createCommandLedger, CommandOutcome, CommandReceipt } from "./commandLedger";
+
+it.each([3, 7])("matches solo when a second tap starts %i frames into a stride", (at) => {
+  const solo = createAreaWorld("|          |\n|    ♀     |\n|          |");
+  const host = createHost();
+  const id = host.join("walker");
+  const actor = host.world.assertByIdAndComponents(id, [POSITION]);
+  moveEntity(host.world, actor, { x: 4, y: 1 });
+  const start = assertHero(solo).POSITION.x;
+  for (let frame = -30; frame < 20; frame++) {
+    const time = (frame + 30) * 1000 / 30;
+    const direction = frame === 0 ? "right" : frame === at ? "left" : undefined;
+    if (direction || frame === 1 || frame === at + 1) {
+      holdMove(solo, direction ? [direction] : []);
+      sendHostCommand(host, "walker", direction ? [direction] : [], false, time);
+    }
+    step(solo);
+    host.step(time);
+    expect(actor.POSITION.x - 4).toBe(assertHero(solo).POSITION.x - start);
+  }
+  expect(actor.POSITION.x).toBe(at === 3 ? 5 : 4);
+});
 
 const stageContest = () => {
   const host = createHost();

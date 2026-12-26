@@ -1,3 +1,5 @@
+import { requestAction } from "../playerInput";
+import { setMovementOrientations } from "../systems/movement";
 import { isActionable } from "../systems/freeze";
 import { isDead } from "../systems/damage";
 import { POPUP } from "../components/popup";
@@ -178,16 +180,24 @@ export const createPlayerInput = (world: World, playerId: number) => {
       }
     }
     control = commandAxes?.control(commandNow, player[PLAYER].popup !== undefined);
-    const directions = control?.held ? control.dirs : [];
-    const tap = control && !control.held ? control.dirs[0] : undefined;
-    const wasMoving = player[MOVABLE].orientations.length > 0;
-    player[MOVABLE].orientations = [...directions];
-    player[MOVABLE].pendingOrientation = tap;
-    if ((wasMoving || commandAxes) && !directions.length && !player[MOVABLE].momentum &&
-        frame[REFERENCE].suspensionCounter === -1) frame[REFERENCE].suspensionCounter = tap ? 1 : 0;
-    if (directions.length || tap) {
-      frame[REFERENCE].suspensionCounter = directions.length ? -1 : 1;
-      frame[REFERENCE].suspended = false;
+    if (commandAxes) {
+      const directions = control?.held ? control.dirs : [];
+      const held = player[MOVABLE].orientations;
+      if (control && !control.held && player[MOVABLE].pendingOrientation !== control.dirs[0]) {
+        // Both press and release arrived before the same host update.
+        setMovementOrientations(world, player, control.dirs);
+      }
+      if (held.length !== directions.length || held.some((dir, i) => dir !== directions[i]) ||
+          (control && !control.held)) {
+        setMovementOrientations(world, player, directions);
+      }
+      if (control && !control.held && control.rank?.eligible !== undefined) {
+        // This tap was eligible but another actor won the contested turn.
+        frame[REFERENCE].suspensionCounter = 1;
+      } else if (control && !control.held && frame[REFERENCE].suspensionCounter === 0) {
+        player[MOVABLE].pendingOrientation = undefined;
+        control.take();
+      }
     }
     if (!isActionable(world, player)) {
       const dead = isDead(world, player);
@@ -267,17 +277,7 @@ export const createPlayerInput = (world: World, playerId: number) => {
     if (action.kind === "complete") editPopup(next, player, () => completeChat(world, player));
     else if (action.kind === "history")
       editPopup(next, player, () => navigateChat(world, player, action.index === 0 ? -1 : 1));
-    else if (action.kind === "text") return;
-    else if (action.kind === "spell") player[ACTIONABLE].spellTriggered = true;
-    else if (action.kind === "skill") player[ACTIONABLE].skillTriggered = true;
-    else if (action.kind === "interact")
-      player[ACTIONABLE].interactTriggered = true;
-    else {
-      player[PLAYER].actionTriggered = action.kind;
-      player[PLAYER].contentTriggered = action.index;
-      player[PLAYER].offsetTriggered = action.offset;
-      player[PLAYER].tabTriggered = action.tab;
-    }
+    else if (!requestAction(world, player, action)) return settle(next, "native-block");
     if (triggered()) activeAction = next;
     if (frame[REFERENCE].suspensionCounter !== -1)
       frame[REFERENCE].suspensionCounter = 1;

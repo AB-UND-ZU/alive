@@ -5,7 +5,7 @@ import { Position, POSITION } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
 import { Movable, MOVABLE } from "../components/movable";
 import { World } from "../ecs";
-import { REFERENCE } from "../components/reference";
+import { Reference, REFERENCE } from "../components/reference";
 import { getCellEntities, moveEntity } from "./map";
 import { COLLIDABLE } from "../components/collidable";
 import { rerenderEntity } from "./renderer";
@@ -96,22 +96,26 @@ export const setMovementOrientations = (
   ) {
     reference.delta = reference.tick;
   }
+  steer(movable, reference, orientations, !!entity[MOVABLE],
+    !!(entity[ACTIONABLE]?.spellTriggered || entity[ACTIONABLE]?.skillTriggered ||
+      entity[ACTIONABLE]?.interactTriggered || entity[PLAYER]?.actionTriggered));
+};
+
+export const steer = (
+  movable: Pick<Movable, "orientations" | "pendingOrientation" | "momentum">,
+  reference: Reference,
+  orientations: Orientation[],
+  canTap = true,
+  actionPending = false
+) => {
   movable.orientations = orientations;
-  if (!entity[MOVABLE]) movable.pendingOrientation = undefined;
+  if (!canTap) movable.pendingOrientation = undefined;
   else if (orientations[0]) movable.pendingOrientation = orientations[0];
 
-  if (orientations.length === 0 && !movable.momentum) {
-    reference.suspensionCounter = 0;
-    // Keep late direction taps and queued actions for the next tick.
-    if (
-      (reference.tick - reference.delta < 50 && movable.pendingOrientation) ||
-      entity[ACTIONABLE]?.spellTriggered ||
-      entity[ACTIONABLE]?.skillTriggered ||
-      entity[ACTIONABLE]?.interactTriggered ||
-      entity[PLAYER]?.actionTriggered
-    ) {
-      reference.suspensionCounter += 1;
-    }
+  if (!orientations.length && !movable.momentum) {
+    // A release early in cooldown cancels the tap. Keep late taps and actions.
+    const late = reference.tick - reference.delta < 50 && movable.pendingOrientation;
+    reference.suspensionCounter = late || actionPending ? 1 : 0;
   } else {
     reference.suspensionCounter = -1;
     reference.suspended = false;

@@ -11,7 +11,7 @@ import { menuName } from "../../game/levels/menu";
 import { ACTIONABLE } from "../../engine/components/actionable";
 import { MOVABLE } from "../../engine/components/movable";
 import { PLAYER, Player } from "../../engine/components/player";
-import { REFERENCE } from "../../engine/components/reference";
+import { requestAction } from "../../engine/playerInput";
 import { POPUP } from "../../engine/components/popup";
 import { Orientation } from "../../engine/components/orientable";
 import {
@@ -158,9 +158,6 @@ export const createTerminalInput = (
       return;
     }
     if (!hero[MOVABLE]) return;
-    const reference = world.assertByIdAndComponents(hero[MOVABLE].reference, [
-      REFERENCE,
-    ])[REFERENCE];
     let action: Action | undefined =
       key.shift && name === "tab" ? "backtab" : actions[name];
     if (name === "space") action = key.shift ? "skill" : "spell";
@@ -216,17 +213,7 @@ export const createTerminalInput = (
       world.metadata.leaveServer();
       return;
     }
-    if (world.metadata.network) {
-      const slash = name === "/" ? getIndexFromKey("/") : undefined;
-      world.metadata.network.action({
-        kind: action,
-        index: slash?.content ?? index,
-        offset: slash?.offset,
-        tab: slash?.tab,
-      });
-      return;
-    }
-    if (action === "close" && popup) {
+    if (!world.metadata.network && action === "close" && popup) {
       stop();
       hero[PLAYER].actionTriggered = undefined;
       if (chat && getTabSelections(world, popup).length) {
@@ -235,29 +222,13 @@ export const createTerminalInput = (
       } else closePopup(world, hero, popup);
       return;
     }
-    if (
-      hero[ACTIONABLE].spellTriggered ||
-      hero[ACTIONABLE].skillTriggered ||
-      hero[ACTIONABLE].interactTriggered ||
-      hero[PLAYER].actionTriggered
-    )
-      return;
-    if (action === "spell") hero[ACTIONABLE].spellTriggered = true;
-    else if (action === "skill") hero[ACTIONABLE].skillTriggered = true;
-    else if (action === "interact") hero[ACTIONABLE].interactTriggered = true;
-    else {
-      hero[PLAYER].actionTriggered = action;
-      hero[PLAYER].contentTriggered = index;
-      if (name === "/") {
-        const slash = getIndexFromKey("/")!;
-        hero[PLAYER].contentTriggered = slash.content;
-        hero[PLAYER].offsetTriggered = slash.offset;
-        hero[PLAYER].tabTriggered = slash.tab;
-      }
-    }
-    reference.suspensionCounter =
-      reference.suspensionCounter === -1 ? -1 : reference.suspensionCounter + 1;
-    reference.suspended = false;
+    const slash = name === "/" ? getIndexFromKey("/") : undefined;
+    requestAction(world, hero, {
+      kind: action,
+      index: slash?.content ?? index,
+      offset: slash?.offset,
+      tab: slash?.tab,
+    });
   };
   const releaseKey = (name: string) => {
     if (name === movementKey) stop();

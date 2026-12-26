@@ -1,3 +1,4 @@
+import { requestAction } from "../../engine/playerInput";
 import { isChatInput, hasPopupBackButton } from "../../engine/systems/popup";
 import { setMovementOrientations } from "../../engine/systems/movement";
 import { getInteraction } from "../../engine/players";
@@ -380,59 +381,7 @@ export default function Controls({
 
       if (!reference) return;
 
-      if (ecs.metadata.network) {
-        ecs.metadata.network.action({ kind: action, index, offset, tab });
-      } else {
-        if (
-          action === "scroll" &&
-          heroEntity[PLAYER].actionTriggered === "scroll"
-        ) {
-          heroEntity[PLAYER].contentTriggered = index;
-          return;
-        }
-
-        const actions = requireComponent(heroEntity, ACTIONABLE);
-        // skip if already triggered
-        if (
-          actions.spellTriggered ||
-          actions.skillTriggered ||
-          actions.interactTriggered ||
-          (heroEntity[PLAYER].actionTriggered &&
-            heroEntity[PLAYER].actionTriggered !== "scroll")
-        )
-          return;
-
-        if (action === "spell") {
-          actions.spellTriggered = true;
-        } else if (action === "skill") {
-          actions.skillTriggered = true;
-        } else if (action === "interact") {
-          actions.interactTriggered = true;
-        } else {
-          heroEntity[PLAYER].actionTriggered = action;
-
-          if (
-            ["type", "chat"].includes(action) ||
-            (tab !== undefined && action === "tab")
-          ) {
-            heroEntity[PLAYER].tabTriggered = tab;
-          }
-          if (
-            ["type", "chat"].includes(action) ||
-            (index !== undefined &&
-              ["content", "use", "scroll"].includes(action))
-          ) {
-            heroEntity[PLAYER].contentTriggered = index;
-            heroEntity[PLAYER].offsetTriggered = offset;
-          }
-        }
-
-        reference.suspensionCounter =
-          reference.suspensionCounter === -1
-            ? -1
-            : reference.suspensionCounter + 1;
-        reference.suspended = false;
-      }
+      if (!requestAction(ecs, heroEntity, { kind: action, index, offset, tab })) return;
 
       if (active && !active.disabled) {
         if (action === "spell") {
@@ -802,11 +751,7 @@ export default function Controls({
   const handleMove = useCallback(
     (orientations: Orientation[]) => {
       const heroEntity = heroRef.current;
-      if (ecs?.metadata.network) {
-        ecs.metadata.network.move(orientations);
-        return;
-      }
-      if (ecs && heroEntity && !isDead(ecs, heroEntity)) {
+      if (ecs && heroEntity && (ecs.metadata.network || !isDead(ecs, heroEntity))) {
         setMovementOrientations(ecs, heroEntity, orientations);
       }
     },

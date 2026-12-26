@@ -15,7 +15,7 @@ import { EQUIPPABLE, Equippable } from "../../engine/components/equippable";
 import { normalize, repeat } from "../../game/math/std";
 import { PLAYER } from "../../engine/components/player";
 import { MOVABLE } from "../../engine/components/movable";
-import { REFERENCE } from "../../engine/components/reference";
+import { requestAction } from "../../engine/playerInput";
 import { LEVEL } from "../../engine/components/level";
 import { menuName } from "../../game/levels/menu";
 import { recolorLine } from "../../game/assets/pixels";
@@ -236,23 +236,7 @@ export default function Stats() {
 
       if (!hero || !ecs || paused || !hero[MOVABLE]) return;
 
-      const reference = ecs.assertByIdAndComponents(hero[MOVABLE]?.reference, [
-        REFERENCE,
-      ])[REFERENCE];
-
-      if (!reference) return;
-
-      if (ecs.metadata.network) {
-        ecs.metadata.network.action({ kind: "use" });
-        return;
-      }
-      hero[PLAYER].actionTriggered = "use";
-
-      reference.suspensionCounter =
-        reference.suspensionCounter === -1
-          ? -1
-          : reference.suspensionCounter + 1;
-      reference.suspended = false;
+      requestAction(ecs, hero, { kind: "use" });
     },
     [hero, ecs, paused]
   );
