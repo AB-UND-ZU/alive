@@ -205,6 +205,25 @@ it("keeps an early confirmation from starting a second stride immediately", () =
   expect(getRenderedPosition(actor)).toEqual({ x: 3, y: 1 });
 });
 
+it.each([false, true])("resumes a hold after walking through a door unless released (%s)", released => {
+  const { server, replica, send, actor } = setup();
+  const hero = assertHero(server);
+  replica.prediction.move(["right"], 10);
+  walk(server, "right");
+  hero.MOVABLE.momentum = "right";
+  send(2, 10);
+  replica.render(300);
+  expect(getRenderedPosition(actor).x).toBe(2);
+  if (released) replica.prediction.release(11);
+  // Momentum moves the actor without generating a new input result.
+  hero.MOVABLE.momentum = undefined;
+  walk(server, "right");
+  send(10, 10, "moved", 2);
+  expect(getRenderedPosition(actor).x).toBe(3);
+  replica.render(300);
+  expect(getRenderedPosition(actor).x).toBe(released ? 3 : 4);
+});
+
 it("does not reuse a stride confirmation after unrelated authoritative motion", () => {
   const { server, replica, send, actor } = setup();
   replica.prediction.move(["right"], 10);

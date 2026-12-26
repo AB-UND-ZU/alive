@@ -241,15 +241,16 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
       while (actions[0]?.tick !== undefined && actions[0].tick <= frame.sequence)
         actions.shift();
       if (!reset && !simulation) return;
-      if (reset || !hero || hero !== simulation?.hero || !canPreviewStep(hero) ||
-          hero.MOVABLE.momentum) return clear(reset);
+      if (reset || !hero || hero !== simulation?.hero) return clear(reset);
+      const momentum = hero.MOVABLE.momentum;
+      if (!momentum && !canPreviewStep(hero)) return clear();
 
       const time = world.metadata.renderTime;
       const size = world.metadata.gameEntity.LEVEL.size;
       const distance = confirmed ? Math.abs(signedDistance(confirmed.x, hero.POSITION.x, size)) +
         Math.abs(signedDistance(confirmed.y, hero.POSITION.y, size)) : 0;
       confirmed = { ...hero.POSITION };
-      if (distance && (!fresh || motion.result !== "moved")) return clear(distance > 2);
+      if (distance > 2) return clear(true);
 
       // Outcomes arrive in order before the state that contains their effects.
       // Keep later inputs even when an older move reaches a different cell.
@@ -260,15 +261,23 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
         applied = { ...input, tick };
         inputs.shift();
       }
+      // Doors and ice move the actor without sampling the held input.
+      // Follow the host through the slide, then replay from its landing cell.
+      if (momentum) {
+        simulation.waiting = true;
+        simulation.movement.momentum = momentum;
+        return display(hero, hero.POSITION);
+      }
+      const landing = simulation.movement.momentum && distance === 1;
+      if (distance && !landing && (!fresh || motion.result !== "moved")) return clear();
       if (!applied || applied.tick === undefined) {
-        if (distance) return clear(distance > 2);
+        if (distance) return clear();
         return;
       }
       // One packet can confirm several turns of the same hold. Rebase the
       // remaining turns even when the predicted actor is already further on.
       const continued = motion?.axisSeq === applied.seq && turns >= distance;
-      if (distance > 2 || (distance > 1 && !continued && !same(simulation.position, hero.POSITION)))
-        return clear(distance > 2);
+      if (distance > 1 && !continued && !same(simulation.position, hero.POSITION)) return clear();
       if (fresh && motion.result === "blocked" && !inputs.some(input => input.dirs.length)) return clear();
       if (!applied.dirs.length && !inputs.length && !hero.MOVABLE.pendingOrientation) return clear();
 
