@@ -43,13 +43,14 @@ export type InputAction = {
 };
 
 export type NativeVerb =
+  | { kind: "close"; target: PopupTarget }
   | { kind: "right" | "left"; target: PopupTarget; indices?: number[] }
   | { kind: "use"; index?: number; item?: number; target?: PopupTarget }
   | { kind: "tab"; tab?: number }
   | {
       kind: Exclude<
         InputAction["kind"],
-        "right" | "left" | "scroll" | "content" | "type" | "use" | "tab"
+        "close" | "right" | "left" | "scroll" | "content" | "type" | "use" | "tab"
       >;
     };
 export const keys = (value: Record<string, unknown>, ...allowed: string[]) =>
@@ -70,6 +71,8 @@ const validTarget = (value: unknown) => {
 export const isNativeVerb = (value: Record<string, unknown>): value is NativeVerb => {
   const { kind, index, tab } = value;
   switch (kind) {
+    case "close":
+      return keys(value, "kind", "target") && validTarget(value.target);
     case "right":
     case "left":
       return keys(value, "kind", "target", "indices") && validTarget(value.target) &&

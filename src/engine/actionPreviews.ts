@@ -83,24 +83,52 @@ const previewPopup = (world: World, action: InputAction) => {
   };
 };
 
+const previewClose = (world: World, id: number, reference: number) => {
+  const hero = getLocalPlayer(world, ["PLAYER"]);
+  const view = world.getEntityByIdAndComponents(id, ["POPUP"]);
+  if (!hero || !view || hero.PLAYER.popup !== id ||
+      view.SEQUENCABLE?.states.popup?.reference !== reference) return;
+  const camera = world.getEntityByIdAndComponents(view.POPUP.viewpoint, ["VIEWABLE"]);
+  const active = camera?.VIEWABLE.active;
+  hero.PLAYER.popup = undefined;
+  view.POPUP.active = false;
+  if (camera) camera.VIEWABLE.active = false;
+  updateCameraMotion(world, true, world.metadata.renderTime);
+  return () => {
+    hero.PLAYER.popup = world.getEntityId(view);
+    view.POPUP.active = true;
+    if (camera) camera.VIEWABLE.active = !!active;
+  };
+};
+
 // A preview is owned by a command until rejection or the frame containing
 // its commit. Remove temporary view data before applying any server delta.
 export const createActionPreviews = (world: World) => {
   const effects = new Map<number, { tick?: number; finish: (rejected?: boolean) => void }>();
+  let closing: { seq: number; tick?: number; id: number; reference: number; undo?: () => void } | undefined;
   let opening: { seq: number; tick?: number; view: NonNullable<ReturnType<typeof previewPopup>>;
     confirm?: InputAction } | undefined;
   return {
     defer(action: InputAction) {
       if (!opening || action.target?.popup !== opening.view.id) return false;
       opening.confirm ??= action;
+      if (opening.confirm.kind === "close") {
+        opening.view.hide();
+        updateCameraMotion(world, true, world.metadata.renderTime);
+      }
       return true;
     },
     start(action: InputAction, seq: number, animation?: (rejected?: boolean) => void) {
+      if (action.kind === "close" && action.target && !closing) {
+        const { popup: id, reference } = action.target;
+        closing = { seq, id, reference, undo: previewClose(world, id, reference) };
+        return true;
+      }
       if (animation) {
         effects.set(seq, { finish: animation });
         return true;
       }
-      if (!opening) {
+      if (!opening && !closing) {
         const view = previewPopup(world, action);
         if (view) {
           opening = { seq, view };
@@ -124,8 +152,18 @@ export const createActionPreviews = (world: World) => {
       }
       return false;
     },
-    beforeFrame() { opening?.view.hide(); },
+    beforeFrame() {
+      opening?.view.hide();
+      closing?.undo?.();
+    },
     outcome(seq: number, tick: number | null) {
+      if (closing?.seq === seq) {
+        if (tick === null) {
+          closing.undo?.();
+          updateCameraMotion(world, true, world.metadata.renderTime);
+          closing = undefined;
+        } else closing.tick = tick;
+      }
       if (opening?.seq === seq) {
         if (tick === null) {
           opening.view.hide();
@@ -143,8 +181,15 @@ export const createActionPreviews = (world: World) => {
         use.finish();
         effects.delete(seq);
       }
+      if (closing) {
+        if (closing.tick !== undefined && tick >= closing.tick) closing = undefined;
+        else closing.undo = previewClose(world, closing.id, closing.reference);
+      }
       if (!opening) return;
-      if (opening.tick === undefined || tick < opening.tick) return opening.view.show();
+      if (opening.tick === undefined || tick < opening.tick) {
+        if (opening.confirm?.kind !== "close") opening.view.show();
+        return;
+      }
       const { view, confirm } = opening;
       opening = undefined;
       const target = view.adopt();
@@ -152,6 +197,8 @@ export const createActionPreviews = (world: World) => {
         return { ...confirm, target: { ...confirm.target, ...target } };
     },
     clear() {
+      closing?.undo?.();
+      closing = undefined;
       opening?.view.hide();
       opening = undefined;
       for (const use of effects.values()) use.finish(true);

@@ -59,9 +59,12 @@ export const createPlayerInput = (world: World, playerId: number) => {
       reason, commitTick: null, attemptTick: reason === "invalid-target" || reason === "native-block" ? commandTick : null,
     });
   };
-  const enqueueCommand = (verb: NativeVerb, ordinal: number, deadline: number, resolve: NonNullable<QueuedAction["resolve"]>) => {
+  const enqueueCommand = (verb: NativeVerb, ordinal: number, arrival: number, resolve: NonNullable<QueuedAction["resolve"]>) => {
     const player = world.getEntityByIdAndComponents(playerId, [PLAYER]);
     if (!player || (player[PLAYER].naming && verb.kind !== "right")) return false;
+    // Closing is valid for exactly one open view, even after a stalled host
+    // update. Other actions must never form a backlog after a stall.
+    const deadline = verb.kind === "close" ? undefined : arrival + 750;
     actions.push({ action: verb, ordinal, deadline, resolve });
     return true;
   };

@@ -612,27 +612,39 @@ it("closes a personal dialog while neutral input continues", () => {
   step();
   const hero = host.world.assertByIdAndComponents(id, [PLAYER]);
   expect(hero[PLAYER].popup).toBeDefined();
-  sendHostCommand(host, "first", { kind: "close" });
+  const view = host.world.assertByIdAndComponents(hero.PLAYER.popup, [POPUP]);
+  sendHostCommand(host, "first", { kind: "close", target: popupTarget(host.world, hero, view) });
   step();
   expect(hero[PLAYER].popup).toBeUndefined();
 });
 
-it("ignores a second close arriving after the dialog is gone instead of blocking later actions", () => {
+it("keeps a close through a host stall but refuses it on a later opening of the same view", () => {
   const host = createHost();
   const id = host.join("first");
   const hero = host.world.assertByIdAndComponents(id, [PLAYER]);
-  const action = (kind: "stats" | "close" | "chat") => {
-    sendHostCommand(host, "first", { kind });
-    for (let frame = 0; frame < 20; frame++) host.step();
+  let time = 0;
+  const step = () => {
+    for (let frame = 0; frame < 20; frame++) host.step(time += 34);
   };
-  action("stats");
-  expect(hero[PLAYER].popup).toBeDefined();
-  action("close");
-  action("close");
-  expect(hero[PLAYER].actionTriggered).toBeUndefined();
-  action("chat");
-  const popup = host.world.assertByIdAndComponents(hero[PLAYER].popup, [POPUP]);
-  expect(popup[POPUP].tabs[popup[POPUP].horizontalIndex]).toBe("chat");
+  step();
+  sendHostCommand(host, "first", { kind: "stats" }, false, time);
+  step();
+  const view = host.world.assertByIdAndComponents(hero.PLAYER.popup, [POPUP]);
+  const target = popupTarget(host.world, hero, view);
+  sendHostCommand(host, "first", { kind: "close", target }, false, time);
+  time += 1000;
+  step();
+  expect(hero.PLAYER.popup).toBeUndefined();
+  sendHostCommand(host, "first", { kind: "close", target }, false, time);
+  step();
+  expect(hero.PLAYER.actionTriggered).toBeUndefined();
+  sendHostCommand(host, "first", { kind: "chat" }, false, time);
+  step();
+  expect(hero.PLAYER.popup).toBe(target.popup);
+  sendHostCommand(host, "first", { kind: "close", target }, false, time);
+  step();
+  expect(hero.PLAYER.popup).toBe(target.popup);
+  expect(view.POPUP.tabs[view.POPUP.horizontalIndex]).toBe("chat");
 });
 
 it("opens independent personal windows after reconnecting to a restarted server", () => {

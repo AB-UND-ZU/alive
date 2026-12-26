@@ -14,7 +14,8 @@ before(async () => {
   const outfile = path.join(directory, "engine.cjs");
   await buildServer({
     stdin: {
-      contents: `export { submitChat } from "./src/engine/systems/popup";
+      contents: `export { popupTarget } from "./src/engine/systems/popupInput";
+        export { submitChat } from "./src/engine/systems/popup";
         export { createHost } from "./src/engine/network/host";
         export { encodeWireState, decodeWireState } from "./src/engine/network/codec";
         export { parseClientMessage } from "./src/engine/network/protocol";
@@ -481,12 +482,12 @@ test("bounds ordered releases and pause under queue pressure", async (t) => {
     const send = (seq, verb) => peer.send({ type: "cmd", scope: peer.reset.scope, seq, verb });
     for (let seq = 0; seq < 16; seq++) {
       if (seq >= 8) now += 50;
-      send(seq, { kind: "close" });
+      send(seq, { kind: "backtab" });
       await peer.delivered();
     }
     for (let seq = 16; seq <= 34; seq++) axes(peer, seq, seq % 2 ? "edge" : "neutral");
     send(35, { kind: "pause", paused: true });
-    send(36, { kind: "close" });
+    send(36, { kind: "backtab" });
     await peer.delivered();
     const receipts = () => hold.filter(({ type }) => type === "receipt").map(({ seq }) => seq);
     const outcomes = () => hold.filter(({ type }) => type === "outcome");
@@ -822,7 +823,9 @@ for (const contextChange of ["close", "chat", "backtab"]) {
       assert.equal((await outcome(1)).status, "applied");
       assert.equal(popup.POPUP.verticalIndezes[tab], 1);
 
-      const change = { kind: contextChange };
+      const change = contextChange === "close"
+        ? { kind: "close", target: engine.popupTarget(world, hero, popup) }
+        : { kind: contextChange };
       send(2, change);
       send(3, { kind: "down" });
       await advance();

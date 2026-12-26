@@ -150,8 +150,7 @@ export const createCommandSession = (
         } else {
           const resolve = verbResult(seq);
           if (paused) resolve(failure("paused", tick));
-          else if (now >= arrival + 750) resolve(failure("cooldown", null, "expired"));
-          else if (!input.enqueueCommand(verb, ordinal, arrival + 750, resolve)) resolve(failure("invalid-target", tick));
+          else if (!input.enqueueCommand(verb, ordinal, arrival, resolve)) resolve(failure("invalid-target", tick));
         }
       }
       input.setAxes(axes, now, tick);

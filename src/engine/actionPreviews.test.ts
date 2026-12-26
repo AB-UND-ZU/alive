@@ -134,3 +134,24 @@ it("adopts a cached shop only for the matching private view and keeps its select
   expect(reader.POPUP.verticalIndezes[0]).toBe(1);
   expect(getSequence(world, reader, "popup")).toBe(drawn);
 });
+
+it("hides a closing dialog immediately and restores it on refusal", () => {
+  const { host, world, replica, hero, previews } = setup();
+  sendHostCommand(host, "reader", { kind: "stats" });
+  for (let frame = 0; frame < 20; frame++) host.step();
+  replica.receive(host.frame("reader"));
+  const id = hero.PLAYER.popup;
+  const view = world.assertByIdAndComponents(id, ["POPUP"]);
+  const action = popupInput(world, hero, { kind: "close" })!;
+  expect(previews.start(action, 1)).toBe(true);
+  expect(hero.PLAYER.popup).toBeUndefined();
+  expect(view.POPUP.active).toBe(false);
+  previews.beforeFrame();
+  host.step();
+  replica.receive(host.frame("reader"));
+  previews.applied(host.tick);
+  expect(hero.PLAYER.popup).toBeUndefined();
+  previews.outcome(1, null);
+  expect(hero.PLAYER.popup).toBe(id);
+  expect(view.POPUP.active).toBe(true);
+});

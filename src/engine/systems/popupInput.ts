@@ -70,12 +70,13 @@ export const applyPopupTarget = (world: World, hero: TypedEntity<"PLAYER">, acti
     if (action.item !== quickItem(world, hero, action.index)) return false;
     if (!target) return !hero.PLAYER.popup;
   }
-  if (!target) return action.kind !== "right" && action.kind !== "left";
+  if (!target) return !["left", "right", "close"].includes(action.kind);
   const view = world.getEntityByIdAndComponents(hero.PLAYER.popup, [POPUP]);
   if (!view || !view.POPUP.active || view.POPUP.owner !== world.getEntityId(hero) ||
       target.popup !== hero.PLAYER.popup ||
       target.reference !== (view.SEQUENCABLE?.states.popup?.reference ?? 0) ||
       target.revision !== (view.POPUP.sourceRevision ?? view.POPUP.revision ?? 0)) return false;
+  if (action.kind === "close") return true;
   const { tab, row } = target;
   const popup = view.POPUP;
   const name = popup.tabs[tab];
@@ -115,6 +116,10 @@ export const popupInput = (world: World, hero: TypedEntity, action: InputAction)
     return { ...action, item: quickItem(world, hero, action.index),
       target: view && popupTarget(world, hero, view) };
   }
+  if (action.kind === "close") {
+    if (view?.POPUP.active) return { kind: "close", target: popupTarget(world, hero, view) };
+    return;
+  }
   if (!view || !view.POPUP.active || view.POPUP.sprite) return action;
   const tab = getTab(world, view);
   const tabs = view.POPUP.tabs;
@@ -123,7 +128,8 @@ export const popupInput = (world: World, hero: TypedEntity, action: InputAction)
   if (hero.PLAYER?.interface?.use === hero.PLAYER?.popup && localTab(tab)) {
     const next = tabs.findIndex(name => name === action.kind);
     if (next >= 0 && localTab(tabs[next])) {
-      if (next === view.POPUP.horizontalIndex || action.kind === "use") return { kind: "close" };
+      if (next === view.POPUP.horizontalIndex || action.kind === "use")
+        return { kind: "close", target: popupTarget(world, hero, view) };
       action = { kind: "tab", tab: next };
     }
   }
