@@ -4,7 +4,6 @@ import { Inventory, INVENTORY } from "../../engine/components/inventory";
 import { ITEM } from "../../engine/components/item";
 import { LEVEL } from "../../engine/components/level";
 import { LOCKABLE } from "../../engine/components/lockable";
-import { PLAYER } from "../../engine/components/player";
 import { POSITION } from "../../engine/components/position";
 import { QuestSequence, Sequence } from "../../engine/components/sequencable";
 import { Spawnable, SPAWNABLE } from "../../engine/components/spawnable";
@@ -12,8 +11,7 @@ import { TOOLTIP } from "../../engine/components/tooltip";
 import { WARPABLE } from "../../engine/components/warpable";
 import { getLockable, isUnlocked } from "../../engine/systems/action";
 import { disposeSequence, getCell, getCellEntities } from "../../engine/systems/map";
-import { isInPopup } from "../../engine/systems/popup";
-import { getSequence } from "../../engine/systems/sequence";
+import { getActivePopup, hasReadSign, isInPopup } from "../../engine/systems/popup";
 import { isSpikable } from "../../engine/systems/spike";
 import {
   assertIdentifierAndComponents,
@@ -94,7 +92,7 @@ export const menuQuest: Sequence<QuestSequence, "POSITION" | "TOOLTIP"> = (world
     isCompleted: () =>
       !!menuSign &&
       !isInPopup(world, entity) &&
-      !getSequence(world, menuSign, "discovery"),
+      hasReadSign(world, entity, menuSign),
     onLeave: () => "warp",
   });
 
@@ -177,7 +175,7 @@ export const centerQuest: Sequence<QuestSequence, "POSITION"> = (world, entity, 
     isCompleted: () =>
       !!spawnSign &&
       !isInPopup(world, entity) &&
-      !getSequence(world, spawnSign, "discovery"),
+      hasReadSign(world, entity, spawnSign),
     onLeave: () => "key",
   });
 
@@ -260,7 +258,7 @@ export const north1Quest: Sequence<QuestSequence, "EQUIPPABLE" | "POSITION"> = (
     isCompleted: () =>
       !!guideSign &&
       !isInPopup(world, entity) &&
-      !getSequence(world, guideSign, "discovery"),
+      hasReadSign(world, entity, guideSign),
     onLeave: () => "stick",
   });
 
@@ -405,7 +403,7 @@ export const north2Quest: Sequence<QuestSequence, "POSITION"> = (world, entity, 
     isCompleted: () =>
       !!fruitSign &&
       !isInPopup(world, entity) &&
-      !getSequence(world, fruitSign, "discovery"),
+      hasReadSign(world, entity, fruitSign),
     onLeave: () => "chest",
   });
 
@@ -527,6 +525,8 @@ export const spawnQuest: Sequence<QuestSequence, "PLAYER" | "POSITION"> = (world
     POSITION,
   ]);
 
+  const popup = getActivePopup(world, entity);
+  const source = popup?.POPUP?.source ?? (popup && world.getEntityId(popup));
   const townDistance = earthChief
     ? getDistance(entity[POSITION], earthChief[POSITION], size)
     : Infinity;
@@ -541,9 +541,8 @@ export const spawnQuest: Sequence<QuestSequence, "PLAYER" | "POSITION"> = (world
     isCompleted: () =>
       townDistance < 10 ||
       !spawnSign ||
-      !getSequence(world, spawnSign, "discovery") ||
-      (!!isInPopup(world, entity) &&
-        world.getEntityById(entity[PLAYER].popup) === spawnSign),
+      hasReadSign(world, entity, spawnSign) ||
+      source === world.getEntityId(spawnSign),
     onLeave: () => "town",
   });
 
@@ -562,8 +561,7 @@ export const spawnQuest: Sequence<QuestSequence, "PLAYER" | "POSITION"> = (world
     },
     isCompleted: () =>
       !earthChief ||
-      (!!isInPopup(world, entity) &&
-        entity[PLAYER].popup === world.getEntityId(earthChief)),
+      source === world.getEntityId(earthChief),
     onLeave: () => {
       setHighlight(world, undefined, undefined, undefined, entity);
       return END_STEP;

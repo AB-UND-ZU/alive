@@ -350,6 +350,34 @@ it("types and expires player chat locally without changing confirmed tooltip dat
   expect(hero.TOOLTIP.override).toBeUndefined();
 });
 
+it("remembers a read sign for its reader alone after a server restart", () => {
+  const host = createHost();
+  const id = host.join("reader");
+  host.join("other");
+  const sign = host.world.getEntities(["IDENTIFIABLE", "POPUP"])
+    .find(entity => entity.IDENTIFIABLE.name === "menu_sign")!;
+  const signId = host.world.getEntityId(sign);
+  const player = host.world.assertByIdAndComponents(id, ["PLAYER"]);
+  openPopup(host.world, player, sign);
+  const view = host.world.assertById(player.PLAYER.popup!);
+  expect(getSequence(host.world, view, "discovery")).toBeUndefined();
+  closePopup(host.world, player, view);
+  const resumed = createHost(host.save());
+  resumed.join("reader");
+  resumed.join("other");
+  resumed.step();
+  const visible = (name: string) => {
+    const replica = createReplica();
+    replica.world.metadata.localPlayerId = resumed.actorId(name);
+    replica.receive(resumed.frame(name, true, true));
+    replica.render(100);
+    const source = replica.world.assertById(signId);
+    return getSequence(replica.world, source, "discovery")?.particles.discovery;
+  };
+  expect(visible("reader")).toBeUndefined();
+  expect(visible("other")).toBeLessThan(0);
+});
+
 it("hides discovery only for the player seeing that entity's interaction prompt", () => {
   const host = createHost();
   const first = host.join("first"),

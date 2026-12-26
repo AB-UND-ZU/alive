@@ -16,6 +16,8 @@ Quick slots store item attributes. A slot with `type: "drop"` drops one item. Sl
 The optional `accountId` is a public server-owned account binding, not a reconnect secret. It survives ghost and hero replacement. Only authenticated server code assigns it; client input messages cannot set player identity.
 
 `username` is the saved server display name. `admin` is authoritative runtime permission; host saves omit it. `naming` and `nameError` hold the initial private chat prompt. Names and permissions survive death, revival and portal transfers. `interface.server` identifies the private administration output window.
+
+`interface.readSigns` stores discovery references for the current level. Each server player can read a sign and advance their quest independently. Replacing the sign creates a fresh discovery.
 <!-- source-types -->
 
 ## Interaction
@@ -50,6 +52,7 @@ export type Player = {
     camera?: number;
     focus?: number;
     prompts?: Record<number, number>;
+    readSigns?: number[];
   };
   interact?: Interaction;
   ghost: boolean;

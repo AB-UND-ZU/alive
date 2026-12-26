@@ -832,7 +832,7 @@ export const createPopup = <E extends TypedEntity>(
     Math.max(popupRevisions.get(entity) || 0, entity[POPUP]?.revision || 0) + 1;
   popupRevisions.set(entity, revision);
   if (popup.tabs.includes("load")) addRestorable(world, entity, {});
-  const idle = popupIdles[popup.tabs[popup.tabs.length - 1]];
+  const idle = !popup.source && popupIdles[popup.tabs[popup.tabs.length - 1]];
 
   if (idle) {
     replaceSequence<"discovery", DiscoverySequence>(
@@ -1086,9 +1086,15 @@ export const openPopup = (
   }
 
   // mark sign as read
-  const discovery = getSequence(world, popupEntity, "discovery");
+  const source = world.getEntityById(popupEntity[POPUP].source);
+  const discovery = getSequence(world, source || popupEntity, "discovery");
   if ((transaction === "info" || transaction === "talk") && discovery) {
-    discovery.args.idle = none;
+    const ui = heroEntity[PLAYER]?.interface;
+    if (!source) discovery.args.idle = none;
+    else if (ui) {
+      const read = (ui.readSigns ||= []);
+      if (!read.includes(discovery.reference)) read.push(discovery.reference);
+    }
   }
 
   // hum while window unrolls, short if shown instantly
@@ -1107,9 +1113,14 @@ export const openPopup = (
 
   // unmark highlight
   const focusEntity = getPlayerFocus(world, heroEntity);
-  if (focusEntity?.[FOCUSABLE].target === popupId) {
+  if (focusEntity?.[FOCUSABLE].target === (popupEntity[POPUP].source ?? popupId)) {
     setHighlight(world, undefined, undefined, undefined, heroEntity);
   }
+};
+
+export const hasReadSign = (world: World, player: TypedEntity, sign: TypedEntity) => {
+  const discovery = getSequence(world, sign, "discovery");
+  return !discovery || player[PLAYER]?.interface?.readSigns?.includes(discovery.reference);
 };
 
 export const getActivePopup = (world: World, entity: TypedEntity) =>

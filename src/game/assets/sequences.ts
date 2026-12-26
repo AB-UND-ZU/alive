@@ -392,6 +392,7 @@ import {
   popTabSelection,
   setVerticalIndex,
   hasCompletedTargets,
+  hasReadSign,
   isInPopup,
   mapScroll,
   matchesItem,
@@ -9165,6 +9166,9 @@ export const discoveryIdle: Sequence<DiscoverySequence, "POSITION"> = (
   state
 ) => {
   const heroEntity = getScriptPlayer(world, entity, [POSITION, PLAYER]);
+
+  if (world.metadata.presentation && heroEntity && hasReadSign(world, heroEntity, entity))
+    return { finished: true, updated: true };
 
   const size = world.metadata.gameEntity[LEVEL].size;
   const controlled = state.args.force !== undefined;

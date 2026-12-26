@@ -33,6 +33,7 @@ export type Player = {
     camera?: number;
     focus?: number;
     prompts?: Record<number, number>;
+    readSigns?: number[];
   };
   interact?: Interaction;
   ghost: boolean;
