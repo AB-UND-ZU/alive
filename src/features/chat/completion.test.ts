@@ -1,3 +1,4 @@
+import { createHero } from "../../engine/systems/fate";
 import { resolveSprite } from "../../game/assets/spriteIds";
 import { completeCommand } from "../../game/assets/commands";
 import {
@@ -67,6 +68,15 @@ it("suggests the current class and level values for /give", () => {
   const next = completeCommand(world, "/give hp ");
   expect(Number(next)).toBeGreaterThan(25);
   expect(completeCommand(world, "/stat hp ")).toBe("");
+});
+
+it("uses the local player's level when completing stat amounts", () => {
+  const { world, hero } = setup();
+  const local = createHero(world, hero);
+  world.metadata.localPlayerId = world.getEntityId(local);
+  hero.STATS.level = 1;
+  local.STATS.level = 5;
+  expect(completeCommand(world, "/give level ")).toBe("5 ");
 });
 
 it("cycles only through visible item variants and supported potion stats", () => {

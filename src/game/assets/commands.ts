@@ -70,6 +70,7 @@ import { MOVABLE } from "../../engine/components/movable";
 import { IDENTIFIABLE } from "../../engine/components/identifiable";
 import { NpcType, npcTypes } from "../../engine/components/npc";
 import { refreshOwnedPetStats } from "../../engine/systems/petCare";
+import { getLocalPlayer } from "../../engine/players";
 import { PLAYER } from "../../engine/components/player";
 import { BELONGABLE } from "../../engine/components/belongable";
 import { SPAWNABLE } from "../../engine/components/spawnable";
@@ -697,7 +698,7 @@ export const completeCommand = (
     values = Object.keys(commandSignatures).map((name) => `/${name}`);
   } else if (expandCommand(words[0].slice(1)) === "kit") {
     values = completeKit(words.slice(1), stat => {
-      const actor = world.getEntity([PLAYER, STATS, SPAWNABLE]);
+      const actor = getLocalPlayer(world, [STATS, SPAWNABLE]);
       return actor && classStat(actor, stat);
     });
   } else {
@@ -708,7 +709,7 @@ export const completeCommand = (
         .map((entity) => entity[IDENTIFIABLE].name);
     const item = commandItems[words[1]];
     const actor = command === "give" && words.length === 3 && item?.stat &&
-      world.getEntity([PLAYER, STATS, SPAWNABLE]);
+      getLocalPlayer(world, [STATS, SPAWNABLE]);
     const defaultStat = actor && item.stat ? String(classStat(actor, item.stat)) : undefined;
     const hasSprite = (variant: Omit<Item, "amount" | "carrier" | "bound">) =>
       getItemSprite(variant).id !== missing.id;

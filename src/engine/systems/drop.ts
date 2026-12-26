@@ -1,4 +1,4 @@
-import { getScriptPlayer } from "../players";
+import { getClosestPlayer, getScriptPlayer } from "../players";
 import { PLAYER } from "../components/player";
 import { recordDefeat } from "./cooperation";
 import { RENDERABLE } from "../components/renderable";
@@ -239,7 +239,9 @@ function createDropSearch(world: World, center: Position, radius: number) {
 
     if (!checkedSource) {
       checkedSource = true;
-      hero = world.getEntity([PLAYER, POSITION]);
+      hero = world.metadata.warpPlayer
+        ? getClosestPlayer(world, center, [])
+        : world.getEntity([PLAYER, POSITION]);
       if (canCross(center)) source = center;
       // A hero beside a hard blocker establishes which side the drop can reach.
       else if (hero && getDistance(center, hero.POSITION, size, 1) === 1 &&

@@ -1,3 +1,4 @@
+import { getClosestPlayer } from "../players";
 import { getIdentifierAndComponents } from "../utils";
 import { boardPet } from "./vessel";
 import { isUnlockable } from "./action";
@@ -446,8 +447,10 @@ export function updatePet(
       delete memory.landing;
     }
   }
-  const observer = hero ?? world.getEntity([PLAYER, POSITION, STATS]);
-  const besideHero = observer && distance(position, observer[POSITION]) <= 1;
+  const beside = (point: Position) => distance(position, point) <= 1;
+  const observer = hero ?? getClosestPlayer(world, position, [], beside)
+    ?? getClosestPlayer(world, position, []);
+  const besideHero = observer && beside(observer[POSITION]);
   if ((tame.owner === undefined || tame.ghost) && tame.expressionUntil === undefined) {
     if (!besideHero) {
       delete memory.requested;
@@ -681,7 +684,7 @@ export function updatePet(
 
   if (!hero) {
     if (observer && runPetForaging(world, pet, observer, moveTo)) return;
-    if (tame.owner !== undefined || (observer && distance(position, observer[POSITION]) <= 1)) return;
+    if (tame.owner !== undefined || besideHero) return;
     const patterns = pet[BEHAVIOUR].patterns;
     memory.walkSpots ??= visible.filter(p => distance(position, p) <= 5 && canStep(p));
     if (tick >= (memory.nextWalk ?? 0)) {

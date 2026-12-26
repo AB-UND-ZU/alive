@@ -1,3 +1,4 @@
+import { createHero } from "../../engine/systems/fate";
 import { colors } from "../../game/assets/colors";
 import { castAs } from "../spells/helpers";
 import { petKnockout } from "../../engine/systems/petCare";
@@ -18,7 +19,7 @@ import { STATS } from "../../engine/components/stats";
 import { TAMEABLE } from "../../engine/components/tameable";
 import { TOOLTIP } from "../../engine/components/tooltip";
 import { dropBagItem } from "../../engine/systems/drop";
-import { moveEntity } from "../../engine/systems/map";
+import { moveEntity, registerEntity } from "../../engine/systems/map";
 import { LEVEL } from "../../engine/components/level";
 import { signedDistance } from "../../game/math/std";
 import { shadow } from "../../game/assets/sprites";
@@ -149,6 +150,22 @@ it("walks while wild and always asks for the remaining favourite fish when appro
     moveEntity(world, hero, { x: 15, y: 1 });
     advanceUntil(world, () => !pet.SEQUENCABLE.states.dialog?.args.isDialog);
   }
+});
+
+it("asks a nearby second player for food until that player disconnects", () => {
+  const { world, hero } = createCreatureWorld(room, { P: "pet" });
+  world.metadata.warpPlayer = () => {};
+  const [pet] = world.getEntities([TAMEABLE, POSITION, TOOLTIP]);
+  const visitor = createHero(world, hero);
+  registerEntity(world, visitor);
+  // A diagonal neighbor is within reach even if another player looks closer on screen.
+  moveEntity(world, hero, { x: pet.POSITION.x + 2, y: pet.POSITION.y });
+  moveEntity(world, visitor, { x: pet.POSITION.x + 1, y: pet.POSITION.y + 1 });
+  advanceTicks(world, 1);
+  expect(pet.TOOLTIP.dialogs).toHaveLength(1);
+  visitor.PLAYER.connected = false;
+  advanceTicks(world, 1);
+  expect(pet.TOOLTIP.dialogs).toHaveLength(0);
 });
 
 it("makes an untamed pet retreat from a nearby enemy", () => {

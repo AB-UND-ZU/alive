@@ -1,3 +1,5 @@
+import { createHero } from "../../engine/systems/fate";
+import { moveEntity, registerEntity } from "../../engine/systems/map";
 import {
   countItems,
   createAreaWorld,
@@ -79,6 +81,18 @@ describe("dropping items", () => {
       expect(Math.abs(drop.y - center.y)).toBeLessThanOrEqual(1);
     });
     expect(new Set(drops.map(({ x, y }) => `${x},${y}`)).size).toBe(3);
+  });
+
+  it("drops loot beside the player at a blocked source even if they joined second", () => {
+    const world = createAreaWorld("|████████|\n|█♀█   ██|\n|████████|");
+    world.metadata.warpPlayer = () => {};
+    const second = createHero(world, setupHero(world));
+    registerEntity(world, second);
+    moveEntity(world, second, { x: 5, y: 1 });
+    const center = { x: 6, y: 1 };
+    expect(findAdjacentDroppable(world, center)).toEqual({ x: 4, y: 1 });
+    second.PLAYER.connected = false;
+    expect(findAdjacentDroppable(world, center)).toEqual(center);
   });
 
   it("never drops items onto mountains", () => {
