@@ -126,6 +126,7 @@
 | [Immersible](engine/components/immersible.md#type-immersible) | `src/engine/components/immersible.ts` |
 | [Ingredients](engine/components/popup.md#type-ingredients) | `src/engine/components/popup.ts` |
 | [InputAction](engine/network/input.md#type-inputaction) | `src/engine/network/input.ts` |
+| [Input](engine/network/prediction.md#type-input) | `src/engine/network/prediction.ts` |
 | [InteractSequence](engine/components/sequencable.md#type-interactsequence) | `src/engine/components/sequencable.ts` |
 | [Interaction](engine/components/player.md#type-interaction) | `src/engine/components/player.ts` |
 | [Interval](game/math/tracing.md#type-interval) | `src/game/math/tracing.ts` |
@@ -164,6 +165,7 @@
 | [Motion](engine/motion.md#type-motion) | `src/engine/motion.ts` |
 | [Mountable](engine/components/mountable.md#type-mountable) | `src/engine/components/mountable.ts` |
 | [Movable](engine/components/movable.md#type-movable) | `src/engine/components/movable.ts` |
+| [NativeVerb](engine/network/input.md#type-nativeverb) | `src/engine/network/input.ts` |
 | [Navigate](wiki/App.md#type-navigate) | `src/wiki/App.tsx` |
 | [Node](engine/network/codec.md#type-node) | `src/engine/network/codec.ts` |
 | [Node](renderers/terminal/react.md#type-node) | `src/renderers/terminal/react.ts` |
@@ -187,7 +189,6 @@
 | [PetTrait](engine/components/tameable.md#type-pettrait) | `src/engine/components/tameable.ts` |
 | [Pet](engine/systems/petAI.md#type-pet) | `src/engine/systems/petAI.ts` |
 | [Pet](engine/systems/petSkills.md#type-pet) | `src/engine/systems/petSkills.ts` |
-| [PlayerInput](engine/network/input.md#type-playerinput) | `src/engine/network/input.ts` |
 | [Player](engine/components/player.md#type-player) | `src/engine/components/player.ts` |
 | [Poi](engine/components/poi.md#type-poi) | `src/engine/components/poi.ts` |
 | [Point](game/math/std.md#type-point) | `src/game/math/std.ts` |
@@ -195,6 +196,7 @@
 | [PopupEntity](features/workstations/helpers.md#type-popupentity) | `src/features/workstations/helpers.ts` |
 | [PopupSelection](game/assets/utils.md#type-popupselection) | `src/game/assets/utils.ts` |
 | [PopupSequence](engine/components/sequencable.md#type-popupsequence) | `src/engine/components/sequencable.ts` |
+| [PopupTarget](engine/network/input.md#type-popuptarget) | `src/engine/network/input.ts` |
 | [PopupView](game/assets/popupView.md#type-popupview) | `src/game/assets/popupView.ts` |
 | [Popup](engine/components/popup.md#type-popup) | `src/engine/components/popup.ts` |
 | [Position](engine/components/position.md#type-position) | `src/engine/components/position.ts` |
