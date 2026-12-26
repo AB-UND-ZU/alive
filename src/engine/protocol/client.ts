@@ -137,6 +137,7 @@ export const createClient = (
   const apply = (data: unknown, revision: number, at: number) => {
     if (!reset) return;
     let changed = false;
+    let confirm: InputAction | undefined;
     try {
       previews.beforeFrame();
       const frame = readNetworkFrame(data, replica.world, reset, at, revision === 0);
@@ -145,14 +146,15 @@ export const createClient = (
       if (!options.local && claim && owner && record(owner.PLAYER)) owner.PLAYER = { ...owner.PLAYER, accountId: claim.id };
       replica.world.metadata.localPlayerId = reset.actor;
       changed = true;
-      if (!replica.receive(frame)) throw Error("Stale authoritative frame");
+      // Restore the pending reader before the camera and listeners sample it.
+      if (!replica.receive(frame, () => { confirm = previews.applied(at); }))
+        throw Error("Stale authoritative frame");
       sounds.receive(replica.world, frame, paused);
     } catch { repair(changed); return; }
     rev = revision;
     tick = at;
     map.applied(revision);
     feedback.applied(at);
-    const confirm = previews.applied(at);
     if (confirm) connection.action(confirm);
     lastState = Date.now();
     if (!send({ type: "applied", view: reset.view, rev })) return cut();

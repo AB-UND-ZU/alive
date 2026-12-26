@@ -18,7 +18,10 @@ const freezeAuthoredContent = (roots: object[]) => {
 };
 
 // Dedicated built-in help/update data has no references to live world state.
-export const freezeSignContent = (dialogs: Dialog[]) => {
+export const signKeys = new WeakMap<object, "updates_sign" | "help_sign">();
+
+export const freezeSignContent = (key: "updates_sign" | "help_sign", dialogs: Dialog[]) => {
+  signKeys.set(dialogs, key);
   freezeAuthoredContent([dialogs]);
   return dialogs;
 };

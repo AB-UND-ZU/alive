@@ -38,7 +38,7 @@ export const rebaseAmbientWeather = (world: World, id: number, from: Position, t
 };
 
 /** Run only audited presentation callbacks; gameplay sequences never execute here. */
-export const renderPresentations = (world: World, sequenceTime: number) => {
+export const renderPresentations = (world: World, sequenceTime: number, delta: number) => {
   let local = presentations.get(world);
   if (!local) presentations.set(world, (local = new Map()));
   let updated = false;
@@ -83,6 +83,7 @@ export const renderPresentations = (world: World, sequenceTime: number) => {
         let states = local.get(id);
         if (!states) local.set(id, (states = {}));
         let state = states[type];
+        const initial = !state;
         if (!state)
           states[type] = state = {
             ...playing,
@@ -108,11 +109,11 @@ export const renderPresentations = (world: World, sequenceTime: number) => {
           state.args.force = (playing.args as DiscoverySequence).force;
         if (playing.name === "popupInteract")
           state.args.active = (playing.args as InteractSequence).active;
-        // Replicated sequence starts are host timestamps, not spring starts.
-        state.elapsed = Math.max(
-          state.name === "displayPopup" ? state.elapsed : 0,
-          sequenceTime - playing.started!
-        );
+        // A preview starts on the input frame. Keep its unfolding and typing
+        // clock through confirmation, tab changes and irregular snapshots.
+        state.elapsed = state.name === "displayPopup" && (!initial || playing.started === undefined)
+          ? state.elapsed + delta
+          : Math.max(0, sequenceTime - playing.started!);
         if (completed.has(state)) continue;
         let changed = false;
         if (state.name === "displayPopup") {

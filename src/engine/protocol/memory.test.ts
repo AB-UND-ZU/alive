@@ -1,3 +1,5 @@
+import { moveEntity } from "../systems/map";
+import { getTabSelections, getVerticalIndex } from "../systems/popup";
 import { connectServer } from "../network/client";
 import { createTestWorld, assertHero } from "../../testing/harness";
 import { connectLocal } from "./memory";
@@ -145,4 +147,38 @@ it("processes a memory session over the WebSocket adapter with byte-identical cl
     remote.close();
     jest.useRealTimers();
   }
+});
+
+it("reads and scrolls the built-in release history without a repair or lost selection", () => {
+  const local = createTestWorld();
+  const sign = local.getEntities(["IDENTIFIABLE", "POSITION"]).find(
+    entity => entity.IDENTIFIABLE.name === "updates_sign"
+  )!;
+  moveEntity(local, assertHero(local), { ...sign.POSITION, x: sign.POSITION.x - 1 });
+  const messages: string[] = [];
+  const connection = connectLocal(local, (_, json) => messages.push(JSON.parse(json).type));
+  const { world } = connection;
+  const advance = () => {
+    for (let frame = 0; frame < 32; frame++) connection.render(systemsFrame);
+  };
+  try {
+    advance();
+    const hero = assertHero(world);
+    requestAction(world, hero, { kind: "interact" });
+    advance();
+    const reader = world.assertByIdAndComponents(hero.PLAYER.popup, ["POPUP"]);
+    expect(reader.POPUP.dialogs!.length).toBeGreaterThan(1);
+    connection.move(["down"]);
+    connection.move([]);
+    requestAction(world, hero, { kind: "right" });
+    advance();
+    expect(getTabSelections(world, reader)).toEqual([1]);
+    requestAction(world, hero, { kind: "left" });
+    expect(getVerticalIndex(world, reader)).toBe(1);
+    requestAction(world, hero, { kind: "close" });
+    advance();
+    expect(hero.PLAYER.popup).toBeUndefined();
+    expect(messages.filter(type => type === "reset")).toHaveLength(1);
+    expect(messages).not.toContain("resync");
+  } finally { connection.close(); }
 });

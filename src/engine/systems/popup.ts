@@ -919,6 +919,8 @@ export const removePopup = (world: World, entity: TypedEntity) => {
 };
 
 const sharedPopupFields = [
+  "dialogs",
+  "builds",
   "deals",
   "ingredients",
   "recipes",
@@ -963,6 +965,7 @@ const getPopupView = (world: World, player: TypedEntity, source: TypedEntity<"PO
     });
     createPopup(world, view, {
       tabs: source[POPUP].tabs,
+      verticalIndezes: [...source[POPUP].verticalIndezes],
       source: sourceId,
       owner,
     });
@@ -2274,7 +2277,7 @@ export default function setupPopup(world: World) {
       if (source[POPUP].revision !== view[POPUP].sourceRevision) {
         bindPopupView(view, source);
         view[POPUP].horizontalIndex = 0;
-        view[POPUP].verticalIndezes = source[POPUP].tabs.map(() => 0);
+        view[POPUP].verticalIndezes = [...source[POPUP].verticalIndezes];
         view[POPUP].selections = source[POPUP].tabs.map(() => []);
         rerenderEntity(world, view);
       }

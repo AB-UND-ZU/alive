@@ -1,3 +1,4 @@
+import { signKeys } from "../../game/assets/signContent";
 import type { ClientMessage, ReplyChannel } from ".";
 import { parseClientMessage, protocolVersion } from ".";
 import { createBudget } from "../network/commandSession";
@@ -55,7 +56,17 @@ const windowSize = 4;
 export const stateCompressionBytes = 1024;
 
 const stateBody = (frame: Update) => ({
-  snapshot: frame.snapshot,
+  // Built-in signs ship with the game. Sending the release history on
+  // every open or close would exceed the delta limit.
+  snapshot: {
+    ...frame.snapshot,
+    entities: frame.snapshot.entities.map(row => {
+      const [id, components] = row;
+      const popup = components.POPUP as { dialogs?: object } | undefined;
+      const key = popup?.dialogs && signKeys.get(popup.dialogs);
+      return key ? [id, { ...components, POPUP: { ...popup, dialogs: key } }] : row;
+    }),
+  },
   removed: frame.removed ?? [],
   removedComponents: frame.removedComponents ?? [],
   cells: frame.cells ?? null,

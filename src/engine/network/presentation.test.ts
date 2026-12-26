@@ -536,3 +536,21 @@ it("leaves fire damage on the host and runs smoke and flame particles in the vie
   expect(actor.STATS.hp).toBe(hp);
   expect(hero.SEQUENCABLE.states.smoke?.particles).toEqual({});
 });
+
+it("keeps all sign entries available to independent readers", () => {
+  const host = createHost();
+  const first = host.join("a");
+  const second = host.join("b");
+  const { world } = host;
+  const sign = world.getEntities(["POPUP"]).find(entity => entity.POPUP.tabs.includes("info"))!;
+  const dialogs = ["First", "Second"].map(title => ({ title, content: [createText(title)] }));
+  createPopup(world, sign, { tabs: ["dialog"], dialogs });
+  const readers = [first, second].map(id => {
+    const actor = world.assertByIdAndComponents(id, ["PLAYER"]);
+    openPopup(world, actor, sign);
+    return world.assertByIdAndComponents(actor.PLAYER.popup, ["POPUP"]);
+  });
+  readers[0].POPUP.selections[0].push(1);
+  expect(readers[1].POPUP.selections[0]).toEqual([]);
+  for (const reader of readers) expect(reader.POPUP.dialogs).toBe(dialogs);
+});

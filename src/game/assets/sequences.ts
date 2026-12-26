@@ -5640,12 +5640,13 @@ export const displayDialog = displayPopupView((world, entity) => {
   const selections = getTabSelections(world, entity);
   const verticalIndex = getVerticalIndex(world, entity);
   const dialogs = popup.dialogs || [];
+  const sign = world.getEntityById(popup.source) || entity;
   const reading = selections.length > 0;
   const selected = dialogs[reading ? selections[0] : verticalIndex];
 
   return {
     icon: popupIdles.dialog,
-    details: !reading && entity[IDENTIFIABLE]?.name === "updates_sign"
+    details: !reading && sign[IDENTIFIABLE]?.name === "updates_sign"
       ? getUpdateDetails()
       : undefined,
     content: reading

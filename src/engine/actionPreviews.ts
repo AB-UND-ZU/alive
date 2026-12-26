@@ -19,13 +19,13 @@ const previewPopup = (world: World, action: InputAction) => {
     : getPlayerInterface(world, hero, "use", ["POPUP", "POSITION", "SEQUENCABLE"]);
   if (!view || view.SEQUENCABLE.states.popup || view.POPUP.sprite) return;
   const id = world.getEntityId(view);
-  const tab = shared ? 0 : view.POPUP.tabs.findIndex(name => name === action.kind);
+  const tab = shared ? view.POPUP.horizontalIndex : view.POPUP.tabs.findIndex(name => name === action.kind);
   if (!presentationTabs.some(name => name === view.POPUP.tabs[tab])) return;
   const popup = { ...view.POPUP, active: true, owner: world.getEntityId(hero), horizontalIndex: tab,
-    verticalIndezes: view.POPUP.verticalIndezes.map(row => shared ? 0 : row),
-    selections: view.POPUP.selections.map(list => shared ? [] : [...list]) };
+    verticalIndezes: [...view.POPUP.verticalIndezes],
+    selections: view.POPUP.selections.map(list => [...list]) };
   const state: SequenceState<PopupSequence> = {
-    name: "displayPopup", reference: hero.MOVABLE.reference, started: world.metadata.elapsed,
+    name: "displayPopup", reference: hero.MOVABLE.reference,
     elapsed: 0, args: popupArgs(popup.tabs[tab], !shared), particles: {},
   };
   let undo: (() => void) | undefined;
@@ -66,8 +66,8 @@ const previewPopup = (world: World, action: InputAction) => {
         return;
       reader.POPUP.horizontalIndex = popup.horizontalIndex;
       reader.POPUP.verticalIndezes = popup.verticalIndezes;
-      const chat = popup.tabs.indexOf("chat");
-      if (chat >= 0) reader.POPUP.selections[chat] = popup.selections[chat];
+      if (["chat", "dialog"].includes(popup.tabs[popup.horizontalIndex]))
+        reader.POPUP.selections[popup.horizontalIndex] = popup.selections[popup.horizontalIndex];
       const local = presentations.get(world);
       const states = local?.get(id);
       if (states?.popup && local) {

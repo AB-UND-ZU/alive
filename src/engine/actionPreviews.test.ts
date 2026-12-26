@@ -118,7 +118,7 @@ it("adopts a cached shop only for the matching private view and keeps its select
   expect(previews.start({ kind: "interact" }, 2)).toBe(true);
   replica.render(150);
   const drawn = getSequence(world, source, "popup");
-  expect(drawn).toBeDefined();
+  expect(drawn?.elapsed).toBe(150);
   popupInput(world, hero, { kind: "down" });
   expect(previews.defer(popupInput(world, hero, { kind: "right" })!)).toBe(true);
   openPopup(server, actor, shop);
@@ -133,6 +133,7 @@ it("adopts a cached shop only for the matching private view and keeps its select
   expect(command?.target).toMatchObject({ popup: actor.PLAYER.popup, row: 1 });
   expect(reader.POPUP.verticalIndezes[0]).toBe(1);
   expect(getSequence(world, reader, "popup")).toBe(drawn);
+  expect(drawn?.elapsed).toBe(184);
 });
 
 it("hides a closing dialog immediately and restores it on refusal", () => {
