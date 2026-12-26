@@ -338,6 +338,44 @@ for (const refresh of [false, true]) {
   });
 }
 
+for (const pressure of ["rate", "busy"]) {
+  test(`held refreshes reserve a direction change under ${pressure} pressure`, async () => {
+    let now = 0;
+    const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
+    try {
+      const peer = await attach(server, `Reserve${pressure}`);
+      const { world, actor, x, y } = stageLane(server, peer);
+      const ref = world.getEntityById(actor.MOVABLE.reference).REFERENCE;
+      axes(peer, 0, "edge");
+      await peer.delivered();
+      server.step(now);
+      assert.deepEqual(actor.POSITION, { x: x + 1, y });
+
+      const refreshes = pressure === "rate" ? 7 : 8;
+      for (let seq = 1; seq <= refreshes; seq++) {
+        if (pressure === "busy") now += 34;
+        axes(peer, seq, "refresh");
+        await peer.delivered();
+        if (pressure === "rate") server.step(now);
+      }
+      const rejected = refreshes, reversal = rejected + 1;
+      peer.send({ type: "cmd", scope: peer.reset.scope, seq: reversal,
+        verb: { kind: "axes", mode: "edge", axesEpoch: peer.reset.axesEpoch, dirs: ["left"] } });
+      await peer.delivered();
+      ref.delta = ref.tick;
+      const before = actor.POSITION.x;
+      server.step(now);
+      const applied = await peer.take("outcome", (frame) => frame.seq === reversal);
+      assert.equal(applied.status, "applied", `direction change returned ${applied.reason}`);
+      assert.deepEqual(actor.POSITION, { x: before - 1, y });
+      assert.deepEqual(actor.MOVABLE.orientations, ["left"]);
+      const dropped = await peer.take("outcome", (frame) => frame.seq === rejected);
+      assert.equal(dropped.reason, pressure);
+      assert.equal(peer.inbox.some((frame) => frame.type === "axesReset"), false);
+    } finally { await server.close(); }
+  });
+}
+
 test("bounds ordered releases and pause under queue pressure", async (t) => {
   let now = 0;
   const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
@@ -372,7 +410,8 @@ test("bounds ordered releases and pause under queue pressure", async (t) => {
     // Refill the axes budget without draining the native verb FIFO. Pause
     // still has a reserved slot when directions are full; resume follows it.
     now += 300;
-    for (let seq = 37; seq < 45; seq++) axes(peer, seq, "refresh");
+    for (let seq = 37; seq < 44; seq++) axes(peer, seq, "refresh");
+    axes(peer, 44, "edge");
     send(45, { kind: "pause", paused: true });
     send(46, { kind: "pause", paused: false });
     await peer.delivered();
@@ -439,7 +478,7 @@ test("expiry fences queued refreshes after a stalled drain and requires a fresh 
     assert.match((await peer.take("outcome")).status, /^applied$/);
     for (let seq = 1; seq <= 8; seq++) {
       now += 34;
-      axes(peer, seq, "refresh");
+      axes(peer, seq, seq === 8 ? "edge" : "refresh");
       await peer.take("receipt");
     }
     axes(peer, 9, "refresh");

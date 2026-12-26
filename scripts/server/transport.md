@@ -6,6 +6,8 @@ The server steps at 30 Hz with up to five catch-up frames. A long CPU stall slow
 
 The initial limits are eight authenticated connections (up to sixteen sockets while authenticating), 64 stored accounts, 4 KiB incoming messages and 120 messages per second per connection. Clients authenticate with their own reconnect token, can enqueue validated intents, pause their own input, and send connection heartbeats. The server never decodes a client-authored snapshot. A receipt acknowledgement means the input reached the mailbox, not that gameplay has executed it.
 
+A held-direction refresh leaves one open slot and one rate token for a new direction edge. This reserves capacity within the existing direction limits; it does not increase quotas, change arrival order, or extend an expired lease. A burst can refuse a redundant refresh without refusing the player's next direction change.
+
 New account state is persisted before its credential is returned. Interrupted joins remove their unclaimed actor. An authenticated reconnect replaces the old connection for the same account. The old socket loses ownership before closing, so its close callback cannot disconnect the new session. Unauthenticated sockets expire after five seconds. Closing the server releases sockets and writes the current authoritative state. Use WSS on untrusted networks because reconnect tokens are bearer credentials.
 
 Socket tests exercise shared actions, bounded input and release, stale commands, ownership on reconnect, persistent restarts and state repair. Hosted gameplay is described in `src/engine/network/host.md`.

@@ -7,10 +7,10 @@ import type { createPlayerInput } from "./input";
 export const createBudget = (rate: number, burst: number) => {
   let tokens = burst;
   let last: number | undefined;
-  return (now: number) => {
+  return (now: number, reserve = 0) => {
     tokens = Math.min(burst, tokens + (now - (last ?? now)) * rate / 1000);
     last = now;
-    if (tokens < 1) return false;
+    if (tokens < 1 + reserve) return false;
     tokens--;
     return true;
   };
@@ -91,6 +91,9 @@ export const createCommandSession = (
       if (command.scope !== scope) return deny("stale-scope");
       if (!ready) return deny("not-ready");
       const release = verb.kind === "axes" && verb.mode === "neutral";
+      // Repeated keepalives must leave room for a physical direction change
+      // within the existing queue and rate bounds, not bypass those bounds.
+      const reserve = verb.kind === "axes" && verb.mode === "refresh" ? 1 : 0;
       const control = verb.kind === "pause" || release;
       const reserved = pendingPause || pendingReleases > 0;
       // Check commands following an admitted resume at the boundary, not
@@ -106,9 +109,9 @@ export const createCommandSession = (
         // bounded release queue still drains in arrival order.
         if (pendingReleases >= maxPendingReleases || (reserved && verb.axesEpoch > axes.epoch))
           return deny("busy");
-      } else if (verb.kind === "pause" ? reserved : verb.kind === "axes" ? pendingAxes >= maxPendingAxes : pendingVerbs >= maxPendingVerbs)
+      } else if (verb.kind === "pause" ? reserved : verb.kind === "axes" ? pendingAxes >= maxPendingAxes - reserve : pendingVerbs >= maxPendingVerbs)
         return deny("busy");
-      if (!control && !(verb.kind === "axes" ? axesBudget(arrival) : verbBudget(arrival))) return deny("rate");
+      if (!control && !(verb.kind === "axes" ? axesBudget(arrival, reserve) : verbBudget(arrival))) return deny("rate");
       const receipt = ledger.admit(key, scope, nextTick(), ordinal, arrival);
       if (!receipt) return deny("busy");
       if (release) pendingReleases++;
