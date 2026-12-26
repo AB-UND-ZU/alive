@@ -356,12 +356,13 @@ export const createSnapshot = (
     // player needs the exact remainder for replay, including after haste changes.
     if (id === ownerClock && data.REFERENCE)
       components = { ...components, REFERENCE: { ...data.REFERENCE } };
-    if (viewer !== undefined && viewer !== id && data.PLAYER && data.SEQUENCABLE?.states.message) {
-      // Keep the shared capture intact for the owner. Chat has its own sequence.
-      const { message, ...others } = (components[SEQUENCABLE] as Sequencable).states;
-      const messages = message!.args.messages.filter(line => line.shared);
+    // A turn's shared capture can outlive the live queue between publications.
+    const sequences = components[SEQUENCABLE] as Sequencable | undefined;
+    if (viewer !== undefined && viewer !== id && data.PLAYER && sequences?.states.message) {
+      const { message, ...others } = sequences.states;
+      const messages = message.args.messages.filter(line => line.shared);
       const states = messages.length
-        ? { ...others, message: { ...message, args: { ...message!.args, messages } } }
+        ? { ...others, message: { ...message, args: { ...message.args, messages } } }
         : others;
       components = { ...components, [SEQUENCABLE]: { states } };
     }

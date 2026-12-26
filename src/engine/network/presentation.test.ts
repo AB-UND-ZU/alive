@@ -20,6 +20,32 @@ import { getCameraMotion, sampleMotion } from "../motion";
 import { getSceneFrame } from "../../renderers/interface/frame";
 import { normalize, signedDistance } from "../../game/math/std";
 
+it("filters the captured message queue even when the live queue changes between viewers", () => {
+  const host = createHost();
+  const id = host.join("a");
+  host.join("b");
+  for (let i = 0; i < 20; i++) host.step();
+  const actor = host.world.assertByIdAndComponents(id, ["SEQUENCABLE"]);
+  const view = (account: string) => {
+    const finish = host.beginPublication(true);
+    try {
+      const replica = createReplica();
+      replica.world.metadata.localPlayerId = host.actorId(account);
+      replica.receive(host.frame(account, true, true));
+      return replica.world.assertByIdAndComponents(id, ["SEQUENCABLE"]).SEQUENCABLE.states.message;
+    } finally { finish(); }
+  };
+  expect(view("a")).toBeUndefined();
+  queueMessage(host.world, actor, {
+    line: createText("Equipped"), orientation: "up", fast: true, delay: 0,
+  });
+  expect(view("b")).toBeUndefined();
+  host.step();
+  expect(view("a")).toBeDefined();
+  delete actor.SEQUENCABLE.states.message;
+  expect(view("b")).toBeUndefined();
+});
+
 it("shares damage text without sending a teammate's equipment feedback", () => {
   const host = createHost();
   const id = host.join("a");
