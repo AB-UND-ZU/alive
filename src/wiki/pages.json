@@ -356,6 +356,7 @@
   {"source": "src/wiki/ClientBuilds.md", "title": "Client Builds", "route": "development/wiki/client-builds.html", "aliases": [], "chapter": "Development", "group": "Wiki", "navigation": true},
   {"source": "src/engine/network/client.md", "title": "Network Client", "route": "development/engine/network/client.html", "aliases": [], "chapter": "Development", "group": "Engine", "navigation": true},
   {"source": "src/engine/network/codec.md", "title": "Wire Encoding", "route": "development/engine/network/codec.html", "aliases": [], "chapter": "Development", "group": "Engine", "navigation": true},
+  {"source": "src/engine/protocol/index.md", "title": "Protocol", "route": "development/engine/protocol.html", "aliases": [], "chapter": "Development", "group": "Engine", "navigation": true},
   {"source": "src/engine/network/host.md", "title": "Network Host", "route": "development/engine/network/host.html", "aliases": [], "chapter": "Development", "group": "Engine", "navigation": true},
   {"source": "src/engine/network/input.md", "title": "Player Input", "route": "development/engine/network/input.html", "aliases": [], "chapter": "Development", "group": "Engine", "navigation": true},
   {"source": "src/engine/network/prediction.md", "title": "Prediction", "route": "development/engine/network/prediction.html", "aliases": [], "chapter": "Development", "group": "Engine", "navigation": true},
