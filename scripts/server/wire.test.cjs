@@ -210,8 +210,10 @@ test("observers agree on targeted rain and wet soil through repair", async () =>
       intensity: 1, drops: [], type: "rain", start: 0, end: Infinity,
     });
     for (let i = 0; i < 10; i++) simulation.step();
-    const drop = Object.values(anchor.SEQUENCABLE.states.weather.particles)[0];
-    assert.ok(drop > 0);
+    const drop = anchor.SEQUENCABLE.states.weather.args.drops[0];
+    assert.deepEqual(drop.position, target);
+    assert.deepEqual(anchor.SEQUENCABLE.states.weather.particles, {});
+    const drops = body => new Map(body.snapshot.entities).get(source).SEQUENCABLE.states.weather.args.drops;
     assert.equal(soil.FARMABLE.watered, false);
 
     const sample = async (peer, tick) => {
@@ -227,8 +229,8 @@ test("observers agree on targeted rain and wet soil through repair", async () =>
     assert.ok(start && start.tick <= simulation.tick);
     assert.deepEqual(start.cells, [cell]);
     assert.deepEqual(weather(startedB), start);
-    assert.ok(startedA.snapshot.entities.some(([id]) => id === drop));
-    assert.ok(startedB.snapshot.entities.some(([id]) => id === drop));
+    assert.deepEqual(drops(startedA), [drop]);
+    assert.deepEqual(drops(startedB), [drop]);
 
     for (let i = 0; i < 250 && !soil.FARMABLE.watered; i++) simulation.step();
     assert.equal(soil.FARMABLE.watered, true);
@@ -242,7 +244,8 @@ test("observers agree on targeted rain and wet soil through repair", async () =>
     assert.deepEqual(impact(wetA), { kind: "effect", id: impact(wetA)?.id, tick: committedTick,
       effect: "terrain", source, targets: [soilId], cells: [cell] });
     assert.deepEqual(impact(wetB), impact(wetA));
-    assert.ok(wetA.removed.includes(drop) && wetB.removed.includes(drop));
+    assert.deepEqual(drops(wetA), []);
+    assert.deepEqual(drops(wetB), []);
 
     a.send({ type: "resync", view: a.reset.view, rev: null });
     await a.delivered();

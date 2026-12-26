@@ -3522,9 +3522,20 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
     moveEntity(world, entity, copy(viewable[POSITION]));
 
   const generation = world.metadata.gameEntity[RENDERABLE].generation;
+  const createDrop = (name: string) => {
+    const particle = entities.createParticle(world, {
+      [PARTICLE]: {
+        offsetX: 0, offsetY: 0, offsetZ: fogHeight,
+        amount: distribution(50, 30, 20) + 1,
+      },
+      [RENDERABLE]: { generation: 1 },
+      [SPRITE]: weatherConfigs[state.args.type].sprite,
+    });
+    state.particles[name] = world.getEntityId(particle);
+    return particle;
+  };
   // create drops
-  if (generation !== state.args.generation && generation < state.args.end) {
-    const { sprite } = weatherConfigs[state.args.type];
+  if (!(local && world.metadata.presentation) && generation !== state.args.generation && generation < state.args.end) {
     for (const center of viewables) {
       if (!center) continue;
       const owner = !local && world.metadata.warpPlayer
@@ -3557,26 +3568,25 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
           particle: dropName,
         });
 
-        // Ambient precipitation only needs a landing time and cell on the host.
-        if (world.metadata.warpPlayer && !local) continue;
-        const dropEntity = entities.createParticle(world, {
-          [PARTICLE]: {
-            owner,
-            offsetX: offset.x,
-            offsetY: offset.y - dropHeight,
-            offsetZ: fogHeight,
-            amount: distribution(50, 30, 20) + 1,
-          },
-          [RENDERABLE]: { generation: 1 },
-          [SPRITE]: sprite,
-        });
-        state.particles[dropName] = world.getEntityId(dropEntity);
+        if (!world.metadata.warpPlayer) createDrop(dropName);
         if (local) noteEffect(world, "targeted-weather", world.getEntityId(entity), target);
         updated = true;
       }
     }
 
     state.args.generation = generation;
+  }
+
+  // Targeted storms share landing cells and times, never a queue of future
+  // targets. Discard drops that have landed since the last presentation.
+  if (local && world.metadata.presentation) {
+    const active = new Set(state.args.drops.map(drop => drop.particle));
+    for (const [name, id] of Object.entries(state.particles)) {
+      if (active.has(name)) continue;
+      disposeEntity(world, world.assertById(id));
+      delete state.particles[name];
+      updated = true;
+    }
   }
 
   // convert drops to bubbles
@@ -3604,14 +3614,12 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
       }
       continue;
     }
-    if (!state.particles[drop.particle]) {
+    if (world.metadata.warpPlayer) {
       remainingDrops.push(drop);
       continue;
     }
-    const particle = world.assertByIdAndComponents(
-      state.particles[drop.particle],
-      [PARTICLE]
-    );
+    const particle = world.getEntityByIdAndComponents(state.particles[drop.particle], [PARTICLE])
+      || createDrop(drop.particle);
     // The local actor chooses where ambient drops spawn, not what they move with.
     const origin = world.metadata.presentation
       ? entity

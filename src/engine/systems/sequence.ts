@@ -11,6 +11,7 @@ import {
   SEQUENCABLE,
   SEQUENCABLE_ACTIVE,
   SequenceState,
+  WeatherSequence,
 } from "../components/sequencable";
 import { REFERENCE } from "../components/reference";
 import * as sequences from "../../game/assets/sequences";
@@ -163,7 +164,11 @@ export const createSequence = <T extends keyof Sequencable["states"], A>(
           started: world.metadata.elapsed,
           initialArgs: {
             ...(args as object),
-            ...(name === "weatherStorm" ? { drops: [] } : {}),
+            ...(name === "weatherStorm" ? {
+              drops: [],
+              // Only confirmed landings are visible. The future target queue is private.
+              ...((args as WeatherSequence).local && { local: { targets: [], perTick: 0 } }),
+            } : {}),
           } as A,
         }
       : {}),

@@ -161,7 +161,7 @@ it("runs decorative particles locally without advancing authoritative systems or
   expect([...packetIds].every((entityId) => entityId > 0)).toBe(true);
 });
 
-it("shares targeted storm particles without running their gameplay on replicas", () => {
+it("animates targeted drops between packets without scheduling impacts on replicas", () => {
   const host = createHost();
   const first = host.join("storm"),
     second = host.join("observer");
@@ -186,8 +186,9 @@ it("shares targeted storm particles without running their gameplay on replicas",
   });
   for (let tick = 0; tick < 12; tick++) host.step();
   const anchorId = world.getEntityId(anchor);
-  const drops = getSequence(world, anchor, "weather")!.particles;
-  expect(Object.values(drops)).toHaveLength(1);
+  const weather = getSequence(world, anchor, "weather")!;
+  expect(weather.args.drops).toHaveLength(1);
+  expect(weather.particles).toEqual({});
 
   for (const [account, id] of [["storm", first], ["observer", second]] as const) {
     const replica = createReplica();
@@ -196,8 +197,12 @@ it("shares targeted storm particles without running their gameplay on replicas",
     replica.render(100);
     const replicaAnchor = replica.world.assertById(anchorId);
     expect(replicaAnchor.POSITION).toEqual({ x: 3, y: 1 });
-    expect(getSequence(replica.world, replicaAnchor, "weather")!.particles).toEqual(drops);
-    expect(presentations.get(replica.world)?.has(anchorId)).toBe(false);
+    const drop = getParticles(replica.world, replicaAnchor)[0];
+    expect(replica.world.getEntityId(drop)).toBeLessThan(0);
+    const y = drop.PARTICLE.offsetY;
+    replica.render(50);
+    expect(drop.PARTICLE.offsetY).toBeGreaterThan(y);
+    expect(weather.args.drops[0].position).toEqual(position);
   }
 });
 
@@ -553,4 +558,67 @@ it("keeps all sign entries available to independent readers", () => {
   readers[0].POPUP.selections[0].push(1);
   expect(readers[1].POPUP.selections[0]).toEqual([]);
   for (const reader of readers) expect(reader.POPUP.dialogs).toBe(dialogs);
+});
+
+it("follows a moving storm when the island script turns rain on after creation", () => {
+  const host = createHost();
+  const id = host.join("rain");
+  const { world } = host;
+  const storm = world.getEntities(["SEQUENCABLE", "POSITION"]).find(
+    entity => entity.SEQUENCABLE.states.weather
+  )!;
+  for (let frame = 0; frame < 20; frame++) host.step();
+  const weather = storm.SEQUENCABLE.states.weather!;
+  Object.assign(weather.initialArgs!, { end: 0, type: "rain", intensity: 20, start: -100 });
+  Object.assign(weather.args, weather.initialArgs);
+  const replica = createReplica();
+  replica.world.metadata.localPlayerId = id;
+  const render = () => {
+    host.step();
+    replica.receive(host.frame("rain"));
+    replica.render(34);
+  };
+  render();
+  const local = replica.world.assertById(world.getEntityId(storm));
+  expect(getParticles(replica.world, local)).toHaveLength(0);
+  weather.args.end = Infinity;
+  weather.args.position = { x: 1, y: 1 };
+  for (let frame = 0; frame < 12; frame++) render();
+  expect(getSequence(replica.world, local, "weather")?.args.position).toEqual(weather.args.position);
+  const drop = getParticles(replica.world, local)[0];
+  const y = drop.PARTICLE.offsetY;
+  replica.render(16);
+  expect(drop.PARTICLE.offsetY).toBeGreaterThan(y);
+  expect(weather.particles).toEqual({});
+});
+
+it("types an NPC line locally between snapshots without progressing its script", () => {
+  const host = createHost();
+  const id = host.join("listener");
+  const { world } = host;
+  const sign = entities.createAnchor(world, {
+    POSITION: { x: 1, y: 1 }, RENDERABLE: { generation: 0 },
+    SEQUENCABLE: { states: {} }, SPRITE: spriteRef(none),
+  });
+  world.addComponentToEntity(sign, "TOOLTIP", {
+    dialogs: [], override: "visible", nextDialog: 0, persistent: false,
+  });
+  registerEntity(world, sign);
+  createSequence(world, sign, "dialog", "dialogText", {
+    text: createText("Hello Adventurer!"), timestamp: 0, active: true, isDialog: true,
+    isIdle: false, isEnemy: false, lengthOffset: 0, overridden: true,
+  });
+  const replica = createReplica();
+  replica.world.metadata.localPlayerId = id;
+  replica.receive(host.frame("listener"));
+  const local = replica.world.assertByIdAndComponents(world.getEntityId(sign), ["TOOLTIP"]);
+  const initial = { ...local.TOOLTIP };
+  const counts = Array.from({ length: 10 }, () => {
+    replica.render(34);
+    const chars = Object.entries(getSequence(replica.world, local, "dialog")!.particles);
+    return chars.filter(([name, id]) => name.startsWith("char-") &&
+      replica.world.assertById(id).SPRITE?.id !== none.id).length;
+  });
+  expect(new Set(counts).size).toBeGreaterThanOrEqual(9);
+  expect(local.TOOLTIP).toEqual(initial);
 });

@@ -1,6 +1,6 @@
 import type { TypedEntity } from "./entities";
 import type { World } from "./ecs";
-import type { SequenceState, WeatherSequence } from "./components/sequencable";
+import type { SequenceState } from "./components/sequencable";
 
 export const presentationNames = new Set([
   "weatherStorm",
@@ -58,8 +58,7 @@ export const isPresentationSequence = (
   state: SequenceState<any>
 ) =>
   presentationNames.has(state.name) &&
-  (state.name !== "weatherStorm" || !(state.args as WeatherSequence).local) &&
-  (state.name !== "dialogText" || !!entity.PLAYER) &&
+  (state.name !== "dialogText" || !!entity.TOOLTIP) &&
   (state.name !== "displayPopup" ||
     (!!entity.POPUP &&
       !entity.POPUP.sprite &&

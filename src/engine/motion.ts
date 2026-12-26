@@ -201,14 +201,14 @@ export const initializeParticleMotion = (world: World, entity: TypedEntity) => {
   const motion = createMotion(
     particle.animatedOrigin.x,
     particle.animatedOrigin.y,
-    world.metadata.elapsed,
+    world.metadata.renderTime,
     { duration: particle.duration || 200 }
   );
   retargetMotion(
     motion,
     particle.offsetX,
     particle.offsetY,
-    world.metadata.elapsed
+    world.metadata.renderTime
   );
   motions.set(entity, motion);
   let tracked = particles.get(world);
@@ -235,7 +235,7 @@ export const updateParticleMotion = (world: World, entity: TypedEntity) => {
       motion,
       particle.offsetX,
       particle.offsetY,
-      world.metadata.elapsed,
+      world.metadata.renderTime,
       { duration: particle.duration || 200 }
     );
   }

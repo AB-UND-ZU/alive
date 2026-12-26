@@ -1,4 +1,5 @@
 import type {
+  DialogSequence,
   DiscoverySequence,
   InteractSequence,
   MessageSequence,
@@ -14,6 +15,7 @@ import {
   presentations,
   presentationGenerations,
 } from "../presentation";
+import { updateParticleMotions } from "../motion";
 import { disposeParticles } from "../systems/map";
 import { rerenderEntity } from "../systems/renderer";
 import { RENDERABLE } from "../components/renderable";
@@ -105,13 +107,21 @@ export const renderPresentations = (world: World, sequenceTime: number, delta: n
           }
           if (!state.args.messages.length) continue;
         }
+        if (playing.name === "weatherStorm") {
+          const weather = playing.args as WeatherSequence;
+          state.args.position = weather.position;
+          state.args.end = weather.end;
+          if (weather.local) state.args.drops = weather.drops;
+        }
+        if (playing.name === "dialogText")
+          state.args.text = (playing.args as DialogSequence).text;
         if (playing.name === "discoveryIdle")
           state.args.force = (playing.args as DiscoverySequence).force;
         if (playing.name === "popupInteract")
           state.args.active = (playing.args as InteractSequence).active;
         // A preview starts on the input frame. Keep its unfolding and typing
         // clock through confirmation, tab changes and irregular snapshots.
-        state.elapsed = state.name === "displayPopup" && (!initial || playing.started === undefined)
+        state.elapsed = state.name === "popupInteract" || (state.name === "displayPopup" && (!initial || playing.started === undefined))
           ? state.elapsed + delta
           : Math.max(0, sequenceTime - playing.started!);
         if (completed.has(state)) continue;
@@ -150,6 +160,7 @@ export const renderPresentations = (world: World, sequenceTime: number, delta: n
         }
       }
     }
+    updateParticleMotions(world);
     world.cleanup();
   } finally {
     world.metadata.presentation = false;

@@ -2,6 +2,8 @@ import { SEQUENCABLE_ACTIVE } from "./components/sequencable";
 import { BURNABLE_COMBUSTED } from "./components/burnable";
 import { DROPPABLE_PENDING } from "./components/droppable";
 import type {
+  DialogSequence,
+  WeatherSequence,
   DiscoverySequence,
   InteractSequence,
   Sequencable,
@@ -198,8 +200,12 @@ const projectPresentation = (
   let slots = cache.presentations.get(entity);
   if (!slots) cache.presentations.set(entity, slots = new Map());
   const previous = slots.get(key);
+  const weather = state.name === "weatherStorm" && state.args as WeatherSequence;
   const args: Record<string, unknown> = {
     ...(state.initialArgs as object),
+    ...(weather && { position: weather.position, end: weather.end }),
+    ...(weather && weather.local && { drops: weather.drops }),
+    ...(state.name === "dialogText" && { text: (state.args as DialogSequence).text }),
     ...(state.name === "discoveryIdle" ? { force: (state.args as DiscoverySequence).force } : {}),
     ...(state.name === "popupInteract" ? { active: (state.args as InteractSequence).active } : {}),
   };
