@@ -1,3 +1,4 @@
+import { Orientation, orientations } from "../components/orientable";
 import { getKeyFromIndex, keyboardPages, keyboardSize } from "../../game/assets/keyboard";
 
 export const inputActions = [
@@ -43,6 +44,7 @@ export type InputAction = {
 };
 
 export type NativeVerb =
+  | { kind: "spell" | "skill"; direction?: Orientation }
   | { kind: "close"; target: PopupTarget }
   | { kind: "right" | "left"; target: PopupTarget; indices?: number[] }
   | { kind: "use"; index?: number; item?: number; target?: PopupTarget }
@@ -50,7 +52,7 @@ export type NativeVerb =
   | {
       kind: Exclude<
         InputAction["kind"],
-        "close" | "right" | "left" | "scroll" | "content" | "type" | "use" | "tab"
+        "spell" | "skill" | "close" | "right" | "left" | "scroll" | "content" | "type" | "use" | "tab"
       >;
     };
 export const keys = (value: Record<string, unknown>, ...allowed: string[]) =>
@@ -71,6 +73,10 @@ const validTarget = (value: unknown) => {
 export const isNativeVerb = (value: Record<string, unknown>): value is NativeVerb => {
   const { kind, index, tab } = value;
   switch (kind) {
+    case "spell":
+    case "skill":
+      return keys(value, "kind", "direction") &&
+        (value.direction === undefined || orientations.includes(value.direction as Orientation));
     case "close":
       return keys(value, "kind", "target") && validTarget(value.target);
     case "right":

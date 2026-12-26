@@ -1,5 +1,4 @@
 import { applyPopupTarget } from "./systems/popupInput";
-import { actorTick, sameDirections } from "./network/axes";
 import { requestAction } from "./playerInput";
 import { setMovementOrientations } from "./systems/movement";
 import { isActionable } from "./systems/freeze";
@@ -15,17 +14,17 @@ import { REFERENCE } from "./components/reference";
 import { RENDERABLE } from "./components/renderable";
 import { Orientation } from "./components/orientable";
 import { NativeRank } from "./nativeOrder";
-import type { createAxesLease } from "./network/axes";
 import type { TerminalResult } from "./network/commandLedger";
 import type { NativeVerb, InputAction } from "./network/input";
 
-type QueuedAction = {
-  action: InputAction;
+type QueuedInput = {
   ordinal: number;
   eligible?: number;
   deadline?: number;
   resolve?: (result: TerminalResult) => void;
 };
+type QueuedAction = QueuedInput & { action: NativeVerb };
+type QueuedStep = QueuedInput & { dirs: Orientation[]; seq: number; deadline: number };
 export type Motion = { axisSeq: number | null; nativeRef: number; tick: number; result: "moved" | "blocked" | "idle" };
 export type NativeIntent = { rank: NativeRank; defer: () => void } & (
   | { kind: "motion"; dirs: Orientation[]; resolve?: (result: Motion["result"], nativeRef: number) => void }
@@ -38,13 +37,13 @@ export const createPlayerInput = (world: World, playerId: number) => {
   let activeAction: QueuedAction | undefined;
   let beforeTick: number | undefined;
   let lastActionGeneration = -1;
-  let commandAxes: ReturnType<typeof createAxesLease> | undefined;
-  let control: ReturnType<NonNullable<typeof commandAxes>["control"]>;
+  const steps: QueuedStep[] = [];
+  let attempted: QueuedStep | undefined;
   let motion: Motion | null = null;
   let commandNow = 0;
   let commandTick = 0;
 
-  const commit = (queued: QueuedAction, effectId?: number) => {
+  const commit = (queued: QueuedInput, effectId?: number) => {
     const tick = commandTick;
     queued.resolve?.(effectId === undefined
       ? { status: "applied", reason: "ok", attemptTick: tick, commitTick: tick }
@@ -52,7 +51,7 @@ export const createPlayerInput = (world: World, playerId: number) => {
     queued.resolve = undefined;
   };
 
-  const settle = (queued: QueuedAction | undefined, reason: "invalid-target" | "native-block" | "cooldown" | "paused" | "disconnect" | "transfer") => {
+  const settle = (queued: QueuedInput | undefined, reason: "invalid-target" | "native-block" | "cooldown" | "paused" | "disconnect" | "transfer") => {
     queued?.resolve?.({
       status: reason === "cooldown" ? "expired" : reason === "native-block" ? "blocked" :
         reason === "invalid-target" ? "rejected" : "canceled",
@@ -69,6 +68,13 @@ export const createPlayerInput = (world: World, playerId: number) => {
     return true;
   };
 
+  const enqueueStep = (dirs: Orientation[], ordinal: number, seq: number, arrival: number, resolve: NonNullable<QueuedInput["resolve"]>) => {
+    steps.push({ dirs, ordinal, seq, deadline: arrival + 750, resolve });
+  };
+  const clearSteps = (reason: "disconnect" | "transfer" | "paused" = "transfer") => {
+    for (const step of steps.splice(0)) settle(step, reason);
+    attempted = undefined;
+  };
   const clearTriggers = (player = world.getEntityById(playerId)) => {
     if (player?.[ACTIONABLE]) {
       player[ACTIONABLE].spellTriggered = false;
@@ -91,7 +97,8 @@ export const createPlayerInput = (world: World, playerId: number) => {
     for (const action of actions) settle(action, reason);
     actions.length = 0;
     activeAction = undefined;
-    control = undefined;
+    clearSteps(reason);
+    motion = null;
     const player = world.getEntityById(playerId);
     clearTriggers(player);
     if (player?.[MOVABLE]) {
@@ -133,24 +140,18 @@ export const createPlayerInput = (world: World, playerId: number) => {
       settle(activeAction, "native-block");
       activeAction = undefined;
     }
-    control = commandAxes?.control(commandNow, player[PLAYER].popup !== undefined);
-    if (commandAxes) {
-      const directions = control?.held ? control.dirs : [];
-      const held = player[MOVABLE].orientations;
-      if (control && !control.held && player[MOVABLE].pendingOrientation !== control.dirs[0]) {
-        // Both press and release arrived before the same host update.
-        setMovementOrientations(world, player, control.dirs);
-      }
-      if (!sameDirections(held, directions) || (control && !control.held)) {
-        setMovementOrientations(world, player, directions);
-      }
-      if (control && !control.held && control.rank?.eligible !== undefined) {
-        // This tap was eligible but another actor won the contested turn.
-        frame[REFERENCE].suspensionCounter = 1;
-      } else if (control && !control.held && frame[REFERENCE].suspensionCounter === 0) {
-        player[MOVABLE].pendingOrientation = undefined;
-        control.take();
-      }
+    while (steps.length && (player.PLAYER.naming || commandNow >= steps[0].deadline))
+      settle(steps.shift(), player.PLAYER.naming ? "invalid-target" : "cooldown");
+    const step = steps[0];
+    // A later action must not take the turn of an earlier sampled step.
+    if (step && !activeAction && isActionable(world, player) &&
+        (!actions.length || step.ordinal < actions[0].ordinal)) {
+      setMovementOrientations(world, player, step.dirs);
+      return;
+    }
+    if (player[MOVABLE].orientations.length) {
+      setMovementOrientations(world, player, []);
+      player[MOVABLE].pendingOrientation = undefined;
     }
     if (!isActionable(world, player)) {
       const dead = isDead(world, player);
@@ -230,6 +231,8 @@ export const createPlayerInput = (world: World, playerId: number) => {
       return intents;
     }
     if (pending && actionReady) {
+      if ("direction" in pending.action && pending.action.direction && player.ORIENTABLE)
+        player.ORIENTABLE.facing = pending.action.direction;
       intents.push({
         kind: "verb",
         verb: pending.action.kind,
@@ -252,20 +255,22 @@ export const createPlayerInput = (world: World, playerId: number) => {
     const dirs = movement.orientations.length ? movement.orientations :
       movement.pendingOrientation ? [movement.pendingOrientation] : [];
     if (referenceReady && dirs.length && !movement.momentum && isActionable(world, player)) {
-      const current = control;
-      const { ordinal = repeatOrdinal, eligible = tick } = current?.rank ?? {};
+      const current = steps[0];
+      attempted = current;
+      const { ordinal = repeatOrdinal, eligible = tick } = current ?? {};
       intents.push({
         kind: "motion",
         dirs,
         rank: { ordinal, eligible },
         resolve: current && ((result, nativeRef) => {
-          current.take();
           motion = { axisSeq: current.seq, nativeRef, tick, result };
+          commit(current);
         }),
         defer: () => {
           movement.orientations = [];
           movement.pendingOrientation = undefined;
-          current?.defer({ ordinal, eligible });
+          attempted = undefined;
+          if (current) current.eligible = eligible;
         },
       });
     }
@@ -273,17 +278,22 @@ export const createPlayerInput = (world: World, playerId: number) => {
   };
   return {
     get motion() { return motion; },
-    actorTick: () => actorTick(world, playerId),
-    allowsAxes() { return !world.getEntityById(playerId)?.PLAYER?.naming; },
+    enqueueStep,
+    clearSteps,
     finishNative() {
+      // Combat or another system may have consumed this turn before Movement.
+      if (attempted) {
+        settle(attempted, "native-block");
+        steps.shift();
+        attempted = undefined;
+      }
       if (activeAction?.resolve && !isTriggered(world.getEntityById(playerId))) {
         settle(activeAction, "native-block");
         activeAction = undefined;
       }
     },
     enqueueCommand,
-    setAxes(axes: NonNullable<typeof commandAxes>, now: number, tick: number) {
-      commandAxes = axes;
+    setClock(now: number, tick: number) {
       commandNow = now;
       commandTick = tick;
     },

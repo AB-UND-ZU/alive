@@ -19,7 +19,7 @@ export const sendHostCommand = (host: Host, ...args: Parameters<ReturnType<typeo
 /** Drive the same command session as a socket without running a transport. */
 const hostCommands = (host: Host) => {
   const seats = new Map<string, { session: ReturnType<Host["openCommands"]>; seq: number }>();
-  const command = (account: string, verb: NativeVerb | Orientation[], release = false, now = performance.now()) => {
+  const command = (account: string, verb: NativeVerb | Orientation[], now = performance.now()) => {
     if (host.actorId(account) === undefined) return false;
     let seat = seats.get(account);
     if (!seat) {
@@ -34,10 +34,7 @@ const hostCommands = (host: Host) => {
       v: protocolVersion, type: "cmd", scope: session.scope, seq: current.seq++, verb,
     }, now);
     if (!Array.isArray(verb)) return send(verb);
-    const axes = (dirs: Orientation[]) => send({
-      kind: "axes", axesEpoch: session.axesEpoch, mode: dirs.length ? "edge" : "neutral", dirs,
-    });
-    return axes(verb) && (!release || axes([]));
+    return verb.length > 0 && send({ kind: "axes", dirs: verb });
   };
   return command;
 };

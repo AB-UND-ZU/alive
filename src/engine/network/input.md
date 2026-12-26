@@ -4,7 +4,9 @@ Browser, touch and terminal controls use `requestAction` and `setMovementOrienta
 
 A command carries a server-issued scope, a sequence number and a verb. The host checks ownership and limits intake. A receipt acknowledges queuing. The outcome records the decision when the actor can act. Eligible attempts on the same target follow receipt order. The server keeps recent outcomes for reconnects and never replays old actions.
 
-A change of direction or release goes out immediately. When several turns arrive together, the host keeps the last direction and its place in the queue. For a burst of taps, it keeps a release before the final press. Actions and pauses separate turns. A held direction renews every half turn or 100 ms, whichever is shorter. Each renewal identifies the original press. The host allows two turns, one renewal interval and one simulation frame from arrival. A queued press or tap expires after 350 ms. Release, pause, disconnect and transfer end the hold. After expiry the player must press again. See [visual prediction](prediction.md).
+The client samples held directions and swipes on the local player clock. Only the step chosen for a turn crosses the connection. A spell or skill can include its aim. Releasing a direction stops repeats on the client. See [visual prediction](prediction.md).
+
+The host accepts up to three outstanding steps per player. Each step needs its own turn. An unused step expires after 750 ms. Pause, disconnect and transfer clear the queue.
 
 The client keeps the cursor and chat draft for each open popup. A confirmation identifies the view, tab, row, transaction step and selected items. The host checks these against the current view and inventory before running the action. Closing applies only to that opening of the dialog. Chat submits one complete line. Map zoom requests fresh rows from the host.
 
@@ -42,6 +44,7 @@ export type InputAction = {
 
 ```ts src/engine/network/input.ts
 export type NativeVerb =
+  | { kind: "spell" | "skill"; direction?: Orientation }
   | { kind: "close"; target: PopupTarget }
   | { kind: "right" | "left"; target: PopupTarget; indices?: number[] }
   | { kind: "use"; index?: number; item?: number; target?: PopupTarget }
@@ -49,7 +52,7 @@ export type NativeVerb =
   | {
       kind: Exclude<
         InputAction["kind"],
-        "close" | "right" | "left" | "scroll" | "content" | "type" | "use" | "tab"
+        "spell" | "skill" | "close" | "right" | "left" | "scroll" | "content" | "type" | "use" | "tab"
       >;
     };
 ```

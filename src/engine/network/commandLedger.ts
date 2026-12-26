@@ -1,9 +1,9 @@
-import { protocolVersion } from "../protocol";
+import { maxPendingAxes, protocolVersion } from "../protocol";
 
 export type CommandKey = { conn: number; seq: number };
 type NoCommitReason =
   | "native-block" | "not-ready" | "stale-scope" | "paused" | "busy"
-  | "cooldown" | "invalid-target" | "rate" | "coalesced" | "lease"
+  | "cooldown" | "invalid-target" | "rate"
   | "disconnect" | "transfer";
 
 type Commit = {
@@ -14,7 +14,7 @@ type Commit = {
   effectId?: number;
 };
 type NoCommit = {
-  status: "blocked" | "rejected" | "superseded" | "expired" | "canceled";
+  status: "blocked" | "rejected" | "expired" | "canceled";
   reason: NoCommitReason;
   attemptTick: number | null;
   commitTick: null;
@@ -37,9 +37,7 @@ export type CommandOutcome = CommandKey & {
 const retentionMs = 60_000;
 const terminalLimit = 256;
 export const maxPendingVerbs = 16;
-export const maxPendingAxes = 8;
-export const maxPendingReleases = maxPendingAxes + 1; // A standalone release and one per queued edge.
-const pendingLimit = maxPendingVerbs + maxPendingAxes + maxPendingReleases + 1; // Includes one pause/resume.
+const pendingLimit = maxPendingVerbs + maxPendingAxes + 1; // Includes one pause/resume.
 const index = ({ conn, seq }: CommandKey) => `${conn}:${seq}`;
 
 /** One ledger per authenticated seat, never keyed by an unvalidated claim. */

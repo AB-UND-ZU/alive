@@ -6,7 +6,8 @@ const path = require("node:path");
 const { buildServer } = require("../../server/build.cjs");
 const { createGameServer } = require("../../server/transport.cjs");
 const { useFastAudio } = require("../fast-audio.cjs");
-const trackConnections = (page, port) => page.addInitScript((port) => {
+const trackConnections = (page, port) => page.addInitScript(({ port, version }) => {
+  const isMessage = (data, type) => data.startsWith(`{"v":${version},"type":"${type}"`);
   // Keep only welcome IDs and apply counts on the page. Sending every full
   // and delta through DevTools can delay a second renderer on small hosts.
   const NativeSocket = window.WebSocket;
@@ -21,20 +22,20 @@ const trackConnections = (page, port) => page.addInitScript((port) => {
       if (connections.length > 16) connections.shift();
       this.addEventListener("message", ({ data }) => {
         if (typeof data !== "string") return;
-        if (data.startsWith('{"v":2,"type":"delta"')) {
+        if (isMessage(data, "delta")) {
           entry.deltas = (entry.deltas || 0) + 1;
           entry.receivedAt = now();
-        } else if (data.startsWith('{"v":2,"type":"welcome"')) {
+        } else if (isMessage(data, "welcome")) {
           const { id } = JSON.parse(data);
           entry.id = id;
-        } else if (data.startsWith('{"v":2,"type":"reset"')) {
+        } else if (isMessage(data, "reset")) {
           const { view, actor, realm, reason } = JSON.parse(data);
           entry.view = { view, actor, realm, reason };
           entry.resets = (entry.resets || 0) + 1;
-        } else if (data.startsWith('{"v":2,"type":"outcome"')) {
+        } else if (isMessage(data, "outcome")) {
           const { seq, status, reason } = JSON.parse(data);
           if (entry.lastAction?.seq === seq) entry.lastAction.outcome = { status, reason };
-        } else if (data.startsWith('{"v":2,"type":"mapPart"')) {
+        } else if (isMessage(data, "mapPart")) {
           const { view, mapRev } = JSON.parse(data);
           entry.map = { view, rev: mapRev };
         }
@@ -46,14 +47,14 @@ const trackConnections = (page, port) => page.addInitScript((port) => {
       const send = this.send.bind(this);
       this.send = (data) => {
         send(data);
-        if (typeof data === "string" && data.startsWith('{"v":2,"type":"resync"'))
+        if (typeof data === "string" && isMessage(data, "resync"))
           entry.resyncs = (entry.resyncs || 0) + 1;
-        if (typeof data === "string" && data.startsWith('{"v":2,"type":"cmd"')) {
+        if (typeof data === "string" && isMessage(data, "cmd")) {
           const { seq, verb } = JSON.parse(data);
           if (["map", "gear", "chat", "close", "interact", "down"].includes(verb.kind))
             entry.lastAction = { seq, kind: verb.kind };
         }
-        if (typeof data === "string" && data.startsWith('{"v":2,"type":"applied"')) {
+        if (typeof data === "string" && isMessage(data, "applied")) {
           if (!entry.states++) entry.appliedAt = now();
           entry.lastAppliedAt = now();
           const current = entry.view;
@@ -63,7 +64,7 @@ const trackConnections = (page, port) => page.addInitScript((port) => {
       };
     }
   };
-}, String(port));
+}, { port: String(port), version: engine.protocolVersion });
 const readConnections = (page) => page.evaluate(() => (window.serverConnections || []).filter(({ id }) => id));
 const focusGame = async (target, position) => {
   const resume = target.locator("#pause-resume");

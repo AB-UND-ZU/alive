@@ -50,7 +50,7 @@ async function open(server) {
   await once(socket, "open", { signal: signal() });
   return {
     socket, inbox, extensions,
-    send(message) { socket.send(JSON.stringify({ v: 2, ...message })); },
+    send(message) { socket.send(JSON.stringify({ v: engine.protocolVersion, ...message })); },
     async take(type, matches = () => true) {
       const deadline = signal();
       while (true) {
@@ -88,7 +88,7 @@ async function attach(server, username, claim, manual = true) {
   await peer.delivered();
   if (manual) server.step();
   const welcome = await peer.take("welcome");
-  assert.equal(welcome.v, 2);
+  assert.equal(welcome.v, engine.protocolVersion);
   return { ...peer, welcome, ...await loadView(peer) };
 }
 
@@ -96,7 +96,7 @@ test("rejects unsupported protocol versions", async () => {
   const server = await createGameServer({ engine, manual: true, transient: true });
   try {
     const peer = await open(server);
-    peer.socket.send(JSON.stringify({ v: 1, type: "join", username: "OldClient" }));
+    peer.socket.send(JSON.stringify({ v: 2, type: "join", username: "OldClient" }));
     assert.equal((await peer.take("error")).code, "version");
     assert.ok(!peer.inbox.some(({ type }) => type === "welcome"));
   } finally { await server.close(); }
@@ -117,7 +117,7 @@ test("publishes quiet world state once per 350 ms but does not wait on a native 
     const idle = await peer.take("delta");
     assert.equal(idle.tick, simulation.tick);
     const { actor, x, y } = stageLane(server, peer);
-    axes(peer, 0, "edge");
+    axes(peer, 0);
     await peer.take("receipt");
     simulation.step(now += 34);
     assert.deepEqual(actor.POSITION, { x: x + 1, y });
@@ -127,7 +127,7 @@ test("publishes quiet world state once per 350 ms but does not wait on a native 
   } finally { await server.close(); }
 });
 
-test("keeps repeated wall holds on the world clock without delaying a new edge or pose", async () => {
+test("keeps repeated blocked steps on the world clock without delaying a new pose", async () => {
   let now = 0;
   const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
   try {
@@ -150,7 +150,7 @@ test("keeps repeated wall holds on the world clock without delaying a new edge o
       server.publish(0);
     };
     const edge = async (seq) => {
-      axes(peer, seq, "edge");
+      axes(peer, seq);
       await peer.take("receipt", (message) => message.seq === seq);
     };
     const delta = async (seq) => {
@@ -168,25 +168,21 @@ test("keeps repeated wall holds on the world clock without delaying a new edge o
     const first = 34;
     step(first, 0);
     await delta(0);
-    step(first + 100, 0);
+    await edge(1);
+    step(first + 100, 1);
     await peer.delivered();
     assert.ok(!peer.inbox.some(({ type }) => type === "delta"), "early duplicate blocked state");
-    step(first + 349, 0);
+    await edge(2);
+    step(first + 349, 2);
     await peer.delivered();
     assert.ok(!peer.inbox.some(({ type }) => type === "delta"), "quiet interval advanced before 350 ms");
-    step(first + 350, 0);
-    await delta(0);
-
-    axes(peer, 1, "neutral");
-    await peer.take("receipt", ({ seq }) => seq === 1);
-    simulation.step(now += 34);
-    assert.equal((await peer.take("outcome", ({ seq }) => seq === 1)).status, "applied");
-    await edge(2);
-    step(now + 34, 2);
-    await delta(2);
+    await edge(3);
+    step(first + 350, 3);
+    await delta(3);
     engine.moveEntity(world, actor, { x: x + 3, y });
-    step(now + 34, 2);
-    const { snapshot } = await delta(2);
+    await edge(4);
+    step(now + 34, 4);
+    const { snapshot } = await delta(4);
     assert.deepEqual(snapshot.entities.find(([id]) => id === peer.reset.actor)[1].POSITION, { x: x + 3, y });
   } finally { await server.close(); }
 });
@@ -364,169 +360,24 @@ const stageLane = (server, peer, cells = 4) => {
   assert.fail("No clear fixture lane");
 };
 
-const axes = (peer, seq, mode, axesEpoch = peer.reset.axesEpoch, scope = peer.reset.scope) =>
-  peer.send({ type: "cmd", scope, seq, verb: { kind: "axes", mode, axesEpoch,
-    dirs: mode === "neutral" ? [] : ["right"] } });
+const axes = (peer, seq, scope = peer.reset.scope) =>
+  peer.send({ type: "cmd", scope, seq, verb: { kind: "axes", dirs: ["right"] } });
 
-const renew = (peer, seq) =>
-  peer.send({ type: "hold", scope: peer.reset.scope, axesEpoch: peer.reset.axesEpoch, seq });
-
-for (const refresh of [false, true]) {
-  test(`drains a newer release behind an admitted edge${refresh ? " and refresh" : ""}`, async (t) => {
-    let now = 0;
-    const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
-    try {
-      const peer = await attach(server, "OrderedRelease");
-      const { world, actor, x, y } = stageLane(server, peer, 8);
-      const reference = world.getEntityById(actor.MOVABLE.reference).REFERENCE;
-      const outcomes = [];
-      peer.socket.on("message", (bytes) => {
-        const message = JSON.parse(bytes);
-        if (message.type === "outcome") outcomes.push(message);
-      });
-      const pose = () => ({ ...actor.POSITION, held: [...actor.MOVABLE.orientations] });
-      axes(peer, 0, "edge");
-      await peer.delivered();
-      server.step(now += 34);
-      assert.deepEqual(pose(), { x: x + 1, y, held: ["right"] });
-
-      const release = 3;
-      const firstTick = server.simulation.tick + 1;
-      axes(peer, 1, "neutral");
-      axes(peer, 2, "edge");
-      if (refresh) renew(peer, 2);
-      axes(peer, release, "neutral");
-      await peer.delivered();
-      const receipts = peer.inbox.filter(({ type }) => type === "receipt");
-      const before = pose();
-
-      reference.delta = reference.tick;
-      server.step(now += 34);
-      const { motion } = engine.decodeWireState((await peer.take("delta", (frame) => frame.tick === firstTick)).data);
-      const boundary = pose();
-      reference.delta = reference.tick;
-      server.simulation.step(now += 34);
-      const next = pose();
-      for (let i = 0; i < 12; i++) server.simulation.step(now += 34);
-      const sustained = pose();
-      await peer.delivered();
-      const trace = { receipts, outcomes, before, boundary, next, sustained, motion };
-      t.diagnostic(JSON.stringify(trace));
-
-      assert.deepEqual(receipts.map(({ seq }) => seq), Array.from({ length: release + 1 }, (_, seq) => seq));
-      assert.ok(receipts.every((receipt, i) => !i || receipt.ordinal > receipts[i - 1].ordinal));
-      assert.ok(receipts.slice(1).every(({ assignedTick }) => assignedTick === firstTick));
-      assert.deepEqual(outcomes.map(({ seq, status, commitTick }) => [seq, status, commitTick]),
-        receipts.map(({ seq, assignedTick }) => [seq, "applied", assignedTick]));
-      assert.deepEqual(before, { x: x + 1, y, held: ["right"] });
-      assert.deepEqual(boundary, { x: x + 2, y, held: [] });
-      assert.deepEqual(motion && [motion.axisSeq, motion.tick, motion.result], [2, firstTick, "moved"]);
-      assert.deepEqual(next, boundary);
-      assert.deepEqual(sustained, next);
-      assert.equal(peer.socket.readyState, WebSocket.OPEN);
-    } finally { await server.close(); }
-  });
-}
-
-for (const pressure of ["rate", "busy"]) {
-  test(`held refreshes reserve a direction change under ${pressure} pressure`, async () => {
-    let now = 0;
-    const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
-    try {
-      const peer = await attach(server, `Reserve${pressure}`);
-      const { world, actor, x, y } = stageLane(server, peer);
-      const ref = world.getEntityById(actor.MOVABLE.reference).REFERENCE;
-      axes(peer, 0, "edge");
-      await peer.delivered();
-      server.step(now);
-      assert.deepEqual(actor.POSITION, { x: x + 1, y });
-
-      const refreshes = pressure === "rate" ? 7 : 8;
-      for (let seq = 1; seq <= refreshes; seq++) {
-        if (pressure === "busy") now += 34;
-        renew(peer, 0);
-        await peer.delivered();
-        if (pressure === "rate") server.step(now);
-      }
-      const reversal = 1;
-      peer.send({ type: "cmd", scope: peer.reset.scope, seq: reversal,
-        verb: { kind: "axes", mode: "edge", axesEpoch: peer.reset.axesEpoch, dirs: ["left"] } });
-      await peer.delivered();
-      ref.delta = ref.tick;
-      const before = actor.POSITION.x;
-      server.step(now);
-      const applied = await peer.take("outcome", (frame) => frame.seq === reversal);
-      assert.equal(applied.status, "applied", `direction change returned ${applied.reason}`);
-      assert.deepEqual(actor.POSITION, { x: before - 1, y });
-      assert.deepEqual(actor.MOVABLE.orientations, ["left"]);
-      assert.equal(peer.inbox.filter(frame => frame.type === "receipt").length, 2);
-      assert.equal(peer.inbox.some((frame) => frame.type === "axesReset"), false);
-    } finally { await server.close(); }
-  });
-}
-
-test("bounds ordered releases and pause under queue pressure", async (t) => {
+test("bounds movement independently of pause and cancels outstanding steps", async () => {
   let now = 0;
   const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
   try {
-    const peer = await attach(server, "ControlPressure");
-    const { actor, x, y } = stageLane(server, peer, 8);
-    const hold = [];
-    peer.socket.on("message", (bytes) => {
-      const { type, seq, reason } = JSON.parse(bytes);
-      if (type === "receipt" || type === "outcome") hold.push({ type, seq, reason });
-    });
-    const send = (seq, verb) => peer.send({ type: "cmd", scope: peer.reset.scope, seq, verb });
-    for (let seq = 0; seq < 16; seq++) {
-      if (seq >= 8) now += 50;
-      send(seq, { kind: "backtab" });
-      await peer.delivered();
+    const peer = await attach(server, "Pressure");
+    const { actor, x, y } = stageLane(server, peer);
+    for (let seq = 0; seq < 10; seq++) axes(peer, seq);
+    peer.send({ type: "cmd", scope: peer.reset.scope, seq: 10, verb: { kind: "pause", paused: true } });
+    await peer.delivered();
+    server.step(now += 34);
+    for (let i = 0; i <= 10; i++) {
+      const result = await peer.take("outcome", frame => frame.seq === i);
+      assert.equal(result.reason, i < 3 ? "paused" : i === 10 ? "ok" : "busy");
     }
-    // Fill both queues with redundant inputs. Rapid taps now coalesce.
-    for (let seq = 16; seq <= 22; seq++) axes(peer, seq, "neutral");
-    for (let seq = 23; seq <= 30; seq++) axes(peer, seq, "edge");
-    for (let seq = 31; seq <= 34; seq++) axes(peer, seq, "neutral");
-    send(35, { kind: "pause", paused: true });
-    send(36, { kind: "backtab" });
-    await peer.delivered();
-    const receipts = () => hold.filter(({ type }) => type === "receipt").map(({ seq }) => seq);
-    const outcomes = () => hold.filter(({ type }) => type === "outcome");
-    t.diagnostic(JSON.stringify({ queued: receipts(), refused: outcomes() }));
-    assert.deepEqual(receipts(), Array.from({ length: 33 }, (_, seq) => seq));
-    assert.deepEqual(outcomes().map(({ seq, reason }) => [seq, reason]),
-      [33, 34, 35, 36].map((seq) => [seq, "busy"]));
-    server.step(now += 34);
-    assert.deepEqual(actor.POSITION, { x: x + 1, y });
-    assert.deepEqual(actor.MOVABLE.orientations, []);
-
-    // Refill the axes budget without draining the native verb FIFO. Pause
-    // still has a reserved slot when directions are full; resume follows it.
-    now += 300;
-    for (let seq = 37; seq < 44; seq++) axes(peer, seq, "edge");
-    axes(peer, 44, "edge");
-    send(45, { kind: "pause", paused: true });
-    send(46, { kind: "pause", paused: false });
-    await peer.delivered();
-    assert.deepEqual(receipts().slice(-9), Array.from({ length: 9 }, (_, i) => i + 37));
-    assert.equal(outcomes().find(({ seq }) => seq === 46)?.reason, "busy");
-    server.step(now += 34);
-    const { axesEpoch } = await peer.take("axesReset");
-    // Wait out the first step's cooldown before the fresh tap.
-    for (let i = 0; i < 12; i++) server.simulation.step(now += 34);
-    send(47, { kind: "pause", paused: false });
-    axes(peer, 48, "edge", axesEpoch);
-    axes(peer, 49, "neutral", axesEpoch);
-    await peer.delivered();
-    server.step(now += 34);
-    for (let i = 0; i < 12; i++) server.simulation.step(now += 34);
-    await peer.delivered();
-    t.diagnostic(JSON.stringify({ receipts: receipts(), outcomes: outcomes(), pose: actor.POSITION }));
-    assert.deepEqual(receipts().slice(-3), [47, 48, 49]);
-    assert.deepEqual(outcomes().filter(({ seq }) => seq >= 47).map(({ seq, reason }) => [seq, reason]),
-      [47, 48, 49].map((seq) => [seq, "ok"]));
-    assert.deepEqual(outcomes().map(({ seq }) => seq).sort((a, b) => a - b), Array.from({ length: 50 }, (_, seq) => seq));
-    assert.deepEqual(actor.POSITION, { x: x + 2, y });
-    assert.deepEqual(actor.MOVABLE.orientations, []);
+    assert.deepEqual(actor.POSITION, { x, y });
   } finally { await server.close(); }
 });
 
@@ -542,12 +393,11 @@ test("orders a fresh input behind an earlier resume at the same host boundary", 
     pause(0, true);
     await peer.delivered();
     server.step(now += 34);
-    const { axesEpoch } = await peer.take("axesReset");
     assert.equal((await peer.take("outcome")).status, "applied");
-    axes(peer, 1, "edge", axesEpoch);
+    axes(peer, 1);
     assert.equal((await peer.take("outcome")).reason, "paused");
     pause(2, false);
-    axes(peer, 3, "edge", axesEpoch);
+    axes(peer, 3);
     await peer.delivered();
     assert.deepEqual(actor.POSITION, { x, y });
     server.step(now += 34);
@@ -557,87 +407,22 @@ test("orders a fresh input behind an earlier resume at the same host boundary", 
   } finally { await server.close(); }
 });
 
-test("expiry fences queued refreshes after a stalled drain and requires a fresh press", async () => {
+test("expires a stale step after a stalled drain and accepts a fresh one", async () => {
   let now = 0;
   const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
   try {
-    const peer = await attach(server, "Lease");
-    for (let i = 0; i < 10; i++) server.step(now += 34);
+    const peer = await attach(server, "Stall");
     const { actor, x, y } = stageLane(server, peer);
-    axes(peer, 0, "edge");
+    axes(peer, 0);
     await peer.take("receipt");
-    now += 34;
-    server.step();
-    assert.deepEqual(actor.POSITION, { x: x + 1, y });
-    assert.match((await peer.take("outcome")).status, /^applied$/);
-    for (let seq = 1; seq <= 8; seq++) {
-      now += 34;
-      renew(peer, 0);
-      axes(peer, seq, "edge");
-      await peer.take("receipt");
-    }
-    axes(peer, 9, "edge");
-    assert.equal((await peer.take("outcome")).reason, "busy");
-    now += 1000;
-    server.step();
-    const reset = await peer.take("axesReset");
-    assert.ok(reset.axesEpoch > peer.reset.axesEpoch);
-    for (let index = 0; index < 8; index++) assert.equal((await peer.take("outcome")).status, "expired");
-    assert.deepEqual(actor.POSITION, { x: x + 1, y });
-    axes(peer, 10, "edge");
-    await peer.take("receipt");
-    server.step();
-    assert.equal((await peer.take("outcome")).reason, "lease");
-    axes(peer, 11, "edge", reset.axesEpoch);
-    await peer.take("receipt");
-    for (let i = 0; i < 8 && actor.POSITION.x === x + 1; i++) server.step(now += 34);
-    assert.deepEqual(actor.POSITION, { x: x + 2, y });
-    assert.equal((await peer.take("outcome")).status, "applied");
-    axes(peer, 12, "neutral", reset.axesEpoch);
-    await peer.take("receipt");
-    for (let i = 0; i < 12; i++) server.step(now += 34);
-    assert.deepEqual(actor.POSITION, { x: x + 2, y });
-  } finally { await server.close(); }
-});
-
-test("reports an already-fenced release even when its control slot is occupied", async () => {
-  let now = 0;
-  const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
-  try {
-    const peer = await attach(server, "OldRelease");
-    for (let i = 0; i < 10; i++) server.step(now += 34);
-    stageLane(server, peer);
-    axes(peer, 0, "edge");
-    await peer.take("receipt");
-    server.step(now += 34);
-    assert.equal((await peer.take("outcome")).status, "applied");
     server.step(now += 1000);
-    const { axesEpoch } = await peer.take("axesReset");
-    assert.ok(axesEpoch > peer.reset.axesEpoch);
-
-    axes(peer, 1, "neutral");
-    await peer.take("receipt", ({ seq }) => seq === 1);
-    axes(peer, 2, "edge");
-    await peer.take("receipt", ({ seq }) => seq === 2);
-    axes(peer, 3, "neutral");
-    assert.deepEqual(await peer.take("outcome", ({ seq }) => seq === 3), {
-      v: 2, type: "outcome", conn: peer.welcome.conn, scope: peer.reset.scope,
-      seq: 3, status: "rejected", reason: "lease", attemptTick: null, commitTick: null,
-    });
-
-    // A current release still runs in order even when the queued edge and
-    // release belong to an expired grant.
-    axes(peer, 4, "neutral", axesEpoch);
-    await peer.delivered();
-    const queued = peer.inbox.find(({ seq }) => seq === 4);
-    assert.equal(queued?.type, "receipt", JSON.stringify(queued));
+    assert.equal((await peer.take("outcome")).status, "expired");
+    assert.deepEqual(actor.POSITION, { x, y });
+    axes(peer, 1);
+    await peer.take("receipt");
     server.step(now += 34);
-    for (const seq of [1, 2]) {
-      const result = await peer.take("outcome", (entry) => entry.seq === seq);
-      assert.equal(result.reason, "lease");
-      assert.equal(result.commitTick, null);
-    }
-    assert.equal((await peer.take("outcome", ({ seq }) => seq === 4)).status, "applied");
+    assert.equal((await peer.take("outcome")).status, "applied");
+    assert.deepEqual(actor.POSITION, { x: x + 1, y });
   } finally { await server.close(); }
 });
 
@@ -645,12 +430,12 @@ test("sequences deduplicate and stale scopes cannot change a seat", async () => 
   const server = await createGameServer({ engine, manual: true, transient: true });
   try {
     const peer = await attach(server, "Scope");
-    axes(peer, 0, "edge", peer.reset.axesEpoch, peer.reset.scope + 10);
+    axes(peer, 0, peer.reset.scope + 10);
     const denial = await peer.take("outcome");
     assert.equal(denial.reason, "stale-scope");
-    axes(peer, 0, "edge");
+    axes(peer, 0);
     assert.deepEqual(await peer.take("outcome"), denial);
-    axes(peer, 2, "edge");
+    axes(peer, 2);
     assert.equal((await peer.take("error")).code, "protocol");
   } finally { await server.close(); }
 });
@@ -663,30 +448,17 @@ test("motion survives pipelined 190–260 ms uplink with no receipt-paced input"
     for (let i = 0; i < 10; i++) { now += 34; server.step(); }
     const { actor, x, y } = stageLane(server, peer, 9);
     const start = now;
-    const packets = Array.from({ length: 28 }, (_, seq) => ({ seq,
-      at: start + seq * 34 + [190, 260, 212, 247][seq % 4], mode: seq ? "refresh" : "edge" }));
-    packets.push({ seq: packets.length, at: start + 28 * 34 + 240, mode: "neutral" });
-    let peak = x;
-    let released;
-    for (let frame = 0; frame < 50; frame++) {
+    const packets = [190, 260, 212, 247].map((delay, seq) => ({ seq, at: start + seq * 293 + delay }));
+    for (let frame = 0; frame < 60; frame++) {
       now += 34;
-      let dirty = false;
       while (packets[0]?.at <= now) {
-        const { seq, mode } = packets.shift();
-        if (mode === "neutral") released = actor.POSITION.x;
-        if (mode === "refresh") renew(peer, 0);
-        else axes(peer, mode === "neutral" ? 1 : seq, mode);
-        dirty = true;
+        axes(peer, packets.shift().seq);
+        await peer.delivered();
       }
-      if (dirty) await peer.delivered(); // Synchronize the fixture, never a gameplay receipt/apply ACK.
       server.step();
-      peak = Math.max(peak, actor.POSITION.x);
     }
-    assert.ok(peak >= x + 3, `Expected sustained motion, moved ${peak - x} cells`);
-    assert.equal(actor.POSITION.x, released);
-    assert.equal(actor.POSITION.y, y);
-    assert.ok(peer.inbox.filter(({ type }) => type === "receipt").length === 2);
-    assert.equal(peer.inbox.filter(({ type }) => type === "axesReset").length, 0);
+    assert.deepEqual(actor.POSITION, { x: x + 4, y });
+    assert.equal(peer.inbox.filter(({ type }) => type === "receipt").length, 4);
   } finally { await server.close(); }
 });
 
@@ -697,7 +469,7 @@ test("rejoin keeps the actor, cancels uncommitted commands and never replays con
     const first = await attach(server, "Rejoin");
     for (let i = 0; i < 8; i++) { now += 34; server.step(); }
     const { actor, x, y } = stageLane(server, first);
-    axes(first, 0, "edge");
+    axes(first, 0);
     await first.take("receipt");
     const closed = once(first.socket, "close", { signal: AbortSignal.timeout(3000) });
     first.socket.close();
@@ -709,7 +481,7 @@ test("rejoin keeps the actor, cancels uncommitted commands and never replays con
     assert.equal(resumed.reset.actor, first.reset.actor);
     assert.notEqual(resumed.reset.scope, first.reset.scope);
     resumed.send({ type: "status", keys: [{ conn, seq: 0 }] });
-    assert.deepEqual(await resumed.take("outcome"), { v: 2, type: "outcome", conn, seq: 0,
+    assert.deepEqual(await resumed.take("outcome"), { v: engine.protocolVersion, type: "outcome", conn, seq: 0,
       scope: first.reset.scope, status: "canceled", reason: "disconnect", attemptTick: null, commitTick: null });
     for (let i = 0; i < 12; i++) { now += 34; server.step(); }
     assert.deepEqual(actor.POSITION, { x, y });
@@ -837,7 +609,7 @@ for (const contextChange of ["close", "chat", "backtab"]) {
   });
 }
 
-test("one-shot Map zoom advances once while Right is held", async () => {
+test("one-shot Map zoom advances once alongside a step", async () => {
   let now = 0;
   const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
   try {
@@ -857,13 +629,12 @@ test("one-shot Map zoom advances once while Right is held", async () => {
     const popup = world.getEntityById(hero.PLAYER.popup);
     const tab = popup.POPUP.horizontalIndex, position = { ...hero.POSITION };
     assert.equal(popup.POPUP.tabs[tab], "map");
-    axes(owner, 1, "edge");
+    axes(owner, 1);
     send(2, { kind: "down" });
     await advance(10);
     assert.equal((await owner.take("outcome", ({ seq }) => seq === 2)).status, "applied");
-    assert.deepEqual(hero.MOVABLE.orientations, ["right"]);
+    assert.deepEqual(hero.MOVABLE.orientations, []);
     assert.equal(popup.POPUP.verticalIndezes[tab], 1);
-    axes(owner, 3, "neutral");
     await advance(17);
     assert.equal(popup.POPUP.verticalIndezes[tab], 1);
     assert.deepEqual(hero.POSITION, position);
@@ -890,7 +661,7 @@ test("portal transfer replaces the actor view and fences the old scope", async (
     assert.ok(bytes < 1_000_000, `tutorial projection was ${bytes} raw bytes`);
     assert.equal(menu.getEntityById(traveler.reset.actor), undefined);
     assert.equal(server.simulation.worldFor(witness.welcome.id), menu);
-    axes(traveler, 0, "edge");
+    axes(traveler, 0);
     assert.equal((await traveler.take("outcome")).reason, "stale-scope");
   } finally { await server.close(); }
 });
@@ -1223,7 +994,7 @@ test("splits a large delta without resetting the view or dropping its base", asy
 });
 
 for (const [earlier, ready] of [[1, true], [0, true], [1, false]]) {
-  test(`held loot follows first eligible WebSocket receipt: earlier=${earlier}, ready=${ready}`, async () => {
+  test(`loot follows first eligible WebSocket receipt: earlier=${earlier}, ready=${ready}`, async () => {
     let now = 0;
     const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
     try {
@@ -1249,7 +1020,7 @@ for (const [earlier, ready] of [[1, true], [0, true], [1, false]]) {
       for (const seat of [earlier, 1 - earlier]) {
         const peer = peers[seat];
         peer.send({ type: "cmd", scope: peer.reset.scope, seq: 0, verb: { kind: "axes",
-          mode: "edge", axesEpoch: peer.reset.axesEpoch, dirs: [seat === 0 ? "right" : "left"],
+          dirs: [seat === 0 ? "right" : "left"],
         }});
         receipts.push(await peer.take("receipt"));
       }
@@ -1259,10 +1030,11 @@ for (const [earlier, ready] of [[1, true], [0, true], [1, false]]) {
       now += 34;
       server.step();
       assert.equal(world.getEntityById(id).ITEM.carrier, peers[ready ? earlier : 1 - earlier].reset.actor);
-      for (const peer of peers) {
+      for (let frame = 0; frame < 12; frame++) server.step(now += 34);
+      for (const [seat, peer] of peers.entries()) {
         const outcome = await peer.take("outcome");
-        assert.equal(outcome.status, "applied"); // The control was installed, not a claim about the boots.
-        assert.equal(outcome.commitTick, receipts[0].assignedTick);
+        assert.equal(outcome.status, "applied");
+        assert.equal(outcome.commitTick === receipts[0].assignedTick, ready || seat !== earlier);
       }
     } finally { await server.close(); }
   });

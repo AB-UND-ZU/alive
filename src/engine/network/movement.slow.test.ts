@@ -3,13 +3,13 @@ import { encodeWireState } from "./codec";
 import { connectServer } from "./client";
 import { createCommandLedger } from "./commandLedger";
 import { createHost } from "./host";
-import { parseClientMessage } from "../protocol";
+import { parseClientMessage, protocolVersion } from "../protocol";
 import { getRenderedPosition, getMotion, sampleMotion } from "../motion";
 import type { Orientation } from "../components/orientable";
 import { isWalkable } from "../systems/movement";
 import { moveEntity } from "../systems/map";
 
-it.each([0, 50, 150, 240, 400])("converges after direction changes at %i ms RTT and a downstream FIFO stall", (rtt) => {
+const play = (rtt: number) => {
   jest.useFakeTimers();
   const host = createHost();
   const actorId = host.join("motion");
@@ -28,6 +28,8 @@ it.each([0, 50, 150, 240, 400])("converges after direction changes at %i ms RTT 
   const steps = [{ ...hero.POSITION }];
   const targets = [{ ...hero.POSITION }];
   const outbound: string[] = [];
+  const sampled: [number, ...Orientation[]][] = [];
+  let frame = 0;
   const socket = {
     readyState: 1,
     bufferedAmount: 0,
@@ -37,8 +39,9 @@ it.each([0, 50, 150, 240, 400])("converges after direction changes at %i ms RTT 
     send(data: string) {
       const message = parseClientMessage(JSON.parse(data));
       if (message) outbound.push(message.type);
+      if (message?.type === "cmd" && message.verb.kind === "axes")
+        sampled.push([frame, ...message.verb.dirs]);
       if (message?.type === "cmd") setTimeout(() => session.receive(message, performance.now()), rtt / 2);
-      if (message?.type === "hold") setTimeout(() => session.renew(message, performance.now()), rtt / 2);
       if (message?.type === "applied") applied++;
     },
   };
@@ -46,7 +49,7 @@ it.each([0, 50, 150, 240, 400])("converges after direction changes at %i ms RTT 
     const now = performance.now();
     const at = Math.max(lastOutgoing, now + rtt / 2 + (holdStall ? 2 * reference.REFERENCE.tick : 0));
     lastOutgoing = at;
-    setTimeout(() => socket.onmessage?.({ data: JSON.stringify({ v: 2, ...message }) }), at - now);
+    setTimeout(() => socket.onmessage?.({ data: JSON.stringify({ v: protocolVersion, ...message }) }), at - now);
   };
   const session = host.openCommands("motion", 1, createCommandLedger(), deliver);
   session.setReady(true);
@@ -58,7 +61,7 @@ it.each([0, 50, 150, 240, 400])("converges after direction changes at %i ms RTT 
     socket.onopen?.();
     deliver({ type: "welcome", id: "local-seat", conn: 1, resumed: false, token: "a".repeat(43) });
     const { sequence: tick, realm, snapshot, cells, visibleCells } = host.frame("motion");
-    const reset = { view: 1, scope: session.scope, axesEpoch: session.axesEpoch, actor: actorId, realm, tick };
+    const reset = { view: 1, scope: session.scope, actor: actorId, realm, tick };
     deliver({ type: "reset", ...reset, reason: "join" });
     const body = { snapshot, removed: [], removedComponents: [], cells: cells ?? [], visibleCells, motion: null, events: [] };
     const text = Buffer.from(JSON.stringify(encodeWireState(body)));
@@ -109,7 +112,6 @@ it.each([0, 50, 150, 240, 400])("converges after direction changes at %i ms RTT 
       ["right", 7], ["down", 8], ["left", 6], ["up", 7],
       ["down", 4], ["down", 8], ["up", 9], ["left", 7],
     ];
-    let frame = 0;
     for (const [direction, gap] of swipes) {
       connection.move([direction]);
       for (let i = 0; i < gap; i++) {
@@ -125,6 +127,7 @@ it.each([0, 50, 150, 240, 400])("converges after direction changes at %i ms RTT 
     for (let i = 0; i < 30; i++) step(frame++);
     expect(steps.length).toBeGreaterThan(6);
     expect(targets).toEqual(steps);
+    const path = sampled.slice();
     const before = steps.length;
 
     for (let frame = 0; frame < 110; frame++) {
@@ -139,9 +142,16 @@ it.each([0, 50, 150, 240, 400])("converges after direction changes at %i ms RTT 
     expect(applied).toBeGreaterThan(30);
     expect(steps.length - before).toBeGreaterThan(5);
     expect(getRenderedPosition(assertHero(connection.world))).toEqual(hero.POSITION);
+    return path;
   } finally {
     connection.close();
     jest.clearAllTimers();
     jest.useRealTimers();
   }
+};
+
+it("samples the same steps at 0–400 ms RTT and converges after a downstream stall", () => {
+  const local = play(0);
+  expect(local.length).toBeGreaterThan(6);
+  for (const rtt of [50, 150, 240, 400]) expect(play(rtt)).toEqual(local);
 });

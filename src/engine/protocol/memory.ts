@@ -140,9 +140,9 @@ export const connectLocal = (authority: World, observe?: Observe) => {
     render(delta: number) {
       source.dimensions = world.metadata.dimensions;
       const before = simulation.tick;
+      client.render(delta);
       frames.advance(delta);
       if (before !== simulation.tick || !peer) publish();
-      client.render(delta);
     },
   };
   world.metadata.network = connection;

@@ -4,7 +4,6 @@ import { createSoundPlayer } from "../network/sound";
 import { createReplica } from "../network/replica";
 import type { InputAction } from "../network/input";
 import type { Orientation } from "../components/orientable";
-import { actorTick, renewalMs, sameDirections } from "../network/axes";
 import { appendPart, commandBytes, envelopeBytes, Incoming, utf8Bytes } from "./parts";
 import { isRealm, readNetworkFrame, Reset } from "../network/networkState";
 import { isClaim, isWireInteger as uint, isWireRecord as record, parseClientMessage, protocolVersion, wireFields } from ".";
@@ -19,7 +18,6 @@ import { createMapReceiver } from "../network/mapReceiver";
 type Outgoing = ClientMessage extends infer M ? M extends ClientMessage ? Omit<M, "v"> : never : never;
 const bufferedMax = 16 * 1024;
 const keysMax = 16;
-const releaseFenced = new Set(["not-ready", "stale-scope", "transfer", "lease", "paused", "coalesced"]);
 
 export const createClient = (
   transport: () => Channel,
@@ -35,7 +33,7 @@ export const createClient = (
   } = {}
 ) => {
   const { storage, key } = options;
-  const replica = createReplica(() => performance.now());
+  const replica = createReplica(() => performance.now(), dirs => command({ kind: "axes", dirs }));
   const previews = createActionPreviews(replica.world);
   const feedback = createInputFeedback(replica.world);
   const map = createMapReceiver(replica.world);
@@ -55,11 +53,9 @@ export const createClient = (
   let parts: (Incoming & { tick: number }) | undefined;
   let lastState = Date.now(), lastSent = -Infinity, attempts = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
-  let sample: ReturnType<typeof setTimeout> | undefined;
-  let armed: Orientation[] = [], needsRelease = false;
-  let edgeSeq: number | undefined;
+  let needsRelease = false;
   const reliable = new Map<string, CommandKey>();
-  const critical = new Map<number, "pause" | "neutral">();
+  const pauses = new Set<number>();
   const keyOf = ({ conn: id, seq: sequence }: CommandKey) => `${id}:${sequence}`;
 
   const notify = (next: ConnectionStatus) => {
@@ -85,15 +81,10 @@ export const createClient = (
     return sent;
   };
   const popup = createPopupControl(replica.world);
-  const disarm = (release?: number) => {
+  const disarm = () => {
     popup.stop();
-    if (release === undefined && armed.length) needsRelease = true;
-    armed = [];
-    edgeSeq = undefined;
-    clearTimeout(sample);
-    sample = undefined;
-    if (release === undefined) replica.prediction.clear();
-    else replica.prediction.move([], release);
+    if (replica.prediction.direction) needsRelease = true;
+    replica.prediction.clear();
   };
   const detach = (discard = false) => {
     disarm();
@@ -113,7 +104,7 @@ export const createClient = (
     conn = undefined;
     pausePending = paused;
     repairAt = undefined;
-    critical.clear();
+    pauses.clear();
     if (code === 1008 || code === 1002) {
       stopped = true;
       clearInterval(timer);
@@ -129,17 +120,11 @@ export const createClient = (
     abandon(current, code);
     current.close(code === 1013 ? 4001 : 4002);
   };
-  const axesTimer = () => {
-    if (!armed.length || !reset || paused || status !== "connected") return;
-    if (edgeSeq !== undefined && socket && socket.bufferedAmount < 1024)
-      send({ type: "hold", scope: reset.scope, axesEpoch: reset.axesEpoch, seq: edgeSeq });
-    sample = setTimeout(axesTimer, renewalMs(actorTick(replica.world)));
-  };
   const pauseCommand = () => {
     const sent = command({ kind: "pause", paused });
-    if (sent === undefined || critical.size >= 32) cut();
+    if (sent === undefined || pauses.size >= 32) cut();
     else {
-      critical.set(sent, "pause");
+      pauses.add(sent);
       pausePending = false;
     }
   };
@@ -225,22 +210,17 @@ export const createClient = (
         }
         if (conn === undefined) return cut(1002);
         if (message.type === "reset") {
-          if (!wireFields(message, "v", "type", "view", "scope", "axesEpoch", "actor", "realm", "tick", "reason") ||
-            !uint(message.view) || !uint(message.scope) || !uint(message.axesEpoch) || !uint(message.actor) ||
+          if (!wireFields(message, "v", "type", "view", "scope", "actor", "realm", "tick", "reason") ||
+            !uint(message.view) || !uint(message.scope) || !uint(message.actor) ||
             !isRealm(message.realm) || !uint(message.tick) ||
             !["join", "resume", "transfer", "repair"].includes(String(message.reason))) return cut(1002);
           if (reset && message.view <= reset.view) return;
           detach();
-          reset = { view: message.view, scope: message.scope, axesEpoch: message.axesEpoch, actor: message.actor, realm: message.realm, tick: message.tick };
+          reset = { view: message.view, scope: message.scope, actor: message.actor, realm: message.realm, tick: message.tick };
           rev = null;
           tick = message.tick;
           repairAt = undefined;
           lastState = Date.now();
-        } else if (message.type === "axesReset") {
-          if (reset && message.scope === reset.scope && uint(message.axesEpoch) && message.axesEpoch > reset.axesEpoch) {
-            reset.axesEpoch = message.axesEpoch;
-            disarm();
-          }
         } else if (message.type === "fullPart" || message.type === "deltaPart") {
           if (!reset || message.view !== reset.view || repairAt !== undefined) return;
           const initial = message.type === "fullPart";
@@ -276,21 +256,9 @@ export const createClient = (
             replica.prediction.applied(message.seq, message.commitTick);
           if (message.conn === conn && message.scope === reset?.scope)
             previews.outcome(message.seq, committed && uint(message.commitTick) ? message.commitTick : null);
-          const control = message.conn === conn ? critical.get(message.seq) : undefined;
-          if (control) {
-            critical.delete(message.seq);
-            // These neutral denials already stop the old hold at the host.
-            // Other denials may leave it live, so close rather than assume.
-            if (!committed && (control !== "neutral" || !releaseFenced.has(String(message.reason)))) return cut();
-          }
-          if (message.conn === conn && message.scope === reset?.scope && !committed) {
+          if (message.conn === conn && pauses.delete(message.seq) && !committed) return cut();
+          if (message.conn === conn && message.scope === reset?.scope && !committed)
             replica.prediction.rejected(message.seq);
-            if (message.seq === edgeSeq) {
-              // A refused turn may leave the previous direction live.
-              connection.move([]);
-              disarm();
-            }
-          }
           if (reliable.delete(keyOf({ conn: message.conn, seq: message.seq }))) {
             if (message.conn === conn && message.scope === reset?.scope)
               feedback.outcome(message as CommandOutcome, tick);
@@ -320,29 +288,9 @@ export const createClient = (
   const connection = {
     world: replica.world,
     move(directions: Orientation[]) {
-      if (!paused && rev !== null && popup.move(directions[0])) {
-        if (!armed.length) return;
-        directions = [];
-      }
-      if (!directions.length) {
-        needsRelease = false;
-        if (!armed.length || !reset) return;
-        const sent = command({ kind: "axes", axesEpoch: reset.axesEpoch, mode: "neutral", dirs: [] });
-        if (sent === undefined || critical.size >= 32) cut();
-        else {
-          critical.set(sent, "neutral");
-          disarm(sent);
-        }
-        return;
-      }
-      if (!reset || rev === null || repairAt !== undefined || paused || status !== "connected" || needsRelease || sameDirections(armed, directions)) return;
-      const sent = command({ kind: "axes", axesEpoch: reset.axesEpoch, mode: "edge", dirs: directions });
-      if (sent === undefined) return cut();
-      armed = [...directions];
-      edgeSeq = sent;
-      replica.prediction.move(armed, sent);
-      clearTimeout(sample);
-      sample = setTimeout(axesTimer, renewalMs(actorTick(replica.world)));
+      if (!directions.length) needsRelease = false;
+      if (paused || needsRelease || rev === null || status !== "connected") return;
+      replica.prediction.move(popup.move(directions[0]) ? [] : directions);
     },
     action(action: InputAction) {
       const notSent = () => {
@@ -352,6 +300,8 @@ export const createClient = (
       if (paused || reliable.size >= keysMax) return notSent();
       if (previews.defer(action)) return;
       const plain = Object.fromEntries(Object.entries(action).filter(([, value]) => value !== undefined));
+      const direction = replica.prediction.direction;
+      if (direction && (action.kind === "spell" || action.kind === "skill")) plain.direction = direction;
       const sent = command(plain as CommandVerb, true);
       if (sent === undefined) return notSent();
       const animation = replica.prediction.action(action.kind, sent);

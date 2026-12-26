@@ -42,12 +42,12 @@ export type StateFrame = {
 };
 
 /** No gameplay systems are installed in this authoritative-state view. */
-export const createReplica = (now?: () => number) => {
+export const createReplica = (now?: () => number, sendStep?: Parameters<typeof createPrediction>[3]) => {
   const world = createWorld();
   const remote = createRemoteMotion(world);
   let retargetedAt: number | undefined;
   let drawElapsed = 0;
-  const prediction = createPrediction(world, () => { retargetedAt = now?.(); }, now ?? (() => drawElapsed));
+  const prediction = createPrediction(world, () => { retargetedAt = now?.(); }, now ?? (() => drawElapsed), sendStep);
   let knownCells = new Set<number>();
   let sequence = -1;
   let serverTime = -1;
@@ -302,7 +302,7 @@ export const createReplica = (now?: () => number) => {
         world.metadata.renderTime + motionStep
       );
       sequenceTime = Math.min(limit, sequenceTime + step);
-      prediction.render(world.metadata.renderTime === limit);
+      prediction.render(world.metadata.renderTime === limit, step);
       retargetedAt = undefined;
       remote.render();
       renderPresentations(world, sequenceTime);

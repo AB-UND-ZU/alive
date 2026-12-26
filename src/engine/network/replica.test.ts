@@ -20,7 +20,7 @@ import {
 const setup = (now?: () => number) => {
   const server = createAreaWorld("|          |\n| ♀        |\n|          |");
   advance(server, 2500);
-  const replica = createReplica(now);
+  const replica = createReplica(now, () => 10);
   const send = (sequence: number) =>
     replica.receive({
       sequence,
@@ -150,8 +150,9 @@ it.each(["local", "confirmed"])("does not spend a missed paint on a late %s step
   const { renderTime: start } = replica.world.metadata;
   const x = actor.POSITION.x;
   now = 288;
-  if (source === "local") replica.prediction.move(["right"], 10);
-  else {
+  if (source === "local") {
+    replica.prediction.move(["right"]);
+  } else {
     walk(server, "right");
     send(2);
   }
@@ -208,7 +209,7 @@ it("keeps a confirmed retarget through a local turn during cooldown", () => {
   const camera = getCameraMotion(replica.world)!;
   const confirmedTarget = camera.x;
   now = 395;
-  replica.prediction.move(["left"], 10);
+  replica.prediction.move(["left"]);
   expect(camera.x).toBe(confirmedTarget);
   expect(actor.POSITION).toEqual(assertHero(server).POSITION);
   now = 400;
@@ -382,7 +383,8 @@ it("keeps known empty floor predictable when a roster update replaces level data
   expect(level.map).toBe(map);
   expect(level.initialized).toBe(initialized);
   expect(level.walkable).toBe(walkable);
-  replica.prediction.move(["right"], 1);
+  replica.prediction.move(["right"]);
+  replica.render(34);
   expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 1 });
 });
 

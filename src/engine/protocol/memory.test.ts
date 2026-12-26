@@ -81,7 +81,7 @@ it.each([false, true])("samples only the final tap in a burst without reconnecti
     }
     for (let frame = 0; frame < 15; frame++) connection.render(systemsFrame);
     expect(replies.filter(message => message.type === "welcome")).toHaveLength(1);
-    expect(replies.filter(message => message.type === "outcome")).toHaveLength(release ? 26 : 25);
+    expect(replies.filter(message => message.type === "outcome")).toHaveLength(release ? 1 : 2);
     expect(replies.some(message => message.reason === "busy" || message.reason === "rate")).toBe(false);
     expect(actor.POSITION.x).toBe(start + (release ? 1 : 2));
     expect(assertHero(connection.world).POSITION).toEqual(actor.POSITION);
@@ -115,8 +115,8 @@ it("processes a memory session over the WebSocket adapter with byte-identical cl
     for (let frame = 0; frame < count; frame++) {
       jest.advanceTimersByTime(34);
       local.render(systemsFrame);
-      flush();
       remote.render(systemsFrame);
+      flush();
     }
     const hero = assertHero(local.world);
     const other = assertHero(remote.world);
@@ -138,7 +138,7 @@ it("processes a memory session over the WebSocket adapter with byte-identical cl
     for (const client of [local, remote]) client.pause(true);
     flush();
     const types = sent.map(data => JSON.parse(data).type);
-    expect(types).toEqual(expect.arrayContaining(["join", "applied", "cmd", "hold"]));
+    expect(types).toEqual(expect.arrayContaining(["join", "applied", "cmd"]));
     expect(types).not.toContain("resync");
   } finally {
     local.close();

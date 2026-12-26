@@ -207,7 +207,7 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
   reason: "join" | "resume";
   observe?: (event: Fields) => void;
 }) => {
-  let view: View | undefined, axesEpoch: number | undefined;
+  let view: View | undefined;
   let pendingReset: typeof reason | "repair" | "transfer" | undefined = reason;
   let writing = 0;
   let controlBytes = 0;
@@ -249,7 +249,8 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
   };
   let ownerChanged = false;
   const commands = simulation.openCommands(id, conn, ledger, (message) => {
-    if (message.type === "outcome" && message.commitTick !== null) ownerChanged = true;
+    if (message.type === "outcome" && message.commitTick !== null &&
+        message.seq !== simulation.motion(id)?.axisSeq) ownerChanged = true;
     send(message);
   });
   const reset = (why: "repair" | "transfer") => {
@@ -299,8 +300,7 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
     receive(message: ClientMessage, now: number) {
       if (message.type === "cmd") {
         if (!commands.receive(message, now)) fail("protocol");
-      } else if (message.type === "hold") commands.renew(message, now);
-      else if (message.type === "ping") send({ type: "pong", tick: simulation.tick });
+      } else if (message.type === "ping") send({ type: "pong", tick: simulation.tick });
       else if (message.type === "status") {
         if (!statusBudget(now)) return;
         for (const key of message.keys) send(ledger.lookup(key, now));
@@ -322,10 +322,6 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
     },
     afterStep() {
       if (!view || view.scope !== commands.scope) return;
-      if (commands.axesEpoch !== axesEpoch) {
-        axesEpoch = commands.axesEpoch;
-        send({ type: "axesReset", scope: commands.scope, axesEpoch, tick: simulation.tick });
-      }
     },
     publish(compared: Compared = new WeakMap(), interval = 0) {
       if (!channel.open) return;
@@ -344,11 +340,10 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
           type: "fullPart", view: number, rev: 0, tick: frame.sequence,
         });
         if (!full) return fail("full");
-        axesEpoch = commands.axesEpoch;
         view = { number, scope: commands.scope, publishedAt: now,
           parts: full, previous: frame, applied: -1, sent: 0,
           unapplied: [{ rev: 0, at: now }], mapRev: 0 };
-        send({ type: "reset", view: number, scope: view.scope, axesEpoch, actor,
+        send({ type: "reset", view: number, scope: view.scope, actor,
           realm: frame.realm, tick: frame.sequence, reason: pendingReset });
         pendingReset = undefined;
       }
@@ -367,8 +362,7 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
           !(age >= 100 && simulation.nearbyActivity(id, view.previous.sequence, view.previous.cells))) {
         const motion = simulation.motion(id), previous = view.previous.motion;
         if (motion?.tick === previous?.tick) return;
-        if (motion?.result === "blocked" && previous?.result === "blocked" &&
-            motion.axisSeq === previous.axisSeq) {
+        if (motion?.result === "blocked" && previous?.result === "blocked") {
           const before = view.previous.snapshot.entities.find(([entity]) => entity === actor)?.[1].POSITION as { x: number; y: number } | undefined;
           const position = simulation.worldFor(id)?.getEntityById(actor)?.POSITION;
           if (before && position && before.x === position.x && before.y === position.y) return;

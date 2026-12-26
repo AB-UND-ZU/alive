@@ -13,7 +13,7 @@ Both use `createMessageReader` to validate input, `createPeer` to process comman
 
 ## Messages
 
-A player sends a direction change, release, hold renewal, pause or single action. An action can identify a view, revision, tab, row, selection path and items. A receipt means queued. The outcome reports the actual decision and its tick. A held direction can produce multiple turns. The player never sends a position, hit, reward or elapsed time.
+The client sends one step per walking turn, a pause request or an action. An action can identify a view, revision, tab, row, selection path and items. A receipt means queued. The outcome reports the actual decision and its tick. Key changes and swipes stay on the client. The player never sends a position, hit, reward or elapsed time.
 
 A reset binds the view to an actor and level. The first state arrives in parts. Deltas name their base revision and include entity and component changes, removals, visibility, clocks, movement and ordered effects. The client acknowledges installed revisions and requests repair on a gap. Map rows travel separately. A reconnect can query outstanding decisions. It cannot replay them.
 

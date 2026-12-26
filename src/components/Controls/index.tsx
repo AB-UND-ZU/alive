@@ -932,7 +932,6 @@ export default function Controls({
       if (ecs?.metadata.network && popupTab === "map" &&
           (orientation === "up" || orientation === "down")) {
         event.preventDefault();
-        // A quick zoom is one UI action, not a held direction lease.
         if (event.type === "keydown" && !held) {
           handleAction(orientation);
           return;

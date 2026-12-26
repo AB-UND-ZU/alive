@@ -1,3 +1,4 @@
+import { protocolVersion } from "../protocol";
 import { popupTarget } from "../systems/popupInput";
 import { sendHostCommand } from "../../testing/hostCommands";
 import {
@@ -5,7 +6,7 @@ import {
   keyboardSize,
   keyboardColumns,
 } from "../../components/Keyboard";
-import { assertHero, countItems, createAreaWorld, giveItems, holdMove, step } from "../../testing/harness";
+import { countItems, giveItems } from "../../testing/harness";
 import { createCell } from "../../bindings/creation";
 import { moveEntity, registerEntity } from "../systems/map";
 import { isWalkable } from "../systems/movement";
@@ -39,7 +40,7 @@ it("preserves the owner's reference phase without leaking it to other viewers", 
   } finally { done(); }
 });
 
-it.each([13, 14])("samples only the final direction of %i turns delivered after a stall", count => {
+it("bounds a burst of steps and consumes each only once on a native turn", () => {
   const host = createHost();
   const id = host.join("walker");
   const hero = host.world.assertByIdAndComponents(id, [POSITION, "MOVABLE"]);
@@ -49,28 +50,22 @@ it.each([13, 14])("samples only the final direction of %i turns delivered after 
     if (message.type === "outcome") results.push(message);
   });
   session.setReady(true);
-  const { scope, axesEpoch } = session;
-  const edge = (seq: number, arrival: number) => session.receive({
-    v: 2, type: "cmd", scope, seq,
-    verb: { kind: "axes", mode: "edge", axesEpoch, dirs: [seq % 2 ? "left" : "right"] },
-  }, arrival);
-  edge(0, 0);
-  host.step(0);
-  for (let frame = 1; frame < 14; frame++) host.step(frame * 34);
-  const before = hero.POSITION.x;
-  for (let i = 1; i <= count; i++) edge(i, 460);
-  host.step(476);
-  const direction = count % 2 ? "left" : "right";
-  expect(hero.MOVABLE.orientations).toEqual([direction]);
-  expect(hero.POSITION.x).toBe(before);
-  expect(results.at(-1)).toMatchObject({ seq: count, status: "applied" });
-  expect(results.filter(result => result.status === "superseded")).toHaveLength(count - 1);
-  for (let frame = 15; frame <= 29; frame++) {
-    session.renew({ v: 2, type: "hold", scope, seq: count, axesEpoch }, frame * 34);
+  for (let frame = 0; frame < 15; frame++) host.step(frame * 34);
+  for (let seq = 0; seq < 100; seq++) session.receive({
+    v: protocolVersion, type: "cmd", scope: session.scope, seq,
+    verb: { kind: "axes", dirs: [seq % 2 ? "left" : "right"] },
+  }, 510);
+  expect(results.filter(result => result.reason === "busy")).toHaveLength(97);
+  const positions: number[] = [];
+  for (let frame = 15; frame <= 55; frame++) {
     host.step(frame * 34);
+    if (positions.at(-1) !== hero.POSITION.x) positions.push(hero.POSITION.x);
   }
-  expect(hero.POSITION.x).toBe(before + (count % 2 ? -2 : 2));
-  expect(results).toHaveLength(count + 1);
+  expect(positions).toEqual([5, 4, 5]);
+  expect(hero.MOVABLE.orientations).toEqual([]);
+  const applied = results.filter(result => result.status === "applied");
+  expect(applied.map(result => result.seq)).toEqual([0, 1, 2]);
+  expect(applied[2].commitTick! - applied[0].commitTick!).toBeGreaterThanOrEqual(16);
 });
 
 it("keeps the first movement tap ready after inspecting gear from rest", () => {
@@ -89,58 +84,9 @@ it("keeps the first movement tap ready after inspecting gear from rest", () => {
   expect(hero.PLAYER.popup).toBeUndefined();
   expect(clock.suspended).toBe(true);
   const x = hero.POSITION.x;
-  sendHostCommand(host, "walker", ["right"], true);
+  sendHostCommand(host, "walker", ["right"]);
   host.step();
   expect(hero.POSITION.x).toBe(x + 1);
-});
-
-it.each([3, 7])("matches solo when a second tap starts %i frames into a stride", (at) => {
-  const solo = createAreaWorld("|          |\n|    ♀     |\n|          |");
-  const host = createHost();
-  const id = host.join("walker");
-  const actor = host.world.assertByIdAndComponents(id, [POSITION]);
-  moveEntity(host.world, actor, { x: 4, y: 1 });
-  const start = assertHero(solo).POSITION.x;
-  for (let frame = -30; frame < 20; frame++) {
-    const time = (frame + 30) * 1000 / 30;
-    const direction = frame === 0 ? "right" : frame === at ? "left" : undefined;
-    if (direction || frame === 1 || frame === at + 1) {
-      holdMove(solo, direction ? [direction] : []);
-      sendHostCommand(host, "walker", direction ? [direction] : [], false, time);
-    }
-    step(solo);
-    host.step(time);
-    expect(actor.POSITION.x - 4).toBe(assertHero(solo).POSITION.x - start);
-  }
-  expect(actor.POSITION.x).toBe(at === 3 ? 5 : 4);
-});
-
-it.each([0, 4, 8])("keeps solo stride timing across a two-turn interruption starting on frame %i", phase => {
-  const solo = createAreaWorld("|                  |\n| ♀                |\n|                  |");
-  const host = createHost();
-  const id = host.join("walker");
-  const actor = host.world.assertByIdAndComponents(id, [POSITION, "MOVABLE"]);
-  const tick = host.world.assertByIdAndComponents(actor.MOVABLE.reference, ["REFERENCE"]).REFERENCE.tick;
-  const session = host.openCommands("walker", 1, createCommandLedger(), () => {});
-  session.setReady(true);
-  const x = actor.POSITION.x;
-  const start = assertHero(solo).POSITION.x;
-  const scope = session.scope, axesEpoch = session.axesEpoch;
-  for (let frame = -30; frame < 45; frame++) {
-    const time = (frame + 30) * 1000 / 30;
-    if (frame === 0) {
-      holdMove(solo, ["right"]);
-      session.receive({ v: 2, type: "cmd", seq: 0, scope,
-        verb: { kind: "axes", mode: "edge", axesEpoch, dirs: ["right"] } }, time);
-    } else if (frame > 0 && frame % 3 === 0 &&
-        (frame < phase || (frame - phase) * 1000 / 30 >= 2 * tick)) {
-      session.renew({ v: 2, type: "hold", scope, seq: 0, axesEpoch }, time);
-    }
-    step(solo);
-    host.step(time);
-    expect(actor.POSITION.x - x).toBe(assertHero(solo).POSITION.x - start);
-  }
-  expect(actor.POSITION.x - x).toBeGreaterThan(4);
 });
 
 const stageContest = () => {
@@ -173,7 +119,7 @@ const stageContest = () => {
   moveEntity(world, first, { x: target.x - 1, y: target.y });
   moveEntity(world, second, { x: target.x + 1, y: target.y });
   const send = (seat: string) =>
-    expect(sendHostCommand(host, seat, [seat === "first" ? "right" : "left"], true)).toBe(true);
+    expect(sendHostCommand(host, seat, [seat === "first" ? "right" : "left"])).toBe(true);
   return { host, world, first, second, target, send };
 };
 
@@ -238,8 +184,8 @@ it.each(["first", "second"] as const)("latches ordered held edges at the native 
   const [id] = drop.INVENTORY.items;
   [winner, winner === "first" ? "second" : "first"].forEach((seat, index) => {
     const session = sessions[seat];
-    expect(session.receive({ v: 2, type: "cmd", scope: session.scope, seq: 0, verb: {
-      kind: "axes", mode: "edge", axesEpoch: session.axesEpoch, dirs: [seat === "first" ? "right" : "left"],
+    expect(session.receive({ v: protocolVersion, type: "cmd", scope: session.scope, seq: 0, verb: {
+      kind: "axes", dirs: [seat === "first" ? "right" : "left"],
     }}, 100 + index)).toBe(true);
   });
   expect(messages.map((message) => message.type)).toEqual(["receipt", "receipt"]);
@@ -261,7 +207,7 @@ it("reports Stats then Map only after each native tab changes, without replaying
     applied.push([message.seq, popup?.tabs[popup.horizontalIndex], message.commitTick]);
   });
   session.setReady(true);
-  const stats = { v: 2, type: "cmd", seq: 0, scope: session.scope, verb: { kind: "stats" } } as const;
+  const stats = { v: protocolVersion, type: "cmd", seq: 0, scope: session.scope, verb: { kind: "stats" } } as const;
   expect(session.receive(stats, 100)).toBe(true);
   expect(session.receive(stats, 101)).toBe(true);
   expect(session.receive({ ...stats, seq: 1, verb: { kind: "map" } }, 102)).toBe(true);
@@ -284,8 +230,8 @@ it("links a spell outcome to the native cast and rejects the same cast without m
   });
   session.setReady(true);
   let now = 100;
-  const send = (seq: number) => session.receive({ v: 2, type: "cmd",
-    seq, scope: session.scope, verb: { kind: "spell" },
+  const send = (seq: number) => session.receive({ v: protocolVersion, type: "cmd",
+    seq, scope: session.scope, verb: { kind: "spell", direction: "left" },
   }, now);
   const advance = (count: number) => {
     for (let frame = 0; frame < 20 && outcomes.length < count; frame++) host.step(now += 34);
@@ -294,6 +240,7 @@ it("links a spell outcome to the native cast and rejects the same cast without m
   expect(outcomes).toEqual([]);
   expect(first.STATS!.mp).toBe(1);
   advance(1);
+  expect(first.ORIENTABLE?.facing).toBe("left");
   const effect = outcomes[0];
   expect(effect).toMatchObject({ status: "started", effectId: expect.any(Number) });
   expect(first.STATS!.mp).toBe(0);
@@ -380,7 +327,7 @@ it.each(["first", "second"])(
       [POSITION, "MOVABLE", "DISPLACABLE"]
     );
     registerEntity(world, box);
-    const sendUp = () => expect(sendHostCommand(host, "second", ["up"], true)).toBe(true);
+    const sendUp = () => expect(sendHostCommand(host, "second", ["up"])).toBe(true);
     if (winner === "first") {
       send("first");
       sendUp();
@@ -430,7 +377,7 @@ it.each(["first", "second"])(
       session.setReady(true);
       const actor = seat === "first" ? first : second;
       const view = world.assertByIdAndComponents(actor.PLAYER!.popup, [POPUP]);
-      expect(session.receive({ v: 2, type: "cmd", scope: session.scope,
+      expect(session.receive({ v: protocolVersion, type: "cmd", scope: session.scope,
         seq: 0, verb: { kind: "right", target: popupTarget(world, actor, view) } }, 100 + index)).toBe(true);
     });
     expect(shop.POPUP.deals[0].stock).toBe(1);
@@ -460,7 +407,7 @@ it.each(["first", "second"])(
     moveEntity(world, second, { x, y: y + 2 });
     const left = placeBox({ x: x - 1, y });
     const below = placeBox({ x, y: y + 1 });
-    const sendUp = () => expect(sendHostCommand(host, "second", ["up"], true)).toBe(true);
+    const sendUp = () => expect(sendHostCommand(host, "second", ["up"])).toBe(true);
     if (winner === "first") { send("first"); sendUp(); }
     else { sendUp(); send("first"); }
     for (let frame = 0; frame < 20; frame++) host.step();
@@ -473,7 +420,7 @@ it.each(["walk", "open"])(
   "honors %s when it arrives first across native trigger and movement phases",
   (winner) => {
     const { host, world, first, second, target } = stageContest();
-    const send = () => expect(sendHostCommand(host, "first", ["right"], false, 1000)).toBe(true);
+    const send = () => expect(sendHostCommand(host, "first", ["right"], 1000)).toBe(true);
     const origin = { ...first.POSITION };
     const gate = world.assertComponents(
       createCell(world, target, "palisade_door", "visible", false).cell,
@@ -492,7 +439,7 @@ it.each(["walk", "open"])(
       reference.delta = reference.tick;
       reference.suspended = true;
     }
-    const open = () => expect(sendHostCommand(host, "second", { kind: "interact" }, false, 1000)).toBe(true);
+    const open = () => expect(sendHostCommand(host, "second", { kind: "interact" }, 1000)).toBe(true);
     if (winner === "walk") { send(); open(); }
     else { open(); send(); }
     let walked: number | undefined, opened: number | undefined;
@@ -501,7 +448,6 @@ it.each(["walk", "open"])(
       if (!gate.LOCKABLE.locked) opened ??= frame;
       if (walked === undefined && host.frame("first").motion?.axisSeq === 0) {
         walked = frame;
-        sendHostCommand(host, "first", [], false, 1001 + frame * 10);
       }
     }
     expect(gate.LOCKABLE.locked).toBe(false);
@@ -586,16 +532,16 @@ it("cancels pending commands and releases the old session on disconnect", () => 
   });
   session.setReady(true);
   const scope = session.scope;
-  session.receive({ v: 2, type: "cmd", scope, seq: 0,
-    verb: { kind: "axes", mode: "edge", axesEpoch: session.axesEpoch, dirs: ["right"] } }, 0);
+  session.receive({ v: protocolVersion, type: "cmd", scope, seq: 0,
+    verb: { kind: "axes", dirs: ["right"] } }, 0);
   host.step(10);
   expect(actor.MOVABLE.orientations).toEqual(["right"]);
-  session.receive({ v: 2, type: "cmd", scope, seq: 1, verb: { kind: "stats" } }, 15);
+  session.receive({ v: protocolVersion, type: "cmd", scope, seq: 1, verb: { kind: "stats" } }, 15);
   host.disconnect("walker", 20);
   expect(results.at(-1)).toMatchObject({ seq: 1, status: "canceled", reason: "disconnect" });
   expect(actor.MOVABLE.orientations).toEqual([]);
   expect(host.join("walker")).toBe(id);
-  expect(session.receive({ v: 2, type: "cmd", scope, seq: 2, verb: { kind: "stats" } }, 30)).toBe(false);
+  expect(session.receive({ v: protocolVersion, type: "cmd", scope, seq: 2, verb: { kind: "stats" } }, 30)).toBe(false);
   host.step(40);
   expect(actor.PLAYER?.popup).toBeUndefined();
 });
@@ -723,13 +669,12 @@ it("opens and submits private chat through authoritative intents in normal play"
   expect(hero.TOOLTIP.dialogs).toHaveLength(1);
 });
 
-it("closes a personal dialog while neutral input continues", () => {
+it("closes a personal dialog without any movement commands", () => {
   const host = createHost();
   const id = host.join("first");
   host.join("second");
   const step = () => {
     for (let frame = 0; frame < 30; frame++) {
-      if (frame % 7 === 0) sendHostCommand(host, "first", []);
       host.step();
     }
   };
@@ -753,21 +698,21 @@ it("keeps a close through a host stall but refuses it on a later opening of the 
     for (let frame = 0; frame < 20; frame++) host.step(time += 34);
   };
   step();
-  sendHostCommand(host, "first", { kind: "stats" }, false, time);
+  sendHostCommand(host, "first", { kind: "stats" }, time);
   step();
   const view = host.world.assertByIdAndComponents(hero.PLAYER.popup, [POPUP]);
   const target = popupTarget(host.world, hero, view);
-  sendHostCommand(host, "first", { kind: "close", target }, false, time);
+  sendHostCommand(host, "first", { kind: "close", target }, time);
   time += 1000;
   step();
   expect(hero.PLAYER.popup).toBeUndefined();
-  sendHostCommand(host, "first", { kind: "close", target }, false, time);
+  sendHostCommand(host, "first", { kind: "close", target }, time);
   step();
   expect(hero.PLAYER.actionTriggered).toBeUndefined();
-  sendHostCommand(host, "first", { kind: "chat" }, false, time);
+  sendHostCommand(host, "first", { kind: "chat" }, time);
   step();
   expect(hero.PLAYER.popup).toBe(target.popup);
-  sendHostCommand(host, "first", { kind: "close", target }, false, time);
+  sendHostCommand(host, "first", { kind: "close", target }, time);
   step();
   expect(hero.PLAYER.popup).toBe(target.popup);
   expect(view.POPUP.tabs[view.POPUP.horizontalIndex]).toBe("chat");

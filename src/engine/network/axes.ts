@@ -1,8 +1,10 @@
+import { getLocalPlayer } from "../players";
+import { getRenderedPosition } from "../motion";
+import { advanceReference } from "../systems/tick";
+import { steer, updateMovementInterval } from "../systems/movement";
 import type { World } from "../ecs";
 import { systemsFrame } from "../../renderers/interface/clock";
 import type { Orientation } from "../components/orientable";
-import type { NativeRank } from "../nativeOrder";
-import type { AxesVerb } from "../protocol";
 
 export const worldTickMs = 350;
 export const actorTick = (world: World, id = world.metadata.localPlayerId) => {
@@ -11,92 +13,68 @@ export const actorTick = (world: World, id = world.metadata.localPlayerId) => {
   const tick = world.getEntityById(actor.MOVABLE.reference)?.REFERENCE?.tick;
   return tick && tick > 10 ? tick : worldTickMs;
 };
-export const renewalMs = (tick: number) => Math.min(100, Math.floor(tick / 2));
-export const axesLeaseMs = (tick = worldTickMs) =>
-  Math.ceil(2 * tick + renewalMs(tick) + systemsFrame);
-export const sameDirections = (left: Orientation[], right: Orientation[]) =>
-  left.length === right.length && left.every((dir, index) => dir === right[index]);
 
-type Press = {
-  dirs: Orientation[];
-  ordinal: number;
-  seq: number;
-  renewed: number;
-  tapDeadline: number;
-  deadline: number;
-  attempted: boolean;
-  deferred?: NativeRank;
-};
-
-/** A grant covers intent, not steps. Only a native reference can consume it. */
-export const createAxesLease = () => {
-  let epoch = 0;
-  let duration = axesLeaseMs();
-  let hold: Press | undefined;
-  let tap: Press | undefined;
-  const revoke = () => {
-    epoch++;
-    hold = undefined;
-    tap = undefined;
+export const createSteering = (world: World) => {
+  const start = () => {
+    const hero = getLocalPlayer(world, ["POSITION", "MOVABLE", "PLAYER"]);
+    const frame = hero && world.getEntityById(hero.MOVABLE.reference);
+    if (!hero || !frame?.REFERENCE) return;
+    return {
+      hero, movement: { orientations: [] as Orientation[], pendingOrientation: undefined },
+      reference: { ...frame.REFERENCE },
+      worldClock: { ...world.metadata.gameEntity.REFERENCE },
+      elapsed: 0,
+    };
   };
-  const expire = (now: number) => {
-    if (!hold || now < hold.deadline) return false;
-    revoke();
-    return true;
-  };
+  let clock: ReturnType<typeof start>;
+  const actions: number[] = [];
   return {
-    get epoch() { return epoch; },
-    revoke,
-    expire,
-    interval(tick: number) {
-      const next = axesLeaseMs(tick);
-      if (hold) hold.deadline = Math.max(hold.deadline, hold.renewed + next);
-      duration = next;
+    get direction() { return clock?.movement.orientations[0]; },
+    clear() {
+      clock = undefined;
+      actions.length = 0;
     },
-    renew(seq: number, arrival: number) {
-      if (!hold || hold.seq !== seq || arrival >= hold.deadline) return false;
-      hold.renewed = Math.max(hold.renewed, arrival);
-      hold.deadline = Math.max(hold.deadline, hold.renewed + duration);
-      return true;
+    reserve(seq: number) {
+      actions.push(seq);
+      clock ??= start();
+      if (!clock) return;
+      clock.reference.suspended = false;
+      if (!clock.movement.orientations.length) clock.reference.suspensionCounter = actions.length;
     },
-    apply(verb: AxesVerb, ordinal: number, arrival: number, now: number, seq = ordinal, changed = false) {
-      expire(now);
-      if (verb.axesEpoch !== epoch) return "lease";
-      // A late release still stops the current grant. Unlike an edge or
-      // refresh it cannot extend the lease or revive an expired tap.
-      if (verb.mode === "neutral") {
-        if (hold) tap = !hold.attempted && now < hold.tapDeadline ? hold : undefined;
-        hold = undefined;
-        return "ok";
+    retire(seq: number) {
+      const index = actions.indexOf(seq);
+      if (index >= 0) actions.splice(index, 1);
+    },
+    move(dirs: Orientation[]) {
+      if (!dirs.length && !clock?.movement.orientations.length) return;
+      clock ??= start();
+      if (!clock) return;
+      const { hero, movement, reference } = clock;
+      if (hero.PLAYER.popup && dirs.length && !movement.orientations.length)
+        reference.delta = reference.tick;
+      steer(movement, reference, [...dirs], true, !!actions.length);
+    },
+    sample(delta: number) {
+      if (!clock) return;
+      const { hero, movement, reference, worldClock } = clock;
+      if (!hero.MOVABLE) return;
+      // A suspended tab cannot supply turns for the missed frames.
+      clock.elapsed += delta > 2 * reference.tick ? systemsFrame : delta;
+      while (clock.elapsed + 0.001 >= systemsFrame) {
+        clock.elapsed -= systemsFrame;
+        const turn = advanceReference(reference, systemsFrame);
+        if (advanceReference(worldClock, systemsFrame))
+          updateMovementInterval(world, { ...hero, POSITION: getRenderedPosition(hero) }, reference);
+        if (!turn) continue;
+        const dirs = movement.orientations.length ? movement.orientations :
+          movement.pendingOrientation ? [movement.pendingOrientation] : [];
+        movement.pendingOrientation = undefined;
+        if (actions.shift() !== undefined) continue;
+        if (dirs.length && !hero.MOVABLE.momentum) {
+          clock.elapsed %= systemsFrame;
+          return dirs;
+        }
       }
-      if (now >= arrival + worldTickMs) return "lease";
-      if (hold && !changed && sameDirections(verb.dirs, hold.dirs)) return "invalid-target";
-      tap = undefined;
-      hold = {
-        dirs: [...verb.dirs], ordinal, seq, renewed: arrival, deadline: arrival + duration,
-        tapDeadline: arrival + worldTickMs, attempted: false,
-      };
-      return "ok";
-    },
-    control(now: number, inPopup: boolean) {
-      expire(now);
-      if (tap && (inPopup || now >= tap.tapDeadline)) tap = undefined;
-      const press = hold ?? tap;
-      if (!press) return;
-      const rank: { ordinal: number; eligible?: number } | undefined =
-        press.deferred ?? (press.attempted ? undefined : { ordinal: press.ordinal });
-      return {
-        dirs: press.dirs,
-        seq: press.seq,
-        held: press === hold,
-        rank,
-        defer(rank: NativeRank) { press.deferred = rank; },
-        take() {
-          press.attempted = true;
-          press.deferred = undefined;
-          if (press === tap) tap = undefined;
-        },
-      };
     },
   };
 };

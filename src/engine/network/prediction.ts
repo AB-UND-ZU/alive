@@ -1,19 +1,18 @@
 import type { World } from "../ecs";
 import type { StateFrame } from "./replica";
 import type { Orientation } from "../components/orientable";
-import { systemsFrame } from "../../renderers/interface/clock";
 import { usesMovementTurn } from "../systems/trigger";
-import { advanceReference } from "../systems/tick";
-import { isProcessable } from "../components/reference";
 import { Position } from "../components/position";
+import { maxPendingAxes } from "../protocol";
 import { getLocalPlayer } from "../players";
 import { isActionable } from "../systems/freeze";
-import { steer, updateMovementInterval, walkTarget } from "../systems/movement";
+import { walkTarget } from "../systems/movement";
 import { signedDistance } from "../../game/math/std";
-import { actorTick, axesLeaseMs, worldTickMs } from "./axes";
+import { actorTick, createSteering, worldTickMs } from "./axes";
 import {
   getCameraMotion,
   getMotion,
+  getRenderedPosition,
   createMotion,
   previewBump,
   moveMotion,
@@ -40,24 +39,27 @@ const activeCorrection = (
     !sample.velocityX && !sample.velocityY ? undefined : tracked;
 };
 
-type Input = { seq: number; tick?: number };
+type Input = { seq: number; tick?: number; dirs: Orientation[] };
 const same = (a: Position, b: Position) => a.x === b.x && a.y === b.y;
 
 /** Only the local actor's movement and clock are replayed. Never run side effects. */
-export const createPrediction = (world: World, onCameraRetarget: () => void, now: () => number) => {
+export const createPrediction = (
+  world: World,
+  onCameraRetarget: () => void,
+  now: () => number,
+  sendStep?: (dirs: Orientation[]) => number | undefined
+) => {
   let nextActionAt = 0;
-  let anchor: StateFrame["motion"];
+  const steering = createSteering(world);
   let rollback: {
     actor: NonNullable<ReturnType<typeof actor>>;
     position: Position;
     hero: ReturnType<typeof trackMotion>;
     camera: ReturnType<typeof trackMotion>;
   } | undefined;
-  let input: (Input & { dirs: Orientation[] }) | undefined;
-  const actions: (Input & { time: number })[] = [];
-  let deadline: number | undefined;
-  let simulation: ReturnType<typeof begin>;
-  let receivedAt = 0;
+  const steps: Input[] = [];
+  let deadline = 0;
+  let owner: ReturnType<typeof actor>;
   let confirmed: Position | undefined;
   const actor = () => getLocalPlayer(world, ["POSITION", "MOVABLE", "PLAYER"]);
   const canPreviewStep = (hero: NonNullable<ReturnType<typeof actor>>) =>
@@ -87,15 +89,6 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
     moveMotion(world, hero, hero.POSITION.x, hero.POSITION.y,
       world.metadata.gameEntity.LEVEL.size, false);
   };
-  const begin = (hero: NonNullable<ReturnType<typeof actor>>, at: number) => {
-    const frame = world.getEntityById(hero.MOVABLE.reference);
-    if (!frame?.REFERENCE || !canPreviewStep(hero) || hero.MOVABLE.momentum) return;
-    return {
-      worldClock: { ...world.metadata.gameEntity.REFERENCE },
-      hero, at, position: { ...hero.POSITION }, reference: { ...frame.REFERENCE },
-      movement: { ...hero.MOVABLE }, path: [] as Position[], action: -1, waiting: false,
-    };
-  };
   const display = (hero: NonNullable<ReturnType<typeof actor>>, position: Position) => {
     const preview = !same(position, hero.POSITION);
     setPredictedPosition(hero, preview ? position : undefined);
@@ -109,11 +102,11 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
     };
   };
   const clear = (snap = false) => {
-    const hero = simulation?.hero;
-    input = undefined;
-    actions.length = 0;
-    simulation = undefined;
-    deadline = undefined;
+    steering.clear();
+    steps.length = 0;
+    const hero = owner;
+    owner = undefined;
+    confirmed = undefined;
     if (!hero) return;
     if (!snap) return display(hero, hero.POSITION);
     setPredictedPosition(hero);
@@ -121,90 +114,35 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
     releaseCameraMotion(world);
     rollback = undefined;
   };
-
-  // Only an uninterrupted hold can spend another turn without a host decision.
-  const advance = (until: number) => {
-    if (!simulation || simulation.waiting) return;
-    const { hero, movement, reference } = simulation;
-    while (simulation.at <= until + 0.001) {
-      const { at, action: lastAction } = simulation;
-      simulation.at += systemsFrame;
-      const turn = advanceReference(reference, systemsFrame);
-      // Consume samples terrain and auras on world ticks, before movement.
-      if (advanceReference(simulation.worldClock, systemsFrame))
-        updateMovementInterval(world, { ...hero, POSITION: simulation.position }, reference);
-      if (!turn) continue;
-      const dirs = movement.orientations.length ? movement.orientations :
-        movement.pendingOrientation ? [movement.pendingOrientation] : [];
-      movement.pendingOrientation = undefined;
-      // Trigger consumes the same native turn as Movement, even during a hold.
-      const action = actions.find(entry => entry.seq > lastAction);
-      if (action && action.time <= at + 0.001) {
-        simulation.action = action.seq;
-        continue;
-      }
-      const walk = walkTarget(world, hero, simulation.position, dirs);
-      if (walk) {
-        simulation.position = walk.target;
-        simulation.path.push(walk.target);
-        // Allow the initial stride and two more turns during a stall.
-        if (simulation.path.length >= 3) {
-          simulation.waiting = true;
-          return;
-        }
-      }
+  const replay = () => {
+    if (!owner) return;
+    let position = owner.POSITION;
+    if (canPreviewStep(owner) && !owner.MOVABLE.momentum) {
+      for (const step of steps)
+        position = walkTarget(world, owner, position, step.dirs)?.target ?? position;
     }
-  };
-
-  const change = (dirs: Orientation[], seq: number) => {
-    const hero = actor();
-    if (!hero || !canPreviewStep(hero)) return clear();
-    const time = world.metadata.renderTime;
-    if (confirmed && !same(confirmed, hero.POSITION)) clear();
-    input = { dirs: [...dirs], seq };
-    if (simulation) {
-      // A turn or release can race the host's next movement tick. Keep
-      // the current stride until we know which direction it sampled.
-      simulation.waiting = true;
-      return;
-    }
-    simulation = begin(hero, time);
-    if (!simulation) return;
-    confirmed = { ...hero.POSITION };
-    // A quiet server need not send a frame just because an idle clock
-    // finished its cooldown. Preserve that progress before the next press.
-    if (simulation.reference.suspensionCounter === 0 || simulation.reference.suspended)
-      for (let t = receivedAt + systemsFrame; t <= time && !isProcessable(simulation.reference); t += systemsFrame)
-        advanceReference(simulation.reference, systemsFrame);
-    simulation.waiting = !isProcessable(simulation.reference);
-
-    steer(simulation.movement, simulation.reference, dirs);
-    advance(time);
-    // The idle clock may have one update of surplus and the press can
-    // arrive one update later. Don't predict an early repeat before the
-    // first host sample. Confirmed movement uses the exact native clock.
-    if (simulation.path.length) simulation.at += 2 * systemsFrame;
-    display(hero, simulation.position);
+    display(owner, position);
+    if (!steps.length && !steering.direction) owner = undefined;
   };
   return {
-    move(held: Orientation[], sequence: number) {
-      if (!held.length && !simulation) return;
-      change(held, sequence);
-      deadline = held.length ? undefined : now() + axesLeaseMs(actorTick(world)) + worldTickMs;
-    },
+    get direction() { return steering.direction; },
+    move: steering.move,
     applied(seq: number, tick: number) {
-      const entry = input?.seq === seq ? input : actions.find(action => action.seq === seq);
-      if (entry) entry.tick = tick;
+      const step = steps.find(entry => entry.seq === seq);
+      if (step) step.tick = tick;
+      else steering.retire(seq);
     },
     rejected(seq: number) {
-      if (input?.seq === seq) clear();
-      const index = actions.findIndex(action => action.seq === seq);
-      if (index >= 0) actions.splice(index, 1);
+      steering.retire(seq);
+      const index = steps.findIndex(entry => entry.seq === seq);
+      if (index >= 0) {
+        steps.splice(index, 1);
+        replay();
+      }
     },
     action(kind: string, seq: number) {
       const hero = actor();
-      if (hero && canPreviewStep(hero) && usesMovementTurn(kind))
-        actions.push({ seq, time: world.metadata.renderTime });
+      if (hero && canPreviewStep(hero) && usesMovementTurn(kind)) steering.reserve(seq);
       if (
         hero &&
         !hero.PLAYER.popup &&
@@ -216,107 +154,61 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
         nextActionAt =
           world.metadata.renderTime +
           (world.getEntityById(hero.MOVABLE.reference)?.REFERENCE?.tick || worldTickMs);
-        return previewBump(world, hero, hero.ORIENTABLE?.facing || "up");
+        return previewBump(world, hero, steering.direction || hero.ORIENTABLE?.facing || "up");
       }
     },
     receive(frame: StateFrame, reset: boolean) {
-      receivedAt = world.metadata.renderTime;
-      const motion = frame.motion;
-      const fresh = !!motion && motion.tick > (anchor?.tick ?? -1);
-      const turns = fresh && anchor && motion.axisSeq === anchor.axisSeq
-        ? motion.nativeRef - anchor.nativeRef : 0;
-      if (reset || fresh) anchor = motion;
       const hero = actor();
-      while (actions[0]?.tick !== undefined && actions[0].tick <= frame.sequence)
-        actions.shift();
-      if (!reset && !simulation) return;
-      if (reset || !hero || !input || hero !== simulation?.hero) return clear(reset);
-      const momentum = hero.MOVABLE.momentum;
-      if (!momentum && !canPreviewStep(hero)) return clear();
-
-      const time = world.metadata.renderTime;
+      if (reset || (owner && owner !== hero)) return clear(true);
+      if (!owner || !hero) return;
       const size = world.metadata.gameEntity.LEVEL.size;
       const distance = confirmed ? Math.abs(signedDistance(confirmed.x, hero.POSITION.x, size)) +
         Math.abs(signedDistance(confirmed.y, hero.POSITION.y, size)) : 0;
       confirmed = { ...hero.POSITION };
       if (distance > 2) return clear(true);
 
-      // Doors and ice move the actor without sampling the held input.
-      // Follow the host through the slide, then replay from its landing cell.
-      if (momentum) {
-        simulation.waiting = true;
-        simulation.movement.momentum = momentum;
-        const next = walkTarget(world, hero, hero.POSITION, [momentum]);
-        // A late doorway frame can already agree with the predicted landing.
-        return display(hero, next && same(next.target, simulation.position) ? next.target : hero.POSITION);
+      // A frame can settle several turns, including a return to the same cell.
+      const last = frame.motion?.axisSeq ?? -1;
+      while (steps.length && (steps[0].seq <= last || (steps[0].tick ?? Infinity) <= frame.sequence))
+        steps.shift();
+      if (hero.MOVABLE.momentum) {
+        const next = walkTarget(world, hero, hero.POSITION, [hero.MOVABLE.momentum]);
+        if (next && same(next.target, getRenderedPosition(hero))) return;
       }
-      const landing = simulation.movement.momentum && distance === 1;
-      if (distance && !landing && (!fresh || motion.result !== "moved")) return clear();
-      const sampled = motion?.axisSeq === input.seq;
-      if (!sampled && distance && !simulation.waiting) return clear();
-      if (fresh && motion.result === "blocked" && (sampled || !input.dirs.length)) return clear();
-      if (!input.dirs.length && input.tick !== undefined &&
-          input.tick <= frame.sequence && !hero.MOVABLE.pendingOrientation)
-        return clear();
-
-      // A packet can acknowledge just the first of several visible steps.
-      // Keep later steps on screen, even if a release is already in transit.
-      if (simulation.path.length && !landing) {
-        if (!fresh) return;
-        const index = simulation.path.findIndex(point => same(point, hero.POSITION));
-        if (index >= 0) {
-          simulation.path.splice(0, index + 1);
-          if (simulation.path.length) return;
-        } else simulation.path.length = 0;
-      }
-      if (distance > 1 && !(sampled && turns >= distance) && !same(simulation.position, hero.POSITION))
-        return clear();
-      if (!sampled) {
-        if (fresh || landing) {
-          simulation.position = { ...hero.POSITION };
-          display(hero, simulation.position);
-        }
-        return;
-      }
-
-      // Repeat from the confirmed stride's clock. Arrival latency is not
-      // additional time to spend on the next step.
-      const next = begin(hero, time + systemsFrame);
-      if (!next) return clear();
-      // Retain held intent across an acknowledgment. A movement result may
-      // settle several simulated steps even though its edge sequence is unchanged.
-      if (!hero.MOVABLE.orientations.length) {
-        steer(next.movement, next.reference, input.dirs);
-        next.movement.pendingOrientation = hero.MOVABLE.pendingOrientation;
-      }
-      simulation = next;
-      display(hero, next.position);
+      replay();
     },
     owns(id: number) {
-      return !!simulation && world.getEntityId(simulation.hero) === id;
+      return !!owner && world.getEntityId(owner) === id;
     },
-    render(stalled: boolean) {
-      if (deadline !== undefined && now() >= deadline) clear();
-      if (simulation && !stalled) {
-        const previous = simulation.position;
-        advance(world.metadata.renderTime);
-        if (simulation.position !== previous) display(simulation.hero, simulation.position);
+    render(stalled: boolean, delta: number) {
+      if (steps.length && now() >= deadline) clear();
+      const dirs = steering.sample(delta);
+      const hero = dirs && actor();
+      if (hero && dirs && !stalled && steps.length < maxPendingAxes) {
+        const seq = sendStep?.(dirs);
+        if (seq !== undefined) {
+          owner = hero;
+          confirmed = { ...hero.POSITION };
+          steps.push({ seq, dirs });
+          deadline = now() + Math.max(1000, maxPendingAxes * actorTick(world));
+          replay();
+        }
       }
       if (!rollback) return;
-      const { actor: owner, position } = rollback;
+      const { actor: corrected, position } = rollback;
       const time = world.metadata.renderTime;
-      if (owner !== actor() || owner.POSITION.x !== position.x || owner.POSITION.y !== position.y) {
+      if (corrected !== actor() || corrected.POSITION.x !== position.x || corrected.POSITION.y !== position.y) {
         rollback = undefined;
         return;
       }
       // A later retarget (including a different camera target) is not part of this correction.
-      const hero = rollback.hero = activeCorrection(rollback.hero, getMotion(owner), time);
+      const correction = rollback.hero = activeCorrection(rollback.hero, getMotion(corrected), time);
       const camera = rollback.camera = activeCorrection(rollback.camera, getCameraMotion(world), time);
       if (stalled) {
-        if (hero) snapHero(owner);
+        if (correction) snapHero(corrected);
         if (camera) Object.assign(camera.motion, createMotion(camera.x, camera.y, time, camera.motion.config));
         rollback = undefined;
-      } else if (!hero && !camera) rollback = undefined;
+      } else if (!correction && !camera) rollback = undefined;
     },
     clear() {
       clear();

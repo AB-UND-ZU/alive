@@ -1,12 +1,11 @@
 import { Orientation, orientations } from "../components/orientable";
 import { NativeVerb, isNativeVerb, keys, integer } from "../network/input";
 
-export const protocolVersion = 2 as const;
+export const protocolVersion = 1 as const;
+export const maxPendingAxes = 3;
 
 export type AxesVerb = {
   kind: "axes";
-  axesEpoch: number;
-  mode: "edge" | "neutral";
   dirs: Orientation[];
 };
 type Key = { conn: number; seq: number };
@@ -14,7 +13,6 @@ export type Claim = { id: string; token: string };
 export type CommandVerb = NativeVerb | AxesVerb | { kind: "pause"; paused: boolean };
 export type ClientMessage = { v: typeof protocolVersion } & (
   | { type: "join"; claim?: Claim; username?: string }
-  | { type: "hold"; scope: number; seq: number; axesEpoch: number }
   | { type: "cmd"; scope: number; seq: number; verb: CommandVerb }
   | { type: "applied"; view: number; rev: number }
   | { type: "resync"; view: number; rev: number | null }
@@ -26,14 +24,11 @@ const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 const isVerb = (value: unknown): value is CommandVerb => {
   if (!record(value)) return false;
-  const { kind, dirs, mode } = value;
+  const { kind, dirs } = value;
   switch (kind) {
     case "axes":
-      return keys(value, "kind", "axesEpoch", "mode", "dirs") &&
-        integer(value.axesEpoch) &&
-        Array.isArray(dirs) &&
-        (mode === "neutral" ? dirs.length === 0 :
-          mode === "edge" && dirs.length > 0 && dirs.length <= 2) &&
+      return keys(value, "kind", "dirs") &&
+        Array.isArray(dirs) && dirs.length > 0 && dirs.length <= 2 &&
         new Set(dirs).size === dirs.length &&
         dirs.every((direction) => orientations.includes(direction));
     case "pause":
@@ -60,9 +55,6 @@ export const parseClientMessage = (message: unknown): ClientMessage | undefined 
     case "join":
       valid = shape("claim", "username") && (claim === undefined || isClaim(claim)) &&
         (username === undefined || (typeof username === "string" && /^[A-Za-z0-9_][A-Za-z0-9_-]{0,15}$/.test(username)));
-      break;
-    case "hold":
-      valid = shape("scope", "seq", "axesEpoch") && integer(scope) && integer(seq) && integer(message.axesEpoch);
       break;
     case "cmd":
       valid = shape("scope", "seq", "verb") && integer(scope) && integer(seq) && isVerb(verb);
