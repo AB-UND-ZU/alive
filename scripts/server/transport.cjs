@@ -49,16 +49,10 @@ exports.createGameServer = async ({
   });
   let closing = false,
     restarting = false,
-    receiveOrdinal = 0,
     connectionNumber = 0,
-    viewNumber = 0,
-    scopeNumber = 0;
+    viewNumber = 0;
   let saveRequest;
   let installRestart;
-  const persist = () => persistence.save({
-      accounts: [...accounts.values()],
-      world: simulation.save(false),
-  });
   const save = async () => {
     if (!persistence) return;
     if (!saveRequest) {
@@ -73,8 +67,10 @@ exports.createGameServer = async ({
     const request = saveRequest;
     saveRequest = undefined;
     try {
-      simulation.prepareSave();
-      persist().then(request.resolve, request.reject);
+      persistence.save({
+        accounts: [...accounts.values()],
+        world: simulation.save(),
+      }).then(request.resolve, request.reject);
     } catch (error) { request.reject(error); }
   };
   const administration = createAdministration({
@@ -87,15 +83,13 @@ exports.createGameServer = async ({
     atBoundary: (write) => {
       if (administrativeWrites.length < 16) administrativeWrites.push(write);
     },
-    beforeDisconnect: (id) => simulation.closeCommands(id, clock()),
     restart: async () => {
       if (!persistence) return;
       restarting = true;
       try {
         for (const [socket, client] of clients) {
           if (client.account) {
-            simulation.closeCommands(client.account.id, clock());
-            simulation.disconnect(client.account.id);
+            simulation.disconnect(client.account.id, clock());
           }
           client.account = undefined;
           socket.close(1012, "Server restarting");
@@ -118,10 +112,7 @@ exports.createGameServer = async ({
   administration.sync();
   const detachSeats = (now) => {
     let changed = detaches.size > 0 || unclaimed.size > 0;
-    for (const id of detaches) {
-      simulation.closeCommands(id, now);
-      simulation.disconnect(id);
-    }
+    for (const id of detaches) simulation.disconnect(id, now);
     detaches.clear();
     for (const id of unclaimed) {
       if (accounts.get(id)?.banned) continue;
@@ -222,7 +213,6 @@ exports.createGameServer = async ({
           for (const [previousSocket, previous] of clients) {
             if (previous !== client && previous.account?.id === account.id) {
               previous.account = undefined;
-              simulation.closeCommands(account.id, clock());
               previousSocket.close(1008, "Session resumed in another connection");
             }
           }
@@ -256,7 +246,7 @@ exports.createGameServer = async ({
           }
           client.wire = engine.createPeer({ channel: engine.webSocketReplies(socket), simulation, id: account.id,
             conn: ++connectionNumber, ledger, clock, observe,
-            nextView: () => ++viewNumber, nextScope: () => ++scopeNumber, reason: token ? "join" : "resume" });
+            nextView: () => ++viewNumber, reason: token ? "join" : "resume" });
           client.claimingId = undefined;
           client.wire.welcome(token);
         };
@@ -272,8 +262,6 @@ exports.createGameServer = async ({
     };
     socket.on("message", (bytes, binary) => {
       if (socket.readyState !== WebSocket.OPEN) return;
-      if (receiveOrdinal === Number.MAX_SAFE_INTEGER) return reject(socket);
-      const ordinal = ++receiveOrdinal;
       const arrival = clock();
       if (binary) return reject(socket);
       const parsed = client.read(bytes.toString(), arrival);
@@ -284,7 +272,7 @@ exports.createGameServer = async ({
       }
       if (parsed.type !== "join") {
         if (!client.account || !client.wire) return reject(socket);
-        client.wire.receive(parsed, ordinal, arrival);
+        client.wire.receive(parsed, arrival);
         return;
       }
       if (client.account || joins.has(socket)) return reject(socket);

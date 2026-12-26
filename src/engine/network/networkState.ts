@@ -1,3 +1,4 @@
+import { systemsFrame } from "../../renderers/interface/clock";
 import type { SoundEvent } from "../../game/sound/events";
 import type { LevelName } from "../components/level";
 import type { Entity, TypedEntity } from "../entities";
@@ -160,7 +161,7 @@ export const readNetworkFrame = (data: unknown, world: World, reset: Reset, tick
   }
   return {
     sequence: tick,
-    serverTime: tick * (1000 / 30),
+    serverTime: tick * systemsFrame,
     realm: reset.realm,
     snapshot: frame.snapshot as WorldSnapshot,
     removed: full ? undefined : frame.removed,
@@ -169,6 +170,6 @@ export const readNetworkFrame = (data: unknown, world: World, reset: Reset, tick
     visibleCells: sightCells ?? undefined,
     clocks: frame.clocks,
     motion: frame.motion,
-    sounds: frame.events.flatMap((event) => event.kind === "sound" ? [{ ...event.event, id: event.id, time: event.tick * (1000 / 30) }] : []),
+    sounds: frame.events.flatMap((event) => event.kind === "sound" ? [{ ...event.event, id: event.id, time: event.tick * systemsFrame }] : []),
   };
 };

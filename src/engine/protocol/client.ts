@@ -4,7 +4,7 @@ import { createSoundPlayer } from "../network/sound";
 import { createReplica } from "../network/replica";
 import type { InputAction } from "../network/input";
 import type { Orientation } from "../components/orientable";
-import { actorTick, renewalMs } from "../network/axes";
+import { actorTick, renewalMs, sameDirections } from "../network/axes";
 import { isRealm, readNetworkFrame, Reset, utf8Bytes } from "../network/networkState";
 import { isClaim, isWireInteger as uint, isWireRecord as record, parseClientMessage, protocolVersion, wireFields } from ".";
 import type { Claim, ClientMessage, CommandVerb } from ".";
@@ -21,8 +21,6 @@ const bufferedMax = 16 * 1024;
 const keysMax = 16;
 const bodyMax = 2 * 1024 * 1024;
 const releaseFenced = new Set(["not-ready", "stale-scope", "transfer", "lease", "paused", "coalesced"]);
-const same = (left: Orientation[], right: Orientation[]) =>
-  left.length === right.length && left.every((dir, index) => dir === right[index]);
 
 export const createClient = (
   transport: () => Channel,
@@ -336,7 +334,7 @@ export const createClient = (
         }
         return;
       }
-      if (!reset || rev === null || repairAt !== undefined || paused || status !== "connected" || needsRelease || same(armed, directions)) return;
+      if (!reset || rev === null || repairAt !== undefined || paused || status !== "connected" || needsRelease || sameDirections(armed, directions)) return;
       const sent = command({ kind: "axes", axesEpoch: reset.axesEpoch, mode: "edge", dirs: directions });
       if (sent === undefined) return cut();
       armed = [...directions];

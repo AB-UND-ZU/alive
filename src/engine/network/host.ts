@@ -1,3 +1,4 @@
+import { systemsFrame } from "../../renderers/interface/clock";
 import { checkUnlocks } from "../../game/unlocks";
 import { selectNetworkView } from "./interest";
 import { entities } from "..";
@@ -155,16 +156,12 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     World["metadata"]["gameEntity"]["LEVEL"]["serverPlayers"]
   > = [];
   let elapsed = local?.metadata.elapsed ?? saved?.elapsed ?? 0;
-  let sequence = Math.round(elapsed / (1000 / 30));
-  let receiveOrdinal = 0;
-  let scopeCounter = 0;
+  let sequence = Math.round(elapsed / systemsFrame);
+  const order = { scope: 0, ordinal: 0 };
   let seatCounter = 0;
   const seats = new Map<string, number>();
   let wallNow = 0;
   const commandSessions = new Map<string, ReturnType<typeof createCommandSession>>();
-  const observeOrdinal = (ordinal: number) => {
-    receiveOrdinal = Math.max(receiveOrdinal, ordinal);
-  };
   const realms = new Map<LevelName, Realm>();
   const transfers = new Map<string, Transfer>();
   let eventId = 0;
@@ -297,8 +294,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     return realm;
   };
   const menu = getRealm(local?.metadata.gameEntity.LEVEL.name ?? "LEVEL_MENU");
-  const getInput = (accountId: string) => {
-    const current = actor(accountId);
+  const getInput = (accountId: string, current = actor(accountId)) => {
     const previous = inputs.get(accountId);
     if (!current) {
       previous?.input.release();
@@ -372,25 +368,24 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     ensurePlayerInterface(world, player);
     return player;
   };
-  const join = (accountId: string) => {
-    let current = actor(accountId);
-    if (!current) current = { ...menu, player: createActor(menu, accountId) };
-    if (local) {
-      getInput(accountId);
-      return current.world.getEntityId(current.player);
-    }
-    current.player[PLAYER].connected = true;
-    updateWalkable(current.world, current.player[POSITION]);
-    rerenderEntity(current.world, current.player);
-    release(accountId);
-    inputs.delete(accountId);
-    getInput(accountId);
-    return current.world.getEntityId(current.player);
-  };
-  const release = (accountId: string) => {
+  const closeCommands = (accountId: string, now = wallNow) => {
     const input = inputs.get(accountId)?.input;
-    input?.release();
-    input?.onUpdate();
+    const session = commandSessions.get(accountId);
+    if (session) session.invalidate(input, "disconnect", now);
+    else input?.release();
+    commandSessions.delete(accountId);
+    inputs.delete(accountId);
+  };
+  const join = (accountId: string) => {
+    const current = actor(accountId) ?? { ...menu, player: createActor(menu, accountId) };
+    if (!local) {
+      closeCommands(accountId);
+      current.player[PLAYER].connected = true;
+      updateWalkable(current.world, current.player[POSITION]);
+      rerenderEntity(current.world, current.player);
+    }
+    getInput(accountId, current);
+    return current.world.getEntityId(current.player);
   };
   const removeActor = (
     world: World,
@@ -435,7 +430,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     checkUnlocks(current.world, undefined, donor);
     const commands = commandSessions.get(transfer.accountId);
     if (commands) commands.invalidate(inputs.get(transfer.accountId)?.input, "transfer", wallNow);
-    else release(transfer.accountId);
+    else inputs.get(transfer.accountId)?.input.release();
     const destination = getRealm(transfer.level);
     const player = createActor(
       destination,
@@ -458,13 +453,13 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
   const step = (now = performance.now()) => {
     const tick = sequence + 1;
     // Nothing received after this cutoff can precede this tick's native attempts.
-    const cutoff = receiveOrdinal;
+    const cutoff = order.ordinal;
     wallNow = now;
     for (const accountId of inputs.keys()) {
       const current = actor(accountId);
       if (current) {
         const { world, player } = current;
-        const input = getInput(accountId);
+        const input = getInput(accountId, current);
         if (!input) continue;
         commandSessions.get(accountId)?.drain(input, tick, now, cutoff);
         capture(world, () =>
@@ -493,22 +488,17 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
           return grantNativePermits(world, actors);
         },
         () => observeEffects(world, (effect) => recordEffect(world, tick, effect),
-          () => capture(world, () => world.update(1000 / 30)))
+          () => capture(world, () => world.update(systemsFrame)))
       );
     }
     for (const { input } of inputs.values()) {
       input.finishNative();
     }
-    elapsed += 1000 / 30;
+    elapsed += systemsFrame;
     for (const transfer of transfers.values()) transferPlayer(transfer);
     transfers.clear();
     for (const accountId of inputs.keys()) getInput(accountId);
     sequence = tick;
-  };
-  const prepareSave = () => {
-    for (const { world } of realms.values())
-      for (const player of world.getEntities([PLAYER]))
-        if (player[PLAYER].accountId) checkUnlocks(world, undefined, player);
   };
   return {
     configure(
@@ -620,41 +610,33 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     },
     get tick() { return sequence; },
     motion: (accountId: string) => inputs.get(accountId)?.input.motion,
-    openCommands(accountId: string, conn: number, ledger: Parameters<typeof createCommandSession>[2], send: Parameters<typeof createCommandSession>[3], issueScope = () => ++scopeCounter) {
-      const session = createCommandSession(conn, issueScope, ledger, send, () => sequence + 1);
+    openCommands(
+      accountId: string,
+      conn: number,
+      ledger: Parameters<typeof createCommandSession>[2],
+      send: Parameters<typeof createCommandSession>[3]
+    ) {
       commandSessions.get(accountId)?.invalidate(inputs.get(accountId)?.input, "disconnect", wallNow);
+      const session = createCommandSession(conn, order, ledger, send, () => sequence + 1);
       commandSessions.set(accountId, session);
-      return {
-        ...session,
-        get scope() { return session.scope; },
-        get axesEpoch() { return session.axesEpoch; },
-        receive(...args: Parameters<typeof session.receive>) {
-          observeOrdinal(args[1]);
-          return session.receive(...args);
-        },
-      };
+      return session;
     },
     // A paused local clock still has to acknowledge pause and release the controls.
     drainControls(accountId: string, now: number) {
       const input = inputs.get(accountId)?.input;
-      if (input) commandSessions.get(accountId)?.drain(input, sequence + 1, now, receiveOrdinal);
+      if (input) commandSessions.get(accountId)?.drain(input, sequence + 1, now, order.ordinal);
     },
-    closeCommands(accountId: string, now: number) {
-      commandSessions.get(accountId)?.invalidate(inputs.get(accountId)?.input, "disconnect", now);
-      commandSessions.delete(accountId);
-    },
+    closeCommands,
     join,
     forget(accountId: string) {
-      release(accountId);
+      closeCommands(accountId);
       const current = actor(accountId);
       if (current) removeActor(current.world, current.player);
-      inputs.delete(accountId);
       seats.delete(accountId);
     },
     step,
-    release,
-    disconnect(accountId: string) {
-      release(accountId);
+    disconnect(accountId: string, now = wallNow) {
+      closeCommands(accountId, now);
       const current = actor(accountId);
       if (!current) return;
       current.player[PLAYER].connected = false;
@@ -751,9 +733,10 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       mapPackets.set(content, packed);
       return packed;
     },
-    prepareSave,
-    save: (prepare = true): HostedWorld => {
-      if (prepare) prepareSave();
+    save(): HostedWorld {
+      for (const { world } of realms.values())
+        for (const player of world.getEntities([PLAYER]))
+          if (player[PLAYER].accountId) checkUnlocks(world, undefined, player);
       return {
         elapsed,
         realms: [...realms.values()].map(({ world, spawn }) => {

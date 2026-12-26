@@ -14,7 +14,7 @@ export const actorTick = (world: World, id = world.metadata.localPlayerId) => {
 export const renewalMs = (tick: number) => Math.min(100, Math.floor(tick / 2));
 export const axesLeaseMs = (tick = worldTickMs) =>
   Math.ceil(2 * tick + renewalMs(tick) + systemsFrame);
-const same = (left: Orientation[], right: Orientation[]) =>
+export const sameDirections = (left: Orientation[], right: Orientation[]) =>
   left.length === right.length && left.every((dir, index) => dir === right[index]);
 
 type Press = {
@@ -70,7 +70,7 @@ export const createAxesLease = () => {
         return "ok";
       }
       if (now >= arrival + worldTickMs) return "lease";
-      if (hold && !changed && same(verb.dirs, hold.dirs)) return "invalid-target";
+      if (hold && !changed && sameDirections(verb.dirs, hold.dirs)) return "invalid-target";
       tap = undefined;
       hold = {
         dirs: [...verb.dirs], ordinal, seq, renewed: arrival, deadline: arrival + duration,

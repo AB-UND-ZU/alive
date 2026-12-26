@@ -1,4 +1,4 @@
-import { createAxesLease } from "./axes";
+import { createAxesLease, sameDirections } from "./axes";
 import { maxPendingAxes, maxPendingReleases, maxPendingVerbs } from "./commandLedger";
 import type { CommandOutcome, CommandReceipt, TerminalResult, createCommandLedger } from "./commandLedger";
 import type { ClientMessage } from "../protocol";
@@ -28,12 +28,12 @@ type Input = ReturnType<typeof createPlayerInput>;
 /** A connection's admission cursor and bounded queue. No writes to ECS until drain. */
 export const createCommandSession = (
   conn: number,
-  issueScope: () => number,
+  order: { scope: number; ordinal: number },
   ledger: ReturnType<typeof createCommandLedger>,
   send: (message: CommandOutcome | CommandReceipt) => void,
   nextTick: () => number
 ) => {
-  let scope = issueScope();
+  let scope = ++order.scope;
   let expected = 0;
   let paused = false;
   let ready = false;
@@ -64,7 +64,7 @@ export const createCommandSession = (
     pendingPause = undefined;
     ready = false;
     for (const outcome of ledger.cancelConnection(conn, reason, now)) emit(outcome);
-    if (reason === "transfer") scope = issueScope();
+    if (reason === "transfer") scope = ++order.scope;
     else closed = true;
   };
   return {
@@ -79,14 +79,15 @@ export const createCommandSession = (
       if (!closed && ready && !paused && message.scope === scope && message.axesEpoch === axes.epoch)
         axes.renew(message.seq, arrival);
     },
-    receive(command: Command, ordinal: number, arrival: number) {
-      if (closed || command.seq > expected || expected === Number.MAX_SAFE_INTEGER) return false;
+    receive(command: Command, arrival: number) {
+      if (closed || order.ordinal === Number.MAX_SAFE_INTEGER || command.seq > expected || expected === Number.MAX_SAFE_INTEGER) return false;
       const key = { conn, seq: command.seq };
       if (command.seq < expected) {
         emit(ledger.lookup(key, arrival));
         return true;
       }
       expected++;
+      const ordinal = ++order.ordinal;
       const deny = (reason: Failure["reason"]) => {
         emit(ledger.deny(key, command.scope, failure(reason), arrival));
         return true;
@@ -113,7 +114,7 @@ export const createCommandSession = (
         };
         const last = queue.at(-1)?.command.verb;
         const turn = last?.kind === "axes" && mode(-1) === "edge" &&
-          (last.dirs.length !== verb.dirs.length || last.dirs.some((dir, i) => dir !== verb.dirs[i]));
+          !sameDirections(last.dirs, verb.dirs);
         const tap = mode(-1) === "neutral" && mode(-2) === "edge" && mode(-3) === "neutral";
         if (turn || tap) {
           if (tap) pendingReleases--;

@@ -1,5 +1,5 @@
 import { applyPopupTarget } from "./systems/popupInput";
-import { actorTick } from "./network/axes";
+import { actorTick, sameDirections } from "./network/axes";
 import { requestAction } from "./playerInput";
 import { setMovementOrientations } from "./systems/movement";
 import { isActionable } from "./systems/freeze";
@@ -21,7 +21,7 @@ import type { NativeVerb, InputAction } from "./network/input";
 
 type QueuedAction = {
   action: InputAction;
-  ordinal?: number;
+  ordinal: number;
   eligible?: number;
   deadline?: number;
   resolve?: (result: TerminalResult) => void;
@@ -141,8 +141,7 @@ export const createPlayerInput = (world: World, playerId: number) => {
         // Both press and release arrived before the same host update.
         setMovementOrientations(world, player, control.dirs);
       }
-      if (held.length !== directions.length || held.some((dir, i) => dir !== directions[i]) ||
-          (control && !control.held)) {
+      if (!sameDirections(held, directions) || (control && !control.held)) {
         setMovementOrientations(world, player, directions);
       }
       if (control && !control.held && control.rank?.eligible !== undefined) {
@@ -208,10 +207,7 @@ export const createPlayerInput = (world: World, playerId: number) => {
       return settle(next, "invalid-target");
     lastActionGeneration = frame[RENDERABLE].generation;
     if (!requestAction(world, player, action)) return settle(next, "native-block");
-    if (triggered()) activeAction = next;
-    if (frame[REFERENCE].suspensionCounter !== -1)
-      frame[REFERENCE].suspensionCounter = 1;
-    frame[REFERENCE].suspended = false;
+    activeAction = next;
   };
   const nativeIntents = (tick: number, repeatOrdinal: number): NativeIntent[] => {
     const player = world.getEntityByIdAndComponents(playerId, [PLAYER, MOVABLE, ACTIONABLE]);
@@ -233,7 +229,7 @@ export const createPlayerInput = (world: World, playerId: number) => {
       clearTriggers(player);
       return intents;
     }
-    if (pending?.ordinal !== undefined && actionReady) {
+    if (pending && actionReady) {
       intents.push({
         kind: "verb",
         verb: pending.action.kind,

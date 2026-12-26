@@ -12,7 +12,6 @@ exports.createAdministration = ({
   restart,
   onPlayer,
   atBoundary,
-  beforeDisconnect,
 }) => {
   const startup = new Set(adminIds);
   let admins = new Set(startup);
@@ -42,7 +41,6 @@ exports.createAdministration = ({
       host.identify(player.id, player.username, player.admin);
   };
   const kick = (id) => {
-    beforeDisconnect?.(id);
     simulation().disconnect(id);
     for (const [socket, client] of clients)
       if (client.account?.id === id || client.claimingId === id) {

@@ -1,3 +1,4 @@
+import { worldTickMs } from "./axes";
 import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
 import type { Position } from "../components/position";
@@ -37,7 +38,7 @@ export const createRemoteMotion = (world: World) => {
       if (track.length >= 4) track.shift();
       const last = track.at(-1);
       const at = last
-        ? Math.min(arrival + 350, last.at + time - last.time)
+        ? Math.min(arrival + worldTickMs, last.at + time - last.time)
         : time + offset + 100;
       track.push({ time, at, position: { ...position } });
     },

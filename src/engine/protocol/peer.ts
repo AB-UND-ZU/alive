@@ -222,14 +222,13 @@ export const createMessageReader = () => {
 };
 
 /** One command binding and one replication lineage per actor connection. */
-export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, nextScope, clock, reason, observe }: {
+export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, clock, reason, observe }: {
   channel: ReplyChannel;
   simulation: Simulation;
   id: string;
   conn: number;
   ledger: ReturnType<typeof createCommandLedger>;
   nextView: () => number;
-  nextScope: () => number;
   clock: () => number;
   reason: "join" | "resume";
   observe?: (event: Fields) => void;
@@ -278,7 +277,7 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, ne
   const commands = simulation.openCommands(id, conn, ledger, (message) => {
     if (message.type === "outcome" && message.commitTick !== null) ownerChanged = true;
     send(message);
-  }, nextScope);
+  });
   const reset = (why: "repair" | "transfer") => {
     commands.setReady(false);
     pendingReset = why;
@@ -334,9 +333,9 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, ne
     welcome(token?: string) {
       send({ type: "welcome", id, conn, ...(token ? { token } : {}), resumed: !token });
     },
-    receive(message: ClientMessage, ordinal: number, now: number) {
+    receive(message: ClientMessage, now: number) {
       if (message.type === "cmd") {
-        if (!commands.receive(message, ordinal, now)) fail("protocol");
+        if (!commands.receive(message, now)) fail("protocol");
       } else if (message.type === "hold") commands.renew(message, now);
       else if (message.type === "ping") send({ type: "pong", tick: simulation.tick });
       else if (message.type === "status") {

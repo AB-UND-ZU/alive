@@ -63,7 +63,7 @@ export const connectLocal = (authority: World, observe?: Observe) => {
   // This private channel has exactly one seat. Its protocol identifier is
   // never accepted by a server or persisted as a credential.
   const token = id.padEnd(43, "_");
-  let conn = 0, scope = 0, view = 0, ordinal = 0;
+  let conn = 0, view = 0;
   let channel: ReturnType<typeof createMemoryChannel>;
   let peer: ReturnType<typeof createPeer> | undefined;
   const transport = () => {
@@ -71,11 +71,10 @@ export const connectLocal = (authority: World, observe?: Observe) => {
     channel = createMemoryChannel(data => {
       const now = clock();
       const message = read(data, now);
-      const order = ++ordinal;
       if (typeof message === "string") return channel.server.close(message === "busy" ? 1013 : 1008, message);
       if (message.type !== "join") {
         if (!peer) return channel.server.close(1008, "join");
-        peer.receive(message, order, now);
+        peer.receive(message, now);
         return;
       }
       if (peer || (message.claim && (message.claim.id !== id || message.claim.token !== token)))
@@ -83,7 +82,7 @@ export const connectLocal = (authority: World, observe?: Observe) => {
       simulation.join(id);
       peer = createPeer({
         channel: channel.server, simulation, id, conn: ++conn, ledger, clock,
-        nextView: () => ++view, nextScope: () => ++scope,
+        nextView: () => ++view,
         reason: message.claim ? "resume" : "join",
       });
       peer.welcome(message.claim ? undefined : token);

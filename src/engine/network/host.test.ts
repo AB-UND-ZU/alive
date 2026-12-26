@@ -53,7 +53,7 @@ it.each([13, 14])("samples only the final direction of %i turns delivered after 
   const edge = (seq: number, arrival: number) => session.receive({
     v: 2, type: "cmd", scope, seq,
     verb: { kind: "axes", mode: "edge", axesEpoch, dirs: [seq % 2 ? "left" : "right"] },
-  }, seq + 1, arrival);
+  }, arrival);
   edge(0, 0);
   host.step(0);
   for (let frame = 1; frame < 14; frame++) host.step(frame * 34);
@@ -110,7 +110,7 @@ it.each([0, 4, 8])("keeps solo stride timing across a two-turn interruption star
     if (frame === 0) {
       holdMove(solo, ["right"]);
       session.receive({ v: 2, type: "cmd", seq: 0, scope,
-        verb: { kind: "axes", mode: "edge", axesEpoch, dirs: ["right"] } }, 1, time);
+        verb: { kind: "axes", mode: "edge", axesEpoch, dirs: ["right"] } }, time);
     } else if (frame > 0 && frame % 3 === 0 &&
         (frame < phase || (frame - phase) * 1000 / 30 >= 2 * tick)) {
       session.renew({ v: 2, type: "hold", scope, seq: 0, axesEpoch }, time);
@@ -219,7 +219,7 @@ it.each(["first", "second"] as const)("latches ordered held edges at the native 
     const session = sessions[seat];
     expect(session.receive({ v: 2, type: "cmd", scope: session.scope, seq: 0, verb: {
       kind: "axes", mode: "edge", axesEpoch: session.axesEpoch, dirs: [seat === "first" ? "right" : "left"],
-    }}, index + 1, 100 + index)).toBe(true);
+    }}, 100 + index)).toBe(true);
   });
   expect(messages.map((message) => message.type)).toEqual(["receipt", "receipt"]);
   expect(drop.INVENTORY.items).toEqual([id]);
@@ -241,9 +241,9 @@ it("reports Stats then Map only after each native tab changes, without replaying
   });
   session.setReady(true);
   const stats = { v: 2, type: "cmd", seq: 0, scope: session.scope, verb: { kind: "stats" } } as const;
-  expect(session.receive(stats, 1, 100)).toBe(true);
-  expect(session.receive(stats, 2, 101)).toBe(true);
-  expect(session.receive({ ...stats, seq: 1, verb: { kind: "map" } }, 3, 102)).toBe(true);
+  expect(session.receive(stats, 100)).toBe(true);
+  expect(session.receive(stats, 101)).toBe(true);
+  expect(session.receive({ ...stats, seq: 1, verb: { kind: "map" } }, 102)).toBe(true);
   expect(applied).toEqual([]);
   for (let frame = 0; frame < 20; frame++) host.step(120 + frame * 30);
   expect(applied).toEqual([[0, "stats", expect.any(Number)], [1, "map", expect.any(Number)]]);
@@ -265,7 +265,7 @@ it("links a spell outcome to the native cast and rejects the same cast without m
   let now = 100;
   const send = (seq: number) => session.receive({ v: 2, type: "cmd",
     seq, scope: session.scope, verb: { kind: "spell" },
-  }, seq + 1, now);
+  }, now);
   const advance = (count: number) => {
     for (let frame = 0; frame < 20 && outcomes.length < count; frame++) host.step(now += 34);
   };
@@ -410,7 +410,7 @@ it.each(["first", "second"])(
       const actor = seat === "first" ? first : second;
       const view = world.assertByIdAndComponents(actor.PLAYER!.popup, [POPUP]);
       expect(session.receive({ v: 2, type: "cmd", scope: session.scope,
-        seq: 0, verb: { kind: "right", target: popupTarget(world, actor, view) } }, index + 1, 100 + index)).toBe(true);
+        seq: 0, verb: { kind: "right", target: popupTarget(world, actor, view) } }, 100 + index)).toBe(true);
     });
     expect(shop.POPUP.deals[0].stock).toBe(1);
     expect(outcomes).toEqual([]);
@@ -547,6 +547,30 @@ it("does not inherit another player's private quick items, chat or camera state"
   expect(
     host.world.assertByIdAndComponents(first, ["VIEWABLE"]).VIEWABLE
   ).not.toBe(host.world.assertByIdAndComponents(second, ["VIEWABLE"]).VIEWABLE);
+});
+
+it("cancels pending commands and releases the old session on disconnect", () => {
+  const host = createHost();
+  const id = host.join("walker");
+  const actor = host.world.assertByIdAndComponents(id, [POSITION, "MOVABLE"]);
+  const results: CommandOutcome[] = [];
+  const session = host.openCommands("walker", 1, createCommandLedger(), message => {
+    if (message.type === "outcome") results.push(message);
+  });
+  session.setReady(true);
+  const scope = session.scope;
+  session.receive({ v: 2, type: "cmd", scope, seq: 0,
+    verb: { kind: "axes", mode: "edge", axesEpoch: session.axesEpoch, dirs: ["right"] } }, 0);
+  host.step(10);
+  expect(actor.MOVABLE.orientations).toEqual(["right"]);
+  session.receive({ v: 2, type: "cmd", scope, seq: 1, verb: { kind: "stats" } }, 15);
+  host.disconnect("walker", 20);
+  expect(results.at(-1)).toMatchObject({ seq: 1, status: "canceled", reason: "disconnect" });
+  expect(actor.MOVABLE.orientations).toEqual([]);
+  expect(host.join("walker")).toBe(id);
+  expect(session.receive({ v: 2, type: "cmd", scope, seq: 2, verb: { kind: "stats" } }, 30)).toBe(false);
+  host.step(40);
+  expect(actor.PLAYER?.popup).toBeUndefined();
 });
 
 it("keeps disconnected characters owned without blocking paths or attracting enemies", () => {
