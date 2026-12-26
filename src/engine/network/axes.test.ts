@@ -11,7 +11,7 @@ it("keeps control through one 350 ms network stall plus sampling and host phase"
   lease.control(20, false)?.take();
   // The next sample is in flight as the delay begins. It arrives at 390 ms
   // and drains one host frame later, without becoming a new ranked press.
-  expect(lease.apply(frame("refresh"), 2, 390, 420)).toBe("ok");
+  expect(lease.renew(1, 390)).toBe(true);
   expect(lease.control(420, false)).toMatchObject({ seq: 1, held: true });
   expect(lease.control(420, false)?.rank).toBeUndefined();
   expect(lease.apply(frame("neutral"), 3, 422, 440)).toBe("ok");
@@ -22,14 +22,14 @@ it("keeps the original edge through refreshes and revokes an expired grant", () 
   const lease = createAxesLease();
   expect(lease.apply(frame("edge"), 7, 0, 0)).toBe("ok");
   for (let at = 150; at <= 900; at += 150) {
-    expect(lease.apply(frame("refresh"), 10 + at, at, at)).toBe("ok");
+    expect(lease.renew(7, at)).toBe(true);
     expect(lease.control(at, false)?.rank?.ordinal).toBe(7);
   }
-  const end = 900 + axesLeaseMs;
+  const end = 900 + axesLeaseMs();
   expect(lease.expire(end - 1)).toBe(false);
   expect(lease.expire(end)).toBe(true);
   expect(lease.control(end, false)).toBeUndefined();
-  expect(lease.apply(frame("refresh"), 999, end + 1, end + 1)).toBe("lease");
+  expect(lease.renew(7, end + 1)).toBe(false);
   expect(lease.apply(frame("edge"), 1000, end + 2, end + 2)).toBe("lease");
   expect(lease.apply(frame("edge", lease.epoch), 1001, end + 3, end + 3)).toBe("ok");
   expect(lease.control(end + 3, false)?.rank?.ordinal).toBe(1001);
@@ -39,9 +39,8 @@ it("does not revive control with refreshes drained after a long host stall", () 
   const lease = createAxesLease();
   lease.apply(frame("edge"), 1, 10, 30);
   lease.control(30, false)?.take();
-  for (const at of [43, 76, 110, 142, 175, 460]) {
-    expect(lease.apply(frame("refresh"), at, at, 470)).toBe("lease");
-  }
+  expect(lease.expire(1000)).toBe(true);
+  expect(lease.renew(1, 110)).toBe(false);
   expect(lease.epoch).toBe(1);
   expect(lease.control(470, false)).toBeUndefined();
 });
@@ -85,8 +84,24 @@ it("rejects duplicate edges, direction-changing refreshes and stale queued edges
   const lease = createAxesLease();
   lease.apply(frame("edge"), 1, 0, 0);
   expect(lease.apply(frame("edge"), 2, 100, 100)).toBe("invalid-target");
-  expect(lease.apply({ ...frame("refresh"), dirs: ["left"] }, 3, 110, 110)).toBe("invalid-target");
-  expect(lease.expire(450)).toBe(true);
+  expect(lease.renew(2, 110)).toBe(false);
+  expect(lease.expire(axesLeaseMs())).toBe(true);
   expect(lease.apply(frame("edge", lease.epoch), 4, 460, 850)).toBe("lease");
   expect(lease.control(851, false)).toBeUndefined();
+});
+
+it.each([175, 200, 250, 293, 350, 1475])("covers two %i ms turns including sampling and dispatch", tick => {
+  for (let phase = 0; phase <= 33; phase++) {
+    for (const gap of [2 * tick - 34, 2 * tick, 2 * tick + 34, 1500]) {
+      const axes = createAxesLease();
+      axes.interval(tick);
+      axes.apply(frame("edge"), 1, 0, 0);
+      axes.control(0, false)?.take();
+      const at = gap + Math.min(Math.floor(tick / 2), 100) + phase;
+      const live = at < axesLeaseMs(tick);
+      if (gap <= 2 * tick && !live) throw Error("premature expiry");
+      expect(axes.renew(1, at)).toBe(live);
+      expect(axes.control(at, false)?.seq).toBe(live ? 1 : undefined);
+    }
+  }
 });

@@ -2,7 +2,7 @@ import { createSoundPlayer } from "./sound";
 import { createReplica } from "./replica";
 import type { InputAction } from "./input";
 import type { Orientation } from "../components/orientable";
-import { systemsFrame } from "../../renderers/interface/clock";
+import { actorTick, renewalMs } from "./axes";
 import { isRealm, readNetworkFrame, Reset, utf8Bytes } from "./networkState";
 import { isClaim, isWireInteger as uint, isWireRecord as record, parseClientMessage, protocolVersion, wireFields } from "./protocol";
 import type { Claim, ClientMessage, CommandVerb } from "./protocol";
@@ -58,7 +58,7 @@ export const connectServer = (
   let lastState = Date.now(), lastSent = -Infinity, attempts = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let sample: ReturnType<typeof setTimeout> | undefined;
-  let nextSample = 0, armed: Orientation[] = [], needsRelease = false;
+  let armed: Orientation[] = [], needsRelease = false;
   let edgeSeq: number | undefined;
   const reliable = new Map<string, CommandKey>();
   const critical = new Map<number, "pause" | "neutral">();
@@ -130,16 +130,13 @@ export const connectServer = (
   };
   const axesTimer = () => {
     if (!armed.length || !reset || paused || status !== "connected") return;
-    command({ kind: "axes", axesEpoch: reset.axesEpoch, mode: "refresh", dirs: armed });
-    const now = performance.now();
-    // Don't catch up obsolete intent samples after a browser/event-loop stall.
-    nextSample += systemsFrame;
-    if (nextSample <= now) nextSample = now + systemsFrame;
-    sample = setTimeout(axesTimer, Math.ceil(nextSample - now));
+    if (edgeSeq !== undefined && socket && socket.bufferedAmount < 1024)
+      send({ type: "hold", scope: reset.scope, axesEpoch: reset.axesEpoch, seq: edgeSeq });
+    sample = setTimeout(axesTimer, renewalMs(actorTick(replica.world)));
   };
   const pauseCommand = () => {
     const sent = command({ kind: "pause", paused });
-    if (sent === undefined || critical.size >= 4) cut();
+    if (sent === undefined || critical.size >= 32) cut();
     else {
       critical.set(sent, "pause");
       pausePending = false;
@@ -312,7 +309,7 @@ export const connectServer = (
         needsRelease = false;
         if (!armed.length || !reset) return;
         const sent = command({ kind: "axes", axesEpoch: reset.axesEpoch, mode: "neutral", dirs: [] });
-        if (sent === undefined || critical.size >= 4) cut();
+        if (sent === undefined || critical.size >= 32) cut();
         else {
           critical.set(sent, "neutral");
           disarm(false, sent);
@@ -326,8 +323,7 @@ export const connectServer = (
       edgeSeq = sent;
       replica.prediction.move(armed, sent);
       clearTimeout(sample);
-      nextSample = performance.now() + systemsFrame;
-      sample = setTimeout(axesTimer, Math.ceil(systemsFrame));
+      sample = setTimeout(axesTimer, renewalMs(actorTick(replica.world)));
     },
     action(action: InputAction) {
       const notSent = () => {

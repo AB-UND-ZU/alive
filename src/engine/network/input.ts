@@ -1,3 +1,4 @@
+import { actorTick } from "./axes";
 import { requestAction } from "../playerInput";
 import { setMovementOrientations } from "../systems/movement";
 import { isActionable } from "../systems/freeze";
@@ -341,6 +342,7 @@ export const createPlayerInput = (world: World, playerId: number) => {
   };
   return {
     get motion() { return motion; },
+    actorTick: () => actorTick(world, playerId),
     allowsAxes() { return !world.getEntityById(playerId)?.PLAYER?.naming; },
     finishNative() {
       if (activeAction?.resolve && !isTriggered(world.getEntityById(playerId))) {

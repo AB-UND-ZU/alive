@@ -202,7 +202,11 @@ exports.createWirePeer = ({ socket, simulation, id, conn, ledger, engine, nextVi
     });
     return true;
   };
-  const commands = simulation.openCommands(id, conn, ledger, (message) => send(message), nextScope);
+  let ownerChanged = false;
+  const commands = simulation.openCommands(id, conn, ledger, (message) => {
+    if (message.type === "outcome" && message.commitTick !== null) ownerChanged = true;
+    send(message);
+  }, nextScope);
   const reset = (why) => {
     commands.setReady(false);
     pendingReset = why;
@@ -258,7 +262,8 @@ exports.createWirePeer = ({ socket, simulation, id, conn, ledger, engine, nextVi
     receive(message, ordinal, now) {
       if (message.type === "cmd") {
         if (!commands.receive(message, ordinal, now)) fail("protocol");
-      } else if (message.type === "ping") send({ type: "pong", tick: simulation.tick });
+      } else if (message.type === "hold") commands.renew(message, now);
+      else if (message.type === "ping") send({ type: "pong", tick: simulation.tick });
       else if (message.type === "status") {
         if (!statusBudget(now)) return;
         for (const key of message.keys) send(ledger.lookup(key, now));
@@ -288,7 +293,7 @@ exports.createWirePeer = ({ socket, simulation, id, conn, ledger, engine, nextVi
       if (actor === undefined) return fail("unavailable");
       if (view && view.scope !== commands.scope) reset("transfer");
       const now = clock();
-      if (view?.unapplied.length && now - view.unapplied[0].at >= 3000) return fail("slow", "apply");
+      if (view?.unapplied.length && now - view.unapplied[0].at >= 4500) return fail("slow", "apply");
       if (pendingReset) {
         // An obsolete full may still have queued parts. Let those writes
         // drain within the same deadline; don't queue another full over them.
@@ -314,7 +319,7 @@ exports.createWirePeer = ({ socket, simulation, id, conn, ledger, engine, nextVi
       // Quiet state follows the world tick. New owner movement feedback can
       // settle prediction early; repeating a known block need not rebuild the view.
       // New Map rows must wait for the state that contains their popup or zoom.
-      if (now - view.publishedAt < interval) {
+      if (!ownerChanged && now - view.publishedAt < interval) {
         const motion = simulation.motion(id), previous = view.previous.motion;
         if (motion?.tick === previous?.tick) return;
         if (motion?.result === "blocked" && previous?.result === "blocked" &&
@@ -336,6 +341,7 @@ exports.createWirePeer = ({ socket, simulation, id, conn, ledger, engine, nextVi
         view.sent = rev;
         view.publishedAt = now;
         view.previous = frame;
+        ownerChanged = false;
         view.unapplied.push({ rev, at: now });
         publishMap(now);
       } else if (socket.readyState === WebSocket.OPEN) {

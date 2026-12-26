@@ -9,7 +9,7 @@ import { getLocalPlayer } from "../players";
 import { isActionable } from "../systems/freeze";
 import { steer, walkTarget } from "../systems/movement";
 import { signedDistance } from "../../game/math/std";
-import { worldTickMs } from "./axes";
+import { actorTick, axesLeaseMs, worldTickMs } from "./axes";
 import {
   getCameraMotion,
   getMotion,
@@ -57,6 +57,7 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
   let deadline: number | undefined;
   let simulation: ReturnType<typeof begin>;
   let receivedAt = 0;
+  let origin: number | undefined;
   let confirmed: Position | undefined;
   const actor = () => getLocalPlayer(world, ["POSITION", "MOVABLE", "PLAYER"]);
   const canPreviewStep = (hero: NonNullable<ReturnType<typeof actor>>) =>
@@ -112,6 +113,7 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
     const hero = simulation?.hero;
     inputs.length = 0;
     applied = undefined;
+    origin = undefined;
     simulation = undefined;
     deadline = undefined;
     if (!hero) return;
@@ -223,8 +225,12 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
       if (fresh && motion.result === "blocked" && !inputs.some(input => input.dirs.length)) return clear();
       if (!applied.dirs.length && !inputs.length && !hero.MOVABLE.pendingOrientation) return clear();
 
-      const elapsed = (frame.sequence - applied.tick) * systemsFrame;
-      const base = Math.min(time, applied.time + elapsed);
+      // Keep a single simulation phase across rapid changes. Different edges
+      // can land either side of the host's 30 Hz boundary.
+      const estimate = applied.time - applied.tick * systemsFrame;
+      if (origin === undefined || Math.abs(estimate - origin) > 2 * systemsFrame)
+        origin = estimate;
+      const base = Math.min(time, origin + frame.sequence * systemsFrame);
       const next = begin(hero, base + systemsFrame);
       if (!next) return clear();
       // Retain held intent across an acknowledgment. A movement result may
@@ -243,7 +249,7 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
     release(sequence = Number.MAX_SAFE_INTEGER) {
       if (!simulation) return;
       change([], sequence);
-      deadline = now() + worldTickMs;
+      deadline = now() + (sequence === Number.MAX_SAFE_INTEGER ? worldTickMs : axesLeaseMs(actorTick(world)) + worldTickMs);
     },
     render(stalled: boolean) {
       if (deadline !== undefined && now() >= deadline) clear();

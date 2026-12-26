@@ -370,6 +370,9 @@ const axes = (peer, seq, mode, axesEpoch = peer.reset.axesEpoch, scope = peer.re
   peer.send({ type: "cmd", scope, seq, verb: { kind: "axes", mode, axesEpoch,
     dirs: mode === "neutral" ? [] : ["right"] } });
 
+const renew = (peer, seq) =>
+  peer.send({ type: "hold", scope: peer.reset.scope, axesEpoch: peer.reset.axesEpoch, seq });
+
 for (const refresh of [false, true]) {
   test(`drains a newer release behind an admitted edge${refresh ? " and refresh" : ""}`, async (t) => {
     let now = 0;
@@ -389,11 +392,11 @@ for (const refresh of [false, true]) {
       server.step(now += 34);
       assert.deepEqual(pose(), { x: x + 1, y, held: ["right"] });
 
-      const release = refresh ? 4 : 3;
+      const release = 3;
       const firstTick = server.simulation.tick + 1;
       axes(peer, 1, "neutral");
       axes(peer, 2, "edge");
-      if (refresh) axes(peer, 3, "refresh");
+      if (refresh) renew(peer, 2);
       axes(peer, release, "neutral");
       await peer.delivered();
       const receipts = peer.inbox.filter(({ type }) => type === "receipt");
@@ -443,11 +446,11 @@ for (const pressure of ["rate", "busy"]) {
       const refreshes = pressure === "rate" ? 7 : 8;
       for (let seq = 1; seq <= refreshes; seq++) {
         if (pressure === "busy") now += 34;
-        axes(peer, seq, "refresh");
+        renew(peer, 0);
         await peer.delivered();
         if (pressure === "rate") server.step(now);
       }
-      const rejected = refreshes, reversal = rejected + 1;
+      const reversal = 1;
       peer.send({ type: "cmd", scope: peer.reset.scope, seq: reversal,
         verb: { kind: "axes", mode: "edge", axesEpoch: peer.reset.axesEpoch, dirs: ["left"] } });
       await peer.delivered();
@@ -458,8 +461,7 @@ for (const pressure of ["rate", "busy"]) {
       assert.equal(applied.status, "applied", `direction change returned ${applied.reason}`);
       assert.deepEqual(actor.POSITION, { x: before - 1, y });
       assert.deepEqual(actor.MOVABLE.orientations, ["left"]);
-      const dropped = await peer.take("outcome", (frame) => frame.seq === rejected);
-      assert.equal(dropped.reason, pressure);
+      assert.equal(peer.inbox.filter(frame => frame.type === "receipt").length, 2);
       assert.equal(peer.inbox.some((frame) => frame.type === "axesReset"), false);
     } finally { await server.close(); }
   });
@@ -499,7 +501,7 @@ test("bounds ordered releases and pause under queue pressure", async (t) => {
     // Refill the axes budget without draining the native verb FIFO. Pause
     // still has a reserved slot when directions are full; resume follows it.
     now += 300;
-    for (let seq = 37; seq < 44; seq++) axes(peer, seq, "refresh");
+    for (let seq = 37; seq < 44; seq++) axes(peer, seq, "edge");
     axes(peer, 44, "edge");
     send(45, { kind: "pause", paused: true });
     send(46, { kind: "pause", paused: false });
@@ -508,6 +510,8 @@ test("bounds ordered releases and pause under queue pressure", async (t) => {
     assert.equal(outcomes().find(({ seq }) => seq === 46)?.reason, "busy");
     server.step(now += 34);
     const { axesEpoch } = await peer.take("axesReset");
+    // Wait out the first step's cooldown before the fresh tap.
+    for (let i = 0; i < 12; i++) server.simulation.step(now += 34);
     send(47, { kind: "pause", paused: false });
     axes(peer, 48, "edge", axesEpoch);
     axes(peer, 49, "neutral", axesEpoch);
@@ -567,12 +571,13 @@ test("expiry fences queued refreshes after a stalled drain and requires a fresh 
     assert.match((await peer.take("outcome")).status, /^applied$/);
     for (let seq = 1; seq <= 8; seq++) {
       now += 34;
-      axes(peer, seq, seq === 8 ? "edge" : "refresh");
+      renew(peer, 0);
+      axes(peer, seq, "edge");
       await peer.take("receipt");
     }
-    axes(peer, 9, "refresh");
+    axes(peer, 9, "edge");
     assert.equal((await peer.take("outcome")).reason, "busy");
-    now += 200;
+    now += 1000;
     server.step();
     const reset = await peer.take("axesReset");
     assert.ok(reset.axesEpoch > peer.reset.axesEpoch);
@@ -605,7 +610,7 @@ test("reports an already-fenced release even when its control slot is occupied",
     await peer.take("receipt");
     server.step(now += 34);
     assert.equal((await peer.take("outcome")).status, "applied");
-    server.step(now += 500);
+    server.step(now += 1000);
     const { axesEpoch } = await peer.take("axesReset");
     assert.ok(axesEpoch > peer.reset.axesEpoch);
 
@@ -668,7 +673,8 @@ test("motion survives pipelined 190–260 ms uplink with no receipt-paced input"
       while (packets[0]?.at <= now) {
         const { seq, mode } = packets.shift();
         if (mode === "neutral") released = actor.POSITION.x;
-        axes(peer, seq, mode);
+        if (mode === "refresh") renew(peer, 0);
+        else axes(peer, mode === "neutral" ? 1 : seq, mode);
         dirty = true;
       }
       if (dirty) await peer.delivered(); // Synchronize the fixture, never a gameplay receipt/apply ACK.
@@ -678,7 +684,7 @@ test("motion survives pipelined 190–260 ms uplink with no receipt-paced input"
     assert.ok(peak >= x + 3, `Expected sustained motion, moved ${peak - x} cells`);
     assert.equal(actor.POSITION.x, released);
     assert.equal(actor.POSITION.y, y);
-    assert.ok(peer.inbox.filter(({ type }) => type === "receipt").length >= 28);
+    assert.ok(peer.inbox.filter(({ type }) => type === "receipt").length === 2);
     assert.equal(peer.inbox.filter(({ type }) => type === "axesReset").length, 0);
   } finally { await server.close(); }
 });
@@ -728,7 +734,7 @@ test("full state never includes another seat's private chat, popup or account bi
   } finally { await server.close(); }
 });
 
-test("Map sends native DOS rows only after the quiet publication that owns them", async () => {
+test("Map sends native DOS rows with the first publication after a committed action", async () => {
   let now = 0;
   const limits = [];
   const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now,
@@ -754,11 +760,12 @@ test("Map sends native DOS rows only after the quiet publication that owns them"
     assert.equal(outcome.status, "applied");
     const popup = world.getEntityById(hero.PLAYER.popup);
     assert.equal(popup.POPUP.tabs[popup.POPUP.horizontalIndex], "map");
-    now = 349;
+    now = 50;
     server.publish(0);
     await owner.delivered();
-    assert.equal(owner.inbox.some(({ type }) => type === "mapPart"), false,
-      "Map must wait for the state that contains its popup");
+    const messages = owner.inbox.map(({ type }) => type);
+    assert.ok(messages.includes("delta"));
+    assert.ok(!messages.includes("mapPart") || messages.indexOf("delta") < messages.indexOf("mapPart"));
     now = 350;
     server.publish(0);
     server.publish(1);

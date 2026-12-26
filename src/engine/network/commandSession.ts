@@ -75,6 +75,10 @@ export const createCommandSession = (
       ready = next;
     },
     invalidate,
+    renew(message: Extract<ClientMessage, { type: "hold" }>, arrival: number) {
+      if (!closed && ready && !paused && message.scope === scope && message.axesEpoch === axes.epoch)
+        axes.renew(message.seq, arrival);
+    },
     receive(command: Command, ordinal: number, arrival: number) {
       if (closed || command.seq > expected || expected === Number.MAX_SAFE_INTEGER) return false;
       const key = { conn, seq: command.seq };
@@ -91,9 +95,6 @@ export const createCommandSession = (
       if (command.scope !== scope) return deny("stale-scope");
       if (!ready) return deny("not-ready");
       const release = verb.kind === "axes" && verb.mode === "neutral";
-      // Repeated keepalives must leave room for a physical direction change
-      // within the existing queue and rate bounds, not bypass those bounds.
-      const reserve = verb.kind === "axes" && verb.mode === "refresh" ? 1 : 0;
       const control = verb.kind === "pause" || release;
       const reserved = pendingPause || pendingReleases > 0;
       // Check commands following an admitted resume at the boundary, not
@@ -109,9 +110,9 @@ export const createCommandSession = (
         // bounded release queue still drains in arrival order.
         if (pendingReleases >= maxPendingReleases || (reserved && verb.axesEpoch > axes.epoch))
           return deny("busy");
-      } else if (verb.kind === "pause" ? reserved : verb.kind === "axes" ? pendingAxes >= maxPendingAxes - reserve : pendingVerbs >= maxPendingVerbs)
+      } else if (verb.kind === "pause" ? reserved : verb.kind === "axes" ? pendingAxes >= maxPendingAxes : pendingVerbs >= maxPendingVerbs)
         return deny("busy");
-      if (!control && !(verb.kind === "axes" ? axesBudget(arrival, reserve) : verbBudget(arrival))) return deny("rate");
+      if (!control && !(verb.kind === "axes" ? axesBudget(arrival) : verbBudget(arrival))) return deny("rate");
       const receipt = ledger.admit(key, scope, nextTick(), ordinal, arrival);
       if (!receipt) return deny("busy");
       if (release) pendingReleases++;
@@ -128,6 +129,7 @@ export const createCommandSession = (
         axes.revoke();
         releaseAxes = false;
       }
+      axes.interval(input.actorTick());
       axes.expire(now);
       while (queue.length && queue[0].ordinal <= cutoff) {
         const { command: { verb, seq }, ordinal, arrival } = queue.shift()!;

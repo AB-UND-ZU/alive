@@ -34,6 +34,7 @@ it.each([0, 50, 150, 240, 400])("converges after direction changes at %i ms RTT 
       const message = parseClientMessage(JSON.parse(data));
       if (message) outbound.push(message.type);
       if (message?.type === "cmd") setTimeout(() => session.receive(message, ++ordinal, performance.now()), rtt / 2);
+      if (message?.type === "hold") setTimeout(() => session.renew(message, performance.now()), rtt / 2);
       if (message?.type === "applied") applied++;
     },
   };

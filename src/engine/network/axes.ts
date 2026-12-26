@@ -1,11 +1,19 @@
+import type { World } from "../ecs";
+import { systemsFrame } from "../../renderers/interface/clock";
 import type { Orientation } from "../components/orientable";
 import type { NativeRank } from "./nativeOrder";
 import type { AxesVerb } from "./protocol";
 
 export const worldTickMs = 350;
-// Cover one spike plus sampling, small jitter and one native dispatch frame.
-// A queued edge, refresh or tap still cannot gain more than one world tick.
-export const axesLeaseMs = worldTickMs + 100;
+export const actorTick = (world: World, id = world.metadata.localPlayerId) => {
+  const actor = id !== undefined && world.getEntityById(id);
+  if (!actor || !actor.MOVABLE || actor.PLAYER?.popup) return worldTickMs;
+  const tick = world.getEntityById(actor.MOVABLE.reference)?.REFERENCE?.tick;
+  return tick && tick > 10 ? tick : worldTickMs;
+};
+export const renewalMs = (tick: number) => Math.min(100, Math.floor(tick / 2));
+export const axesLeaseMs = (tick = worldTickMs) =>
+  Math.ceil(2 * tick + renewalMs(tick) + systemsFrame);
 const same = (left: Orientation[], right: Orientation[]) =>
   left.length === right.length && left.every((dir, index) => dir === right[index]);
 
@@ -22,6 +30,7 @@ type Press = {
 /** A grant covers intent, not steps. Only a native reference can consume it. */
 export const createAxesLease = () => {
   let epoch = 0;
+  let duration = axesLeaseMs();
   let hold: Press | undefined;
   let tap: Press | undefined;
   const revoke = () => {
@@ -38,6 +47,16 @@ export const createAxesLease = () => {
     get epoch() { return epoch; },
     revoke,
     expire,
+    interval(tick: number) {
+      const next = axesLeaseMs(tick);
+      if (hold && next > duration) hold.deadline += next - duration;
+      duration = next;
+    },
+    renew(seq: number, arrival: number) {
+      if (!hold || hold.seq !== seq || arrival >= hold.deadline) return false;
+      hold.deadline = Math.max(hold.deadline, arrival + duration);
+      return true;
+    },
     apply(verb: AxesVerb, ordinal: number, arrival: number, now: number, seq = ordinal) {
       expire(now);
       if (verb.axesEpoch !== epoch) return "lease";
@@ -49,15 +68,10 @@ export const createAxesLease = () => {
         return "ok";
       }
       if (now >= arrival + worldTickMs) return "lease";
-      if (verb.mode === "refresh") {
-        if (!hold || arrival >= hold.deadline || !same(verb.dirs, hold.dirs)) return "invalid-target";
-        hold.deadline = arrival + axesLeaseMs;
-        return "ok";
-      }
       if (hold && same(verb.dirs, hold.dirs)) return "invalid-target";
       tap = undefined;
       hold = {
-        dirs: [...verb.dirs], ordinal, seq, deadline: arrival + axesLeaseMs,
+        dirs: [...verb.dirs], ordinal, seq, deadline: arrival + duration,
         tapDeadline: arrival + worldTickMs, attempted: false,
       };
       return "ok";

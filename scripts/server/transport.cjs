@@ -276,7 +276,8 @@ exports.createGameServer = async ({
       if (receiveOrdinal === Number.MAX_SAFE_INTEGER) return reject(socket);
       const ordinal = ++receiveOrdinal;
       const arrival = clock();
-      if (binary || !client.budget(arrival)) return reject(socket);
+      if (binary) return reject(socket);
+      if (!client.budget(arrival)) return socket.close(1013, "Input burst");
       let message;
       try {
         message = JSON.parse(bytes.toString());

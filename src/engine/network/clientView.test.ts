@@ -175,24 +175,23 @@ it("repeats once per input clock without renders or acknowledgments, and old gra
     connection.move(["right"]);
     jest.advanceTimersByTime(340);
     const axes = () => socket.messages.filter((message) => message.type === "cmd" || message.type === "hold");
-    expect(axes()).toHaveLength(11);
+    expect(axes()).toHaveLength(4);
     expect(axes()[0]).toMatchObject({ seq: 0, scope: 1, verb: { kind: "axes", mode: "edge", dirs: ["right"], axesEpoch: 0 } });
-    expect(axes().slice(1)).toEqual(Array.from({ length: 10 }, (_, i) => ({
-      v: 2, type: "cmd", scope: 1, seq: i + 1,
-      verb: { kind: "axes", mode: "refresh", axesEpoch: 0, dirs: ["right"] },
-    })));
+    expect(axes().slice(1)).toEqual(Array(3).fill({
+      v: 2, type: "hold", scope: 1, seq: 0, axesEpoch: 0,
+    }));
     expect(connection.world.getEntityById(actor)?.POSITION).toEqual(position);
     socket.receive({ type: "axesReset", scope: 1, axesEpoch: 1, tick: 40 });
     connection.move(["right"]);
     jest.advanceTimersByTime(340);
-    expect(axes()).toHaveLength(11);
+    expect(axes()).toHaveLength(4);
     connection.move([]);
     connection.move(["right"]);
-    expect(axes().at(-1)).toMatchObject({ seq: 11, verb: { mode: "edge", axesEpoch: 1 } });
+    expect(axes().at(-1)).toMatchObject({ seq: 1, verb: { mode: "edge", axesEpoch: 1 } });
     connection.move([]);
-    expect(axes().at(-1)).toMatchObject({ seq: 12, verb: { mode: "neutral", axesEpoch: 1 } });
+    expect(axes().at(-1)).toMatchObject({ seq: 2, verb: { mode: "neutral", axesEpoch: 1 } });
     jest.advanceTimersByTime(340);
-    expect(axes()).toHaveLength(13);
+    expect(axes()).toHaveLength(6);
   } finally { connection.close(); }
 });
 
@@ -250,7 +249,7 @@ it("expires the last visual step if releasing a hold does not yield a confirmed 
     now = 409;
     connection.render(349);
     expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 1 });
-    now = 410;
+    now = 1300;
     connection.render(1);
     expect(getRenderedPosition(hero)).toEqual(hero.POSITION);
     expect(getMotion(hero)?.x).toBe(hero.POSITION.x);
@@ -269,7 +268,7 @@ it("clears a released visual step when the animation clock is already stalled", 
     connection.render(1000);
     connection.move([]);
     expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 1 });
-    now = 1350;
+    now = 2300;
     connection.render(350);
     expect(getRenderedPosition(hero)).toEqual(hero.POSITION);
     expect(getMotion(hero)).toBeUndefined();
@@ -600,5 +599,19 @@ it("rejects an incompatible protocol without falling back or retrying", () => {
     jest.advanceTimersByTime(10000);
     expect(sockets).toHaveLength(1);
     expect(onStatus).toHaveBeenLastCalledWith("rejected");
+  } finally { connection.close(); }
+});
+
+it("keeps the transport open for five taps awaiting a 400 ms round trip", () => {
+  const { connection, socket, ready } = setup();
+  try {
+    ready();
+    for (let i = 0; i < 5; i++) {
+      connection.move(["right"]);
+      connection.move([]);
+      jest.advanceTimersByTime(75);
+    }
+    expect(socket.messages.filter(m => m.type === "cmd")).toHaveLength(10);
+    expect(socket.readyState).toBe(1);
   } finally { connection.close(); }
 });

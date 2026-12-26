@@ -12,7 +12,7 @@ it.each([
   { v: 2, type: "resync", view: 1, rev: null },
   { v: 2, type: "status", keys: [{ conn: 1, seq: 4 }] },
   cmd({ kind: "axes", axesEpoch: 0, mode: "edge", dirs: ["right", "up"] }),
-  cmd({ kind: "axes", axesEpoch: 2, mode: "refresh", dirs: ["left"] }),
+  { v: 2, type: "hold", scope: 1, axesEpoch: 2, seq: 0 },
   cmd({ kind: "axes", axesEpoch: 0, mode: "neutral", dirs: [] }),
   cmd({ kind: "pause", paused: true }),
   cmd({ kind: "stats" }),

@@ -1,5 +1,5 @@
 import { createPrediction } from "./prediction";
-import { worldTickMs } from "./axes";
+import { actorTick, worldTickMs } from "./axes";
 import { isWalkable } from "../systems/movement";
 import { rebaseAmbientWeather, renderPresentations } from "./presentation";
 import { presentations } from "../presentation";
@@ -281,7 +281,7 @@ export const createReplica = (now?: () => number) => {
       if (serverTime < 0) return;
       const step = Math.max(0, delta);
       if (!now) drawElapsed += step;
-      const limit = serverTime + 1000;
+      const limit = serverTime + Math.max(1000, 2 * actorTick(world) + 300);
       // When a paint was missed for a whole world tick, don't spend the
       // time before the newest target arrived animating toward that target.
       const motionStep = step > worldTickMs && retargetedAt !== undefined && now

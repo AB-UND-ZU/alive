@@ -14,7 +14,7 @@ export const protocolVersion = 2 as const;
 export type AxesVerb = {
   kind: "axes";
   axesEpoch: number;
-  mode: "edge" | "refresh" | "neutral";
+  mode: "edge" | "neutral";
   dirs: Orientation[];
 };
 type Key = { conn: number; seq: number };
@@ -37,6 +37,7 @@ export type NativeVerb =
 export type CommandVerb = NativeVerb | AxesVerb | { kind: "pause"; paused: boolean };
 export type ClientMessage = { v: typeof protocolVersion } & (
   | { type: "join"; claim?: Claim; username?: string }
+  | { type: "hold"; scope: number; seq: number; axesEpoch: number }
   | { type: "cmd"; scope: number; seq: number; verb: CommandVerb }
   | { type: "applied"; view: number; rev: number }
   | { type: "resync"; view: number; rev: number | null }
@@ -62,7 +63,7 @@ const isVerb = (value: unknown): value is CommandVerb => {
         integer(value.axesEpoch) &&
         Array.isArray(dirs) &&
         (mode === "neutral" ? dirs.length === 0 :
-          (mode === "edge" || mode === "refresh") && dirs.length > 0 && dirs.length <= 2) &&
+          mode === "edge" && dirs.length > 0 && dirs.length <= 2) &&
         new Set(dirs).size === dirs.length &&
         dirs.every((direction) => orientations.includes(direction));
     case "pause":
@@ -112,6 +113,9 @@ export const parseClientMessage = (message: unknown): ClientMessage | undefined 
     case "join":
       valid = shape("claim", "username") && (claim === undefined || isClaim(claim)) &&
         (username === undefined || (typeof username === "string" && /^[A-Za-z0-9_][A-Za-z0-9_-]{0,15}$/.test(username)));
+      break;
+    case "hold":
+      valid = shape("scope", "seq", "axesEpoch") && integer(scope) && integer(seq) && integer(message.axesEpoch);
       break;
     case "cmd":
       valid = shape("scope", "seq", "verb") && integer(scope) && integer(seq) && isVerb(verb);
