@@ -1,6 +1,7 @@
 import { entities } from "..";
 import { resolveSprite, spriteRef } from "../../game/assets/spriteIds";
 import { createSequence } from "../systems/sequence";
+import { queueMessage } from "../../game/assets/utils";
 import { createText } from "../../game/assets/ui";
 import {
   createPopup,
@@ -18,6 +19,78 @@ import { getEntityGeneration } from "../systems/renderer";
 import { getCameraMotion, sampleMotion } from "../motion";
 import { getSceneFrame } from "../../renderers/interface/frame";
 import { normalize, signedDistance } from "../../game/math/std";
+
+it("shares damage text without sending a teammate's equipment feedback", () => {
+  const host = createHost();
+  const id = host.join("a");
+  host.join("b");
+  for (let i = 0; i < 20; i++) host.step();
+  const actor = host.world.assertById(id);
+  queueMessage(host.world, actor, {
+    line: createText("Equipped"), orientation: "up", fast: true, delay: 0,
+  });
+  queueMessage(host.world, actor, {
+    line: createText("-1"), orientation: "up", fast: true, delay: 0, shared: true,
+  });
+  host.step();
+  const finish = host.beginPublication();
+  const messages = (player: string) => {
+    const replica = createReplica();
+    replica.world.metadata.localPlayerId = host.actorId(player);
+    replica.receive(host.frame(player, true, true));
+    return replica.world.assertByIdAndComponents(id, ["SEQUENCABLE"])
+      .SEQUENCABLE.states.message!.args.messages.map(message => message.line.length);
+  };
+  expect(messages("b")).toEqual([2]);
+  expect(messages("a")).toEqual([8, 2]);
+  finish();
+});
+
+it("renders each confirmed message locally once, including additions to the same queue", () => {
+  const host = createHost();
+  const id = host.join("a");
+  for (let i = 0; i < 20; i++) host.step();
+  const actor = host.world.assertByIdAndComponents(id, ["SEQUENCABLE"]);
+  const replica = createReplica();
+  replica.world.metadata.localPlayerId = id;
+  const show = (text: string) => {
+    queueMessage(host.world, actor, {
+      line: createText(text), orientation: "up", fast: true, delay: 0,
+    });
+    host.step();
+    const frame = host.frame("a", true, true);
+    const ids: number[] = Object.values(actor.SEQUENCABLE.states.message!.particles);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(frame.snapshot.entities.some(([id]) => ids.includes(id))).toBe(false);
+    replica.receive(frame);
+    replica.render(34);
+  };
+  const letters = () => Object.values(presentations.get(replica.world)!.get(id)!.message.particles);
+  show("AB");
+  const first = letters();
+  expect(first).toHaveLength(2);
+  expect(first.every(id => id < 0)).toBe(true);
+  show("CD");
+  expect(letters()).toHaveLength(4);
+  expect(letters()).toEqual(expect.arrayContaining(first));
+  replica.render(34);
+  expect(letters()).toHaveLength(4);
+  replica.render(650);
+  expect(letters()).toHaveLength(0);
+  expect(actor.SEQUENCABLE.states.message!.args.messages).toHaveLength(2);
+  // A line added after local expiration still belongs to the same host queue.
+  for (let i = 0; i < 15; i++) host.step();
+  for (let i = 0; i < 8; i++)
+    queueMessage(host.world, actor, {
+      line: createText("F"), orientation: "up", fast: true, delay: 0,
+    });
+  show("E");
+  expect(letters()).toHaveLength(9);
+  // Expiring stack 1 must leave the letters in stack 10 alone.
+  host.step();
+  host.step();
+  expect(Object.keys(actor.SEQUENCABLE.states.message!.particles)).toHaveLength(9);
+});
 
 it("runs decorative particles locally without advancing authoritative systems or allocating server IDs", () => {
   const host = createHost();

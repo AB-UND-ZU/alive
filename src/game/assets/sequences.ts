@@ -3057,10 +3057,10 @@ export const transientMessage: Sequence<MessageSequence> = (
           world.getEntityId(charParticle);
       });
       updated = true;
-    } else if (isExpired && "stack" in message) {
+    } else if (isExpired) {
       // dispose message
       for (const particleName in state.particles) {
-        if (!particleName.startsWith(`char-${message.stack}`)) continue;
+        if (!particleName.startsWith(`char-${message.stack}-`)) continue;
 
         const particleEntity = world.assertByIdAndComponents(
           state.particles[particleName],

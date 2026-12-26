@@ -66,6 +66,7 @@ export type Message = {
   fast: boolean;
   delay: number;
   stack?: number;
+  shared?: boolean;
 };
 export type MessageSequence = {
   messages: Message[];

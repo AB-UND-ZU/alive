@@ -1,6 +1,7 @@
 import type {
   DiscoverySequence,
   InteractSequence,
+  MessageSequence,
   WeatherSequence,
 } from "../components/sequencable";
 import type { Position } from "../components/position";
@@ -87,10 +88,22 @@ export const renderPresentations = (world: World, sequenceTime: number) => {
             ...playing,
             args: {
               ...playing.args,
+              ...(playing.name === "transientMessage" ? { messages: [], index: 0, received: 0 } : {}),
               ...(playing.name === "weatherStorm" ? { drops: [] } : {}),
             },
             particles: {},
           };
+        if (playing.name === "transientMessage") {
+          // A stack number is assigned once, when the host starts a line.
+          const { messages, index } = playing.args as MessageSequence;
+          if (index > state.args.received) {
+            for (const { stack, ...line } of messages)
+              if (stack !== undefined && stack >= state.args.received)
+                state.args.messages.push(line);
+            state.args.received = index;
+          }
+          if (!state.args.messages.length) continue;
+        }
         if (playing.name === "discoveryIdle")
           state.args.force = (playing.args as DiscoverySequence).force;
         if (playing.name === "popupInteract")

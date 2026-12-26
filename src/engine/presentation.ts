@@ -10,6 +10,7 @@ export const presentationNames = new Set([
   "bubbleSplash",
   "fireBurn",
   "amountMarker",
+  "transientMessage",
   "displayPopup",
   "discoveryIdle",
   "popupInteract",

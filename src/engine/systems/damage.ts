@@ -859,6 +859,7 @@ export const createAmountMarker = (
     ),
     orientation,
     fast: amount <= 0,
+    shared: true,
     delay,
   });
 

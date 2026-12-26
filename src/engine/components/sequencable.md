@@ -101,6 +101,7 @@ export type Message = {
   fast: boolean;
   delay: number;
   stack?: number;
+  shared?: boolean;
 };
 ```
 
@@ -283,7 +284,7 @@ export type AuraSequence = SpellSequence & { delay: number };
 export type ArrowSequence = { origin: Position; range: number; caster: number };
 ```
 
-## SlashSequence
+## SlashSweep
 
 ```ts src/engine/components/sequencable.ts
 export type SlashSweep = {
@@ -292,6 +293,11 @@ export type SlashSweep = {
   areas: Position[];
   exertables?: number[];
 };
+```
+
+## SlashSequence
+
+```ts src/engine/components/sequencable.ts
 export type SlashSequence = {
   material?: Material;
   element?: Element;

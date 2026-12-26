@@ -349,7 +349,7 @@ These helpers run inside systems or callbacks. They have no independent update i
 
 Keep frame lifetime, random gameplay choices, hit cells and disposal on the authority. A local callback may use private particles and private elapsed time. Never replay a mixed callback against the simulation to catch up a visual.
 
-The current local playback list covers weatherStorm outside local storms, smokeWind, vortexDots, focusCircle, bubbleSplash, fireBurn, amountMarker, discoveryIdle, popupInteract, player dialogText and supported displayPopup tabs. Check `isPresentationSequence` for ownership and tab conditions. Other entries describe possible splits. They still rely on projected state.
+The current local playback list covers weatherStorm outside local storms, smokeWind, vortexDots, focusCircle, bubbleSplash, fireBurn, amountMarker, transientMessage, discoveryIdle, popupInteract, player dialogText and supported displayPopup tabs. Check `isPresentationSequence` for ownership and tab conditions. Other entries describe possible splits. They still rely on projected state.
 
 `swordAttack`
 
@@ -461,9 +461,9 @@ The current local playback list covers weatherStorm outside local storms, smokeW
 
 `transientMessage`
 
-- Authority - Advance pending messages
-- View - Animate text
-- Data - Text, audience and time
+- Authority - Start each queued line and share combat numbers with other players
+- View - Animate the letters
+- Data - Line, audience, stack number and start time
 
 `creatureDecay`
 

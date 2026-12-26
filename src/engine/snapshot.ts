@@ -4,6 +4,7 @@ import { DROPPABLE_PENDING } from "./components/droppable";
 import type {
   DiscoverySequence,
   InteractSequence,
+  Sequencable,
   SequenceState,
 } from "./components/sequencable";
 import { isPresentationSequence } from "./presentation";
@@ -190,6 +191,9 @@ const projectPresentation = (
   state: SequenceState<unknown>,
   cache?: CopyCache
 ) => {
+  // Messages can be appended after the sequence starts. Keep the live queue.
+  if (state.name === "transientMessage")
+    return { ...state, initialArgs: undefined, elapsed: 0, particles: {} };
   let slots = cache?.presentations.get(entity);
   if (cache && !slots) cache.presentations.set(entity, slots = new Map());
   const previous = slots?.get(key);
@@ -352,6 +356,15 @@ export const createSnapshot = (
     // player needs the exact remainder for replay, including after haste changes.
     if (id === ownerClock && data.REFERENCE)
       components = { ...components, REFERENCE: { ...data.REFERENCE } };
+    if (viewer !== undefined && viewer !== id && data.PLAYER && data.SEQUENCABLE?.states.message) {
+      // Keep the shared capture intact for the owner. Chat has its own sequence.
+      const { message, ...others } = (components[SEQUENCABLE] as Sequencable).states;
+      const messages = message!.args.messages.filter(line => line.shared);
+      const states = messages.length
+        ? { ...others, message: { ...message, args: { ...message!.args, messages } } }
+        : others;
+      components = { ...components, [SEQUENCABLE]: { states } };
+    }
     if (capture && viewer === id && data.PLAYER) {
       const { accountId, ...player } = data.PLAYER;
       components = { ...components, PLAYER: copyComponent({
