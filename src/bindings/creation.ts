@@ -1287,6 +1287,9 @@ export const getPortalMapLines = () => [
   repeat(ice, 17),
 ];
 
+export const getSignContent = (cell: "help_sign" | "updates_sign") =>
+  freezeSignContent(cell, cell === "help_sign" ? getHelpTopics() : getUpdates());
+
 export const createCell = (
   world: World,
   position: Position,
@@ -2522,7 +2525,7 @@ export const createCell = (
       if (rubble?.[FOG]) rubble[FOG].type = "terrain";
     }
     const sign = createSign(world, { x, y }, [], ["dialog"]);
-    sign[POPUP].dialogs = freezeSignContent(cell, cell === "help_sign" ? getHelpTopics() : getUpdates());
+    sign[POPUP].dialogs = getSignContent(cell);
     if (cell === "updates_sign") setIdentifier(world, sign, cell);
     all.push(sign);
     return { cell: sign, all };

@@ -17,7 +17,8 @@ import { REFERENCE } from "./components/reference";
 import createWorld, { World } from "./ecs";
 import type { Entity, TypedEntity } from "./entities";
 import { LEVEL } from "./components/level";
-import { isAuthoredSignContent } from "../game/assets/signContent";
+import { getSignContent } from "../bindings/creation";
+import { isAuthoredSignContent, signKeys } from "../game/assets/signContent";
 
 /**
  * Plain copy of all entities of a world. Shared objects stay shared within a
@@ -258,10 +259,13 @@ export const createSnapshot = (
     const entityId = ecs.entityIds.get(value);
     if (entityId) return { $entity: entityId } as EntityToken;
   };
+  // Built-in signs are identical on both ends. Preserve their keys through
+  // server restarts so opening the release history never exceeds a delta.
+  const hostedValue = (value: object) => signKeys.get(value) ?? replace(value);
   const presentation = capture?.presentation;
   const copyComponent = (value: unknown) => capture
     ? copyNetworkValue(value, replace, capture.copies)
-    : copyValue(value, replace, copies);
+    : copyValue(value, world.metadata.warpPlayer ? hostedValue : replace, copies);
   const entities: WorldSnapshot["entities"] = [];
   const ownerClock = viewer === undefined ? undefined : world.getEntityById(viewer)?.MOVABLE?.reference;
   for (const entity of ecs.entities) {
@@ -429,6 +433,11 @@ export const restoreSnapshot = (
     for (const componentName in components) {
       const entity = restored[index];
       const data = copyValue(components[componentName], replace, copies);
+      if (componentName === "POPUP") {
+        const popup = data as { dialogs?: unknown };
+        if (popup.dialogs === "updates_sign" || popup.dialogs === "help_sign")
+          popup.dialogs = getSignContent(popup.dialogs);
+      }
       if (removed !== undefined && componentName === LEVEL && entity[LEVEL]) {
         // Network snapshots omit spatial grids. A metadata delta must keep
         // the replica's populated grids, including known empty cells.

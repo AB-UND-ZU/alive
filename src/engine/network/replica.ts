@@ -24,8 +24,6 @@ import { PARTICLE } from "../components/particle";
 import { RENDERABLE } from "../components/renderable";
 import createWorld, { createLevel } from "../ecs";
 import { restoreSnapshot, WorldSnapshot } from "../snapshot";
-import { getUpdates } from "../../game/assets/updates";
-import { getHelpTopics } from "../../game/assets/help";
 import type { Motion } from "../actorInput";
 import type { SequenceClock } from "./networkState";
 
@@ -160,12 +158,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
     const markSpatial = (id: number, names: string[]) => {
       if (names.some((name) => name !== RENDERABLE)) spatialIds.add(id);
     };
-    for (const [id, components] of frame.snapshot.entities) {
-      markSpatial(id, Object.keys(components));
-      const popup = components.POPUP as { dialogs?: unknown } | undefined;
-      if (popup?.dialogs === "updates_sign") popup.dialogs = getUpdates();
-      if (popup?.dialogs === "help_sign") popup.dialogs = getHelpTopics();
-    }
+    for (const [id, components] of frame.snapshot.entities) markSpatial(id, Object.keys(components));
     for (const [id, names] of frame.removedComponents ?? []) markSpatial(id, names);
     for (const id of spatialIds) {
       const entity = world.getEntityByIdAndComponents(id, [POSITION]);

@@ -1,3 +1,4 @@
+import { signKeys } from "../../game/assets/signContent";
 import { entities } from "..";
 import { resolveSprite, spriteRef } from "../../game/assets/spriteIds";
 import { createSequence } from "../systems/sequence";
@@ -456,6 +457,26 @@ it("types and expires player chat locally without changing confirmed tooltip dat
   for (let i = 0; i < 60; i++) host.step();
   expect(hero.TOOLTIP.dialogs).toEqual([]);
   expect(hero.TOOLTIP.override).toBeUndefined();
+});
+
+it("keeps the built-in release history compact through a server restart", () => {
+  const host = createHost();
+  host.join("reader");
+  const sign = host.world.getEntities(["IDENTIFIABLE", "POPUP"])
+    .find(entity => entity.IDENTIFIABLE.name === "updates_sign")!;
+  const id = host.world.getEntityId(sign);
+  const saved = host.save();
+  const [, components] = saved.realms[0].snapshot.entities.find(([key]) => key === id)!;
+  expect(components.POPUP).toMatchObject({ dialogs: "updates_sign" });
+  const resumed = createHost(saved);
+  const actor = resumed.join("reader");
+  const source = resumed.world.assertByIdAndComponents(id, ["POPUP"]);
+  expect(source.POPUP.dialogs).toBe(sign.POPUP.dialogs);
+  openPopup(resumed.world, resumed.world.assertById(actor), source, true);
+  const frame = resumed.frame("reader");
+  const reader = resumed.world.assertById(actor).PLAYER!.popup!;
+  const popup = frame.snapshot.entities.find(([key]) => key === reader)![1].POPUP as { dialogs: object };
+  expect(signKeys.get(popup.dialogs)).toBe("updates_sign");
 });
 
 it("remembers a read sign for its reader alone after a server restart", () => {
