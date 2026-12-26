@@ -1,6 +1,6 @@
 import { createClient } from "../protocol/client";
 import { webSocketChannel } from "../protocol/websocket";
-import { serverUrl } from "./url";
+import { serverKey, serverUrl } from "./url";
 
 export { serverUrl } from "./url";
 export type ConnectionStatus = "connecting" | "connected" | "reconnecting" | "rejected" | "closed";
@@ -14,6 +14,6 @@ export const connectServer = (
   const url = serverUrl(address);
   return createClient(
     () => webSocketChannel(options.socket?.(url) ?? new WebSocket(url)),
-    { ...options, key: `alive.server:${url}`, storage: options.storage || localStorage }
+    { ...options, key: serverKey(url), storage: options.storage || localStorage }
   );
 };

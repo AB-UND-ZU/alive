@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync, renameSync } from "fs";
 import { dirname, join } from "path";
 import { homedir } from "os";
+import { envelopeBytes } from "../../engine/protocol/parts";
 import { connectServer } from "../../engine/network/client";
 
 export const createServerStorage = (
@@ -39,13 +40,13 @@ export const createServerStorage = (
 
 export const connectTerminalServer = (
   address: string,
-  options: Omit<NonNullable<Parameters<typeof connectServer>[1]>, "socket">
+  options: Omit<NonNullable<Parameters<typeof connectServer>[1]>, "socket"> = {}
 ) => {
   const { WebSocket: Socket } = require("ws") as {
     WebSocket: new (url: string, options: { maxPayload: number; perMessageDeflate: { threshold: number } }) => WebSocket;
   };
   return connectServer(address, {
     ...options,
-    socket: (url) => new Socket(url, { maxPayload: 65536, perMessageDeflate: { threshold: 0 } }),
+    socket: (url) => new Socket(url, { maxPayload: envelopeBytes, perMessageDeflate: { threshold: 0 } }),
   });
 };

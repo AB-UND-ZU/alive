@@ -1,8 +1,7 @@
 import { connectLocal } from "../../engine/protocol/memory";
 import { isRemote } from "../../engine/mode";
-import { createServerList } from "../../engine/network/servers";
+import { createServerSession } from "../../engine/network/servers";
 import { connectTerminalServer, createServerStorage } from "./network";
-import { serverUrl } from "../../engine/network/url";
 import type { ConnectionStatus } from "../../engine/network/client";
 import { getLocalPlayer } from "../../engine/players";
 import React from "react";
@@ -128,44 +127,17 @@ export const runTerminal = async () => {
     }
     if (saved) setSaveSummaries([getSummary(saved)]);
   };
-  let connection: ReturnType<typeof connectTerminalServer> | undefined;
   let serverStatus: ConnectionStatus | undefined;
-  const storage = createServerStorage();
-  const servers = createServerList(storage);
-  const disconnect = () => {
-    connection?.close();
-    connection = undefined;
-    serverStatus = undefined;
-  };
-  const joinServer = (address: string, username?: string) => {
-    disconnect();
-    const origin = world;
-    try {
-      servers.add(address);
-      connection = connectTerminalServer(address, {
-        storage,
-        username,
-        onStatus(status) {
-          serverStatus = status;
-          if (status === "reconnecting" || status === "rejected") {
-            if (isRemote(world)) {
-              paused = true;
-              connection?.pause(true);
-            } else origin.metadata.serverError = "Connection failed!";
-          }
-        },
-        onReady(next) {
-          attach(next);
-          next.metadata.serverAddress = serverUrl(address);
-          paused = suspended = false;
-        },
-      });
-    } catch {
-      origin.metadata.serverError = "Connection failed!";
-    }
-  };
+  const servers = createServerSession(createServerStorage(), connectTerminalServer, {
+    status(value) { serverStatus = value; },
+    pause() { paused = true; },
+    ready(next) {
+      attach(next);
+      paused = suspended = false;
+    },
+  });
   const menu = () => {
-    disconnect();
+    servers.disconnect();
     paused = false;
     void generate({ level: "LEVEL_MENU" });
   };
@@ -189,17 +161,11 @@ export const runTerminal = async () => {
     local?.close();
     authority = world = next;
     state = { castableQuadrants: {} };
-    world.metadata.connectServer = joinServer;
+    world.metadata.connectServer = (address, username) => servers.join(world, address, username);
     world.metadata.listServers = servers.list;
     world.metadata.eraseServer = servers.erase;
     world.metadata.leaveServer = menu;
-    world.metadata.hasServerPlayer = (address) => {
-      try {
-        return !!storage.getItem(`alive.server:${serverUrl(address)}`);
-      } catch {
-        return false;
-      }
-    };
+    world.metadata.hasServerPlayer = servers.hasPlayer;
     world.metadata.setFlipped = (value) => {
       flipped = value;
     };
@@ -317,7 +283,7 @@ export const runTerminal = async () => {
     process.stdout.write(
       (colored ? frameToAnsi(frame) : frameToText(frame)) + "\n"
     );
-    disconnect();
+    servers.disconnect();
     local?.close();
     return;
   }
@@ -390,7 +356,7 @@ export const runTerminal = async () => {
     closeAudio?.();
     input.stop();
     if (!suspended) save();
-    disconnect();
+    servers.disconnect();
     local?.close();
     root.unmount();
     process.stdin.off("keypress", keypress);

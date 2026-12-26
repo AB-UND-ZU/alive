@@ -19,7 +19,9 @@ it("removes the bookmark and its credentials without removing other servers", ()
   servers.add("localhost:3001");
   servers.add("ws://localhost:3001/");
   expect(servers.list()).toEqual(["ws://other:3001/", "ws://localhost:3001/"]);
+  expect(servers.hasPlayer("localhost:3001")).toBe(true);
   servers.erase("localhost:3001");
+  expect(servers.hasPlayer("localhost:3001")).toBe(false);
   expect(servers.list()).toEqual(["ws://other:3001/"]);
   servers.add("localhost:3001");
   expect(storage.getItem("alive.server:ws://localhost:3001/")).toBeNull();

@@ -11,3 +11,5 @@ export const serverUrl = (value: string) => {
   url.protocol = ["https:", "wss:"].includes(url.protocol) ? "wss:" : "ws:";
   return url.href;
 };
+
+export const serverKey = (url: string) => `alive.server:${url}`;

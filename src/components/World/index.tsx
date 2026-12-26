@@ -1,11 +1,7 @@
 import { connectLocal } from "../../engine/protocol/memory";
 import { createDialog } from "../../game/assets/ui";
-import { createServerList } from "../../engine/network/servers";
-import {
-  connectServer,
-  ConnectionStatus,
-  serverUrl,
-} from "../../engine/network/client";
+import { createServerSession } from "../../engine/network/servers";
+import { connectServer, ConnectionStatus } from "../../engine/network/client";
 import {
   Fragment,
   useCallback,
@@ -89,8 +85,6 @@ export default function World({
   const [saveStatus, setSaveStatus] = useState<SaveStatus>();
   const [serverStatus, setServerStatus] = useState<ConnectionStatus>();
   const localRef = useRef<ReturnType<typeof connectLocal>>();
-  const connectionRef = useRef<ReturnType<typeof connectServer>>();
-  const connectionGeneration = useRef(0);
   const pauseRef = useRef(paused);
   const pendingSave = useRef<() => void>();
   const suspendedRef = useRef(suspended);
@@ -102,7 +96,6 @@ export default function World({
 
   // world callbacks only use stable state setters, so they are created once
   const [actions] = useState(() => {
-    const servers = createServerList(serverStorage || localStorage);
     const connectWorld = (world: WorldType) => {
       activeWorld.current = world;
       world.metadata.generateLevel = (destination) => {
@@ -116,10 +109,7 @@ export default function World({
       world.metadata.listServers = servers.list;
       world.metadata.eraseServer = servers.erase;
       world.metadata.leaveServer = openMenu;
-      world.metadata.hasServerPlayer = (address) =>
-        !!(serverStorage || localStorage).getItem(
-          `alive.server:${serverUrl(address)}`
-        );
+      world.metadata.hasServerPlayer = servers.hasPlayer;
       world.metadata.setFlipped = setFlipped;
       world.metadata.loadGame = loadGame;
       world.metadata.readOnlySaves = !persistent;
@@ -152,15 +142,9 @@ export default function World({
       return world;
     };
 
-    const disconnectServer = () => {
-      connectionGeneration.current += 1;
-      connectionRef.current?.close();
-      connectionRef.current = undefined;
-      setServerStatus(undefined);
-    };
     const openMenu = () => {
       fadeBackingForWarp();
-      disconnectServer();
+      servers.disconnect();
       setLoading(worldLoading(levelConfig[initialLevel].name));
       setSuspended(true);
       setSaveStatus(undefined);
@@ -250,49 +234,29 @@ export default function World({
       }
     };
 
+    const servers = createServerSession(serverStorage || localStorage, connectServer, {
+      status: setServerStatus,
+      pause() {
+        pauseRef.current = true;
+        setPaused(true);
+        suspendAudio();
+      },
+      ready(world) {
+        connectWorld(world);
+        showWorld(world);
+        setSuspended(false);
+        setInitial(false);
+        setSaveStatus(undefined);
+        pauseRef.current = false;
+        setPaused(false);
+      },
+    });
     const joinServer = (address: string, username?: string) => {
-      disconnectServer();
-      const origin = activeWorld.current;
-      if (origin) origin.metadata.serverError = "";
-      const generation = ++connectionGeneration.current;
+      if (!activeWorld.current) return;
       ensureAudio();
-      try {
-        servers.add(address);
-        connectionRef.current = connectServer(address, {
-          storage: serverStorage,
-          username,
-          onStatus(status) {
-            if (generation !== connectionGeneration.current) return;
-            setServerStatus(status);
-            if (status === "reconnecting" || status === "rejected") {
-              if (!activeWorld.current?.metadata.network) {
-                if (origin) origin.metadata.serverError = "Connection failed!";
-                return;
-              }
-              connectionRef.current?.pause(true);
-              pauseRef.current = true;
-              setPaused(true);
-              suspendAudio();
-            }
-          },
-          onReady(world) {
-            if (generation !== connectionGeneration.current) return;
-            connectWorld(world);
-            world.metadata.serverAddress = serverUrl(address);
-            showWorld(world);
-            setSuspended(false);
-            setInitial(false);
-            setSaveStatus(undefined);
-            pauseRef.current = false;
-            setPaused(false);
-          },
-        });
-      } catch (error) {
-        if (origin) origin.metadata.serverError = "Connection failed!";
-        setServerStatus("rejected");
-      }
+      servers.join(activeWorld.current, address, username);
     };
-    return { connectWorld, createMenu, openMenu, generate, joinServer, disconnectServer };
+    return { connectWorld, createMenu, openMenu, generate, joinServer, disconnectServer: servers.disconnect };
   });
 
   const [current, setCurrent] = useState(() => {
@@ -459,11 +423,10 @@ export default function World({
 
   useEffect(
     () => () => {
-      connectionGeneration.current += 1;
-      connectionRef.current?.close();
+      actions.disconnectServer();
       localRef.current?.close();
     },
-    []
+    [actions]
   );
 
   // expose utilities to world metadata
