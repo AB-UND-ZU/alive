@@ -2,12 +2,15 @@ import {
   advance,
   assertHero,
   createAreaWorld,
+  FRAME,
+  holdMove,
+  step,
   walk,
 } from "../../testing/harness";
 import { createCell } from "../../bindings/creation";
 import { createSnapshot } from "../snapshot";
 import { mountVessel } from "../systems/vessel";
-import { moveEntity } from "../systems/map";
+import { moveEntity, registerEntity } from "../systems/map";
 import { createReplica } from "./replica";
 import {
   getRenderedPosition,
@@ -30,7 +33,7 @@ const setup = (now?: () => number) => {
       sequence,
       motion: axisSeq === undefined ? null : { axisSeq, nativeRef: tick, tick, result },
       serverTime: server.metadata.elapsed,
-      snapshot: createSnapshot(server),
+      snapshot: createSnapshot(server, true, undefined, id),
       cells: server.metadata.gameEntity.LEVEL.initialized.flatMap((column, x) =>
         column.flatMap((known, y) => (known ? [x * 32 + y] : []))
       ),
@@ -96,6 +99,25 @@ it("waits for the sampled direction when keys alternate across a stride boundary
   expect(getRenderedPosition(actor).x).toBe(2);
   replica.render(300);
   expect(getRenderedPosition(actor).x).toBe(1);
+});
+
+it("does not turn a delayed input acknowledgment into extra elapsed movement", () => {
+  const { server, replica, send, actor } = setup();
+  replica.prediction.move(["right"], 10);
+  walk(server, "right");
+  send(2, 10);
+  replica.render(50);
+  replica.prediction.move(["left"], 11);
+  // One more right stride completed before the delayed left press arrived.
+  walk(server, "right");
+  replica.render(360);
+  send(10, 10);
+  expect(getRenderedPosition(actor).x).toBe(3);
+  replica.prediction.applied(11, 11);
+  send(11, 10, "moved", 10);
+  expect(getRenderedPosition(actor).x).toBe(3);
+  replica.render(190);
+  expect(getRenderedPosition(actor).x).toBe(2);
 });
 
 it("keeps a held stride ahead of two coalesced confirmations of the same input", () => {
@@ -170,6 +192,31 @@ it("reserves consecutive action turns independently of the bump animation", () =
   expect(getRenderedPosition(actor).x).toBe(3);
 });
 
+it("matches native stride timing when entering and leaving a fast path between frames", () => {
+  const { server, replica, send, actor } = setup();
+  for (const x of [2, 3]) {
+    const path = createCell(server, { x, y: 1 }, "path", "visible", false).cell;
+    registerEntity(server, server.assertComponents(path, ["POSITION"]));
+  }
+  server.cleanup();
+  send(2);
+  const hero = assertHero(server);
+  const clock = replica.world.assertByIdAndComponents(hero.MOVABLE.reference, ["REFERENCE"]);
+  const before = { ...clock.REFERENCE };
+  const worldClock = { ...server.metadata.gameEntity.REFERENCE };
+  holdMove(server, ["right"]);
+  replica.prediction.move(["right"], 10);
+  step(server);
+  for (let frame = 0; frame < 20; frame++) {
+    step(server);
+    replica.render(FRAME);
+    expect(getRenderedPosition(actor)).toEqual(hero.POSITION);
+  }
+  expect(hero.POSITION.x).toBeGreaterThan(3);
+  expect(clock.REFERENCE).toEqual(before);
+  expect(replica.world.metadata.gameEntity.REFERENCE).toEqual(worldClock);
+});
+
 it("continues an established hold for two strides without incoming frames", () => {
   const { replica, actor } = setup();
   replica.prediction.move(["right"], 10);
@@ -203,6 +250,17 @@ it("keeps an early confirmation from starting a second stride immediately", () =
   replica.render(reference.tick);
   expect(actor.POSITION).toEqual({ x: 2, y: 1 });
   expect(getRenderedPosition(actor)).toEqual({ x: 3, y: 1 });
+});
+
+it("keeps a predicted landing when a late doorway frame confirms its direction", () => {
+  const { server, replica, send, actor } = setup();
+  replica.prediction.move(["right"], 10);
+  replica.render(300);
+  expect(getRenderedPosition(actor).x).toBe(3);
+  walk(server, "right");
+  assertHero(server).MOVABLE.momentum = "right";
+  send(2, 10);
+  expect(getRenderedPosition(actor).x).toBe(3);
 });
 
 it.each([false, true])("resumes a hold after walking through a door unless released (%s)", released => {

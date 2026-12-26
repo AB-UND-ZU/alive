@@ -136,10 +136,13 @@ export const getEntityHaste = (world: World, entity: TypedEntity) =>
     ? boatHaste
     : getEntityStats(world, entity).haste;
 
-export const updateMovementInterval = (world: World, entity: TypedEntity) => {
-  const reference = world.assertByIdAndComponents(requireComponent(entity, MOVABLE).reference, [
+export const updateMovementInterval = (
+  world: World,
+  entity: TypedEntity,
+  reference = world.assertByIdAndComponents(requireComponent(entity, MOVABLE).reference, [
     REFERENCE,
-  ])[REFERENCE];
+  ])[REFERENCE]
+) => {
   const interval = getHasteInterval(world, getEntityHaste(world, entity));
   if (reference.tick === interval) return;
   reference.delta = Math.min(reference.delta / reference.tick, 1) * interval;

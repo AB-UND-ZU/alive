@@ -338,7 +338,7 @@ export const createSnapshot = (
         if (presentation?.cosmeticFrames.has(id) && !presentation.authoritativeFrames.has(id)) {
           if (componentName === RENDERABLE) value = { generation: 0 };
         }
-        if (componentName === REFERENCE && (viewer !== undefined ||
+        if (componentName === REFERENCE && ((viewer !== undefined && entity !== world.metadata.gameEntity) ||
             (presentation?.cosmeticFrames.has(id) && !presentation.authoritativeFrames.has(id))))
           value = { ...(value as object), delta: 0 };
       }
@@ -352,8 +352,8 @@ export const createSnapshot = (
       if (same && previous && count === Object.keys(previous).length) components = previous;
       capture?.common.set(id, components);
     }
-    // The shared capture omits changing clock offsets. Only the controlling
-    // player needs the exact remainder for replay, including after haste changes.
+    // Replay needs both the shared world clock for speed changes and the
+    // controlling player's exact progress through the current stride.
     if (id === ownerClock && data.REFERENCE)
       components = { ...components, REFERENCE: { ...data.REFERENCE } };
     // A turn's shared capture can outlive the live queue between publications.

@@ -8,7 +8,7 @@ import { isProcessable } from "../components/reference";
 import { Position } from "../components/position";
 import { getLocalPlayer } from "../players";
 import { isActionable } from "../systems/freeze";
-import { steer, walkTarget } from "../systems/movement";
+import { steer, updateMovementInterval, walkTarget } from "../systems/movement";
 import { signedDistance } from "../../game/math/std";
 import { actorTick, axesLeaseMs, worldTickMs } from "./axes";
 import {
@@ -101,6 +101,7 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
     const frame = world.getEntityById(hero.MOVABLE.reference);
     if (!frame?.REFERENCE || !canPreviewStep(hero) || hero.MOVABLE.momentum) return;
     return {
+      worldClock: { ...world.metadata.gameEntity.REFERENCE },
       hero, at, position: { ...hero.POSITION }, reference: { ...frame.REFERENCE },
       movement: { ...hero.MOVABLE }, sequence: -1, action: -1, waiting: false,
     };
@@ -149,7 +150,11 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
       }
       const { at, action: lastAction } = simulation;
       simulation.at += systemsFrame;
-      if (!advanceReference(reference, systemsFrame)) continue;
+      const turn = advanceReference(reference, systemsFrame);
+      // Consume samples terrain and auras on world ticks, before movement.
+      if (advanceReference(simulation.worldClock, systemsFrame))
+        updateMovementInterval(world, { ...hero, POSITION: simulation.position }, reference);
+      if (!turn) continue;
       const dirs = movement.orientations.length ? movement.orientations :
         movement.pendingOrientation ? [movement.pendingOrientation] : [];
       movement.pendingOrientation = undefined;
@@ -266,7 +271,9 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
       if (momentum) {
         simulation.waiting = true;
         simulation.movement.momentum = momentum;
-        return display(hero, hero.POSITION);
+        const next = walkTarget(world, hero, hero.POSITION, [momentum]);
+        // A late doorway frame can already agree with the predicted landing.
+        return display(hero, next && same(next.target, simulation.position) ? next.target : hero.POSITION);
       }
       const landing = simulation.movement.momentum && distance === 1;
       if (distance && !landing && (!fresh || motion.result !== "moved")) return clear();
@@ -281,11 +288,9 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
       if (fresh && motion.result === "blocked" && !inputs.some(input => input.dirs.length)) return clear();
       if (!applied.dirs.length && !inputs.length && !hero.MOVABLE.pendingOrientation) return clear();
 
-      // Keep a single simulation phase across rapid changes. Different edges
-      // can land either side of the host's 30 Hz boundary.
-      const estimate = applied.time - applied.tick * systemsFrame;
-      if (origin === undefined || Math.abs(estimate - origin) > 2 * systemsFrame)
-        origin = estimate;
+      // Anchor once per hold. A delayed edge measures time in transit,
+      // not extra simulation time to spend on the next stride.
+      origin ??= applied.time - applied.tick * systemsFrame;
       const base = Math.min(time, origin + frame.sequence * systemsFrame);
       const next = begin(hero, base + systemsFrame);
       if (!next) return clear();
