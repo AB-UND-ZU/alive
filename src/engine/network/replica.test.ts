@@ -246,7 +246,7 @@ it("drops old presentation clocks when an authenticated connection starts a new 
   const actor = assertHero(replica.world);
   expect(getMotion(actor)).toBeDefined();
   walk(server, "right", 1);
-  replica.resetOrdering();
+  replica.detach();
   expect(getMotion(actor)).toBeUndefined();
   expect(
     replica.receive({

@@ -265,24 +265,20 @@ export const createReplica = (now?: () => number) => {
       listener(reset);
     return true;
   };
-  const resetOrdering = () => {
-    prediction.clear();
-    sequence = -1;
-    serverTime = -1;
-    retargetedAt = undefined;
-    world.metadata.renderTime = 0;
-    remote.clear();
-    resetMotions(world);
-  };
   return {
     world,
     receive,
     prediction,
-    resetOrdering,
     detach(discard = false) {
       world.metadata.localPlayerId = undefined;
       world.metadata.initial = true;
-      resetOrdering();
+      prediction.clear();
+      sequence = -1;
+      serverTime = -1;
+      retargetedAt = undefined;
+      world.metadata.renderTime = 0;
+      remote.clear();
+      resetMotions(world);
       if (discard) {
         for (const entity of [...world.getEntities([])]) world.removeEntity(entity, false);
         presentations.delete(world);

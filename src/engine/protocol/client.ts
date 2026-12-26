@@ -86,15 +86,15 @@ export const createClient = (
     return sent;
   };
   const popup = createPopupControl(replica.world);
-  const disarm = (fence = true, sequence?: number) => {
+  const disarm = (release?: number) => {
     popup.stop();
-    if (fence && armed.length) needsRelease = true;
+    if (release === undefined && armed.length) needsRelease = true;
     armed = [];
     edgeSeq = undefined;
     clearTimeout(sample);
     sample = undefined;
-    if (fence) replica.prediction.clear();
-    else replica.prediction.release(sequence);
+    if (release === undefined) replica.prediction.clear();
+    else replica.prediction.move([], release);
   };
   const detach = (discard = false) => {
     disarm();
@@ -330,7 +330,7 @@ export const createClient = (
         if (sent === undefined || critical.size >= 32) cut();
         else {
           critical.set(sent, "neutral");
-          disarm(false, sent);
+          disarm(sent);
         }
         return;
       }

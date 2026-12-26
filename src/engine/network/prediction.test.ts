@@ -12,6 +12,7 @@ import { createSnapshot } from "../snapshot";
 import { selectNetworkView } from "./interest";
 import { mountVessel } from "../systems/vessel";
 import { moveEntity, registerEntity } from "../systems/map";
+import { actorTick, axesLeaseMs, worldTickMs } from "./axes";
 import { createReplica } from "./replica";
 import {
   getRenderedPosition,
@@ -273,7 +274,7 @@ it.each([false, true])("resumes a hold after walking through a door unless relea
   send(2, 10);
   replica.render(300);
   expect(getRenderedPosition(actor).x).toBe(2);
-  if (released) replica.prediction.release(11);
+  if (released) replica.prediction.move([], 11);
   // Momentum moves the actor without generating a new input result.
   hero.MOVABLE.momentum = undefined;
   walk(server, "right");
@@ -400,7 +401,7 @@ it("keeps a released step continuous when its matching position arrives within o
   const { replica, server, send, actor } = setup();
   replica.prediction.move(["right"], 10);
   replica.render(30);
-  replica.prediction.release();
+  replica.prediction.move([], 11);
   replica.render(290);
   expect(getRenderedPosition(actor)).toEqual({ x: 2, y: 1 });
   const { renderTime } = replica.world.metadata;
@@ -422,31 +423,33 @@ it("keeps a released preview when most of the missed draw was before keyup", () 
   replica.render(30);
 
   now = 425;
-  replica.prediction.release();
+  replica.prediction.move([], 11);
   now = 430;
   replica.render(400);
   expect(actor.POSITION).toEqual({ x: 1, y: 1 });
   expect(getRenderedPosition(actor)).toEqual({ x: 2, y: 1 });
 });
 
-it("expires the released preview one world tick after keyup even with a short next draw", () => {
+it("expires a released preview after the hold allowance and one world tick", () => {
   let now = 0;
   const { replica, actor } = setup(() => now);
   replica.prediction.move(["right"], 10);
   now = 30;
   replica.render(30);
-  replica.prediction.release();
+  replica.prediction.move([], 11);
 
-  now = 379;
+  const deadline = now + axesLeaseMs(actorTick(replica.world)) + worldTickMs;
+  now = deadline - 1;
   replica.render(16);
   expect(getRenderedPosition(actor)).toEqual({ x: 2, y: 1 });
-  now = 380;
+  now = deadline;
   replica.render(1);
   expect(getRenderedPosition(actor)).toEqual(actor.POSITION);
 });
 
 it("settles both hero and camera if an unconfirmed release starts correcting just before the render cap", () => {
-  const { replica, actor } = setup();
+  let now = 0;
+  const { replica, actor } = setup(() => now);
   const { world } = replica;
   const camera = () => sampleMotion(getCameraMotion(world)!, world.metadata.renderTime).x;
   const hero = () => {
@@ -456,7 +459,8 @@ it("settles both hero and camera if an unconfirmed release starts correcting jus
   const confirmedCamera = camera();
   replica.prediction.move(["right"], 10);
   replica.render(649);
-  replica.prediction.release();
+  replica.prediction.move([], 11);
+  now += axesLeaseMs(actorTick(world)) + worldTickMs;
   replica.render(350);
   expect(hero()).toBeGreaterThan(actor.POSITION.x);
   expect(camera()).toBeGreaterThan(confirmedCamera);
@@ -473,9 +477,9 @@ it.each(["release then block", "block then release", "release, block, then clear
     const confirmedCamera = camera();
     replica.prediction.move(["right"], 10);
     replica.render(949);
-    if (order !== "block then release") replica.prediction.release();
+    if (order !== "block then release") replica.prediction.move([], 11);
     send(2, 10, "blocked");
-    if (order === "block then release") replica.prediction.release();
+    if (order === "block then release") replica.prediction.move([], 11);
     if (order === "release, block, then clear") replica.prediction.clear();
     expect(getRenderedPosition(actor)).toEqual(actor.POSITION);
     replica.render(51);
@@ -487,12 +491,14 @@ it.each(["release then block", "block then release", "release, block, then clear
 );
 
 it.each([false, true])("keeps a later authoritative step smooth after release (old correction settled: %s)", (settled) => {
-  const { replica, server, send, actor } = setup();
+  let now = 0;
+  const { replica, server, send, actor } = setup(() => now);
   const { world } = replica;
   const camera = () => sampleMotion(getCameraMotion(world)!, world.metadata.renderTime).x;
   replica.prediction.move(["right"], 10);
   replica.render(30);
-  replica.prediction.release();
+  replica.prediction.move([], 11);
+  now += axesLeaseMs(actorTick(world)) + worldTickMs;
   replica.render(350);
   if (settled) {
     advance(server, 3000);

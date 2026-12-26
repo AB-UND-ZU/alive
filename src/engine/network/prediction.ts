@@ -204,8 +204,9 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
   };
   return {
     move(held: Orientation[], sequence: number) {
-      deadline = undefined;
+      if (!held.length && !simulation) return;
       change(held, sequence);
+      deadline = held.length ? undefined : now() + axesLeaseMs(actorTick(world)) + worldTickMs;
     },
     applied(seq: number, tick: number) {
       const input = inputs.find(entry => entry.seq === seq) || actions.find(entry => entry.seq === seq);
@@ -306,11 +307,6 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
     },
     owns(id: number) {
       return !!simulation && world.getEntityId(simulation.hero) === id;
-    },
-    release(sequence = Number.MAX_SAFE_INTEGER) {
-      if (!simulation) return;
-      change([], sequence);
-      deadline = now() + (sequence === Number.MAX_SAFE_INTEGER ? worldTickMs : axesLeaseMs(actorTick(world)) + worldTickMs);
     },
     render(stalled: boolean) {
       if (deadline !== undefined && now() >= deadline) clear();
