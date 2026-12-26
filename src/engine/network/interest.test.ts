@@ -229,7 +229,8 @@ it("keeps attached particles with their native sequence owner in a scoped view",
 });
 
 it("keeps a targeted storm only for views near its anchor or an active landing cell", () => {
-  const world = createAreaWorld("|♀|", { size: 128 });
+  // Use the island's retained terrain window. Dungeon views follow each step.
+  const world = createAreaWorld("|♀|", { size: 128, level: "LEVEL_ISLAND" });
   const observer = assertHero(world), distant = createHero(world, observer);
   registerEntity(world, distant);
   moveEntity(world, distant, { x: 64, y: 64 });
@@ -305,4 +306,16 @@ it("keeps the existing terrain window when a nearby dialog takes the camera", ()
   expect(cells()).toEqual(before);
   camera.POSITION.y = 110;
   expect(cells()).toContain(edge.x * 128 + edge.y);
+});
+
+it("streams the next dungeon row on each step even without a multiplayer camera", () => {
+  const world = createAreaWorld("| ♀    |", { size: 128 });
+  const hero = assertHero(world);
+  const player = world.getEntityId(hero);
+  const edge = 128 - Math.ceil(world.metadata.dimensions.renderedRows / 2) - 9;
+  world.metadata.gameEntity.LEVEL.initialized[1][edge] = true;
+  const cells = () => selectNetworkView(world, player, true)!.cells;
+  expect(cells()).not.toContain(128 + edge);
+  moveEntity(world, hero, { x: 1, y: 127 });
+  expect(cells()).toContain(128 + edge);
 });

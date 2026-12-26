@@ -43,8 +43,7 @@ export const selectNetworkView = (world: World, playerId: number, scopedMap = fa
     // camera inside that margin needs no second copy of the surroundings.
     // Dungeon cameras jump a room at a time. Follow the hero cell by cell
     // there so crossing the doorway never shifts both windows at once.
-    const room = level.name === "LEVEL_TUTORIAL" && player.PLAYER.interface?.camera;
-    const previous = room ? undefined : anchors.get(player);
+    const previous = level.name === "LEVEL_TUTORIAL" ? undefined : anchors.get(player);
     centers = positions.map((position, i) => {
       const anchor = previous?.[i];
       return anchor && Math.abs(signedDistance(anchor.x, position.x, size)) <= interestMargin &&
