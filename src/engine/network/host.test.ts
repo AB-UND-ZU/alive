@@ -73,6 +73,27 @@ it.each([13, 14])("samples only the final direction of %i turns delivered after 
   expect(results).toHaveLength(count + 1);
 });
 
+it("keeps the first movement tap ready after inspecting gear from rest", () => {
+  const host = createHost();
+  const id = host.join("walker");
+  const { world } = host;
+  const hero = world.assertByIdAndComponents(id, [PLAYER, POSITION, "MOVABLE"]);
+  const { REFERENCE: clock } = world.assertByIdAndComponents(hero.MOVABLE.reference, ["REFERENCE"]);
+  const advanceHost = () => { for (let i = 0; i < 20; i++) host.step(); };
+  advanceHost();
+  sendHostCommand(host, "walker", { kind: "gear" });
+  advanceHost();
+  const gear = world.assertByIdAndComponents(hero.PLAYER.popup, [POPUP]);
+  sendHostCommand(host, "walker", { kind: "close", target: popupTarget(world, hero, gear) });
+  advanceHost();
+  expect(hero.PLAYER.popup).toBeUndefined();
+  expect(clock.suspended).toBe(true);
+  const x = hero.POSITION.x;
+  sendHostCommand(host, "walker", ["right"], true);
+  host.step();
+  expect(hero.POSITION.x).toBe(x + 1);
+});
+
 it.each([3, 7])("matches solo when a second tap starts %i frames into a stride", (at) => {
   const solo = createAreaWorld("|          |\n|    ♀     |\n|          |");
   const host = createHost();

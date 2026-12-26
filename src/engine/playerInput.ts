@@ -26,8 +26,9 @@ export const requestAction = (
   }
   const actions = hero[ACTIONABLE];
   const player = hero[PLAYER];
-  const frame = world.getEntityByIdAndComponents(hero[MOVABLE]?.reference, [REFERENCE]);
-  if (!player || !actions || !frame) return false;
+  const movement = hero[MOVABLE];
+  const frame = world.getEntityByIdAndComponents(movement?.reference, [REFERENCE]);
+  if (!player || !actions || !movement || !frame) return false;
   if (actions.spellTriggered || actions.skillTriggered || actions.interactTriggered ||
       (player.actionTriggered && player.actionTriggered !== "scroll")) return false;
 
@@ -42,7 +43,7 @@ export const requestAction = (
     player.tabTriggered = tab;
   }
   const reference = frame[REFERENCE];
-  if (reference.suspensionCounter !== -1) reference.suspensionCounter = 1;
+  if (!movement.orientations.length && !movement.momentum) reference.suspensionCounter = 1;
   reference.suspended = false;
   return true;
 };
