@@ -383,3 +383,25 @@ it("hides discovery only for the player seeing that entity's interaction prompt"
   b.replica.render(100);
   expect(sprite(b)).not.toBe(none.id);
 });
+
+it("leaves fire damage on the host and runs smoke and flame particles in the viewer", () => {
+  const host = createHost();
+  const id = host.join("fire");
+  const hero = host.world.assertByIdAndComponents(id, ["AFFECTABLE", "SEQUENCABLE", "STATS"]);
+  hero.AFFECTABLE.burn = 10;
+  createSequence(host.world, hero, "burn", "fireBurn", { generation: 0 });
+  createSequence(host.world, hero, "smoke", "smokeWind", { generation: 0, extinguish: 2, simmer: false });
+  host.step();
+  expect(hero.SEQUENCABLE.states.burn?.particles).toEqual({});
+  expect(hero.SEQUENCABLE.states.smoke?.particles).toEqual({});
+  const replica = createReplica();
+  replica.world.metadata.localPlayerId = id;
+  replica.receive(host.frame("fire"));
+  const actor = replica.world.assertByIdAndComponents(id, ["STATS", "AFFECTABLE"]);
+  const hp = actor.STATS.hp;
+  replica.render(34);
+  expect(getParticles(replica.world, actor).length).toBeGreaterThanOrEqual(2);
+  for (let i = 0; i < 10; i++) replica.render(75);
+  expect(actor.STATS.hp).toBe(hp);
+  expect(hero.SEQUENCABLE.states.smoke?.particles).toEqual({});
+});

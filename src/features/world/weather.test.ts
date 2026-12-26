@@ -391,7 +391,7 @@ describe("weather", () => {
   });
 });
 
-it("runs precipitation around every connected teammate with privately positioned drops", () => {
+it("keeps precipitation landings for connected teammates without animating drops on the host", () => {
   const world = createAreaWorld(meadow, { size: 240 });
   advance(world, 2500);
   const first = assertHero(world);
@@ -406,16 +406,10 @@ it("runs precipitation around every connected teammate with privately positioned
   advance(world, 800);
   for (const player of [first, second]) {
     const owner = world.getEntityId(player);
-    const particles = Object.values(weather.particles)
-      .map((id) => world.assertByIdAndComponents(id, [PARTICLE])[PARTICLE])
-      .filter((particle) => particle.owner === owner);
-    expect(particles.length).toBeGreaterThan(0);
-    expect(
-      particles.every((particle) => Math.abs(particle.offsetX) <= 18)
-    ).toBe(true);
+    expect(weather.particles).toEqual({});
     expect(
       weather.args.drops.some(
-        (drop) =>
+        (drop) => drop.owner === owner &&
           Math.abs(signedDistance(player[POSITION].x, drop.position.x, 240)) <=
             18 &&
           Math.abs(signedDistance(player[POSITION].y, drop.position.y, 240)) <=
@@ -426,10 +420,6 @@ it("runs precipitation around every connected teammate with privately positioned
   first[PLAYER].connected = false;
   advance(world, 1600);
   expect(
-    Object.values(weather.particles).every(
-      (id) =>
-        world.assertByIdAndComponents(id, [PARTICLE])[PARTICLE].owner ===
-        world.getEntityId(second)
-    )
+    weather.args.drops.every(drop => drop.owner === world.getEntityId(second))
   ).toBe(true);
 });

@@ -3556,6 +3556,8 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
           particle: dropName,
         });
 
+        // Ambient precipitation only needs a landing time and cell on the host.
+        if (world.metadata.warpPlayer && !local) continue;
         const dropEntity = entities.createParticle(world, {
           [PARTICLE]: {
             owner,
@@ -3585,8 +3587,10 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
     if (age >= duration) {
       updated = true;
 
-      disposeEntity(world, world.assertById(state.particles[drop.particle]));
-      delete state.particles[drop.particle];
+      if (state.particles[drop.particle]) {
+        disposeEntity(world, world.assertById(state.particles[drop.particle]));
+        delete state.particles[drop.particle];
+      }
 
       if (!world.metadata.presentation && state.args.intensity !== 0) {
         const source = world.getEntityId(entity);
@@ -3597,6 +3601,10 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
           if (covered) noteEffect(world, "terrain", source, drop.position, [world.getEntityId(covered)]);
         }
       }
+      continue;
+    }
+    if (!state.particles[drop.particle]) {
+      remainingDrops.push(drop);
       continue;
     }
     const particle = world.assertByIdAndComponents(
@@ -3630,11 +3638,14 @@ export const bubbleSplash: Sequence<Record<string, never>, "LIQUID"> = (
   entity,
   state
 ) => {
-  const amount = Math.floor(state.elapsed / 250);
-  if (amount > (entity[LIQUID].type === "drop" ? 2 : 3)) {
+  const last = entity[LIQUID].type === "drop" ? 2 : 3;
+  const phase = Math.floor(state.elapsed / 250);
+  if (phase > last && !world.metadata.presentation) {
     disposeEntity(world, entity);
     return { finished: true, updated: true };
   }
+  if (world.metadata.warpPlayer) return { finished: false, updated: false };
+  const amount = Math.min(phase, last);
   const updated = amount !== entity[LIQUID].amount;
   entity[LIQUID].amount = amount;
   return { finished: false, updated };
@@ -7783,27 +7794,75 @@ export const fireBurn: Sequence<BurnSequence, "AFFECTABLE" | "BURNABLE" | "POSIT
 
   let updated = false;
   let finished = !isBurning;
+  const generation =
+    isUnitBurning || world.metadata.presentation ? burnGeneration : worldGeneration;
+  const changed = generation && isBurning && generation !== state.args.generation;
+  const isCrackle = changed && !isUnitBurning && random(0, 4) === 0;
+  if (!world.metadata.warpPlayer) {
+    if (isBurning && !state.particles.fire) {
+      // create fire particle
+      const fireParticle = entities.createParticle(world, {
+        [PARTICLE]: {
+          offsetX: 0,
+          offsetY: 0,
+          offsetZ: particleHeight,
+          amount: 1,
+        },
+        [RENDERABLE]: { generation: 1 },
+        [SPRITE]: fire,
+      });
+      state.particles.fire = world.getEntityId(fireParticle);
 
-  if (isBurning && !state.particles.fire) {
-    // create fire particle
-    const fireParticle = entities.createParticle(world, {
-      [PARTICLE]: {
-        offsetX: 0,
-        offsetY: 0,
-        offsetZ: particleHeight,
-        amount: 1,
-      },
-      [RENDERABLE]: { generation: 1 },
-      [SPRITE]: fire,
-    });
-    state.particles.fire = world.getEntityId(fireParticle);
+      updated = true;
+    } else if (!isBurning && state.particles.fire) {
+      // extinguish fire if not burning anymore
+      disposeEntity(world, world.assertById(state.particles.fire));
+      delete state.particles.fire;
+      updated = true;
+    }
 
-    updated = true;
-  } else if (!isBurning && state.particles.fire) {
-    // extinguish fire if not burning anymore
-    disposeEntity(world, world.assertById(state.particles.fire));
-    delete state.particles.fire;
-    updated = true;
+    if (changed) {
+      // remove previous crackles
+      if (state.particles.crackle) {
+        const crackleParticle = world.assertByIdAndComponents(
+          state.particles.crackle,
+          [PARTICLE]
+        );
+        disposeEntity(world, crackleParticle);
+        delete state.particles.crackle;
+      }
+
+      const fireParticle = world.assertByIdAndComponents(state.particles.fire, [
+        PARTICLE,
+      ]);
+      const amount = fireParticle[PARTICLE].amount;
+      fireParticle[PARTICLE].amount =
+        amount === 2 ? [1, 3][distribution(40, 60)] : 2;
+      updated = true;
+
+      // show crackle
+      if (isCrackle) {
+        const crackleParticle = entities.createParticle(world, {
+          [PARTICLE]: {
+            offsetX: 0,
+            offsetY: -1,
+            offsetZ: particleHeight,
+            animatedOrigin: { x: 0, y: 0 },
+            amount: random(1, 3),
+            duration: fireTick,
+          },
+          [RENDERABLE]: { generation: 1 },
+          [SPRITE]: crackle,
+        });
+        state.particles.crackle = world.getEntityId(crackleParticle);
+
+        updated = true;
+      }
+    }
+  }
+  if (world.metadata.presentation) {
+    state.args.generation = generation;
+    return { finished, updated };
   }
 
   // create castable and AoE for eternal fire
@@ -7871,34 +7930,13 @@ export const fireBurn: Sequence<BurnSequence, "AFFECTABLE" | "BURNABLE" | "POSIT
     delete state.args.exertable;
   }
 
-  // synchronize generation tick
-  const generation = isUnitBurning ? burnGeneration : worldGeneration;
-
-  // animate particle
-  if (generation && isBurning && generation !== state.args.generation) {
+  // Gameplay stays on the native reference, including damage and terrain changes.
+  if (changed) {
     state.args.generation = generation;
 
     if (isEternalFire && isTerrainBurning && generation % 3 === 0) {
       meltNearCampfire(world, entity[POSITION]);
     }
-
-    // remove previous crackles
-    if (state.particles.crackle) {
-      const crackleParticle = world.assertByIdAndComponents(
-        state.particles.crackle,
-        [PARTICLE]
-      );
-      disposeEntity(world, crackleParticle);
-      delete state.particles.crackle;
-    }
-
-    const fireParticle = world.assertByIdAndComponents(state.particles.fire, [
-      PARTICLE,
-    ]);
-    const amount = fireParticle[PARTICLE].amount;
-    fireParticle[PARTICLE].amount =
-      amount === 2 ? [1, 3][distribution(40, 60)] : 2;
-    updated = true;
 
     // handle damage
     if (isUnitBurning) {
@@ -7972,26 +8010,6 @@ export const fireBurn: Sequence<BurnSequence, "AFFECTABLE" | "BURNABLE" | "POSIT
           delta: 0,
         };
       }
-    }
-
-    // show crackle
-    const isCrackle = !isUnitBurning && random(0, 4) === 0;
-    if (isCrackle) {
-      const crackleParticle = entities.createParticle(world, {
-        [PARTICLE]: {
-          offsetX: 0,
-          offsetY: -1,
-          offsetZ: particleHeight,
-          animatedOrigin: { x: 0, y: 0 },
-          amount: random(1, 3),
-          duration: fireTick,
-        },
-        [RENDERABLE]: { generation: 1 },
-        [SPRITE]: crackle,
-      });
-      state.particles.crackle = world.getEntityId(crackleParticle);
-
-      updated = true;
     }
 
     if (isEternalFire || isUnitBurning || random(0, 3) === 0) {
@@ -8070,7 +8088,15 @@ export const smokeWind: Sequence<SmokeSequence> = (world, entity, state) => {
   const isBurning = entity[BURNABLE]?.burning || (entity[AFFECTABLE]?.burn ?? 0) > 0;
   const isEternalFire = entity[BURNABLE]?.eternal;
   const isExtinguishing = state.args.extinguish > 0;
-  const generation = world.metadata.gameEntity[RENDERABLE].generation;
+  const generation = world.metadata.presentation
+    ? Math.ceil(state.elapsed / world.metadata.gameEntity[REFERENCE].tick)
+    : world.metadata.gameEntity[RENDERABLE].generation;
+  if (world.metadata.warpPlayer) {
+    // Detached smoke needs its shared frame until the final puff can fade.
+    if (isBurning || !state.args.generation) state.args.generation = generation;
+    const tail = entity[CASTABLE] ? state.args.extinguish + 12 : 0;
+    return { updated: false, finished: !isBurning && generation - state.args.generation >= tail };
+  }
 
   let updated = false;
   let finished =

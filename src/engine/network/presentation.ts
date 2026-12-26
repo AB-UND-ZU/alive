@@ -17,14 +17,7 @@ import { disposeParticles } from "../systems/map";
 import { rerenderEntity } from "../systems/renderer";
 import { RENDERABLE } from "../components/renderable";
 import { PARTICLE } from "../components/particle";
-import { LIQUID } from "../components/liquid";
-import { BURNABLE } from "../components/burnable";
-import { AFFECTABLE } from "../components/affectable";
-import { entities } from "..";
-import { spriteRef } from "../../game/assets/spriteIds";
 import type { Sequence } from "../components/sequencable";
-import { fire } from "../../game/assets/sprites";
-import { particleHeight } from "../../components/Entity/utils";
 import * as sequences from "../../game/assets/sequences";
 
 const completed = new WeakSet<object>();
@@ -106,48 +99,7 @@ export const renderPresentations = (world: World, sequenceTime: number) => {
         state.elapsed = Math.max(0, sequenceTime - playing.started!);
         if (completed.has(state)) continue;
         let changed = false;
-        if (state.name === "bubbleSplash") {
-          const amount = Math.min(
-            entity[LIQUID]?.type === "drop" ? 2 : 3,
-            Math.floor(state.elapsed / 250)
-          );
-          if (entity[LIQUID] && entity[LIQUID].amount !== amount) {
-            entity[LIQUID].amount = amount;
-            changed = true;
-          }
-        } else if (state.name === "fireBurn") {
-          if (
-            entity[BURNABLE]?.burning ||
-            (entity[AFFECTABLE]?.burn || 0) > 0
-          ) {
-            if (!state.particles.fire) {
-              changed = true;
-              state.particles.fire = world.getEntityId(
-                entities.createParticle(world, {
-                  PARTICLE: {
-                    offsetX: 0,
-                    offsetY: 0,
-                    offsetZ: particleHeight,
-                    amount: 1,
-                  },
-                  RENDERABLE: { generation: 0 },
-                  SPRITE: spriteRef(fire),
-                })
-              );
-            }
-            const particle = world.assertByIdAndComponents(
-              state.particles.fire,
-              [PARTICLE]
-            );
-            const amount = [1, 2, 3, 2][Math.floor(state.elapsed / 175) % 4];
-            changed ||= particle[PARTICLE].amount !== amount;
-            particle[PARTICLE].amount = amount;
-          } else if (state.particles.fire) {
-            disposeParticles(world, state);
-            state.particles = {};
-            changed = true;
-          }
-        } else if (state.name === "displayPopup") {
+        if (state.name === "displayPopup") {
           const popup = entity.POPUP!;
           changed = captureSounds(
             () => {},
