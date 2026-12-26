@@ -169,7 +169,8 @@ export const retargetMotion = (
   x: number,
   y: number,
   time: number,
-  config = motion.config
+  config = motion.config,
+  limitStride = false
 ) => {
   if (
     motion.x === x &&
@@ -186,7 +187,12 @@ export const retargetMotion = (
   motion.x = x;
   motion.y = y;
   motion.startedAt = time;
-  motion.config = config;
+  // Several turns can arrive between paints. Limit the initial pull from
+  // the displayed pose, even if each change of target was only one cell.
+  const distance = limitStride ? Math.hypot(x - point.x, y - point.y) : 0;
+  motion.config = distance > 1 && config.tension
+    ? { ...config, tension: config.tension / distance }
+    : config;
 };
 
 export const initializeParticleMotion = (world: World, entity: TypedEntity) => {
@@ -265,7 +271,8 @@ export const moveMotion = (
     motion.x + signedDistance(entity[POSITION].x, x, size),
     motion.y + signedDistance(entity[POSITION].y, y, size),
     world.metadata.elapsed,
-    config
+    config,
+    !!entity.PLAYER && world.getEntityId(entity) === world.metadata.localPlayerId
   );
 };
 

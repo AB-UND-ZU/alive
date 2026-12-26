@@ -141,6 +141,28 @@ it("keeps walking springs at local speed when a delayed authoritative frame star
   expect(sampleMotion(camera, renderTime).x).toBeCloseTo(expectedCamera, 6);
 });
 
+it.each(["local", "confirmed"])("does not spend a missed paint on a late %s step", source => {
+  let now = 0;
+  const { server, replica, send } = setup(() => now);
+  const actor = assertHero(replica.world);
+  replica.world.metadata.localPlayerId = replica.world.getEntityId(actor);
+  send(1);
+  const { renderTime: start } = replica.world.metadata;
+  const x = actor.POSITION.x;
+  now = 288;
+  if (source === "local") replica.prediction.move(["right"], 10);
+  else {
+    walk(server, "right");
+    send(2);
+  }
+  now = 304;
+  replica.render(304);
+  expect(getRenderedPosition(actor).x).toBe(x + 1);
+  for (const motion of [getMotion(actor)!, getCameraMotion(replica.world)!])
+    expect(sampleMotion(motion, replica.world.metadata.renderTime).x)
+      .toBeCloseTo(sampleMotion(motion, start + 16).x, 6);
+});
+
 it("does not fast-forward a new camera target by the preceding missed frames", () => {
   let now = 0;
   const { server, replica, send } = setup(() => now);

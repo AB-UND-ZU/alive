@@ -306,6 +306,7 @@ it("settles a blocked first preview without committing position, inventory or pr
     expect(confirmed()).toEqual(before);
 
     socket.receive({ type: "receipt", conn: 1, seq: 0, assignedTick: 21, ordinal: 1 });
+    jest.advanceTimersByTime(100);
     connection.render(100);
     const preview = sample();
     expect(preview.x).toBeGreaterThan(1);
@@ -321,6 +322,7 @@ it("settles a blocked first preview without committing position, inventory or pr
     expect(socket.messages.at(-1)).toEqual({ v: 2, type: "applied", view: 1, rev: 1 });
     expect(getRenderedPosition(hero)).toEqual(hero.POSITION);
     expect(sample().x).toBeCloseTo(preview.x);
+    jest.advanceTimersByTime(1000);
     connection.render(1000);
     expect(sample()).toMatchObject({ x: 1, y: 1 });
     expect(confirmed()).toEqual(before);
@@ -344,7 +346,7 @@ it("snaps a pending pose to an unpredicted large authoritative displacement", ()
   } finally { connection.close(); }
 });
 
-it("retains a new direction for the next eligible stride, even before a receipt", () => {
+it("does not treat a receipt as a decision about a changed direction", () => {
   const { connection, socket, ready, actor } = setup();
   try {
     ready();
@@ -357,8 +359,11 @@ it("retains a new direction for the next eligible stride, even before a receipt"
     expect(hero.POSITION).toEqual({ x: 1, y: 1 });
     socket.receive({ type: "receipt", conn: 1, seq: 0, assignedTick: 21, ordinal: 1 });
     expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 1 });
-    connection.render(300);
-    expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 2 });
+    connection.render(350);
+    expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 1 });
+    expect(socket.messages.filter(m => m.type === "cmd").at(-1)).toMatchObject({
+      seq: 1, verb: { dirs: ["down"] },
+    });
   } finally { connection.close(); }
 });
 

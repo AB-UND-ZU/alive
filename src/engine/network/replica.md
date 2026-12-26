@@ -4,7 +4,7 @@
 
 The owner and camera follow [visual prediction](prediction.md). Other players use a short queue of confirmed positions. Playback starts about 100 ms behind the server samples so consecutive turns can keep their spacing after a burst. A teleport clears the queue.
 
-The [presentation callbacks](presentation.md) use the host's sequence start times. Installing a delta preserves the local spring clock. If a render gap exceeds one world tick, a newly confirmed camera target only uses the time since it arrived. Sounds play once when fresh and audible. The client skips another player's private sounds and history from before reconnect.
+The [presentation callbacks](presentation.md) use the host's sequence start times. Installing a delta preserves the local spring clock. If a render gap exceeds two simulation updates, the player and camera animate a new target only for the time since it arrived. Sounds play once when fresh and audible. The client skips another player's private sounds and history from before reconnect.
 
 <!-- source-types -->
 

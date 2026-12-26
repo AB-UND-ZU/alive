@@ -24,7 +24,9 @@ it.each([0, 50, 150, 240, 400])("converges after direction changes at %i ms RTT 
   let rev = 0, lastOutgoing = 0, holdStall = false;
   const ref = hero.MOVABLE.reference;
   const reference = world.assertByIdAndComponents(ref, ["REFERENCE"]);
-  let applied = 0, moves = 0, lastPose = { ...hero.POSITION };
+  let applied = 0;
+  const steps = [{ ...hero.POSITION }];
+  const targets = [{ ...hero.POSITION }];
   const outbound: string[] = [];
   const socket = {
     readyState: 1,
@@ -77,10 +79,9 @@ it.each([0, 50, 150, 240, 400])("converges after direction changes at %i ms RTT 
     const step = (frame: number) => {
       jest.advanceTimersByTime(34);
       host.step(performance.now());
-      if (lastPose.x !== hero.POSITION.x || lastPose.y !== hero.POSITION.y) {
-        lastPose = { ...hero.POSITION };
-        moves++;
-      }
+      const last = steps.at(-1)!;
+      if (last.x !== hero.POSITION.x || last.y !== hero.POSITION.y)
+        steps.push({ ...hero.POSITION });
       if (frame % 3 === 0) {
         // Supply the owner's actual movement result and clock with each pose.
         const changed = { ...body, motion: host.motion("motion"), cells: null, visibleCells: null, snapshot: {
@@ -92,12 +93,40 @@ it.each([0, 50, 150, 240, 400])("converges after direction changes at %i ms RTT 
         deliver({ type: "delta", view: 1, base: rev, rev: ++rev, tick: host.tick, data: encodeWireState(changed) });
       }
       connection.render(34);
-      const motion = getMotion(assertHero(connection.world));
+      const owner = assertHero(connection.world);
+      const { x, y } = getRenderedPosition(owner);
+      const previous = targets.at(-1)!;
+      if (previous.x !== x || previous.y !== y) targets.push({ x, y });
+      const motion = getMotion(owner);
       if (motion) {
         const point = sampleMotion(motion, connection.world.metadata.renderTime);
         if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) throw Error("Non-finite visual pose");
       }
     };
+    // Short swipes, including two presses in one cooldown, followed by
+    // turns without lifting. Every displayed cell must be a real step.
+    const swipes: [Orientation, number][] = [
+      ["right", 7], ["down", 8], ["left", 6], ["up", 7],
+      ["down", 4], ["down", 8], ["up", 9], ["left", 7],
+    ];
+    let frame = 0;
+    for (const [direction, gap] of swipes) {
+      connection.move([direction]);
+      for (let i = 0; i < gap; i++) {
+        if (i === 2) connection.move([]);
+        step(frame++);
+      }
+    }
+    for (let i = 0; i < 45; i++) {
+      if (i % 3 === 0) connection.move([directions[(i / 3) % directions.length]]);
+      step(frame++);
+    }
+    connection.move([]);
+    for (let i = 0; i < 30; i++) step(frame++);
+    expect(steps.length).toBeGreaterThan(6);
+    expect(targets).toEqual(steps);
+    const before = steps.length;
+
     for (let frame = 0; frame < 110; frame++) {
       holdStall = frame >= 45 && frame < 55;
       connection.move([directions[Math.floor(frame / 10) % directions.length]]);
@@ -108,7 +137,7 @@ it.each([0, 50, 150, 240, 400])("converges after direction changes at %i ms RTT 
     for (let frame = 0; frame < 45; frame++) step(frame);
     expect(outbound).not.toContain("resync");
     expect(applied).toBeGreaterThan(30);
-    expect(moves).toBeGreaterThan(5);
+    expect(steps.length - before).toBeGreaterThan(5);
     expect(getRenderedPosition(assertHero(connection.world))).toEqual(hero.POSITION);
   } finally {
     connection.close();

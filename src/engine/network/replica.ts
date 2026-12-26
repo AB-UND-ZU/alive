@@ -1,7 +1,8 @@
 import { createRemoteMotion } from "./remoteMotion";
 import { preservePopup } from "../systems/popupInput";
 import { createPrediction } from "./prediction";
-import { actorTick, worldTickMs } from "./axes";
+import { actorTick } from "./axes";
+import { systemsFrame } from "../../renderers/interface/clock";
 import { isWalkable } from "../systems/movement";
 import { rebaseAmbientWeather, renderPresentations } from "./presentation";
 import { presentations } from "../presentation";
@@ -46,7 +47,7 @@ export const createReplica = (now?: () => number) => {
   const remote = createRemoteMotion(world);
   let retargetedAt: number | undefined;
   let drawElapsed = 0;
-  const prediction = createPrediction(world, () => { retargetedAt = undefined; }, now ?? (() => drawElapsed));
+  const prediction = createPrediction(world, () => { retargetedAt = now?.(); }, now ?? (() => drawElapsed));
   let knownCells = new Set<number>();
   let sequence = -1;
   let serverTime = -1;
@@ -291,18 +292,18 @@ export const createReplica = (now?: () => number) => {
       const step = Math.max(0, delta);
       if (!now) drawElapsed += step;
       const limit = serverTime + Math.max(1000, 2 * actorTick(world) + 300);
-      // When a paint was missed for a whole world tick, don't spend the
-      // time before the newest target arrived animating toward that target.
-      const motionStep = step > worldTickMs && retargetedAt !== undefined && now
+      // A missed paint can span a stride. Only animate the latest target
+      // for the part of the gap after it arrived.
+      const motionStep = step > 2 * systemsFrame && retargetedAt !== undefined && now
         ? Math.min(step, Math.max(0, now() - retargetedAt))
         : step;
-      retargetedAt = undefined;
       world.metadata.renderTime = Math.min(
         limit,
         world.metadata.renderTime + motionStep
       );
       sequenceTime = Math.min(limit, sequenceTime + step);
       prediction.render(world.metadata.renderTime === limit);
+      retargetedAt = undefined;
       remote.render();
       renderPresentations(world, sequenceTime);
     },

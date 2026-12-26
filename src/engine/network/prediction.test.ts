@@ -53,7 +53,7 @@ const setup = (now?: () => number) => {
   };
 };
 
-it("samples rapid direction changes once per turn and replays after an older confirmation", () => {
+it("keeps the first stride through rapid direction changes until the host samples the turn", () => {
   const { server, replica, send, actor } = setup();
   const camera = getCameraMotion(replica.world)!;
   replica.prediction.move(["right"], 10);
@@ -64,17 +64,22 @@ it("samples rapid direction changes once per turn and replays after an older con
     expect(getRenderedPosition(actor).x).toBe(2);
     expect(camera.x).toBe(target);
   }
-  replica.render(50);
-  expect(getRenderedPosition(actor).x).toBe(1);
+  replica.render(100);
+  expect(getRenderedPosition(actor).x).toBe(2);
   const before = getMotion(actor)!.startedAt;
   // The host has only consumed the first rightward stride.
   walk(server, "right", 1);
   send(2, 10);
   expect(actor.POSITION.x).toBe(2);
-  expect(getRenderedPosition(actor).x).toBe(1);
+  expect(getRenderedPosition(actor).x).toBe(2);
   expect(getMotion(actor)!.startedAt).toBe(before);
+  expect(camera.x).toBe(target);
+  walk(server, "left");
+  send(10, 15);
+  expect(getRenderedPosition(actor).x).toBe(1);
   replica.prediction.move(["right"], 16);
-  replica.render(300);
+  walk(server, "right");
+  send(19, 16);
   expect(getRenderedPosition(actor).x).toBe(2);
 });
 
@@ -98,6 +103,9 @@ it("waits for the sampled direction when keys alternate across a stride boundary
   for (let i = 11; i <= 18; i++) replica.prediction.applied(i, 10);
   send(10, 18);
   expect(actor.POSITION.x).toBe(3);
+  expect(getRenderedPosition(actor).x).toBe(3);
+  walk(server, "left");
+  send(19, 19);
   expect(getRenderedPosition(actor).x).toBe(2);
   replica.render(300);
   expect(getRenderedPosition(actor).x).toBe(1);
@@ -119,6 +127,9 @@ it("does not turn a delayed input acknowledgment into extra elapsed movement", (
   send(11, 10, "moved", 10);
   expect(getRenderedPosition(actor).x).toBe(3);
   replica.render(190);
+  expect(getRenderedPosition(actor).x).toBe(3);
+  walk(server, "left");
+  send(19, 11);
   expect(getRenderedPosition(actor).x).toBe(2);
 });
 
@@ -150,6 +161,8 @@ it.each(["spell", "skill", "use", "interact"] as const)(
     send(2, 10);
     expect(getRenderedPosition(actor).x).toBe(2);
     replica.render(300);
+    expect(getRenderedPosition(actor).x).toBe(2);
+    replica.render(300);
     expect(getRenderedPosition(actor).x).toBe(3);
   }
 );
@@ -175,8 +188,10 @@ it("retires the cast on its confirmed tick before a new hold", () => {
 });
 
 it("returns a refused action turn to the held direction", () => {
-  const { replica, actor } = setup();
+  const { server, replica, send, actor } = setup();
   replica.prediction.move(["right"], 10);
+  walk(server, "right");
+  send(2, 10);
   replica.prediction.action("spell", 11);
   replica.prediction.rejected(11);
   replica.render(310);
@@ -184,8 +199,10 @@ it("returns a refused action turn to the held direction", () => {
 });
 
 it("reserves consecutive action turns independently of the bump animation", () => {
-  const { replica, actor } = setup();
+  const { server, replica, send, actor } = setup();
   replica.prediction.move(["right"], 10);
+  walk(server, "right");
+  send(2, 10);
   replica.prediction.action("spell", 11);
   replica.prediction.action("skill", 12);
   replica.render(610);
@@ -203,12 +220,13 @@ it("matches native stride timing when entering and leaving a fast path between f
   server.cleanup();
   send(2);
   const hero = assertHero(server);
-  const clock = replica.world.assertByIdAndComponents(hero.MOVABLE.reference, ["REFERENCE"]);
-  const before = { ...clock.REFERENCE };
-  const worldClock = { ...server.metadata.gameEntity.REFERENCE };
   holdMove(server, ["right"]);
   replica.prediction.move(["right"], 10);
   step(server);
+  send(3, 10);
+  const clock = replica.world.assertByIdAndComponents(hero.MOVABLE.reference, ["REFERENCE"]);
+  const before = { ...clock.REFERENCE };
+  const worldClock = { ...server.metadata.gameEntity.REFERENCE };
   for (let frame = 0; frame < 20; frame++) {
     step(server);
     replica.render(FRAME);
@@ -220,13 +238,15 @@ it("matches native stride timing when entering and leaving a fast path between f
 });
 
 it("continues an established hold for two strides without incoming frames", () => {
-  const { replica, actor } = setup();
+  const { server, replica, send, actor } = setup();
   replica.prediction.move(["right"], 10);
+  walk(server, "right");
+  send(2, 10);
   replica.render(300);
   expect(getRenderedPosition(actor).x).toBe(3);
   replica.render(300);
   expect(getRenderedPosition(actor).x).toBe(4);
-  expect(actor.POSITION.x).toBe(1);
+  expect(actor.POSITION.x).toBe(2);
 });
 
 it("keeps an early confirmation from starting a second stride immediately", () => {
@@ -257,7 +277,7 @@ it("keeps an early confirmation from starting a second stride immediately", () =
 it("keeps a predicted landing when a late doorway frame confirms its direction", () => {
   const { server, replica, send, actor } = setup();
   replica.prediction.move(["right"], 10);
-  replica.render(300);
+  replica.render(350);
   expect(getRenderedPosition(actor).x).toBe(3);
   walk(server, "right");
   assertHero(server).MOVABLE.momentum = "right";
@@ -377,6 +397,24 @@ it("keeps the hero and camera continuous when a late step arrives after reversin
   expect(sampleMotion(camera, replica.world.metadata.renderTime).x).toBeCloseTo(beforeCamera.x);
 });
 
+it("limits two confirmations between paints to the normal initial walking speed", () => {
+  const { server, replica, send, actor } = setup();
+  const { renderTime: start } = replica.world.metadata;
+  const x = actor.POSITION.x;
+  replica.prediction.move(["right"], 10);
+  const position = () => sampleMotion(getMotion(actor)!, start + 16).x;
+  const stride = position() - x;
+  walk(server, "right");
+  send(2, 10);
+  walk(server, "right");
+  send(10, 10);
+  expect(getRenderedPosition(actor).x).toBe(x + 2);
+  expect(position() - x).toBeLessThanOrEqual(stride * 1.1);
+  replica.prediction.move([], 11);
+  replica.render(600);
+  expect(sampleMotion(getMotion(actor)!, start + 600).x).toBeCloseTo(x + 2);
+});
+
 it("eases a two-cell conflict at walking speed and restores the normal spring", () => {
   const { server, replica, send, actor } = setup();
   replica.prediction.move(["right"], 1);
@@ -395,6 +433,72 @@ it("eases a two-cell conflict at walking speed and restores the normal spring", 
   replica.prediction.move(["right"], 2);
   replica.render(16);
   expect(position()).toBeCloseTo(stride);
+});
+
+it.each([1, 2])("keeps a released stride when the host confirms the first %i steps", count => {
+  const { replica, server, send, actor } = setup();
+  const camera = getCameraMotion(replica.world)!;
+  replica.prediction.move(["right"], 10);
+  replica.render(count * 300 + 50);
+  replica.prediction.move([], 11);
+  const target = camera.x;
+  const started = getMotion(actor)!.startedAt;
+  expect(getRenderedPosition(actor).x).toBe(2 + count);
+  walk(server, "right", count);
+  send(count * 9, 10);
+  expect(actor.POSITION.x).toBe(1 + count);
+  expect(getRenderedPosition(actor).x).toBe(2 + count);
+  expect(camera.x).toBe(target);
+  replica.render(90);
+  walk(server, "right");
+  const released = count * 9 + 10;
+  replica.prediction.applied(11, released);
+  send(released, 10, "moved", released - 1);
+  expect(actor.POSITION.x).toBe(2 + count);
+  expect(getMotion(actor)!.startedAt).toBe(started);
+  expect(camera.x).toBe(target);
+});
+
+it("does not step from a cancelled swipe when a second swipe is in flight", () => {
+  const { replica, server, send, actor } = setup();
+  replica.prediction.move(["right"], 10);
+  replica.render(50);
+  replica.prediction.move([], 11);
+  walk(server, "right");
+  replica.prediction.applied(11, 3);
+  send(3, 10, "moved", 2);
+  const camera = getCameraMotion(replica.world)!;
+  const target = camera.x;
+  const vertical = camera.y;
+  replica.prediction.move(["down"], 12);
+  replica.render(50);
+  replica.prediction.move([], 13);
+  replica.render(200);
+  replica.prediction.move(["right"], 14);
+  replica.render(50);
+  replica.prediction.move([], 15);
+  holdMove(server, ["down"]);
+  step(server);
+  replica.prediction.applied(12, 4);
+  send(4, 10, "moved", 2);
+  expect(getRenderedPosition(actor)).toEqual({ x: 2, y: 1 });
+  for (let frame = 0; frame < 6; frame++) {
+    replica.render(FRAME / 2);
+    const { renderTime: time } = replica.world.metadata;
+    expect(sampleMotion(getMotion(actor)!, time).y).toBeCloseTo(1);
+    expect(sampleMotion(camera, time).y).toBeCloseTo(vertical);
+  }
+  holdMove(server, []);
+  step(server);
+  replica.prediction.applied(13, 5);
+  send(5, 10, "moved", 2);
+  expect(getRenderedPosition(actor)).toEqual({ x: 2, y: 1 });
+  expect(camera.x).toBe(target);
+  walk(server, "right");
+  replica.prediction.applied(14, 11);
+  replica.prediction.applied(15, 12);
+  send(12, 14, "moved", 11);
+  expect(getRenderedPosition(actor)).toEqual({ x: 3, y: 1 });
 });
 
 it("keeps a released step continuous when its matching position arrives within one world tick", () => {
@@ -458,6 +562,7 @@ it("settles both hero and camera if an unconfirmed release starts correcting jus
   };
   const confirmedCamera = camera();
   replica.prediction.move(["right"], 10);
+  now += 649;
   replica.render(649);
   replica.prediction.move([], 11);
   now += axesLeaseMs(actorTick(world)) + worldTickMs;
