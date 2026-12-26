@@ -3601,8 +3601,9 @@ export const oakRoom: Sequence<NpcSequence, "POSITION"> = (world, entity, state)
     stage,
     name: "fight",
     onEnter: () => {
+      const center = entity[POSITION];
       for (const oakBarrier of oakBarriers) {
-        const target = combine(size, oakBarrier);
+        const target = combine(size, center, oakBarrier);
         const barrierEntity = entities.createBarrier(world, {
           [BLOCKABLE]: {},
           [COLLIDABLE]: {},
@@ -3614,7 +3615,7 @@ export const oakRoom: Sequence<NpcSequence, "POSITION"> = (world, entity, state)
         });
         setIdentifier(world, barrierEntity, "oak:barrier");
       }
-      bringPetsToHero(world, { x: 0, y: 0 }, oakBarriers);
+      bringPetsToHero(world, center, oakBarriers.map(barrier => combine(size, center, barrier)));
       return true;
     },
   });

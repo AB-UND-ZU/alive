@@ -95,6 +95,24 @@ describe("oak room", () => {
     expect(pet.POSITION).toEqual(hero.POSITION);
   });
 
+  it("leaves a teammate's companion outside when its owner is outside", () => {
+    const { world, room, oak, hero } = setupOak();
+    world.metadata.warpPlayer = () => {};
+    advanceUntil(world, () => getStep(world, room) === "enter", 2000);
+    const teammate = createHero(world, hero);
+    registerEntity(world, teammate);
+    teleport(world, teammate, { x: 10, y: 24 });
+    const pet = world.assertComponents(
+      createCell(world, { x: 10, y: 23 }, "pet", "visible", false).cell,
+      ["POSITION", "TAMEABLE"]
+    );
+    registerEntity(world, pet);
+    pet.TAMEABLE.owner = world.getEntityId(teammate);
+    awaken(world, oak);
+    advanceUntil(world, () => barriers(world).length > 0, 2000);
+    expect(pet.POSITION.y).toBeGreaterThan(12);
+  });
+
   it("clears the towers and lets a pet follow its owner out after victory", () => {
     const { world, hero, room, oak } = setupOak();
     advanceUntil(world, () => getStep(world, room) === "enter", 2000);
