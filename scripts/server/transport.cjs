@@ -39,7 +39,7 @@ exports.createGameServer = async ({
   const server = new WebSocketServer({
     host,
     port,
-    maxPayload: 4096,
+    maxPayload: engine.commandBytes,
     perMessageDeflate: { threshold: engine.stateCompressionBytes, clientNoContextTakeover: true, concurrencyLimit: 2,
       zlibDeflateOptions: { level: 6 } },
   });

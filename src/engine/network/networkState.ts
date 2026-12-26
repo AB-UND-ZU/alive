@@ -27,15 +27,6 @@ const components = new Set<keyof Entity>([...realms,
 ]);
 const known = (key: string) => components.has(key as keyof Entity);
 
-export const utf8Bytes = (text: string) => {
-  let bytes = 0;
-  for (const char of text) {
-    const code = char.codePointAt(0)!;
-    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
-  }
-  return bytes;
-};
-
 export type Reset = { view: number; scope: number; axesEpoch: number; actor: number; realm: LevelName; tick: number };
 export type EffectEvent = { kind: "effect"; id: number; tick: number } & Effect;
 export type ViewEvent = { kind: "sound"; id: number; tick: number; event: SoundEvent } | EffectEvent;

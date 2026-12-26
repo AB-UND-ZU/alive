@@ -4,7 +4,7 @@ import { createBudget } from "../network/commandSession";
 import type { createCommandLedger } from "../network/commandLedger";
 import type { createHost } from "../network/host";
 import { encodeWireState } from "../network/codec";
-import { utf8Bytes } from "../network/networkState";
+import { commandBytes, envelopeBytes, splitBody, utf8Bytes } from "./parts";
 
 type Simulation = ReturnType<typeof createHost>;
 type Frame = ReturnType<Simulation["frame"]>;
@@ -20,11 +20,10 @@ type Update = Omit<Frame, "cells" | "visibleCells"> & {
   sight?: [number[], number[]];
   clocks?: [number, ...Clock][];
 };
-type Parts = { chunks: string[]; bytes: number; next: number };
+type Parts = NonNullable<ReturnType<typeof splitBody>>;
 type View = {
   number: number;
   scope: number;
-  tick: number;
   publishedAt: number;
   full?: Parts;
   previous: Frame;
@@ -33,7 +32,7 @@ type View = {
   unapplied: { rev: number; at: number }[];
   mapRev: number;
   mapSource?: object;
-  map?: Parts & { atRev: number; rev: number; at: number };
+  map?: Parts & { at: number };
   writingDelta?: boolean;
 };
 
@@ -51,45 +50,9 @@ const equal = (a: unknown, b: unknown, seen = new WeakMap<object, object>()): bo
 
 const hardBytes = 256 * 1024;
 const beforeStateBytes = 128 * 1024;
-const envelopeBytes = 64 * 1024;
-const fullBytes = 2 * 1024 * 1024;
-const fullParts = 64;
-const mapBytes = 384 * 1024;
-const mapParts = 16;
 const controlBytesMax = 64 * 1024;
 const windowSize = 4;
 export const stateCompressionBytes = 1024;
-const partHeaderBytes = utf8Bytes(JSON.stringify({ v: protocolVersion, type: "fullPart",
-  view: Number.MAX_SAFE_INTEGER, rev: 0, tick: Number.MAX_SAFE_INTEGER,
-  part: fullParts - 1, parts: fullParts, bytes: fullBytes, data: "" }));
-
-const mapHeaderBytes = utf8Bytes(JSON.stringify({ v: protocolVersion, type: "mapPart",
-  view: Number.MAX_SAFE_INTEGER, atRev: Number.MAX_SAFE_INTEGER,
-  mapRev: Number.MAX_SAFE_INTEGER, part: mapParts - 1, parts: mapParts, bytes: mapBytes, data: "" }));
-
-const splitBody = (graph: unknown, bytesMax = fullBytes, partsMax = fullParts, header = partHeaderBytes) => {
-  const body = JSON.stringify(graph);
-  const bytes = utf8Bytes(body);
-  if (bytes > bytesMax) return;
-  const chunks: string[] = [];
-  let start = 0, size = header;
-  for (let i = 0; i < body.length; i++) {
-    // JSON in an envelope escapes quotes and backslashes a second time.
-    const code = body.codePointAt(i)!;
-    const width = code === 34 || code === 92 ? 2 :
-      code < 128 ? 1 : code < 2048 ? 2 : code < 65536 ? 3 : 4;
-    if (size + width > envelopeBytes) {
-      chunks.push(body.slice(start, i));
-      start = i;
-      size = header;
-    }
-    size += width;
-    if (code > 65535) i++;
-  }
-  chunks.push(body.slice(start));
-  if (chunks.length > partsMax) return;
-  return { bytes, chunks };
-};
 
 const stateBody = (frame: Update) => ({
   snapshot: frame.snapshot,
@@ -211,7 +174,7 @@ export const createMessageReader = () => {
   const budget = createBudget(120, 40);
   return (data: string, arrival: number) => {
     if (!budget(arrival)) return "busy";
-    if (data.length > 4096 || utf8Bytes(data) > 4096) return "protocol";
+    if (data.length > commandBytes || utf8Bytes(data) > commandBytes) return "protocol";
     try {
       const value = JSON.parse(data);
       return parseClientMessage(value) ?? (value?.v === protocolVersion ? "protocol" : "version");
@@ -287,47 +250,34 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
     writing--;
     if (!error) pump();
   };
-  const wroteMapPart = (error?: Error) => {
-    writing--;
-    if (!error) pumpMap();
-  };
   const pump = () => {
-    if (!view?.full || !channel.open) return;
-    const { full, number: current, tick } = view;
-    // Keep a small pipeline instead of paying a write callback for each part.
-    while (writing < windowSize && full.next < full.chunks.length && channel.bufferedAmount < beforeStateBytes) {
-      const part = full.next++;
+    const body = view?.full ?? view?.map;
+    if (!view || !body || !channel.open) return;
+    const { header, chunks, bytes } = body;
+    while (writing < windowSize && body.next < chunks.length && channel.bufferedAmount < beforeStateBytes) {
+      const part = body.next++;
       writing++;
-      if (!send({ type: "fullPart", view: current, rev: 0, tick, part,
-        parts: full.chunks.length, bytes: full.bytes, data: full.chunks[part],
-      }, true, wrotePart)) {
+      if (!send({ ...header, part, parts: chunks.length, bytes, data: chunks[part] }, true, wrotePart)) {
         writing--;
-        return fail("full");
+        if (body === view.full) return fail("full");
+        break;
       }
     }
-  };
-  const pumpMap = () => {
-    if (!view?.map || !channel.open) return;
-    const { map, number } = view;
-    while (writing < windowSize && map.next < map.chunks.length && channel.bufferedAmount < beforeStateBytes) {
-      const part = map.next++;
-      writing++;
-      if (!send({ type: "mapPart", view: number, atRev: map.atRev, mapRev: map.rev,
-        parts: map.chunks.length, bytes: map.bytes, data: map.chunks[part], part,
-      }, true, wroteMapPart)) { writing--; break; }
-    }
-    if (map.next === map.chunks.length) view.map = undefined;
+    // A full view stays pending until the client acknowledges it.
+    if (body === view.map && body.next === chunks.length) view.map = undefined;
   };
   const publishMap = (now: number) => {
     if (!view) return;
     const map = simulation.mapProjection(id);
     if (map !== view.mapSource) {
       view.mapSource = map;
-      const parts = map && splitBody(map, mapBytes, mapParts, mapHeaderBytes);
-      view.map = parts && { ...parts, atRev: view.sent, rev: ++view.mapRev, next: 0, at: now };
+      const parts = map && splitBody(map, {
+        type: "mapPart", view: view.number, atRev: view.sent, mapRev: ++view.mapRev,
+      });
+      view.map = parts && { ...parts, at: now };
     }
     if (view.map && now - view.map.at >= 3000) view.map = undefined;
-    pumpMap();
+    pump();
   };
   return {
     welcome(token?: string) {
@@ -373,12 +323,14 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
         // drain within the same deadline; don't queue another full over them.
         if (channel.bufferedAmount >= beforeStateBytes) return;
         const frame = simulation.frame(id);
-        const full = splitBody(encodeWireState(stateBody(frame)));
-        if (!full) return fail("full");
         const number = nextView();
+        const full = splitBody(encodeWireState(stateBody(frame)), {
+          type: "fullPart", view: number, rev: 0, tick: frame.sequence,
+        });
+        if (!full) return fail("full");
         axesEpoch = commands.axesEpoch;
-        view = { number, scope: commands.scope, tick: frame.sequence, publishedAt: now,
-          full: { ...full, next: 0 }, previous: frame, applied: -1, sent: 0,
+        view = { number, scope: commands.scope, publishedAt: now,
+          full, previous: frame, applied: -1, sent: 0,
           unapplied: [{ rev: 0, at: now }], mapRev: 0 };
         send({ type: "reset", view: number, scope: view.scope, axesEpoch, actor,
           realm: frame.realm, tick: frame.sequence, reason: pendingReset });

@@ -5,7 +5,8 @@ import { createReplica } from "../network/replica";
 import type { InputAction } from "../network/input";
 import type { Orientation } from "../components/orientable";
 import { actorTick, renewalMs, sameDirections } from "../network/axes";
-import { isRealm, readNetworkFrame, Reset, utf8Bytes } from "../network/networkState";
+import { appendPart, commandBytes, envelopeBytes, Incoming, utf8Bytes } from "./parts";
+import { isRealm, readNetworkFrame, Reset } from "../network/networkState";
 import { isClaim, isWireInteger as uint, isWireRecord as record, parseClientMessage, protocolVersion, wireFields } from ".";
 import type { Claim, ClientMessage, CommandVerb } from ".";
 import type { CommandKey, CommandOutcome } from "../network/commandLedger";
@@ -16,10 +17,8 @@ import { createMapReceiver } from "../network/mapReceiver";
 
 
 type Outgoing = ClientMessage extends infer M ? M extends ClientMessage ? Omit<M, "v"> : never : never;
-const envelopeMax = 64 * 1024;
 const bufferedMax = 16 * 1024;
 const keysMax = 16;
-const bodyMax = 2 * 1024 * 1024;
 const releaseFenced = new Set(["not-ready", "stale-scope", "transfer", "lease", "paused", "coalesced"]);
 
 export const createClient = (
@@ -53,7 +52,7 @@ export const createClient = (
   let status: ConnectionStatus = "connecting";
   let conn: number | undefined, seq = 0, reset: Reset | undefined;
   let rev: number | null = null, tick = 0, repairAt: number | undefined;
-  let full: { chunks: string[]; parts: number; bytes: number; received: number } | undefined;
+  let full: Incoming | undefined;
   let lastState = Date.now(), lastSent = -Infinity, attempts = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let sample: ReturnType<typeof setTimeout> | undefined;
@@ -72,7 +71,7 @@ export const createClient = (
     const message = { v: protocolVersion, ...payload };
     const json = JSON.stringify(message);
     const bytes = utf8Bytes(json);
-    if (socket.bufferedAmount + bytes > bufferedMax || bytes > 4096) return false;
+    if (socket.bufferedAmount + bytes > bufferedMax || bytes > commandBytes) return false;
     socket.send(json);
     lastSent = Date.now();
     return true;
@@ -198,7 +197,7 @@ export const createClient = (
     const onMessage = (data: unknown) => {
       if (socket !== current || stopped) return;
       try {
-        if (typeof data !== "string" || data.length > envelopeMax || utf8Bytes(data) > envelopeMax)
+        if (typeof data !== "string" || data.length > envelopeBytes || utf8Bytes(data) > envelopeBytes)
           throw Error("Oversized server response");
         const message: unknown = JSON.parse(data);
         if (!record(message) || message.v !== protocolVersion) return cut(1002);
@@ -244,16 +243,10 @@ export const createClient = (
           }
         } else if (message.type === "fullPart") {
           if (!reset || message.view !== reset.view || repairAt !== undefined || rev !== null) return;
-          if (message.rev !== 0 || message.tick !== reset.tick || !uint(message.parts, 64) || message.parts < 1 ||
-            !uint(message.part, message.parts - 1) || !uint(message.bytes, bodyMax) || typeof message.data !== "string" ||
-            !wireFields(message, "v", "type", "view", "rev", "tick", "part", "parts", "bytes", "data")) return repair(false);
-          full ??= { chunks: [], parts: message.parts, bytes: message.bytes, received: 0 };
-          if (full.parts !== message.parts || full.bytes !== message.bytes || message.part !== full.chunks.length) return repair(false);
-          full.received += utf8Bytes(message.data);
-          if (full.received > full.bytes) return repair(false);
-          full.chunks.push(message.data);
+          if (message.rev !== 0 || message.tick !== reset.tick) return repair(false);
+          full = appendPart(message, full);
+          if (!full) return repair(false);
           if (full.chunks.length === full.parts) {
-            if (full.received !== full.bytes) return repair(false);
             const json = full.chunks.join("");
             full = undefined;
             try { apply(JSON.parse(json), 0, reset.tick); }

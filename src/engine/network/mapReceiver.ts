@@ -3,7 +3,7 @@ import type { Sprite } from "../components/sprite";
 import type { World } from "../ecs";
 import { activeMap, mapView } from "../mapPresentation";
 import { mapScroll } from "../systems/popup";
-import { utf8Bytes } from "./networkState";
+import { appendPart, Incoming } from "../protocol/parts";
 import { isWireInteger as uint, isWireRecord as record, wireFields } from "../protocol";
 
 const readMap = (json: string) => {
@@ -23,19 +23,19 @@ const readMap = (json: string) => {
 };
 
 export const createMapReceiver = (world: World) => {
-  let staged: { rev: number; atRev: number; bytes: number; parts: number; received: number; chunks: string[]; deadline: number } | undefined;
+  let staged: { rev: number; atRev: number; body: Incoming; deadline: number } | undefined;
   let seen = -1;
   let since = 0;
   let active: ReturnType<typeof activeMap>;
   const expire = () => { if (staged && Date.now() >= staged.deadline) staged = undefined; };
   const install = (revision: number | null) => {
     expire();
-    if (!staged || revision === null || staged.atRev > revision || staged.chunks.length < staged.parts) return;
+    if (!staged || revision === null || staged.atRev > revision || staged.body.chunks.length < staged.body.parts) return;
     const next = staged;
     staged = undefined;
-    if (!active || next.atRev < since || next.received !== next.bytes) return;
+    if (!active || next.atRev < since) return;
     try {
-      const map = readMap(next.chunks.join(""));
+      const map = readMap(next.body.chunks.join(""));
       if (map && map.popup === active.id && map.zoom === active.zoom)
         mapView.set(world, { ...map, revision: next.rev });
     } catch { /* A corrupt presentation payload cannot change gameplay state. */ }
@@ -59,22 +59,18 @@ export const createMapReceiver = (world: World) => {
       install(revision);
     },
     receive(frame: Record<string, unknown>, revision: number | null) {
-      const { atRev, mapRev, part, parts, bytes, data } = frame;
-      if (!wireFields(frame, "v", "type", "view", "atRev", "mapRev", "part", "parts", "bytes", "data") ||
-        !uint(atRev) || atRev < since || !uint(mapRev) || mapRev < seen || !uint(parts, 16) || parts < 1 ||
-        !uint(part, parts - 1) || !uint(bytes, 384 * 1024) || typeof data !== "string") return;
+      const { atRev, mapRev } = frame;
+      if (!uint(atRev) || atRev < since || !uint(mapRev) || mapRev < seen) return;
       expire();
-      if (mapRev > seen && part === 0) {
+      if (mapRev > seen) {
+        const body = appendPart(frame);
+        if (!body) return;
         seen = mapRev;
-        staged = { rev: mapRev, atRev, bytes, parts, received: 0, chunks: [], deadline: Date.now() + 3000 };
-      }
-      if (!staged || staged.rev !== mapRev) return;
-      if (staged.atRev !== atRev || staged.parts !== parts || staged.bytes !== bytes ||
-        staged.chunks.length !== part || (staged.received += utf8Bytes(data)) > bytes) {
+        staged = { rev: mapRev, atRev, body, deadline: Date.now() + 3000 };
+      } else if (!staged || staged.atRev !== atRev || !appendPart(frame, staged.body)) {
         staged = undefined;
         return;
       }
-      staged.chunks.push(data);
       install(revision);
     },
     expire,
