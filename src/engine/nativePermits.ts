@@ -11,56 +11,40 @@ type Actor = TypedEntity<"POSITION" | "PLAYER" | "ACTIONABLE">;
 type Candidate = {
   id: number;
   intent: NativeIntent;
-  phase: "movement" | "popup" | "trigger" | "mixed";
-  cells?: number[];
-  box?: number;
+  cells: number[];
+  exclusive?: boolean;
 };
 
 const candidateFor = (world: World, actor: Actor, intent: NativeIntent): Candidate => {
   const id = world.getEntityId(actor);
   const size = world.metadata.gameEntity.LEVEL.size;
   const cell = ({ x, y }: Position) => x * size + y;
-  const popup = world.getEntityByIdAndComponents(actor.PLAYER.popup, ["POPUP", "POSITION"]);
-  if (intent.kind === "motion" && !popup) {
+  if (intent.kind === "motion" && !actor.PLAYER.popup) {
     const targets = intent.dirs.map((direction) =>
       combine(size, actor.POSITION, orientationPoints[direction])
     );
     const box = getDisplacable(world, targets[0]);
     const pushed = box ? [combine(size, targets[0], orientationPoints[intent.dirs[0]])] : [];
     return {
-      id, intent, phase: "movement",
+      id, intent,
       cells: [actor.POSITION, ...targets, ...pushed].map(cell),
-      box: box && world.getEntityId(box),
+      exclusive: !!box,
     };
   }
-  if (intent.kind === "motion" || ["right", "left", "up", "down", "tab", "backtab", "scroll", "close", "type"].includes(intent.verb)) {
-    return { id, intent, phase: "popup" };
-  }
-  if (intent.verb === "interact") {
+  if (intent.kind === "verb" && intent.verb === "interact") {
     const gate = world.getEntityByIdAndComponents(actor.ACTIONABLE.unlock, ["LOCKABLE", "POSITION"]);
     if (gate && actor.PLAYER.interact?.active === world.getEntityId(gate))
-      return { id, intent, phase: "trigger", cells: [cell(gate.POSITION)] };
+      return { id, intent, cells: [cell(gate.POSITION)], exclusive: true };
   }
-  if (!popup && ["stats", "map", "gear", "inspect", "equip", "chat"].includes(intent.verb))
-    return { id, intent, phase: "trigger", cells: [] };
-  // Third-party effects and unproven targets may span systems. Do not infer a
-  // disjoint write from a trigger flag, selected widget or the client's view.
-  return { id, intent, phase: "mixed" };
+  return { id, intent, cells: [] };
 };
 
-const conflicts = (first: Candidate, next: Candidate) => {
-  if (first.id === next.id) return false;
-  // Push changes a box's orientation before the movement system consumes it.
-  if (first.box !== undefined && first.box === next.box) return true;
-  if (
-    first.phase === next.phase && first.phase !== "mixed" &&
-    first.phase !== "movement" &&
-    first.box === undefined && next.box === undefined
-  ) return false;
-  if (first.cells?.length === 0 || next.cells?.length === 0)
-    return false;
-  return !first.cells || !next.cells || first.cells.some((cell) => next.cells!.includes(cell));
-};
+// Trigger, Popup, Collect and Movement already order their own attempts.
+// Opening a gate or pushing a box can change passability before Movement.
+const conflicts = (first: Candidate, next: Candidate) =>
+  first.id !== next.id && (first.exclusive || next.exclusive) &&
+  (first.intent.kind === "motion" || next.intent.kind === "motion") &&
+  first.cells.some(cell => next.cells.includes(cell));
 
 /** Runs only for an authoritative world, after its reference clocks advance. */
 export const grantNativePermits = (

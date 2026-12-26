@@ -283,12 +283,53 @@ it("links a spell outcome to the native cast and rejects the same cast without m
   expect(first.STATS!.mp).toBe(0);
 });
 
+it.each(["spell", "forge"] as const)(
+  "does not spend a teammate's walking turn on a %s action",
+  kind => {
+    const { host, world, first, second, target } = stageContest();
+    if (kind === "spell") {
+      giveItems(world, first, [{ spell: "bolt", material: "wood", amount: 1 }]);
+      first.STATS!.mp = first.STATS!.maxMp = 5;
+    } else {
+      const anvil = world.assertComponents(
+        createCell(world, { x: target.x - 2, y: target.y }, "anvil", "visible", false).cell,
+        [POPUP]
+      );
+      giveItems(world, first, [
+        { tool: "axe", material: "wood", amount: 1 },
+        { stackable: "resource", material: "iron", amount: 5 },
+      ]);
+      openPopup(world, first, anvil, true);
+    }
+    for (let frame = 0; frame < 20; frame++) host.step();
+    for (const actor of [first, second]) {
+      const { REFERENCE: ref } = world.assertByIdAndComponents(actor.MOVABLE.reference, ["REFERENCE"]);
+      ref.delta = ref.tick;
+      ref.suspended = true;
+    }
+    const hero = world.assertComponents(first, [PLAYER]);
+    if (kind === "forge") {
+      const view = world.assertByIdAndComponents(hero.PLAYER.popup, [POPUP]);
+      sendHostCommand(host, "first", { kind: "right", target: popupTarget(world, hero, view) });
+    } else {
+      sendHostCommand(host, "first", { kind: "spell" });
+    }
+    sendHostCommand(host, "second", ["left"]);
+    host.step();
+    expect(second.POSITION).toEqual(target);
+    const acted = kind === "spell"
+      ? first.STATS!.mp < 5
+      : world.assertByIdAndComponents(hero.PLAYER.popup, [POPUP]).POPUP.selections[0].length === 1;
+    expect(acted).toBe(true);
+  }
+);
+
 it("resolves native moves in receive order without blocking overlapping players", () => {
   const { host, world, first, second, target, send } = stageContest();
   const ids: number[] = [second, first].map((player) => world.getEntityId(player));
   send("second");
   send("first");
-  for (let frame = 0; frame < 20; frame++) host.step();
+  host.step();
   expect(second.POSITION).toEqual(target);
   expect(first.POSITION).toEqual(target);
   expect(host.frame().sounds.filter((event) => event.preset === "move")
