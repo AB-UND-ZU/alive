@@ -355,7 +355,7 @@ export const createClient = (
       const plain = Object.fromEntries(Object.entries(action).filter(([, value]) => value !== undefined));
       const sent = command(plain as CommandVerb, true);
       if (sent === undefined) return notSent();
-      const animation = replica.prediction.action(action.kind);
+      const animation = replica.prediction.action(action.kind, sent);
       if (!previews.start(action, sent, animation)) feedback.start(action.kind, sent);
     },
     pause(next: boolean) {

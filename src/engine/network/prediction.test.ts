@@ -73,6 +73,63 @@ it("samples rapid direction changes once per turn and replays after an older con
   expect(getRenderedPosition(actor).x).toBe(2);
 });
 
+it.each(["spell", "skill", "use", "interact"] as const)(
+  "reserves one walking turn for %s even across an older confirmation",
+  kind => {
+    const { server, replica, send, actor } = setup();
+    replica.prediction.move(["right"], 10);
+    replica.render(100);
+    replica.prediction.action(kind, 11);
+    replica.render(210);
+    expect(getRenderedPosition(actor).x).toBe(2);
+    walk(server, "right", 1);
+    send(2, 10);
+    expect(getRenderedPosition(actor).x).toBe(2);
+    replica.render(300);
+    expect(getRenderedPosition(actor).x).toBe(3);
+  }
+);
+
+it("accounts for casting just before moving, even over an unrelated state frame", () => {
+  const { replica, send, actor } = setup();
+  replica.prediction.action("spell", 10);
+  replica.render(25);
+  send(2);
+  replica.prediction.move(["right"], 11);
+  expect(getRenderedPosition(actor).x).toBe(1);
+  replica.render(300);
+  expect(getRenderedPosition(actor).x).toBe(2);
+});
+
+it("retires the cast on its confirmed tick before a new hold", () => {
+  const { replica, send, actor } = setup();
+  replica.prediction.action("spell", 10);
+  replica.prediction.applied(10, 2);
+  send(2);
+  replica.prediction.move(["right"], 11);
+  expect(getRenderedPosition(actor).x).toBe(2);
+});
+
+it("returns a refused action turn to the held direction", () => {
+  const { replica, actor } = setup();
+  replica.prediction.move(["right"], 10);
+  replica.prediction.action("spell", 11);
+  replica.prediction.rejected(11);
+  replica.render(310);
+  expect(getRenderedPosition(actor).x).toBe(3);
+});
+
+it("reserves consecutive action turns independently of the bump animation", () => {
+  const { replica, actor } = setup();
+  replica.prediction.move(["right"], 10);
+  replica.prediction.action("spell", 11);
+  replica.prediction.action("skill", 12);
+  replica.render(610);
+  expect(getRenderedPosition(actor).x).toBe(2);
+  replica.render(300);
+  expect(getRenderedPosition(actor).x).toBe(3);
+});
+
 it("continues an established hold for two strides without incoming frames", () => {
   const { replica, actor } = setup();
   replica.prediction.move(["right"], 10);
@@ -367,7 +424,7 @@ it("clears speculative movement on pause and previews an available action withou
   actor.PLAYER!.mount = undefined;
   actor.ACTIONABLE.spell = 123;
   const before = createSnapshot(replica.world);
-  replica.prediction.action("spell");
+  replica.prediction.action("spell", 3);
   expect(getBumpMotion(actor)).toBeDefined();
   expect(createSnapshot(replica.world)).toEqual(before);
 });

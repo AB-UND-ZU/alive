@@ -1048,6 +1048,9 @@ export const castSkill = (world: World, entity: TypedEntity, skill: TypedEntity<
   }
 };
 
+export const usesMovementTurn = (kind?: string) =>
+  !!kind && ["spell", "skill", "interact", "inspect", "equip", "use", "map", "gear", "stats"].includes(kind);
+
 export default function setupTrigger(world: World) {
   let referenceGenerations = -1;
   const entityReferences: Record<string, number> = {};
@@ -1080,33 +1083,19 @@ export default function setupTrigger(world: World) {
 
       entityReferences[entityId] = entityReference;
 
-      // skip if not actionable, not triggered, already interacted or not controllable
+      const triggered = entity[PLAYER]?.actionTriggered;
+      const takesTurn = entity[ACTIONABLE].spellTriggered ||
+        entity[ACTIONABLE].skillTriggered ||
+        entity[ACTIONABLE].interactTriggered ||
+        usesMovementTurn(triggered);
       if (
         entity[MOVABLE].lastInteraction === entityReference ||
         (!isActionable(world, entity) && !isDead(world, entity)) ||
-        !(
-          entity[ACTIONABLE].spellTriggered ||
-          entity[ACTIONABLE].skillTriggered ||
-          entity[ACTIONABLE].interactTriggered ||
-          [
-            "inspect",
-            "equip",
-            "use",
-            "map",
-            "gear",
-            "stats",
-            "content",
-            "chat",
-          ].includes(entity[PLAYER]?.actionTriggered!)
-        )
+        (!takesTurn && triggered !== "content" && triggered !== "chat")
       )
         continue;
 
-      // mark as interacted and update orientation, except certain content clicks
-      if (
-        !entity[PLAYER]?.actionTriggered ||
-        !["content", "chat"].includes(entity[PLAYER].actionTriggered)
-      ) {
+      if (takesTurn) {
         entity[MOVABLE].lastInteraction = entityReference;
       }
 

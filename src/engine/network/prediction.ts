@@ -2,6 +2,7 @@ import type { World } from "../ecs";
 import type { StateFrame } from "./replica";
 import type { Orientation } from "../components/orientable";
 import { systemsFrame } from "../../renderers/interface/clock";
+import { usesMovementTurn } from "../systems/trigger";
 import { advanceReference } from "../systems/tick";
 import { isProcessable } from "../components/reference";
 import { Position } from "../components/position";
@@ -53,6 +54,7 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
     camera: ReturnType<typeof trackMotion>;
   } | undefined;
   const inputs: Input[] = [];
+  const actions: Omit<Input, "dirs">[] = [];
   let applied: Input | undefined;
   let deadline: number | undefined;
   let simulation: ReturnType<typeof begin>;
@@ -97,7 +99,7 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
     if (!frame?.REFERENCE || !canPreviewStep(hero) || hero.MOVABLE.momentum) return;
     return {
       hero, at, position: { ...hero.POSITION }, reference: { ...frame.REFERENCE },
-      movement: { ...hero.MOVABLE }, sequence: -1,
+      movement: { ...hero.MOVABLE }, sequence: -1, action: -1,
     };
   };
   const display = (hero: NonNullable<ReturnType<typeof actor>>, position: Position) => {
@@ -115,6 +117,7 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
   const clear = (snap = false) => {
     const hero = simulation?.hero;
     inputs.length = 0;
+    actions.length = 0;
     applied = undefined;
     origin = undefined;
     simulation = undefined;
@@ -139,11 +142,18 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
         steer(movement, reference, input.dirs);
         simulation.sequence = input.seq;
       }
+      const { at, action: lastAction } = simulation;
       simulation.at += systemsFrame;
       if (!advanceReference(reference, systemsFrame)) continue;
       const dirs = movement.orientations.length ? movement.orientations :
         movement.pendingOrientation ? [movement.pendingOrientation] : [];
       movement.pendingOrientation = undefined;
+      // Trigger consumes the same native turn as Movement, even during a hold.
+      const action = actions.find(entry => entry.seq > lastAction);
+      if (action && action.time <= at + 0.001) {
+        simulation.action = action.seq;
+        continue;
+      }
       const walk = walkTarget(world, hero, simulation.position, dirs);
       if (walk) simulation.position = walk.target;
     }
@@ -175,15 +185,19 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
       change(held, sequence);
     },
     applied(seq: number, tick: number) {
-      const input = inputs.find(entry => entry.seq === seq);
+      const input = inputs.find(entry => entry.seq === seq) || actions.find(entry => entry.seq === seq);
       if (input) input.tick = tick;
     },
     rejected(seq: number) {
-      const index = inputs.findIndex(input => input.seq === seq);
-      if (index >= 0) inputs.splice(index, 1);
+      for (const queue of [inputs, actions]) {
+        const index = queue.findIndex(input => input.seq === seq);
+        if (index >= 0) queue.splice(index, 1);
+      }
     },
-    action(kind: string) {
+    action(kind: string, seq: number) {
       const hero = actor();
+      if (hero && canPreviewStep(hero) && usesMovementTurn(kind))
+        actions.push({ seq, time: world.metadata.renderTime });
       if (
         hero &&
         !hero.PLAYER.popup &&
@@ -204,6 +218,9 @@ export const createPrediction = (world: World, onCameraRetarget: () => void, now
       const fresh = !!motion && motion.tick > anchorTick;
       if (reset || fresh) anchorTick = motion?.tick ?? -1;
       const hero = actor();
+      while (actions[0]?.tick !== undefined && actions[0].tick <= frame.sequence)
+        actions.shift();
+      if (!reset && !simulation) return;
       if (reset || !hero || hero !== simulation?.hero || !canPreviewStep(hero) ||
           hero.MOVABLE.momentum) return clear(reset);
 
