@@ -25,7 +25,7 @@ type View = {
   number: number;
   scope: number;
   publishedAt: number;
-  full?: Parts;
+  parts?: Parts;
   previous: Frame;
   applied: number;
   sent: number;
@@ -134,19 +134,30 @@ const diffRecord = (saved: Fields, components: Fields, compared: Compared) => {
 };
 
 const deltaFrame = (before: Frame, frame: Frame, compared: Compared): Update => {
-  const previous = new Map(before.snapshot.entities);
+  // ECS order is stable until a removal or a change of view. Index only
+  // the remaining rows when the two snapshots first diverge.
+  const previous = before.snapshot.entities;
+  let index = 0;
+  let remaining: Map<number, Fields> | undefined;
   const removedComponents: [number, string[]][] = [];
   const clocks: [number, ...Clock][] = [];
-  const entities = frame.snapshot.entities.flatMap<[number, Fields]>(([id, components]) => {
-    const saved = previous.get(id);
-    previous.delete(id);
-    if (!saved) return [[id, components]];
-    if (components === saved) return [];
+  const entities: [number, Fields][] = [];
+  for (const row of frame.snapshot.entities) {
+    const [id, components] = row;
+    if (!remaining && previous[index]?.[0] !== id)
+      remaining = new Map(previous.slice(index));
+    const saved = remaining ? remaining.get(id) : previous[index++][1];
+    remaining?.delete(id);
+    if (components === saved) continue;
+    if (!saved) {
+      entities.push(row);
+      continue;
+    }
     const { changed, removed, clocks: ticks } = diffRecord(saved, components, compared);
     if (removed.length) removedComponents.push([id, removed]);
     if (ticks) for (const tick of ticks) clocks.push([id, ...tick]);
-    return Object.keys(changed).length ? [[id, changed]] : [];
-  });
+    if (Object.keys(changed).length) entities.push([id, changed]);
+  }
   let visibleCells, sight: Update["sight"];
   if (!equal(before.visibleCells, frame.visibleCells)) {
     const previousSight = new Set(before.visibleCells);
@@ -161,7 +172,7 @@ const deltaFrame = (before: Frame, frame: Frame, compared: Compared): Update => 
   return {
     ...frame,
     snapshot: { ...frame.snapshot, entities },
-    removed: [...previous.keys()],
+    removed: remaining ? [...remaining.keys()] : previous.slice(index).map(([id]) => id),
     removedComponents,
     clocks,
     cells: equal(before.cells, frame.cells) ? undefined : frame.cells,
@@ -244,14 +255,14 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
   const reset = (why: "repair" | "transfer") => {
     commands.setReady(false);
     pendingReset = why;
-    if (view) view.full = view.map = undefined;
+    if (view) view.parts = view.map = undefined;
   };
   const wrotePart = (error?: Error) => {
     writing--;
     if (!error) pump();
   };
   const pump = () => {
-    const body = view?.full ?? view?.map;
+    const body = view?.parts ?? view?.map;
     if (!view || !body || !channel.open) return;
     const { header, chunks, bytes } = body;
     while (writing < windowSize && body.next < chunks.length && channel.bufferedAmount < beforeStateBytes) {
@@ -259,11 +270,13 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
       writing++;
       if (!send({ ...header, part, parts: chunks.length, bytes, data: chunks[part] }, true, wrotePart)) {
         writing--;
-        if (body === view.full) return fail("full");
+        if (body === view.parts) return fail("full");
         break;
       }
+      // The socket owns the serialized bytes now. Retain only progress for the ACK.
+      chunks[part] = "";
     }
-    // A full view stays pending until the client acknowledges it.
+    // Multipart state stays pending until its own revision is acknowledged.
     if (body === view.map && body.next === chunks.length) view.map = undefined;
   };
   const publishMap = (now: number) => {
@@ -293,8 +306,11 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
         for (const key of message.keys) send(ledger.lookup(key, now));
       } else if (message.type === "applied") {
         if (!view || pendingReset || message.view !== view.number || message.rev <= view.applied) return;
-        if (message.rev > view.sent || (view.full && view.full.next !== view.full.chunks.length)) return fail("protocol");
-        view.full = undefined;
+        if (message.rev > view.sent) return fail("protocol");
+        if (view.parts && message.rev === view.sent) {
+          if (view.parts.next !== view.parts.chunks.length) return fail("protocol");
+          view.parts = undefined;
+        }
         view.applied = message.rev;
         view.unapplied = view.unapplied.filter(({ rev }) => rev > message.rev);
         commands.setReady(true);
@@ -330,14 +346,14 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
         if (!full) return fail("full");
         axesEpoch = commands.axesEpoch;
         view = { number, scope: commands.scope, publishedAt: now,
-          full, previous: frame, applied: -1, sent: 0,
+          parts: full, previous: frame, applied: -1, sent: 0,
           unapplied: [{ rev: 0, at: now }], mapRev: 0 };
         send({ type: "reset", view: number, scope: view.scope, axesEpoch, actor,
           realm: frame.realm, tick: frame.sequence, reason: pendingReset });
         pendingReset = undefined;
       }
       if (!view) return;
-      if (view.full) return pump();
+      if (view.parts) return pump();
       // A socket can have spare ACK slots but a stalled write/compressor.
       // Keep only the newest dirty state until the in-progress write drains.
       if (view.writingDelta || view.sent - view.applied >= windowSize ||
@@ -364,18 +380,24 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
       const base = view.sent, rev = base + 1;
       const current = view;
       current.writingDelta = true;
-      if (send({ type: "delta", view: current.number, base, rev, tick: frame.sequence, data }, true, () => {
+      if (!send({ type: "delta", view: current.number, base, rev, tick: frame.sequence, data }, true, () => {
         current.writingDelta = false;
       })) {
-        view.sent = rev;
-        view.publishedAt = now;
-        view.previous = frame;
-        ownerChanged = false;
-        view.unapplied.push({ rev, at: now });
-        publishMap(now);
-      } else if (channel.open) {
-        reset("repair");
+        current.writingDelta = false;
+        if (!channel.open) return;
+        // A busy fight can exceed one envelope. Keep the same view and
+        // baseline until the client has applied every part of this revision.
+        view.parts = splitBody(data, {
+          type: "deltaPart", view: current.number, rev, tick: frame.sequence,
+        });
+        if (!view.parts) return reset("repair");
       }
+      view.sent = rev;
+      view.publishedAt = now;
+      view.previous = frame;
+      ownerChanged = false;
+      view.unapplied.push({ rev, at: now });
+      publishMap(now);
     },
   };
 };

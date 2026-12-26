@@ -45,6 +45,26 @@ it("installs an isolated view and sends commands, decisions and acknowledged del
   } finally { connection.close(); }
 });
 
+it("applies a multipart delta once and keeps the same actor and view", () => {
+  const local = createTestWorld();
+  const messages: string[] = [];
+  const connection = connectLocal(local, (_, json) => messages.push(JSON.parse(json).type));
+  try {
+    const hero = assertHero(connection.world);
+    messages.length = 0;
+    local.metadata.gameEntity.LEVEL.cooperativeRewards =
+      Array.from({ length: 2400 }, () => [{ stackable: "coin", amount: 1 }]);
+    connection.render(systemsFrame);
+    expect(messages.filter(type => type === "deltaPart").length).toBeGreaterThan(1);
+    expect(messages.filter(type => type === "applied")).toHaveLength(1);
+    expect(connection.world.metadata.gameEntity.LEVEL.cooperativeRewards).toHaveLength(2400);
+    connection.render(systemsFrame);
+    expect(messages.at(-2)).toBe("delta");
+    expect(messages).not.toContain("reset");
+    expect(assertHero(connection.world)).toBe(hero);
+  } finally { connection.close(); }
+});
+
 it.each([false, true])("samples only the final tap in a burst without reconnecting (release %s)", release => {
   const local = createTestWorld();
   const replies: { type: string; reason?: string }[] = [];

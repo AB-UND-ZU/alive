@@ -111,9 +111,10 @@ type CopyCache = {
   ownObjectKeys: boolean;
   ownArrayKeys: boolean;
 };
+type SnapshotRow = WorldSnapshot["entities"][number];
 type SnapshotRecords = {
   copies: CopyCache;
-  common: Map<number, Record<string, unknown>>;
+  common: Map<number, SnapshotRow>;
 };
 
 const enumerableKeys = (value: object, prototype: object | null, cache: CopyCache) => {
@@ -234,7 +235,7 @@ export const createSnapshotCapture = (world: World, previous?: SnapshotRecords) 
       ownObjectKeys,
       ownArrayKeys: ownObjectKeys && !Object.keys(Array.prototype).length,
     },
-    common: new Map<number, Record<string, unknown>>(),
+    common: new Map<number, SnapshotRow>(),
     previous,
   };
 };
@@ -258,7 +259,7 @@ export const createSnapshot = (
   const entities: WorldSnapshot["entities"] = [];
   const ownerClock = viewer === undefined ? undefined : world.getEntityById(viewer)?.MOVABLE?.reference;
   for (const entity of ecs.entities) {
-    const id = world.getEntityId(entity as TypedEntity);
+    const id = world.getEntityId(entity);
     const data = entity as TypedEntity;
     if ((view && !view.entities.has(id)) || ecs.deferredRemovals.entities.has(entity) ||
         presentation?.omitted.has(id)) continue;
@@ -267,10 +268,11 @@ export const createSnapshot = (
         (data.POPUP?.source !== undefined || (data.VIEWABLE?.owner === owner && !data.POPUP?.viewers)))
       continue;
 
-    let components = capture?.common.get(id);
-    if (!components) {
-      components = {};
-      const previous = capture?.previous?.common.get(id);
+    let row = capture?.common.get(id);
+    if (!row) {
+      const components: Record<string, unknown> = {};
+      const last = capture?.previous?.common.get(id);
+      const previous = last?.[1];
       const cosmetic = presentation?.cosmeticFrames.has(id) && !presentation.authoritativeFrames.has(id);
       let same = !!previous;
       let count = 0;
@@ -278,6 +280,9 @@ export const createSnapshot = (
         if (componentName === SEQUENCABLE_ACTIVE || componentName === BURNABLE_COMBUSTED ||
             componentName === DROPPABLE_PENDING) continue;
         let value: unknown = entity[componentName as keyof Entity];
+        // Hosted worlds rebuild pathfinding from registered entities on preload.
+        if (!capture && componentName === LEVEL && world.metadata.warpPlayer)
+          value = { ...data.LEVEL, walkable: [] };
         if (capture) {
           if (componentName === "PLAYER" && data.PLAYER) {
             const { accountId, ...player } = data.PLAYER;
@@ -330,9 +335,11 @@ export const createSnapshot = (
         same &&= Object.is(copy, old);
         count++;
       }
-      if (same && previous && count === Object.keys(previous).length) components = previous;
-      capture?.common.set(id, components);
+      row = same && last && count === Object.keys(last[1]).length
+        ? last : [id, components];
+      capture?.common.set(id, row);
     }
+    let components = row[1];
     // Replay needs both the shared world clock for speed changes and the
     // controlling player's exact progress through the current stride.
     if (id === ownerClock && data.REFERENCE)
@@ -353,7 +360,7 @@ export const createSnapshot = (
         ...player, interact: player.interact ?? (accountId ? undefined : world.metadata.interact),
       }) };
     }
-    entities.push([id, components]);
+    entities.push(components === row[1] ? row : [id, components]);
   }
 
   return {

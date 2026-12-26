@@ -3,6 +3,7 @@ import { appendPart, envelopeBytes, Incoming, splitBody } from "./parts";
 
 it.each([
   { type: "fullPart", view: 1, rev: 0, tick: 23 } as const,
+  { type: "deltaPart", view: 1, rev: 1, tick: 26 } as const,
   { type: "mapPart", view: 2, atRev: 4, mapRev: 1 } as const,
 ])("keeps escaped text inside each $type envelope and restores its exact bytes", (header) => {
   const text = '▀"\\é𝄞'.repeat(12000);

@@ -18,21 +18,25 @@ exports.createAdministration = ({
   const pending = new Map();
   let processing = false,
     epoch = 0;
-  const online = (id) =>
-    [...clients.entries()].some(
-      ([socket, client]) => socket.readyState === 1 && client.account?.id === id
-    );
-  const roster = () =>
-    [...accounts.values()].map((account) => ({
+  const onlinePlayers = () => {
+    const ids = new Set();
+    for (const [socket, client] of clients)
+      if (socket.readyState === 1 && client.account) ids.add(client.account.id);
+    return ids;
+  };
+  const roster = () => {
+    const online = onlinePlayers();
+    return [...accounts.values()].map((account) => ({
       id: account.id,
       username: account.username,
       status: account.banned
         ? "banned"
-        : online(account.id)
+        : online.has(account.id)
         ? "online"
         : "offline",
       admin: !account.banned && admins.has(account.id),
     }));
+  };
   const sync = () => {
     const host = simulation();
     const players = roster();
@@ -70,10 +74,10 @@ exports.createAdministration = ({
     );
   };
   const execute = async (id, args) => {
-    if (!admins.has(id) || accounts.get(id)?.banned || !online(id)) return;
+    if (!admins.has(id) || accounts.get(id)?.banned || !onlinePlayers().has(id)) return;
     const [action, name, mode] = args;
     const reply = (lines) => {
-      if (online(id)) simulation().reply(id, lines);
+      if (onlinePlayers().has(id)) simulation().reply(id, lines);
     };
     const list = (players) =>
       reply(

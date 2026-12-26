@@ -555,7 +555,9 @@ it("does not expose a partial full or acknowledge a corrupt transfer", () => {
   try {
     welcome(socket);
     reset(socket);
+    jest.advanceTimersByTime(2000);
     socket.receive({ type: "fullPart", view: 1, part: 0, parts: 2, bytes: 5, rev: 0, tick: 20, data: "{" });
+    jest.advanceTimersByTime(2000);
     expect(onReady).not.toHaveBeenCalled();
     socket.receive({ type: "fullPart", view: 1, part: 1, parts: 2, bytes: 5, rev: 0, tick: 20, data: "}" });
     expect(socket.messages.at(-1)).toEqual({ v: 2, type: "resync", view: 1, rev: null });

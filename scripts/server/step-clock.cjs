@@ -1,5 +1,8 @@
-// Keep simulation deltas fixed. Give ingress a turn between catch-up steps.
-exports.createStepClock = ({ now, interval, step, schedule = setImmediate }) => {
+// A chain of immediate catch-up steps can starve the socket's asynchronous
+// compression and input callbacks. Leave time to drain them between steps.
+const scheduleStep = (next) => setTimeout(next, 2);
+
+exports.createStepClock = ({ now, interval, step, schedule = scheduleStep }) => {
   let previous = now;
   let pending = 0;
   let scheduled = false;

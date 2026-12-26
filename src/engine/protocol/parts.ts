@@ -4,6 +4,7 @@ export const envelopeBytes = 64 * 1024;
 export const commandBytes = 4096;
 const limits = {
   fullPart: { parts: 64, bytes: 2 * 1024 * 1024 },
+  deltaPart: { parts: 16, bytes: 384 * 1024 },
   mapPart: { parts: 16, bytes: 384 * 1024 },
 };
 
@@ -11,12 +12,17 @@ const width = (code: number) => code < 128 ? 1 : code < 2048 ? 2 : code < 65536 
 
 export const utf8Bytes = (text: string) => {
   let bytes = 0;
-  for (const char of text) bytes += width(char.codePointAt(0)!);
+  for (let i = 0; i < text.length; i++) {
+    const code = text.codePointAt(i)!;
+    bytes += width(code);
+    if (code > 65535) i++;
+  }
   return bytes;
 };
 
 type Header =
   | { type: "fullPart"; view: number; rev: 0; tick: number }
+  | { type: "deltaPart"; view: number; rev: number; tick: number }
   | { type: "mapPart"; view: number; atRev: number; mapRev: number };
 
 export const splitBody = (graph: unknown, header: Header) => {
@@ -52,9 +58,9 @@ export type Incoming = { chunks: string[]; parts: number; bytes: number; receive
 
 export const appendPart = (message: Record<string, unknown>, current?: Incoming): Incoming | undefined => {
   const { type, part, parts, bytes, data } = message;
-  if (type !== "fullPart" && type !== "mapPart") return;
+  if (type !== "fullPart" && type !== "deltaPart" && type !== "mapPart") return;
   const max = limits[type];
-  const fields = type === "fullPart" ? ["rev", "tick"] : ["atRev", "mapRev"];
+  const fields = type !== "mapPart" ? ["rev", "tick"] : ["atRev", "mapRev"];
   if (!wireFields(message, "v", "type", "view", "part", "parts", "bytes", "data", ...fields) ||
       !uint(parts, max.parts) || !uint(part, parts - 1) || !uint(bytes, max.bytes) ||
       typeof data !== "string") return;

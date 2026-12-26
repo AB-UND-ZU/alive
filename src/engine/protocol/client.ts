@@ -52,7 +52,7 @@ export const createClient = (
   let status: ConnectionStatus = "connecting";
   let conn: number | undefined, seq = 0, reset: Reset | undefined;
   let rev: number | null = null, tick = 0, repairAt: number | undefined;
-  let full: Incoming | undefined;
+  let parts: (Incoming & { tick: number }) | undefined;
   let lastState = Date.now(), lastSent = -Infinity, attempts = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let sample: ReturnType<typeof setTimeout> | undefined;
@@ -102,7 +102,7 @@ export const createClient = (
     map.clear();
     replica.detach(discard);
     sounds.reset();
-    full = undefined;
+    parts = undefined;
   };
   const abandon = (current: Channel, code: number) => {
     if (socket !== current || stopped) return;
@@ -241,21 +241,29 @@ export const createClient = (
             reset.axesEpoch = message.axesEpoch;
             disarm();
           }
-        } else if (message.type === "fullPart") {
-          if (!reset || message.view !== reset.view || repairAt !== undefined || rev !== null) return;
-          if (message.rev !== 0 || message.tick !== reset.tick) return repair(false);
-          full = appendPart(message, full);
-          if (!full) return repair(false);
-          if (full.chunks.length === full.parts) {
-            const json = full.chunks.join("");
-            full = undefined;
-            try { apply(JSON.parse(json), 0, reset.tick); }
+        } else if (message.type === "fullPart" || message.type === "deltaPart") {
+          if (!reset || message.view !== reset.view || repairAt !== undefined) return;
+          const initial = message.type === "fullPart";
+          if (initial && rev !== null) return;
+          if (!uint(message.tick) || (parts && parts.tick !== message.tick))
+            return repair(false);
+          const revision = (rev ?? -1) + 1;
+          if (message.rev !== revision ||
+              (initial ? message.tick !== reset.tick : rev === null || message.tick <= tick))
+            return repair(false);
+          const body = appendPart(message, parts);
+          if (!body) return repair(false);
+          parts = Object.assign(body, { tick: message.tick });
+          lastState = Date.now();
+          if (body.chunks.length === body.parts) {
+            parts = undefined;
+            try { apply(JSON.parse(body.chunks.join("")), revision, message.tick); }
             catch { repair(false); }
           }
         } else if (message.type === "delta") {
           if (!reset || message.view !== reset.view || repairAt !== undefined) return;
           if (uint(message.rev) && rev !== null && message.rev <= rev) return;
-          if (rev === null || !uint(message.rev) || message.rev !== rev + 1 || message.base !== rev ||
+          if (parts || rev === null || !uint(message.rev) || message.rev !== rev + 1 || message.base !== rev ||
             !uint(message.tick) || message.tick <= tick ||
             !wireFields(message, "v", "type", "view", "rev", "base", "tick", "data")) return repair(false);
           apply(message.data, message.rev, message.tick);

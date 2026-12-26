@@ -240,35 +240,33 @@ export const updateActions = (
     // check direct actions
 
     // tombstones can revive player
-    const spawnEntity = getRevivable(world, entity[POSITION], entity);
     if (isDead(world, entity)) {
+      const spawnEntity = getRevivable(world, entity[POSITION], entity);
       if (spawnEntity && canRevive(world, spawnEntity, entity)) {
         spawn = spawnEntity;
         action = spawn;
       }
     } else {
-      const farmable = getFarmable(world, entity[POSITION]);
       if (canPlant(world, entity)) {
-        plant = farmable;
+        plant = getFarmable(world, entity[POSITION]);
         action = plant;
       }
 
-      for (let offsetX = -1; offsetX <= 1; offsetX += 1) {
-        for (let offsetY = -1; offsetY <= 1; offsetY += 1) {
+      const currentPopup = world.getEntityByIdAndComponents(entity[PLAYER]?.popup, [POPUP, POSITION]);
+      for (let offsetX = -1; !action && offsetX <= 1; offsetX += 1) {
+        for (let offsetY = -1; !action && offsetY <= 1; offsetY += 1) {
           // check any adjacent actions
           const delta = { x: offsetX, y: offsetY };
           const targetPosition = add(entity[POSITION], delta);
           const adjacent = getCellEntities(world, targetPosition);
-          const warpableEntity = adjacent.find((entity) => hasComponent(entity, WARPABLE));
+          if (!adjacent.length && !currentPopup) continue;
           const lockableEntity = adjacent.find((entity) => hasComponent(entity, LOCKABLE));
-          const adjacentPopup = adjacent.find((entity): entity is TypedEntity<"POSITION" | "POPUP"> =>
-            isPopupAvailable(world, entity)
+          const warpableEntity = entity[PLAYER] && adjacent.find((entity) => hasComponent(entity, WARPABLE));
+          const mountableEntity = entity[PLAYER] && adjacent.find((entity) => hasComponent(entity, MOUNTABLE));
+          const adjacentPopup = entity[PLAYER] && adjacent.find(
+            (target): target is TypedEntity<"POSITION" | "POPUP"> => isPopupAvailable(world, target)
           );
-          const mountableEntity = adjacent.find((entity) => hasComponent(entity, MOUNTABLE));
-          const currentPopup = world.getEntityByIdAndComponents(entity[PLAYER]?.popup, [POPUP, POSITION]);
-          const popupEntity =
-            currentPopup ||
-            (adjacentPopup === entity ? undefined : adjacentPopup);
+          const popupEntity = currentPopup || (adjacentPopup === entity ? undefined : adjacentPopup);
           const selections = popupEntity
             ? getTabSelections(world, popupEntity)
             : [];
@@ -381,7 +379,7 @@ export const updateActions = (
     const skill = world.getEntityById(castableEntity?.[EQUIPPABLE]?.skill);
     const tool = world.getEntityById(castableEntity?.[EQUIPPABLE]?.tool);
 
-    const usePopup = getPlayerInterface(world, entity, "use", [POPUP]);
+    const usePopup = entity[PLAYER] && getPlayerInterface(world, entity, "use", [POPUP]);
     const currentPopup = world.getEntityByIdAndComponents(
       entity[PLAYER]?.popup,
       [POPUP]

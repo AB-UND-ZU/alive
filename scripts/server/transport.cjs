@@ -142,9 +142,11 @@ exports.createGameServer = async ({
     if (restarting) return flushSave();
     detachSeats(clock());
     for (const write of administrativeWrites.splice(0)) write();
+    const joining = joins.size > 0;
     for (const [socket, join] of joins)
       if (socket.readyState === WebSocket.OPEN) join();
     joins.clear();
+    if (joining) administration.sync();
     simulation.step(clock());
     for (const client of clients.values())
       if (client.account) client.wire?.afterStep();
@@ -234,7 +236,6 @@ exports.createGameServer = async ({
         if (account.username) onPlayer?.(account);
         const nameError = !account.username && username !== undefined
           ? administration.choose(account.id, username) : undefined;
-        administration.sync();
         if (!account.username) simulation.requestUsername(account.id, nameError);
 
         const activate = () => {

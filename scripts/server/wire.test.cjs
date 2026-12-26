@@ -1103,8 +1103,7 @@ test("holds just four sent deltas behind ACK stall and starts fresh lineage on r
     observe: (event) => limited.push(event) });
   try {
     const peer = await attach(server, "Lineage");
-    // Let the joined actor finish the menu's initial terrain reveal. The
-    // oversized case below separately asserts repair rather than a delta.
+    // Let the joined actor finish the menu's initial terrain reveal.
     for (let frame = 0; frame < 70; frame++) { now += 34; server.simulation.step(now); }
     peer.send({ type: "resync", view: peer.reset.view, rev: 0 });
     await peer.delivered();
@@ -1196,7 +1195,7 @@ test("keeps the native Dungeon room crossing in the current view", async () => {
   } finally { await server.close(); }
 });
 
-test("repairs a delta larger than the fixed envelope cap without dropping a sent base", async () => {
+test("splits a large delta without resetting the view or dropping its base", async () => {
   let now = 0;
   const limited = [];
   const server = await createGameServer({ engine, manual: true, transient: true,
@@ -1209,14 +1208,17 @@ test("repairs a delta larger than the fixed envelope cap without dropping a sent
     server.step();
     assert.equal(limited[0]?.type, "delta");
     assert.ok(limited[0].bytes > 65536);
+    const parts = [await peer.take("deltaPart")];
+    while (parts.length < parts[0].parts) parts.push(await peer.take("deltaPart"));
+    const data = engine.decodeWireState(JSON.parse(parts.map(part => part.data).join("")));
+    assert.equal(data.snapshot.entities.find(([, row]) => row.LEVEL)[1].LEVEL.cooperativeRewards.length, 2400);
+    peer.send({ type: "applied", view: peer.reset.view, rev: parts[0].rev });
     await peer.delivered();
-    assert.equal(peer.inbox.find(({ type }) => type === "delta"), undefined);
     now += 100;
     server.step();
-    const reset = await peer.take("reset");
-    assert.equal(reset.reason, "repair");
-    assert.equal(reset.scope, peer.reset.scope);
-    assert.notEqual(reset.view, peer.reset.view);
+    const next = await peer.take("delta");
+    assert.equal(next.base, parts[0].rev);
+    assert.equal(next.view, peer.reset.view);
   } finally { await server.close(); }
 });
 

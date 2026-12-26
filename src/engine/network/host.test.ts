@@ -535,7 +535,13 @@ it("preserves owned actor IDs, server time and positions through a server save",
   for (let frame = 0; frame < 20; frame++) host.step();
   host.closeCommands("first", performance.now());
   const saved = host.save();
+  const { snapshot } = saved.realms[0];
+  const level = snapshot.entities.find(([id]) => id === snapshot.game)![1].LEVEL;
+  expect(level).toMatchObject({ walkable: [] });
   const loaded = createHost(saved);
+  const restored = loaded.world.metadata.gameEntity.LEVEL;
+  expect(restored.walkable.length).toBe(restored.size * 2);
+  expect(host.world.metadata.gameEntity.LEVEL.walkable.length).toBe(restored.size * 2);
   expect(loaded.actorId("first")).toBe(id);
   expect(
     loaded.world.getEntityByIdAndComponents(id, [POSITION])?.POSITION
