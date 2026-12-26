@@ -73,7 +73,7 @@ const focusGame = async (target, position) => {
   await target.locator("canvas").click({ position });
 };
 const read = (page) =>
-  page.evaluate(() => {
+  page.locator("body").evaluate(() => {
     const element = document.querySelector(
       ".TerminalBrowserPreview, .Terminal"
     );
@@ -107,6 +107,8 @@ const read = (page) =>
       focused: document.hasFocus(),
       resume: !!document.querySelector("#pause-resume"),
       dialog,
+      selection: popup?.POPUP.selections[popup.POPUP.horizontalIndex],
+      row: popup?.POPUP.verticalIndezes[popup.POPUP.horizontalIndex],
       hasMap: !!hero?.EQUIPPABLE?.map,
       mapGlyphs: dialog === "map" ? world.getEntities(["PARTICLE", "SPRITE"]).filter((particle) =>
         world.getEntityId(particle) < 0 && /[▀▐▄▌]/.test(particle.SPRITE.definition ?? "")).length : 0,
@@ -137,6 +139,9 @@ test.beforeAll(async () => {
     external: [require.resolve("jsfxr")],
   });
   engine = require(outfile);
+});
+test.beforeEach(async () => {
+  stateLimits.length = 0;
   server = await createGameServer({
     engine,
     transient: true,
@@ -148,8 +153,10 @@ test.beforeAll(async () => {
     },
   });
 });
-test.afterAll(async () => {
+test.afterEach(async () => {
   await server?.close();
+});
+test.afterAll(async () => {
   if (directory) await rm(directory, { recursive: true, force: true });
 });
 
@@ -442,12 +449,8 @@ test("server admins receive private player lists and complete usernames before g
         .getEntities(["PLAYER"])
         .find((actor) => actor.PLAYER.username === "Friend");
     const frame = page.frameLocator('iframe[title="Player 1 game"]');
-    const prompt = () => {
-      const popup = world.getEntityById(hero.PLAYER.popup)?.POPUP;
-      return popup?.selections[popup.horizontalIndex]
-        ?.map(engine.getKeyFromIndex)
-        .join("");
-    };
+    const prompt = async () =>
+      (await read(frame))?.selection?.map(engine.getKeyFromIndex).join("");
     await focusGame(frame, { x: 30, y: 30 });
     await frame.locator("body").press("/");
     await expect.poll(prompt).toBe("/");
@@ -456,15 +459,17 @@ test("server admins receive private player lists and complete usernames before g
       .locator("body")
       .pressSequentially("server players", { delay: 40 });
     await expect
-      .poll(() => ({ prompt: prompt(), admin: hero.PLAYER.admin }))
+      .poll(async () => ({ prompt: await prompt(), admin: hero.PLAYER.admin }))
       .toEqual({ prompt: "/server players", admin: true });
+    const chat = world.getEntityById(hero.PLAYER.popup).POPUP;
+    expect(chat.selections[chat.horizontalIndex]).toEqual([]);
     await frame.locator("body").press("Enter");
     await expect
-      .poll(() => ({
+      .poll(async () => ({
         output: hero.PLAYER.popup === hero.PLAYER.interface.server,
-        prompt: prompt(),
+        dialog: (await read(frame))?.dialog,
       }))
-      .toEqual({ output: true, prompt: "" });
+      .toEqual({ output: true, dialog: "info" });
     expect(friend().PLAYER.popup).toBeUndefined();
     await expect(frame.locator("#keyboard")).toHaveCount(0);
     await page.screenshot({
@@ -472,13 +477,18 @@ test("server admins receive private player lists and complete usernames before g
       fullPage: true,
     });
     await page.setViewportSize({ width: 390, height: 844 });
+    await frame.locator("canvas").scrollIntoViewIfNeeded();
+    await expect.poll(async () => (await read(frame))?.paused).toBe(false);
     await page.screenshot({
       path: testInfo.outputPath("admin-mobile.png"),
       fullPage: true,
     });
     await page.setViewportSize({ width: 1440, height: 1000 });
+    await frame.locator("canvas").scrollIntoViewIfNeeded();
+    await expect.poll(async () => (await read(frame))?.paused).toBe(false);
     await frame.locator("body").press("Escape");
     await expect.poll(() => hero.PLAYER.popup).toBeUndefined();
+    await expect.poll(async () => (await read(frame))?.dialog).toBeNull();
     await frame.locator("body").press("/");
     await expect.poll(prompt).toBe("/");
     await expect(frame.locator("#keyboard")).toBeVisible();
@@ -521,7 +531,13 @@ test("the native menu portal erases credentials and leaves its old character on 
     .poll(() => page.evaluate(() => typeof window.aliveChat))
     .toBe("function");
   await page.locator("#resume").click();
-  await page.evaluate(() => window.aliveChat("/tp 7,26"));
+  const portal = server.simulation.world
+    .getEntities(["IDENTIFIABLE", "POPUP"])
+    .find((entity) => entity.IDENTIFIABLE.name === "server_portal");
+  const approach = () => page.evaluate(
+    ({ x, y }) => window.aliveChat(`/tp ${x - 1},${y}`), portal.POSITION
+  );
+  await approach();
   await expect.poll(async () => (await read(page))?.target).toBe("server_portal");
   await page.locator("body").press("Enter");
   await expect(page.locator("#keyboard")).toHaveCount(0);
@@ -550,9 +566,6 @@ test("the native menu portal erases credentials and leaves its old character on 
   await page.locator("#pause-resume").click();
   const world = server.simulation.worldFor(id);
   const hero = world.getEntityById(server.simulation.actorId(id));
-  const portal = world
-    .getEntities(["IDENTIFIABLE", "POPUP"])
-    .find((entity) => entity.IDENTIFIABLE.name === "server_portal");
   engine.moveEntity(world, hero, { x: portal.POSITION.x - 1, y: portal.POSITION.y });
   await expect
     .poll(() => hero.ACTIONABLE.popup)
@@ -587,7 +600,7 @@ test("the native menu portal erases credentials and leaves its old character on 
   await expect
     .poll(() => page.evaluate(() => typeof window.aliveChat))
     .toBe("function");
-  await page.evaluate(() => window.aliveChat("/tp 7,26"));
+  await approach();
   await expect.poll(async () => (await read(page))?.target).toBe("server_portal");
   await page.locator("body").press("Enter");
   await expect(page.locator("#keyboard")).toHaveCount(0);
@@ -665,7 +678,7 @@ test("multiplayer popup hit areas follow rendered content, dragging and dialog b
   });
   engine.openPopup(world, hero, source);
   const popup = () => world.getEntityById(hero.PLAYER.popup);
-  const row = () => popup()?.POPUP.verticalIndezes[0];
+  const row = async () => (await read(frame))?.row;
   await expect(frame.locator("#scroll")).toBeVisible();
   await expect
     .poll(() =>
@@ -690,7 +703,8 @@ test("multiplayer popup hit areas follow rendered content, dragging and dialog b
   );
   await page.mouse.up();
   await expect.poll(row).toBe(39);
-  const top = popup().SEQUENCABLE.states.popup.args.scrollIndex;
+  // Five deals fit above the detail separator and three detail rows.
+  const top = source.POPUP.deals.length - 5;
   await frame.locator("#content").click({ position: { x: 50, y: cell / 2 } });
   await expect.poll(row).toBe(top);
   await expect
@@ -704,7 +718,7 @@ test("multiplayer popup hit areas follow rendered content, dragging and dialog b
     fullPage: true,
   });
   await frame.locator("#tab-1").click();
-  await expect.poll(() => popup()?.POPUP.horizontalIndex).toBe(1);
+  await expect.poll(async () => (await read(frame))?.dialog).toBe("info");
   await frame.locator("#close").click();
   await expect.poll(() => hero.PLAYER.popup).toBeUndefined();
   const gameUrl = await page
@@ -725,7 +739,7 @@ test("multiplayer popup hit areas follow rendered content, dragging and dialog b
   await focusGame(page, { x: 100, y: 100 });
   engine.openPopup(world, hero, source);
   await page.locator("#tab-0").click();
-  await expect.poll(() => popup()?.POPUP.horizontalIndex).toBe(0);
+  await expect.poll(async () => (await read(page))?.dialog).toBe("buy");
   await expect(page.locator("#scroll")).toBeVisible();
   const mobileBar = await page.locator("#scroll").boundingBox();
   await page.locator("#scroll").click({
@@ -734,7 +748,7 @@ test("multiplayer popup hit areas follow rendered content, dragging and dialog b
       y: mobileBar.height - (1.5 * mobileBar.height) / 9,
     },
   });
-  await expect.poll(row).toBe(39);
+  await expect.poll(async () => (await read(page))?.row).toBe(39);
   await page.screenshot({
     path: testInfo.outputPath("popup-hitareas-mobile.png"),
     fullPage: true,
@@ -834,10 +848,9 @@ test("isolated renderers share one server with owned controls, dialogs and recon
       }).toBe(true);
       await page.keyboard.press("g");
       await expect.poll(async () => (await read(page))?.dialog).toBe("gear");
-      const actor = server.simulation
-        .worldFor(id)
-        .getEntityById(server.simulation.actorId(id));
-      expect(actor.PLAYER.popup).toBeTruthy();
+      const world = server.simulation.worldFor(id);
+      const actor = world.getEntityById(server.simulation.actorId(id));
+      await expect.poll(() => actor.PLAYER.popup).toBeTruthy();
       for (const other of clients.filter((client) => client.id !== id)) {
         const otherActor = server.simulation
           .worldFor(other.id)
@@ -847,6 +860,9 @@ test("isolated renderers share one server with owned controls, dialogs and recon
       await capture(page, `${renderer}-gear.png`);
       await page.keyboard.press("Escape");
       await expect.poll(async () => (await read(page))?.dialog).toBeNull();
+      await expect.poll(() => actor.PLAYER.popup).toBeUndefined();
+      // A tap during Gear's cooldown can be canceled before the next turn.
+      await expect.poll(() => world.getEntityById(actor.MOVABLE.reference).REFERENCE.suspended).toBe(true);
       const before = { ...actor.POSITION };
       await page.keyboard.press("ArrowRight");
       await expect.poll(() => actor.POSITION).not.toEqual(before);
