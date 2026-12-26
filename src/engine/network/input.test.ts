@@ -170,3 +170,49 @@ it("rejects a stale item row and a quick slot that changed during cooldown", () 
   expect(applyPopupTarget(world, hero, { kind: "left", target })).toBe(false);
   expect(applyPopupTarget(world, hero, { kind: "use", index: 1, item: target.items[0], target })).toBe(false);
 });
+
+it("picks class and style locally on every visit and validates both when entering", () => {
+  const world = createAreaWorld("|♀∩|", { level: "LEVEL_MENU", size: 32 });
+  const hero = world.assertComponents(assertHero(world), [PLAYER]);
+  const view = world.getEntities([POPUP]).find(e => e.POPUP.tabs.includes("class"))!;
+  openPopup(world, hero, view);
+  const pick = () => popupInput(world, hero, { kind: "right" });
+  expect(pick()).toBeUndefined();
+  expect(view.POPUP.horizontalIndex).toBe(1);
+  popupInput(world, hero, { kind: "down" });
+  expect(pick()).toBeUndefined();
+  popupInput(world, hero, { kind: "tab" });
+  expect(pick()).toBeUndefined();
+  expect(view.POPUP.horizontalIndex).toBe(1);
+  expect(pick()).toBeUndefined();
+  expect(view.POPUP.horizontalIndex).toBe(2);
+  const target = pick()!.target!;
+  expect(target.path).toEqual([0, 1]);
+  view.POPUP.selections = [[], [], []];
+  view.POPUP.horizontalIndex = 0;
+  hero.PLAYER.accountId = "reader";
+  for (const path of [[1, 0], [0, 999], [0], []])
+    expect(applyPopupTarget(world, hero, { kind: "right", target: { ...target, path } })).toBe(false);
+  expect(view.POPUP.selections).toEqual([[], [], []]);
+  expect(applyPopupTarget(world, hero, { kind: "right", target })).toBe(true);
+  expect(view.POPUP.selections).toEqual([[0], [1], []]);
+});
+
+it("uses the same local dialog selection for a row click and the View button", () => {
+  const { world, hero } = setup();
+  const view = assertIdentifierAndComponents(world, "use", [POPUP]);
+  createPopup(world, view, {
+    tabs: ["dialog"],
+    dialogs: ["One", "Two"].map(title => ({ title, content: [createText(title)] })),
+  });
+  openPopup(world, hero, view, true);
+  advance(world, 500);
+  const click = () => popupInput(world, hero, { kind: "content", index: 1 });
+  expect(click()).toBeUndefined();
+  expect(getVerticalIndex(world, view)).toBe(1);
+  expect(click()).toBeUndefined();
+  expect(getTabSelections(world, view)).toEqual([1]);
+  expect(popupInput(world, hero, { kind: "left" })).toBeUndefined();
+  expect(getTabSelections(world, view)).toEqual([]);
+  expect(getVerticalIndex(world, view)).toBe(1);
+});

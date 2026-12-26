@@ -177,6 +177,8 @@ it("keeps local readers on their own row when shared stock changes", () => {
     const view = replica.world.assertByIdAndComponents(hero.PLAYER.popup, [POPUP]);
     const control = createPopupControl(replica.world);
     control.move("down");
+    control.render(200); // A slow frame enclosing the press must not repeat it.
+    expect(getVerticalIndex(replica.world, view)).toBe(1);
     if (index) control.render(200);
     control.stop();
     return { replica, seat, hero, view };

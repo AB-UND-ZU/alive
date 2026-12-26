@@ -1,3 +1,4 @@
+import { getPopupPlayer } from "../../engine/players";
 import { requireComponent, TypedEntity } from "../../engine/entities";
 import { customSprite } from "./spriteIds";
 import { World } from "../../engine";
@@ -30,7 +31,7 @@ export const getWarpMap = (world: World, entity: TypedEntity) => {
   const selectedLevel = getSelectedLevel(world, entity);
   const level = selectedLevel && levelConfig[selectedLevel];
   const currentLevel = selectedLevel === world.metadata.gameEntity[LEVEL].name;
-  const lockedLevel = !currentLevel && !canWarp(world, {}, entity);
+  const lockedLevel = !currentLevel && !canWarp(world, getPopupPlayer(world, entity, ["PLAYER"]) || {}, entity);
 
   const warpColor = lockedLevel
     ? colors.red

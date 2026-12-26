@@ -199,6 +199,14 @@ export const getPickedClass = (popupEntity: TypedEntity<"POPUP">, player?: Typed
   return hasUnlock(key, player) ? key : "rogue";
 };
 
+export const pickAppearance = (world: World, entity: TypedEntity<"POPUP">) => {
+  const popup = entity[POPUP];
+  popup.selections[popup.horizontalIndex] = [getVerticalIndex(world, entity)];
+  popup.horizontalIndex++;
+  rerenderEntity(world, entity);
+  play(world, undefined, "confirm");
+};
+
 export const pushTabSelection = (
   world: World,
   popupEntity: TypedEntity<"POPUP">,
@@ -2058,12 +2066,7 @@ export default function setupPopup(world: World) {
         if (!addEntity) {
           // ignore
         } else if (tab === "style" || hasUnlock(displayedClasses[verticalIndex], heroEntity)) {
-          popTabSelection(world, addEntity);
-          pushTabSelection(world, addEntity);
-          // proceed to next tab
-          addEntity[POPUP].horizontalIndex += 1;
-          rerenderEntity(world, addEntity);
-          play(world, undefined, "confirm");
+          pickAppearance(world, addEntity);
           committed();
         } else {
           play(world, undefined, "deny");

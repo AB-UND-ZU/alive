@@ -11,9 +11,11 @@ import { updateMovementInterval, getHasteInterval, popupHaste } from "./movement
 import { rerenderEntity } from "./renderer";
 import {
   clearChat, gearSlots, getPopupLength, getQuickOptions, getQuickSlot,
-  getTab, isChatInput, getTabSelections, getVerticalIndex, navigatePopup, updatePopupSelection,
+  getTab, isChatInput, getTabSelections, getVerticalIndex, navigatePopup, pickAppearance, updatePopupSelection,
 } from "./popup";
 import { presentationTabs } from "../presentation";
+import { displayedClasses, hairColors } from "../../game/assets/pixels";
+import { hasUnlock } from "../../game/unlocks";
 
 type View = TypedEntity<"POPUP">;
 
@@ -27,6 +29,9 @@ const quickItem = (world: World, hero: TypedEntity, index: number) => {
 const selection = (world: World, hero: TypedEntity, view: View, tab: number, row: number) => {
   const popup = view.POPUP;
   const name = popup.tabs[tab];
+  if (name === "warp" && popup.tabs.includes("class"))
+    return { path: (["class", "style"] as const).map(key =>
+      popup.selections[popup.tabs.indexOf(key)][0] ?? 0), items: [] };
   const path = name === "chat" || name === "server" ? [] : popup.selections[tab] || [];
   const inventory = hero.INVENTORY?.items || [];
   const items: number[] = [];
@@ -92,12 +97,22 @@ export const applyPopupTarget = (world: World, hero: TypedEntity<"PLAYER">, acti
   }
   if (indices && ((name !== "chat" && !(name === "server" && popup.server?.adding && !world.metadata.warpPlayer)) || indices.length > (hero.PLAYER.naming ? 16 : 128))) return false;
   const current = selection(world, hero, view, tab, row);
-  if (!same(target.path, current.path) || !same(target.items, current.items)) return false;
+  const appearance = name === "warp" && popup.tabs.includes("class");
+  if (appearance) {
+    const [job, style] = target.path;
+    if (target.path.length !== 2 || !displayedClasses[job] || !hairColors[style] ||
+        !hasUnlock(displayedClasses[job], hero)) return false;
+  } else if (!same(target.path, current.path)) return false;
+  if (!same(target.items, current.items)) return false;
   const previous = popup.horizontalIndex;
   popup.horizontalIndex = tab;
   if (row >= Math.max(1, getPopupLength(world, hero, view))) {
     popup.horizontalIndex = previous;
     return false;
+  }
+  if (appearance) {
+    popup.selections[popup.tabs.indexOf("class")] = [target.path[0]];
+    popup.selections[popup.tabs.indexOf("style")] = [target.path[1]];
   }
   if (indices) popup.selections[tab] = [...indices];
   popup.verticalIndezes[tab] = row;
@@ -133,6 +148,20 @@ export const popupInput = (world: World, hero: TypedEntity, action: InputAction)
       action = { kind: "tab", tab: next };
     }
   }
+  if (isChatInput(world, view) && action.kind === "left" && (tab === "chat" || getTabSelections(world, view).length)) {
+    clearChat(world, view);
+    return;
+  }
+  if (localTab(tab)) {
+    if (action.kind === "backtab" || action.kind === "tab") {
+      const next = action.tab ?? (view.POPUP.horizontalIndex + tabs.length +
+        (action.kind === "backtab" ? -1 : 1)) % tabs.length;
+      if (!localTab(tabs[next])) return { kind: "tab", tab: next };
+    }
+    const result = navigatePopup(world, world.assertComponents(hero, ["PLAYER"]), view, action);
+    if (result === "handled") return;
+    if (result === "confirm") action = { kind: "right" };
+  }
   if (tab === "dialog") {
     const path = getTabSelections(world, view);
     const row = getVerticalIndex(world, view);
@@ -148,19 +177,11 @@ export const popupInput = (world: World, hero: TypedEntity, action: InputAction)
       return;
     }
   }
-  if (isChatInput(world, view) && action.kind === "left" && (tab === "chat" || getTabSelections(world, view).length)) {
-    clearChat(world, view);
+  // Picking a class or color changes only this reader. The warp commits both.
+  if (action.kind === "right" && (tab === "style" ||
+      (tab === "class" && hasUnlock(displayedClasses[getVerticalIndex(world, view)], hero)))) {
+    pickAppearance(world, view);
     return;
-  }
-  if (localTab(tab)) {
-    if (action.kind === "backtab" || action.kind === "tab") {
-      const next = action.tab ?? (view.POPUP.horizontalIndex + tabs.length +
-        (action.kind === "backtab" ? -1 : 1)) % tabs.length;
-      if (!localTab(tabs[next])) return { kind: "tab", tab: next };
-    }
-    const result = navigatePopup(world, world.assertComponents(hero, ["PLAYER"]), view, action);
-    if (result === "handled") return;
-    if (result === "confirm") action = { kind: "right" };
   }
   if (action.kind === "type" || action.kind === "content" || action.kind === "scroll") return;
   if (action.kind === "left" || action.kind === "right") {
@@ -182,10 +203,20 @@ export const preservePopup = (world: World) => {
   const chat = popup.tabs.indexOf("chat");
   return () => {
     const next = view.POPUP;
-    if (!next?.active || next === popup || world.getEntityById(hero.PLAYER.popup) !== view ||
+    if (!next || next === popup || next.sourceRevision !== popup.sourceRevision ||
+        next.revision !== popup.revision || next.tabs[tab] !== popup.tabs[tab]) return;
+    if (!next.active) {
+      // A shared reader remembers its last tab and scroll positions on reopen.
+      if (popup.tabs.includes("class")) {
+        next.horizontalIndex = tab;
+        next.verticalIndezes = [...popup.verticalIndezes];
+      }
+      return;
+    }
+    if (world.getEntityById(hero.PLAYER.popup) !== view ||
         reference !== view.SEQUENCABLE?.states.popup?.reference ||
-        next.sourceRevision !== popup.sourceRevision || next.revision !== popup.revision ||
-        next.tabs[tab] !== popup.tabs[tab] || next.tabs[next.horizontalIndex] === "map") return;
+        next.tabs[next.horizontalIndex] === "map") return;
+    if (popup.tabs.includes("class")) next.selections = popup.selections;
     if (popup.tabs[tab] === "server" && popup.server?.adding && next.server?.adding && popup.server.address === next.server.address) next.selections[tab] = [...popup.selections[tab]];
     if (!same(popup.selections[tab], next.selections[tab]) && tab !== chat && popup.tabs[tab] !== "dialog") return;
     if (popup.tabs[tab] === "dialog") next.selections[tab] = [...popup.selections[tab]];
@@ -202,7 +233,7 @@ export const preservePopup = (world: World) => {
 // Held navigation repeats on the same popup interval as a solo actor. A
 // released key or a replaced view cannot start movement in the world.
 export const createPopupControl = (world: World) => {
-  let held: { view: View; direction: "up" | "down"; remaining: number } | undefined;
+  let held: { view: View; direction: "up" | "down"; remaining?: number } | undefined;
   const current = () => {
     const hero = getLocalPlayer(world, ["PLAYER"]);
     const view = world.getEntityByIdAndComponents(hero?.PLAYER.popup, [POPUP]);
@@ -218,12 +249,18 @@ export const createPopupControl = (world: World) => {
       }
       if (held?.view !== reader.view || held.direction !== direction) {
         navigatePopup(world, reader.hero, reader.view, { kind: direction });
-        held = { view: reader.view, direction, remaining: getHasteInterval(world, popupHaste) };
+        held = { view: reader.view, direction };
       }
       return true;
     },
     render(delta: number) {
-      if (!held || (held.remaining -= delta) > 0) return;
+      if (!held) return;
+      // The first frame also includes time before keydown.
+      if (held.remaining === undefined) {
+        held.remaining = getHasteInterval(world, popupHaste);
+        return;
+      }
+      if ((held.remaining -= delta) > 0) return;
       const reader = current();
       if (reader?.view !== held.view) { held = undefined; return; }
       navigatePopup(world, reader.hero, reader.view, { kind: held.direction });
