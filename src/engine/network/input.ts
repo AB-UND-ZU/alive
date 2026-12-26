@@ -1,11 +1,4 @@
-import {
-  getKeyFromIndex,
-  keyboardColumns,
-  keyboardPages,
-  keyboardRows,
-  keyboardSize,
-} from "../../game/assets/keyboard";
-import { frameHeight, frameWidth } from "../../game/assets/utils";
+import { getKeyFromIndex, keyboardPages, keyboardSize } from "../../game/assets/keyboard";
 
 export const inputActions = [
   "spell",
@@ -51,15 +44,12 @@ export type InputAction = {
 
 export type NativeVerb =
   | { kind: "right" | "left"; target: PopupTarget; indices?: number[] }
-  | { kind: "scroll"; index: number }
-  | { kind: "content"; index: number; offset: number }
-  | { kind: "type" | "chat"; index?: number; offset?: number; tab?: number }
   | { kind: "use"; index?: number; item?: number; target?: PopupTarget }
   | { kind: "tab"; tab?: number }
   | {
       kind: Exclude<
         InputAction["kind"],
-        "right" | "left" | "scroll" | "content" | "type" | "chat" | "use" | "tab"
+        "right" | "left" | "scroll" | "content" | "type" | "use" | "tab"
       >;
     };
 export const keys = (value: Record<string, unknown>, ...allowed: string[]) =>
@@ -78,7 +68,7 @@ const validTarget = (value: unknown) => {
 };
 
 export const isNativeVerb = (value: Record<string, unknown>): value is NativeVerb => {
-  const { kind, index, offset, tab } = value;
+  const { kind, index, tab } = value;
   switch (kind) {
     case "right":
     case "left":
@@ -86,17 +76,9 @@ export const isNativeVerb = (value: Record<string, unknown>): value is NativeVer
         (value.indices === undefined || (kind === "right" && Array.isArray(value.indices) &&
           value.indices.length <= 128 && value.indices.every(keyIndex)));
     case "scroll":
-      return keys(value, "kind", "index") && typeof index === "number" &&
-        Number.isFinite(index) && index >= 0 && index <= 1;
     case "content":
-      return keys(value, "kind", "index", "offset") &&
-        integer(index, frameHeight + 1) && integer(offset, frameWidth);
     case "type":
-    case "chat":
-      return keys(value, "kind", "index", "offset", "tab") &&
-        (index === undefined || integer(index, keyboardColumns - 1)) &&
-        (offset === undefined || integer(offset, keyboardRows - 1)) &&
-        (tab === undefined || integer(tab, keyboardPages.length - 1));
+      return false;
     case "use":
       return keys(value, "kind", "index", "item", "target") &&
         (index === undefined ? value.item === undefined : integer(index, 9) && integer(value.item)) &&

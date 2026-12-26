@@ -30,6 +30,8 @@ export const presentationTabs = [
   "buy",
   "sell",
   "craft",
+  "forge",
+  "build",
   "brew",
   "quest",
   "inspect",

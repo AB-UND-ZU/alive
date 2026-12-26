@@ -822,7 +822,7 @@ for (const contextChange of ["close", "chat", "backtab"]) {
       assert.equal((await outcome(1)).status, "applied");
       assert.equal(popup.POPUP.verticalIndezes[tab], 1);
 
-      const change = contextChange === "chat" ? { kind: "chat", index: 0 } : { kind: contextChange };
+      const change = { kind: contextChange };
       send(2, change);
       send(3, { kind: "down" });
       await advance();

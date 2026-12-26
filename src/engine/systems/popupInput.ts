@@ -118,6 +118,15 @@ export const popupInput = (world: World, hero: TypedEntity, action: InputAction)
   if (!view || !view.POPUP.active || view.POPUP.sprite) return action;
   const tab = getTab(world, view);
   const tabs = view.POPUP.tabs;
+  // Personal shortcuts and tab clicks share a cursor. The host may still be
+  // on the originally opened tab until the first transaction.
+  if (hero.PLAYER?.interface?.use === hero.PLAYER?.popup && localTab(tab)) {
+    const next = tabs.findIndex(name => name === action.kind);
+    if (next >= 0 && localTab(tabs[next])) {
+      if (next === view.POPUP.horizontalIndex || action.kind === "use") return { kind: "close" };
+      action = { kind: "tab", tab: next };
+    }
+  }
   if (tab === "dialog") {
     const path = getTabSelections(world, view);
     const row = getVerticalIndex(world, view);
@@ -147,6 +156,7 @@ export const popupInput = (world: World, hero: TypedEntity, action: InputAction)
     if (result === "handled") return;
     if (result === "confirm") action = { kind: "right" };
   }
+  if (action.kind === "type" || action.kind === "content" || action.kind === "scroll") return;
   if (action.kind === "left" || action.kind === "right") {
     return { kind: action.kind, target: popupTarget(world, hero, view),
       indices: tab === "chat" && action.kind === "right" ? [...getTabSelections(world, view)] : undefined };

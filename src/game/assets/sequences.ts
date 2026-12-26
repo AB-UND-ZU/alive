@@ -6005,8 +6005,8 @@ const updateForgeAnimation = (
       animateHammer &&
       ["trigger", "hit", "miss", "ouch"].includes((entity[FORGABLE].lastAction ?? ""))
     ) {
-      if (hammerGeneration >= 3) performForgeHit(world, entity);
-      if (hammerGeneration >= 5) {
+      if (!world.metadata.presentation && hammerGeneration >= 3) performForgeHit(world, entity);
+      if (!world.metadata.presentation && hammerGeneration >= 5) {
         entity[FORGABLE].lastElapsed = state.elapsed;
         if (entity[FORGABLE].lastAction === "hit") {
           entity[FORGABLE].progress += 1;

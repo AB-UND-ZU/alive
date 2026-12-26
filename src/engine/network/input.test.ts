@@ -22,7 +22,6 @@ import {
   assertHero,
   createAreaWorld,
   giveItems,
-  step,
 } from "../../testing/harness";
 import { INVENTORY } from "../components/inventory";
 import { ACTIONABLE } from "../components/actionable";
@@ -82,7 +81,7 @@ it("discards spell attempts made while frozen instead of casting them after thaw
   expect(hero[ACTIONABLE].spellTriggered).toBe(false);
 });
 
-it("accepts normalized scrollbar positions and ignores coordinates outside the owned dialog", () => {
+it("ignores invalid tabs and clicks outside the owned dialog", () => {
   const { world, hero, input } = setup();
   const use = assertIdentifierAndComponents(world, "use", [POPUP]);
   createPopup(world, use, {
@@ -96,11 +95,11 @@ it("accepts normalized scrollbar positions and ignores coordinates outside the o
   input.enqueueCommand({ kind: "tab", tab: 4096 }, 0, Infinity, () => {});
   advance(world, 500);
   expect(use[POPUP].horizontalIndex).toBe(tab);
-  input.enqueueCommand({ kind: "content", index: 4096, offset: 4096 }, 1, Infinity, () => {});
+  expect(popupInput(world, hero, { kind: "content", index: 4096, offset: 4096 })).toBeUndefined();
   expect(() => advance(world, 500)).not.toThrow();
   expect(hero[PLAYER]!.popup).toBe(world.getEntityId(use));
   expect(use[POPUP].horizontalIndex).toBe(tab);
-  input.enqueueCommand({ kind: "scroll", index: 0.75 }, 2, Infinity, () => {});
+  expect(popupInput(world, hero, { kind: "scroll", index: 0.75 })).toBeUndefined();
   advance(world, 500);
   expect(getVerticalIndex(world, use)).toBeGreaterThan(0);
 });
@@ -141,8 +140,8 @@ it("submits a complete draft once and rejects the same input on another tab", ()
   );
 });
 
-it("applies queued scrollbar targets in order", () => {
-  const { world, hero, input } = setup();
+it("updates the scrollbar immediately without a host action", () => {
+  const { world, hero } = setup();
   const popup = assertIdentifierAndComponents(world, "use", [POPUP]);
   createPopup(world, popup, {
     tabs: ["info"],
@@ -150,16 +149,10 @@ it("applies queued scrollbar targets in order", () => {
   });
   openPopup(world, hero, popup, true);
   advance(world, 500);
-  input.enqueueCommand({ kind: "scroll", index: 0 }, 0, Infinity, () => {});
-  input.enqueueCommand({ kind: "scroll", index: 0.4 }, 1, Infinity, () => {});
-  input.enqueueCommand({ kind: "scroll", index: 1 }, 2, Infinity, () => {});
-  const observed = [getVerticalIndex(world, popup)];
-  for (let frame = 0; frame < 20; frame++) {
-    step(world);
-    const index = getVerticalIndex(world, popup);
-    if (observed[observed.length - 1] !== index) observed.push(index);
+  for (const [index, row] of [[0, 0], [0.4, 12], [1, 31]]) {
+    expect(popupInput(world, hero, { kind: "scroll", index })).toBeUndefined();
+    expect(getVerticalIndex(world, popup)).toBe(row);
   }
-  expect(observed).toEqual([0, 12, 31]);
 });
 
 it("rejects a stale item row and a quick slot that changed during cooldown", () => {

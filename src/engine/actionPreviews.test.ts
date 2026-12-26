@@ -1,3 +1,4 @@
+import { requestAction } from "./playerInput";
 import { createActionPreviews } from "./actionPreviews";
 import { createHost } from "./network/host";
 import { createReplica } from "./network/replica";
@@ -69,4 +70,21 @@ it("discards rejected personal views and item previews without spending or heali
   previews.outcome(2, null);
   expect(slot().amount).toBe(amount);
   expect(getBumpMotion(hero)).toBeUndefined();
+});
+
+it("switches personal tabs and opens a command draft without sending keys", () => {
+  const { world, hero, previews } = setup();
+  previews.start({ kind: "stats" }, 1);
+  const view = world.assertByIdAndComponents(hero.PLAYER.popup, ["POPUP"]);
+  requestAction(world, hero, { kind: "gear" });
+  expect(getTab(world, view)).toBe("gear");
+  requestAction(world, hero, { kind: "stats" });
+  expect(getTab(world, view)).toBe("stats");
+  requestAction(world, hero, { kind: "chat", index: 2, tab: 0, offset: 0 });
+  expect(getTabSelections(world, view)).toEqual([2]);
+  expect(world.metadata.network!.action).not.toHaveBeenCalled();
+  requestAction(world, hero, { kind: "right" });
+  expect(world.metadata.network!.action).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: "right", indices: [2] })
+  );
 });

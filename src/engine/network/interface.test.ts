@@ -1,3 +1,6 @@
+import { createCell } from "../../bindings/creation";
+import { sendHostCommand } from "../../testing/hostCommands";
+import { popupTarget } from "../systems/popupInput";
 import { createReplica } from "./replica";
 import { createHost } from "./host";
 import { requestAction } from "../playerInput";
@@ -193,4 +196,61 @@ it("keeps local readers on their own row when shared stock changes", () => {
   expect(action).toHaveBeenCalledWith(expect.objectContaining({
     kind: "right", target: expect.objectContaining({ row: 1, tab: 0 }),
   }));
+});
+
+it("renders an anvil locally while only the host resolves its hit", () => {
+  const host = createHost();
+  const id = host.join("smith");
+  const actor = host.world.assertByIdAndComponents(id, [PLAYER, POSITION, "INVENTORY", "STATS"]);
+  // A missed swing can deal one point of damage.
+  actor.STATS.maxHp = actor.STATS.hp = 10;
+  const stepHost = (frames: number) => {
+    for (let frame = 0; frame < frames; frame++) host.step();
+  };
+  stepHost(30);
+  const anvil = host.world.assertComponents(
+    createCell(host.world, { x: 1, y: 0 }, "anvil", "visible", false).cell,
+    [POPUP, "FORGABLE"]
+  );
+  giveItems(host.world, actor, [
+    { tool: "axe", material: "wood", amount: 1 },
+    { stackable: "resource", material: "iron", amount: 5 },
+  ]);
+  openPopup(host.world, actor, anvil, true);
+  stepHost(15);
+  const view = host.world.assertByIdAndComponents(actor.PLAYER.popup, [POPUP, "FORGABLE"]);
+  const replica = createReplica();
+  const world = replica.world;
+  world.metadata.localPlayerId = id;
+  const receive = () => {
+    replica.receive(host.frame("smith", true, true));
+    replica.render(34);
+  };
+  receive();
+  const hero = world.assertByIdAndComponents(id, [PLAYER]);
+  const local = world.assertByIdAndComponents(hero.PLAYER.popup, [POPUP, "FORGABLE"]);
+  const confirm = (frames: number) => {
+    sendHostCommand(host, "smith", { kind: "right", target: popupTarget(world, hero, local) });
+    stepHost(frames);
+    receive();
+  };
+  confirm(12);
+  expect(view.POPUP.selections[0]).toEqual([0]);
+  createPopupControl(world).move("down");
+  expect(getVerticalIndex(world, local)).toBe(1);
+  expect(getVerticalIndex(host.world, view)).toBe(0);
+  confirm(12);
+  expect(view.POPUP.selections[0]).toEqual([0, 1]);
+  confirm(12);
+  expect(local.FORGABLE.lastAction).toBe("swing");
+  expect(getSequence(world, local, "popup")!.particles.hammer).toBeLessThan(0);
+  confirm(5);
+  expect(view.FORGABLE.lastAction).toBe("trigger");
+  const before = JSON.stringify(local.FORGABLE);
+  replica.render(1000);
+  expect(JSON.stringify(local.FORGABLE)).toBe(before);
+  stepHost(60);
+  receive();
+  expect(local.FORGABLE).toEqual(view.FORGABLE);
+  expect(local.FORGABLE.lastAction).not.toBe("trigger");
 });

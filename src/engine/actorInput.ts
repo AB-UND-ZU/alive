@@ -6,13 +6,7 @@ import { isActionable } from "./systems/freeze";
 import { isDead } from "./systems/damage";
 import { POPUP } from "./components/popup";
 import { activeMap } from "./mapPresentation";
-import { frameWidth, frameHeight } from "../game/assets/utils";
 import { isStrikingAnvil } from "./systems/popup";
-import {
-  keyboardPages,
-  keyboardColumns,
-  keyboardRows,
-} from "../game/assets/keyboard";
 import type { World } from "./ecs";
 import { ACTIONABLE } from "./components/actionable";
 import { MOVABLE } from "./components/movable";
@@ -192,11 +186,8 @@ export const createPlayerInput = (world: World, playerId: number) => {
         "close",
         "left",
         "right",
-        "content",
-        "scroll",
         "tab",
         "backtab",
-        "type",
       ].includes(action.kind)
     )
       return settle(next, "invalid-target");
@@ -208,21 +199,6 @@ export const createPlayerInput = (world: World, playerId: number) => {
       action.kind === "tab" &&
       action.tab !== undefined &&
       (!popup || action.tab >= popup[POPUP].tabs.length)
-    )
-      return settle(next, "invalid-target");
-    if (
-      action.kind === "content" &&
-      (action.index === undefined ||
-        action.offset === undefined ||
-        action.index > frameHeight + 1 ||
-        action.offset > frameWidth)
-    )
-      return settle(next, "invalid-target");
-    if (
-      ["type", "chat"].includes(action.kind) &&
-      ((action.index !== undefined && action.index >= keyboardColumns) ||
-        (action.offset !== undefined && action.offset >= keyboardRows) ||
-        (action.tab !== undefined && action.tab >= keyboardPages.length))
     )
       return settle(next, "invalid-target");
     if (action.kind === "use" && action.index !== undefined && action.index > 9)

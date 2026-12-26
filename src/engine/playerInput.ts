@@ -1,3 +1,4 @@
+import { navigatePopup } from "./systems/popup";
 import { popupInput } from "./systems/popupInput";
 import type { World } from "./ecs";
 import type { TypedEntity } from "./entities";
@@ -15,8 +16,12 @@ export const requestAction = (
   action: InputAction
 ) => {
   if (world.metadata.network) {
-    const command = popupInput(world, hero, action);
+    const command = popupInput(world, hero, action.kind === "chat" ? { kind: "chat" } : action);
     if (command) world.metadata.network.action(command);
+    if (action.kind === "chat" && action.index !== undefined && hero.PLAYER) {
+      const view = world.getEntityByIdAndComponents(hero.PLAYER.popup, ["POPUP"]);
+      if (view) navigatePopup(world, world.assertComponents(hero, ["PLAYER"]), view, { ...action, kind: "type" });
+    }
     return true;
   }
   const actions = hero[ACTIONABLE];
