@@ -233,11 +233,12 @@ export const preservePopup = (world: World) => {
 // Held navigation repeats on the same popup interval as a solo actor. A
 // released key or a replaced view cannot start movement in the world.
 export const createPopupControl = (world: World) => {
-  let held: { view: View; direction: "up" | "down"; remaining?: number } | undefined;
+  let held: { source: number; direction: "up" | "down"; remaining?: number } | undefined;
   const current = () => {
     const hero = getLocalPlayer(world, ["PLAYER"]);
     const view = world.getEntityByIdAndComponents(hero?.PLAYER.popup, [POPUP]);
-    if (hero && view?.POPUP.active && !view.POPUP.sprite && localTab(getTab(world, view))) return { hero, view };
+    if (hero && view?.POPUP.active && !view.POPUP.sprite && localTab(getTab(world, view)))
+      return { hero, view, source: view.POPUP.source ?? world.getEntityId(view) };
   };
   return {
     stop() { held = undefined; },
@@ -247,9 +248,9 @@ export const createPopupControl = (world: World) => {
         held = undefined;
         return !!reader;
       }
-      if (held?.view !== reader.view || held.direction !== direction) {
+      if (held?.source !== reader.source || held.direction !== direction) {
         navigatePopup(world, reader.hero, reader.view, { kind: direction });
-        held = { view: reader.view, direction };
+        held = { source: reader.source, direction };
       }
       return true;
     },
@@ -262,7 +263,7 @@ export const createPopupControl = (world: World) => {
       }
       if ((held.remaining -= delta) > 0) return;
       const reader = current();
-      if (reader?.view !== held.view) { held = undefined; return; }
+      if (reader?.source !== held.source) { held = undefined; return; }
       navigatePopup(world, reader.hero, reader.view, { kind: held.direction });
       held.remaining = getHasteInterval(world, popupHaste);
     },

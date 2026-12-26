@@ -199,6 +199,7 @@ export default function Controls({
   const popupId =
     ecs && hero && isInPopup(ecs, hero) ? hero[PLAYER].popup : undefined;
   const popup = useRenderable([POPUP, SEQUENCABLE], popupId || 0)[0];
+  const popupSource = popup?.[POPUP].source ?? popupId;
   const popupTabs =
     ecs && popup && !getSequence(ecs, popup, "popup")?.args.instant
       ? popup[POPUP].tabs.length
@@ -1000,7 +1001,7 @@ export default function Controls({
     keyDirections.current = [];
     releaseTouch(true);
   }, [
-    popup,
+    popupSource,
     popupTab,
     popupTextInput,
     popupSequence?.args.scrollMax,

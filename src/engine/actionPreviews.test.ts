@@ -9,7 +9,7 @@ import { getTab, getQuickSlot, getTabSelections, typeChat } from "./systems/popu
 import { getEntityGeneration } from "./systems/renderer";
 import { getBumpMotion } from "./motion";
 import { giveItems } from "../testing/harness";
-import { popupInput } from "./systems/popupInput";
+import { createPopupControl, popupInput } from "./systems/popupInput";
 import { sendHostCommand } from "../testing/hostCommands";
 
 const setup = () => {
@@ -100,7 +100,7 @@ it("adopts a cached shop only for the matching private view and keeps its select
   moveEntity(server, shop, { x: 1, y: 0 });
   createPopup(server, shop, {
     tabs: ["buy"],
-    deals: [1, 2].map(stock => ({
+    deals: [1, 2, 3].map(stock => ({
       stock, item: { stackable: "stick", amount: 1 }, prices: [{ stackable: "coin", amount: 1 }],
     })),
   });
@@ -119,7 +119,9 @@ it("adopts a cached shop only for the matching private view and keeps its select
   replica.render(150);
   const drawn = getSequence(world, source, "popup");
   expect(drawn?.elapsed).toBe(150);
-  popupInput(world, hero, { kind: "down" });
+  const control = createPopupControl(world);
+  control.move("down");
+  control.render(34);
   expect(previews.defer(popupInput(world, hero, { kind: "right" })!)).toBe(true);
   openPopup(server, actor, shop);
   host.step();
@@ -134,6 +136,8 @@ it("adopts a cached shop only for the matching private view and keeps its select
   expect(reader.POPUP.verticalIndezes[0]).toBe(1);
   expect(getSequence(world, reader, "popup")).toBe(drawn);
   expect(drawn?.elapsed).toBe(184);
+  control.render(175);
+  expect(reader.POPUP.verticalIndezes[0]).toBe(2);
 });
 
 it("hides a closing dialog immediately and restores it on refusal", () => {

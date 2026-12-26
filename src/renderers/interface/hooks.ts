@@ -103,39 +103,27 @@ export const useRenderable = <C extends keyof Entity>(
   const { ecs } = useWorld();
   const id = useId();
   const pendingGeneration = useRef(-1);
-  const initializedWorld = useRef<WorldType>();
-  const initializedIdentifier = useRef<string | number>();
-  const setGeneration = useState(-1)[1];
-
-  const [entities, setEntities] = useState<TypedEntity<"RENDERABLE" | C>[]>([]);
+  const [selection, setSelection] = useState<{
+    world: WorldType;
+    identifier?: string | number;
+    entities: TypedEntity<"RENDERABLE" | C>[];
+  }>();
+  const select = useCallback(() => {
+    if (!ecs) return [];
+    if (typeof identifier === "number") {
+      const selected = ecs.getEntityByIdAndComponents(identifier, [RENDERABLE, ...componentNames]);
+      return selected ? [selected] : [];
+    }
+    return identifier
+      ? (ecs
+          .getEntities([RENDERABLE, IDENTIFIABLE, ...componentNames])
+          .filter(entity => entity[IDENTIFIABLE].name === identifier) as TypedEntity<"RENDERABLE" | C>[])
+      : ecs.getEntities([RENDERABLE, ...componentNames]);
+  }, [ecs, identifier, componentNames]);
   const listener = useCallback(
     (reset = false) => {
-      if (reset) {
-        pendingGeneration.current = -1;
-        setGeneration(-1);
-      }
-
-      if (!ecs) return null;
-
-      const selected =
-        typeof identifier === "number"
-          ? ecs.getEntityByIdAndComponents(identifier, [
-              RENDERABLE,
-              ...componentNames,
-            ])
-          : undefined;
-      const entities =
-        typeof identifier === "number"
-          ? selected
-            ? [selected]
-            : []
-          : identifier
-          ? (ecs
-              .getEntities([RENDERABLE, IDENTIFIABLE, ...componentNames])
-              .filter(
-                (entity) => entity[IDENTIFIABLE].name === identifier
-              ) as TypedEntity<"RENDERABLE" | C>[])
-          : ecs.getEntities([RENDERABLE, ...componentNames]);
+      if (!ecs) return;
+      const entities = select();
       const nextGeneration =
         entities.length === 0
           ? -1
@@ -146,11 +134,10 @@ export const useRenderable = <C extends keyof Entity>(
 
       if (reset || nextGeneration !== pendingGeneration.current) {
         pendingGeneration.current = nextGeneration;
-        setGeneration(nextGeneration);
-        setEntities(entities);
+        setSelection({ world: ecs, identifier, entities });
       }
     },
-    [componentNames, ecs, setGeneration, identifier]
+    [ecs, identifier, select]
   );
 
   // provide listener to ECS systems
@@ -158,21 +145,18 @@ export const useRenderable = <C extends keyof Entity>(
     if (!ecs) return;
 
     ecs.metadata.listeners[id] = listener;
-    if (
-      initializedWorld.current !== ecs ||
-      initializedIdentifier.current !== identifier
-    ) {
-      initializedWorld.current = ecs;
-      initializedIdentifier.current = identifier;
-      listener(true);
-    }
+    if (selection?.world !== ecs || selection.identifier !== identifier) listener(true);
 
     return () => {
       delete ecs.metadata.listeners[id];
     };
-  }, [id, ecs, listener, identifier]);
+  }, [id, ecs, listener, identifier, selection]);
 
-  return entities;
+  // A preview can become a private reader in the same render. Returning the
+  // previous entity until the effect runs would briefly restore its old tab.
+  return selection && selection.world === ecs && selection.identifier === identifier
+    ? selection.entities
+    : select();
 };
 
 export const useHero = () => {
