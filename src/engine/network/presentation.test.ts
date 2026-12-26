@@ -410,10 +410,14 @@ it("types and expires player chat locally without changing confirmed tooltip dat
   const host = createHost();
   const id = host.join("chat");
   host.identify("chat", "Alice", false);
+  host.join("observer");
+  host.identify("observer", "Bob", false);
   for (let i = 0; i < 60; i++) host.step();
   const hero = host.world.assertByIdAndComponents(id, ["PLAYER", "TOOLTIP"]);
+  expect(hero.TOOLTIP.lastTooltip).toBeDefined();
   submitChat(host.world, hero, "A long chat message");
   host.step();
+  expect(getSequence(host.world, hero, "dialog")?.args.overridden).toBe(true);
   const replica = createReplica();
   replica.world.metadata.localPlayerId = id;
   replica.receive(host.frame("chat"));

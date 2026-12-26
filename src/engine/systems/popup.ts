@@ -462,6 +462,7 @@ export const submitChat = (
   if (getSequence(world, heroEntity, "dialog"))
     disposeSequence(world, heroEntity, "dialog");
   const tooltip = requireComponent(heroEntity, TOOLTIP);
+  tooltip.lastTooltip = undefined;
   tooltip.enemy = !!command;
   tooltip.dialogs = dialog.length
     ? [
