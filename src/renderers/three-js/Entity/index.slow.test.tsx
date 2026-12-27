@@ -247,6 +247,7 @@ describe("Entity", () => {
     const replica = createReplica();
     replica.world.metadata.localPlayerId = id;
     replica.receive(host.frame("rain"));
+    replica.render(100);
     const anchorId = world.getEntityId(storm);
     const copy = collectScene(replica.world, {
       position: view, columns: 15, rows: 13, fraction: { x: 0, y: 0 }, overscan: { x: 0, y: 0 },
@@ -395,7 +396,7 @@ it("can hide circular lighting without changing unit glyphs or fog visibility", 
   const visibility = world
     .getEntities(["FOG"])
     .map((entity) => entity.FOG.visibility);
-  const scene = (enabled: boolean) => (
+  const scene = (enabled: boolean, inside = false) => (
     <LightingContext.Provider value={enabled}>
       <Entity
         entity={hero}
@@ -403,21 +404,32 @@ it("can hide circular lighting without changing unit glyphs or fog visibility", 
         y={hero.POSITION.y}
         generation={getEntityGeneration(world, hero)}
         inRadius
-        inside={false}
+        inside={inside}
         outside={false}
       />
     </LightingContext.Provider>
   );
   const { renderer } = await renderScene(world, scene(true));
-  expect(
-    renderer.scene.findAll((node) => node.instance instanceof THREE.PointLight)
-  ).toHaveLength(1);
-  const before = getGlyphs(renderer.scene);
-  await renderer.update(
+  const update = (enabled: boolean, inside = false) => renderer.update(
     <WorldProvider value={createWorldContext(world)}>
-      {scene(false)}
+      {scene(enabled, inside)}
     </WorldProvider>
   );
+  const light = () => renderer.scene.find(
+    node => node.instance instanceof THREE.PointLight
+  ).instance as THREE.PointLight;
+  const before = getGlyphs(renderer.scene);
+  const original = light();
+  const intensity = original.intensity;
+  await update(true, true);
+  expect(light()).toBe(original);
+  expect(light().intensity).toBe(0);
+  expect(light().shadow.autoUpdate).toBe(false);
+  await update(true);
+  expect(light()).toBe(original);
+  expect(light().intensity).toBe(intensity);
+  expect(light().shadow.autoUpdate).toBe(true);
+  await update(false);
   expect(
     renderer.scene.findAll((node) => node.instance instanceof THREE.PointLight)
   ).toHaveLength(0);

@@ -63,7 +63,8 @@ function InvertedRingGeometry({
   return <primitive object={geometry} />;
 }
 
-export default function CoveredLight({ brightness }: { brightness: number }) {
+// Keeping the same light count avoids compiling new shaders at the doorway.
+export default function CoveredLight({ brightness, inside }: { brightness: number; inside: boolean }) {
   const adjustedBrightness = Math.max(0, brightness - 0.25);
 
   return (
@@ -71,7 +72,8 @@ export default function CoveredLight({ brightness }: { brightness: number }) {
       <pointLight
         position={[0, 0, lightHeight]}
         decay={0}
-        intensity={Math.PI * (1 - shadowFactor)}
+        intensity={inside ? 0 : Math.PI * (1 - shadowFactor)}
+        shadow-autoUpdate={!inside}
         castShadow
         shadow-mapSize-width={256}
         shadow-mapSize-height={256}
@@ -84,7 +86,7 @@ export default function CoveredLight({ brightness }: { brightness: number }) {
           self.shadow.camera.updateProjectionMatrix();
         }}
       />
-      <mesh position={[0, 0, shadowHeight]}>
+      <mesh visible={!inside} position={[0, 0, shadowHeight]}>
         <InvertedRingGeometry
           width={ringCover}
           height={ringCover}

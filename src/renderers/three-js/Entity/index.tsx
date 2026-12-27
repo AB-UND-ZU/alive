@@ -86,7 +86,7 @@ function Entity({
   const isOpaque = !!entity[LIGHT] && entity[LIGHT].darkness > 0;
   const opaqueOrientation =
     isOpaque && ecs ? getOpaqueOrientation(ecs, entity) : undefined;
-  const isBright = !!entity[LIGHT] && entity[LIGHT].brightness > 0 && !inside;
+  const isBright = !!entity[LIGHT] && entity[LIGHT].brightness > 0;
   const isSwimming = !!entity[SWIMMABLE]?.swimming;
   const isLiquid = !!entity[LIQUID];
   const isFlying = !!entity[MOVABLE]?.flying;
@@ -240,7 +240,7 @@ function Entity({
       )}
 
       {shadows && isBright && (
-        <CoveredLight brightness={entity[LIGHT]!.brightness} />
+        <CoveredLight brightness={entity[LIGHT]!.brightness} inside={inside} />
       )}
 
       {!!entity[SWIMMABLE] && !isFlying && (
