@@ -4,7 +4,6 @@ import { setMovementOrientations } from "./systems/movement";
 import { isActionable } from "./systems/freeze";
 import { isDead } from "./systems/damage";
 import { POPUP } from "./components/popup";
-import { activeMap } from "./mapPresentation";
 import { isStrikingAnvil } from "./systems/popup";
 import type { World } from "./ecs";
 import { ACTIONABLE } from "./components/actionable";
@@ -189,19 +188,7 @@ export const createPlayerInput = (world: World, playerId: number) => {
         "close",
         "left",
         "right",
-        "tab",
-        "backtab",
       ].includes(action.kind)
-    )
-      return settle(next, "invalid-target");
-    // Zoom is a native queued action and must not turn into Chat history or
-    // another tab's navigation if an earlier action changed the dialog.
-    if ((action.kind === "up" || action.kind === "down") && !activeMap(world, playerId))
-      return settle(next, "invalid-target");
-    if (
-      action.kind === "tab" &&
-      action.tab !== undefined &&
-      (!popup || action.tab >= popup[POPUP].tabs.length)
     )
       return settle(next, "invalid-target");
     if (action.kind === "use" && action.index !== undefined && action.index > 9)

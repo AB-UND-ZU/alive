@@ -367,7 +367,7 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
       if (view.previous.sequence >= simulation.tick) return publishMap(now);
       // Quiet state follows the world tick. New owner movement feedback can
       // settle prediction early; repeating a known block need not rebuild the view.
-      // New Map rows must wait for the state that contains their popup or zoom.
+      // The terrain snapshot must follow the state that equips the map.
       const age = now - view.publishedAt;
       if (!ownerChanged && age < interval &&
           !(age >= 100 && simulation.nearbyActivity(id, view.previous.sequence, view.previous.cells))) {

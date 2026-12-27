@@ -48,11 +48,10 @@ export type NativeVerb =
   | { kind: "close"; target: PopupTarget }
   | { kind: "right" | "left"; target: PopupTarget; indices?: number[] }
   | { kind: "use"; index?: number; item?: number; target?: PopupTarget }
-  | { kind: "tab"; tab?: number }
   | {
       kind: Exclude<
         InputAction["kind"],
-        "spell" | "skill" | "close" | "right" | "left" | "scroll" | "content" | "type" | "use" | "tab"
+        "spell" | "skill" | "close" | "right" | "left" | "scroll" | "content" | "type" | "use" | "tab" | "backtab" | "up" | "down"
       >;
     };
 export const keys = (value: Record<string, unknown>, ...allowed: string[]) =>
@@ -71,7 +70,7 @@ const validTarget = (value: unknown) => {
 };
 
 export const isNativeVerb = (value: Record<string, unknown>): value is NativeVerb => {
-  const { kind, index, tab } = value;
+  const { kind, index } = value;
   switch (kind) {
     case "spell":
     case "skill":
@@ -84,6 +83,10 @@ export const isNativeVerb = (value: Record<string, unknown>): value is NativeVer
       return keys(value, "kind", "target", "indices") && validTarget(value.target) &&
         (value.indices === undefined || (kind === "right" && Array.isArray(value.indices) &&
           value.indices.length <= 128 && value.indices.every(keyIndex)));
+    case "tab":
+    case "backtab":
+    case "up":
+    case "down":
     case "scroll":
     case "content":
     case "type":
@@ -92,8 +95,6 @@ export const isNativeVerb = (value: Record<string, unknown>): value is NativeVer
       return keys(value, "kind", "index", "item", "target") &&
         (index === undefined ? value.item === undefined : integer(index, 9) && integer(value.item)) &&
         (value.target === undefined || validTarget(value.target));
-    case "tab":
-      return keys(value, "kind", "tab") && (tab === undefined || integer(tab));
     default:
       return keys(value, "kind") && inputActions.includes(kind as InputAction["kind"]);
   }

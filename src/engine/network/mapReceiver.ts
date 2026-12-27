@@ -1,25 +1,25 @@
-import { frameHeight, frameWidth } from "../../game/assets/utils";
+import { cellNames } from "../../bindings/creation";
 import type { Sprite } from "../components/sprite";
 import type { World } from "../ecs";
-import { activeMap, mapView } from "../mapPresentation";
-import { mapScroll } from "../systems/popup";
+import { activeMap, mapCellBase, mapView } from "../mapPresentation";
 import { appendPart, Incoming } from "../protocol/parts";
 import { isWireInteger as uint, isWireRecord as record, wireFields } from "../protocol";
 
-const readMap = (json: string) => {
+const readMap = (json: string, size: number) => {
   const map: unknown = JSON.parse(json);
-  if (!record(map) || !wireFields(map, "popup", "zoom", "palette", "rows") ||
-    !uint(map.popup) || !uint(map.zoom, mapScroll - 1) || !Array.isArray(map.palette) ||
-    map.palette.length > (frameWidth - 2) * (frameHeight - 2) ||
-    !map.palette.every((sprite) => record(sprite) && typeof sprite.id === "string" &&
-      Array.isArray(sprite.layers) && sprite.layers.every((layer: unknown) =>
-        record(layer) && typeof layer.char === "string" && typeof layer.color === "string")) ||
-    !Array.isArray(map.rows) || map.rows.length !== frameHeight - 2 + mapScroll - 1) return;
-  const { rows, palette, zoom, popup } = map;
-  if (!rows.every((row, i) => Array.isArray(row) &&
-    row.length === (i < zoom || i >= zoom + frameHeight - 2 ? 0 : frameWidth - 2) &&
-    row.every((index: unknown) => uint(index, palette.length - 1)))) return;
-  return { popup, zoom, content: rows.map((row: number[]) => row.map((index) => palette[index] as Sprite)) };
+  if (!record(map) || !wireFields(map, "popup", "terrain", "points") ||
+      !uint(map.popup) || !Array.isArray(map.terrain) || map.terrain.length !== size ||
+      !map.terrain.every(line => typeof line === "string" && line.length <= size &&
+        [...line].every(c => c === " " || cellNames[c.charCodeAt(0) - mapCellBase])) ||
+      !record(map.points)) return;
+  const points: Record<number, Sprite> = {};
+  for (const [key, sprite] of Object.entries(map.points)) {
+    if (!uint(Number(key), size * size - 1) || !record(sprite) || typeof sprite.id !== "string" ||
+        !Array.isArray(sprite.layers) || !sprite.layers.every((layer: unknown) =>
+          record(layer) && typeof layer.char === "string" && typeof layer.color === "string")) return;
+    points[Number(key)] = sprite as Sprite;
+  }
+  return { popup: map.popup, terrain: map.terrain as string[], points };
 };
 
 export const createMapReceiver = (world: World) => {
@@ -35,8 +35,8 @@ export const createMapReceiver = (world: World) => {
     staged = undefined;
     if (!active || next.atRev < since) return;
     try {
-      const map = readMap(next.body.chunks.join(""));
-      if (map && map.popup === active.id && map.zoom === active.zoom)
+      const map = readMap(next.body.chunks.join(""), world.metadata.gameEntity.LEVEL.size);
+      if (map && map.popup === active.id)
         mapView.set(world, { ...map, revision: next.rev });
     } catch { /* A corrupt presentation payload cannot change gameplay state. */ }
   };
@@ -50,7 +50,7 @@ export const createMapReceiver = (world: World) => {
     },
     applied(revision: number) {
       const map = activeMap(world, world.metadata.localPlayerId);
-      if (map?.id !== active?.id || map?.zoom !== active?.zoom) {
+      if (map?.id !== active?.id || map?.item !== active?.item) {
         since = revision;
         active = map;
         mapView.delete(world);

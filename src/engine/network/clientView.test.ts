@@ -441,7 +441,7 @@ it("renders waiting and denial in both animated and terminal frames without a co
   } finally { connection.close(); }
 });
 
-it("stages Map until the matching confirmed revision, and drops late rows after close", () => {
+it("stages Map until the matching confirmed revision, and drops late terrain after unequipping", () => {
   const { connection, socket, ready, body, actor } = setup();
   try {
     ready();
@@ -451,13 +451,13 @@ it("stages Map until the matching confirmed revision, and drops late rows after 
       type: "delta", view: 1, base: rev - 1, rev, tick: 20 + rev,
       data: encodeWireState({ ...body, cells: null, visibleCells: null, snapshot: {
         ...body.snapshot, nextId: popup + 1, entities: [
-          [actor, { PLAYER: { ...record.PLAYER as object, popup: active ? popup : undefined }, EQUIPPABLE: { map: popup } }],
+          [actor, { PLAYER: { ...record.PLAYER as object, interface: { use: popup }, popup: active ? popup : undefined }, EQUIPPABLE: { map: active ? popup : undefined } }],
           [popup, { POPUP: { active, owner: actor, tabs: ["map"], horizontalIndex: 0, verticalIndezes: [0] } }],
         ],
       }}),
     });
-    const rows = [...Array.from({ length: 9 }, () => new Array(17).fill(0)), [], [], []];
-    const packed = JSON.stringify({ popup, zoom: 0, palette: [none], rows });
+    const terrain = Array(connection.world.metadata.gameEntity.LEVEL.size).fill("A");
+    const packed = JSON.stringify({ popup, terrain, points: { 0: none } });
     const part = (atRev: number, mapRev: number, index: number, data: string) => socket.receive({
       type: "mapPart", view: 1, atRev, mapRev, part: index, parts: 2, bytes: Buffer.byteLength(packed), data,
     });
@@ -466,7 +466,7 @@ it("stages Map until the matching confirmed revision, and drops late rows after 
     expect(mapView.has(connection.world)).toBe(false);
     state(1, true);
     expect(socket.readyState).toBe(1);
-    expect(mapView.get(connection.world)?.content[0]).toEqual(new Array(17).fill(none));
+    expect(mapView.get(connection.world)?.terrain).toEqual(terrain);
     part(1, 2, 0, packed.slice(0, 40));
     state(2, false);
     part(1, 2, 1, packed.slice(40));

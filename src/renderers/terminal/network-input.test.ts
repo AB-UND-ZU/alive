@@ -1,4 +1,4 @@
-import { getTab, openPopup } from "../../engine/systems/popup";
+import { getTab, getVerticalIndex, openPopup } from "../../engine/systems/popup";
 import { createHost } from "../../engine/network/host";
 import { createReplica } from "../../engine/network/replica";
 import { createSnapshot } from "../../engine/snapshot";
@@ -32,7 +32,7 @@ it("routes movement and dialog actions to the owned player without changing conf
   expect(createSnapshot(replica.world)).toEqual(before);
 });
 
-it("sends hosted Map zoom as one action per terminal keypress", () => {
+it("zooms the local Map once per terminal keypress", () => {
   const host = createHost();
   const id = host.join("MapReader");
   for (let frame = 0; frame < 80; frame++) host.step();
@@ -53,10 +53,11 @@ it("sends hosted Map zoom as one action per terminal keypress", () => {
   input.press({ name: "down" });
   input.press({ name: "down", repeat: true });
   input.release("down");
-  expect(action.mock.calls).toEqual([[{ kind: "down" }]]);
+  expect(getVerticalIndex(replica.world, view)).toBe(1);
   input.press({ name: "down" });
   input.release("down");
-  expect(action).toHaveBeenCalledTimes(2);
+  expect(getVerticalIndex(replica.world, view)).toBe(2);
+  expect(action).not.toHaveBeenCalled();
   expect(move).not.toHaveBeenCalled();
   input.stop();
 });

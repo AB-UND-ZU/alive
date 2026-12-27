@@ -22,7 +22,6 @@ it.each([
   cmd({ kind: "close", target }),
   cmd({ kind: "chat" }),
   cmd({ kind: "use", index: 9, item: 2 }),
-  cmd({ kind: "tab", tab: 0 }),
 ])("accepts a bounded client message: %j", (message) => {
   expect(parseClientMessage(message)).toEqual(message);
 });
@@ -76,7 +75,8 @@ it.each([
   cmd({ kind: "chat", offset: keyboardRows }),
   cmd({ kind: "chat", tab: keyboardPages.length }),
   cmd({ kind: "use", index: 10 }),
-  cmd({ kind: "tab", tab: -1 }),
+  ...["up", "down", "tab", "backtab"].map(kind => cmd({ kind })),
+  cmd({ kind: "tab", tab: 0 }),
 ])("rejects malformed or out-of-contract messages: %j", (message) => {
   expect(parseClientMessage(message)).toBeUndefined();
 });

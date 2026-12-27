@@ -123,7 +123,7 @@ export const applyPopupTarget = (world: World, hero: TypedEntity<"PLAYER">, acti
 };
 
 const localTab = (name: string) =>
-  name !== "map" && presentationTabs.some(tab => tab === name);
+  presentationTabs.some(tab => tab === name);
 
 export const popupInput = (world: World, hero: TypedEntity, action: InputAction): InputAction | undefined => {
   const view = world.getEntityByIdAndComponents(hero.PLAYER?.popup, [POPUP]);
@@ -153,11 +153,6 @@ export const popupInput = (world: World, hero: TypedEntity, action: InputAction)
     return;
   }
   if (localTab(tab)) {
-    if (action.kind === "backtab" || action.kind === "tab") {
-      const next = action.tab ?? (view.POPUP.horizontalIndex + tabs.length +
-        (action.kind === "backtab" ? -1 : 1)) % tabs.length;
-      if (!localTab(tabs[next])) return { kind: "tab", tab: next };
-    }
     const result = navigatePopup(world, world.assertComponents(hero, ["PLAYER"]), view, action);
     if (result === "handled") return;
     if (result === "confirm") action = { kind: "right" };
@@ -183,7 +178,7 @@ export const popupInput = (world: World, hero: TypedEntity, action: InputAction)
     pickAppearance(world, view);
     return;
   }
-  if (action.kind === "type" || action.kind === "content" || action.kind === "scroll") return;
+  if (["up", "down", "tab", "backtab", "type", "content", "scroll"].includes(action.kind)) return;
   if (action.kind === "left" || action.kind === "right") {
     return { kind: action.kind, target: popupTarget(world, hero, view),
       indices: isChatInput(world, view) && action.kind === "right" ? [...getTabSelections(world, view)] : undefined };
@@ -214,8 +209,7 @@ export const preservePopup = (world: World) => {
       return;
     }
     if (world.getEntityById(hero.PLAYER.popup) !== view ||
-        reference !== view.SEQUENCABLE?.states.popup?.reference ||
-        next.tabs[next.horizontalIndex] === "map") return;
+        reference !== view.SEQUENCABLE?.states.popup?.reference) return;
     if (popup.tabs.includes("class")) next.selections = popup.selections;
     if (popup.tabs[tab] === "server" && popup.server?.adding && next.server?.adding && popup.server.address === next.server.address) next.selections[tab] = [...popup.selections[tab]];
     if (!same(popup.selections[tab], next.selections[tab]) && tab !== chat && popup.tabs[tab] !== "dialog") return;

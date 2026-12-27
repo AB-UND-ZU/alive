@@ -62,9 +62,7 @@ import { ClassKey } from "../../game/balancing/classes";
 import { TypedEntity } from "../entities";
 import { type Effect, observeEffects } from "../effectEvents";
 import type { EffectEvent } from "./networkState";
-import { activeMap } from "../mapPresentation";
-import { getCachedMapView } from "../../game/assets/sequences";
-import type { Sprite } from "../components/sprite";
+import { activeMap, mapData } from "../mapPresentation";
 
 type Spawn = {
   POSITION: Position;
@@ -172,7 +170,9 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     events.push({ kind: "effect", id: ++eventId, tick, ...effect });
     if (events.length > 256) events.shift();
   };
-  const mapPackets = new WeakMap<Sprite[][], object>();
+  const mapPackets = new WeakMap<TypedEntity, {
+    item: number; reference?: number; data: ReturnType<typeof mapData>;
+  }>();
   let publication: Map<World, ReturnType<typeof createSnapshotCapture>> | undefined;
   let turn: { tick: number; frames: NonNullable<typeof publication> } | undefined;
   const previousPublication = new WeakMap<World, Pick<ReturnType<typeof createSnapshotCapture>, "common" | "copies">>();
@@ -728,25 +728,17 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       if (!current) return;
       const { world, player } = current;
       const map = activeMap(world, world.getEntityId(player));
-      const state = map?.popup.SEQUENCABLE?.states.popup;
-      if (!map || !state) return;
-      const { content } = getCachedMapView(world, map.popup, state);
-      let packed = mapPackets.get(content);
-      if (packed) return packed;
-      const palette: Sprite[] = [];
-      const indices = new Map<string, number>();
-      const rows = content.map((row) => row.map((sprite) => {
-        let index = indices.get(sprite.id);
-        if (index === undefined) {
-          index = palette.length;
-          palette.push(sprite);
-          indices.set(sprite.id, index);
-        }
-        return index;
-      }));
-      packed = { popup: map.id, zoom: map.zoom, palette, rows };
-      mapPackets.set(content, packed);
-      return packed;
+      if (!map) {
+        mapPackets.delete(player);
+        return;
+      }
+      // Warm the view on equip. Refresh on opening, never on a zoom or redraw.
+      const last = mapPackets.get(player);
+      if (last && last.item === map.item && last.data.popup === map.id &&
+          (!map.reference || map.reference === last.reference)) return last.data;
+      const data = mapData(world, map.id);
+      mapPackets.set(player, { item: map.item, reference: map.reference, data });
+      return data;
     },
     save(): HostedWorld {
       for (const { world } of realms.values())

@@ -361,7 +361,7 @@ export default function Controls({
       // Held directions can change a selection, but must never trap its dialog.
       const touch = gesture.current;
       const steering = touch && !touch.chat && touch.directions?.length;
-      // Hosted Map zoom keys are queued actions, separate from held axes.
+      // Zoom the local map once per keypress, even while steering.
       const zoom = ecs?.metadata.network && (action === "up" || action === "down");
       if (
         currentAction ||

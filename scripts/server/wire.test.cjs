@@ -22,7 +22,8 @@ before(async () => {
         export { moveEntity } from "./src/engine/systems/map";
         export { createCell } from "./src/bindings/creation";
         export { giveItems } from "./src/testing/harness";
-        export { buildMapView } from "./src/game/assets/sequences";
+        export { mapCellBase } from "./src/engine/mapPresentation";
+        export { cellNames } from "./src/bindings/creation";
         export { entities } from "./src/engine";
         export { none } from "./src/game/assets/sprites";
         export { createSequence } from "./src/engine/systems/sequence";
@@ -510,7 +511,7 @@ test("full state never includes another seat's private chat, popup or account bi
   } finally { await server.close(); }
 });
 
-test("Map sends native DOS rows with the first publication after a committed action", async () => {
+test("Map sends explored terrain once to the owner after opening the reader", async () => {
   let now = 0;
   const limits = [];
   const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now,
@@ -563,86 +564,31 @@ test("Map sends native DOS rows with the first publication after a committed act
     assert.equal(Buffer.byteLength(packed), first.bytes);
     const map = JSON.parse(packed);
     assert.equal(map.popup, hero.PLAYER.popup);
-    assert.deepEqual(map.rows.map((row) => row.map((index) => map.palette[index])),
-      JSON.parse(JSON.stringify(engine.buildMapView(world, popup).content)));
+    const { x, y } = hero.POSITION;
+    const level = world.metadata.gameEntity.LEVEL;
+    assert.equal(map.terrain.length, level.size);
+    assert.equal(engine.cellNames[map.terrain[x].charCodeAt(y) - engine.mapCellBase], level.cells[x][y]);
+    assert.equal(map.zoom, undefined);
+    now += 350;
+    server.publish();
+    await owner.delivered();
+    assert.equal(owner.inbox.some(({ type }) => type === "mapPart"), false);
     await witness.delivered();
     assert.equal(witness.inbox.some(({ type }) => type === "mapPart"), false);
   } finally { await server.close(); }
 });
 
-for (const contextChange of ["close", "chat", "backtab"]) {
-  test(`one-shot Map zoom cannot pass an earlier ${contextChange}`, async () => {
-    let now = 0;
-    const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
+for (const kind of ["down", "up", "tab", "backtab"]) {
+  test(`rejects client-only ${kind} navigation on the wire`, async () => {
+    const server = await createGameServer({ engine, manual: true, transient: true });
     try {
       const owner = await attach(server, "MapOwner");
-      const { simulation } = server;
-      for (let i = 0; i < 80; i++) simulation.step(now);
-      const world = simulation.world, hero = world.getEntityById(owner.reset.actor);
-      engine.giveItems(world, hero, [{ accessory: "map", material: "gold", amount: 1 }]);
-      const { scope } = owner.reset;
-      const send = (seq, verb) => owner.send({ type: "cmd", scope, seq, verb });
-      const outcome = (seq) => owner.take("outcome", (frame) => frame.seq === seq);
-      const advance = async () => {
-        await owner.delivered();
-        for (let i = 0; i < 17; i++) simulation.step(now += 30);
-      };
-      send(0, { kind: "map" });
-      await advance();
-      assert.equal((await outcome(0)).status, "applied");
-      const popup = world.getEntityById(hero.PLAYER.popup);
-      const tab = popup.POPUP.horizontalIndex, position = { ...hero.POSITION };
-      assert.equal(popup.POPUP.tabs[tab], "map");
-      send(1, { kind: "down" });
-      await advance();
-      assert.equal((await outcome(1)).status, "applied");
-      assert.equal(popup.POPUP.verticalIndezes[tab], 1);
-
-      const change = contextChange === "close"
-        ? { kind: "close", target: engine.popupTarget(world, hero, popup) }
-        : { kind: contextChange };
-      send(2, change);
-      send(3, { kind: "down" });
-      await advance();
-      assert.equal((await outcome(2)).status, "applied");
-      assert.equal((await outcome(3)).reason, "invalid-target");
-      assert.equal(popup.POPUP.verticalIndezes[tab], 1);
-      assert.deepEqual(hero.POSITION, position);
+      const closed = once(owner.socket, "close", { signal: AbortSignal.timeout(3000) });
+      owner.send({ type: "cmd", scope: owner.reset.scope, seq: 0, verb: { kind } });
+      assert.equal((await closed)[0], 1008);
     } finally { await server.close(); }
   });
 }
-
-test("one-shot Map zoom advances once alongside a step", async () => {
-  let now = 0;
-  const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
-  try {
-    const owner = await attach(server, "MapOwner");
-    const { simulation } = server;
-    for (let i = 0; i < 80; i++) simulation.step(now);
-    const world = simulation.world, hero = world.getEntityById(owner.reset.actor);
-    engine.giveItems(world, hero, [{ accessory: "map", material: "gold", amount: 1 }]);
-    const send = (seq, verb) => owner.send({ type: "cmd", scope: owner.reset.scope, seq, verb });
-    const advance = async (ticks) => {
-      await owner.delivered();
-      for (let i = 0; i < ticks; i++) simulation.step(now += 30);
-    };
-    send(0, { kind: "map" });
-    await advance(17);
-    assert.equal((await owner.take("outcome", ({ seq }) => seq === 0)).status, "applied");
-    const popup = world.getEntityById(hero.PLAYER.popup);
-    const tab = popup.POPUP.horizontalIndex, position = { ...hero.POSITION };
-    assert.equal(popup.POPUP.tabs[tab], "map");
-    axes(owner, 1);
-    send(2, { kind: "down" });
-    await advance(10);
-    assert.equal((await owner.take("outcome", ({ seq }) => seq === 2)).status, "applied");
-    assert.deepEqual(hero.MOVABLE.orientations, []);
-    assert.equal(popup.POPUP.verticalIndezes[tab], 1);
-    await advance(17);
-    assert.equal(popup.POPUP.verticalIndezes[tab], 1);
-    assert.deepEqual(hero.POSITION, position);
-  } finally { await server.close(); }
-});
 
 test("portal transfer replaces the actor view and fences the old scope", async () => {
   let now = 0;

@@ -1,6 +1,6 @@
 import { getPopupPlayer, getScriptPlayer, getLocalPlayer } from "../../engine/players";
 import { noteEffect } from "../../engine/effectEvents";
-import { mapView } from "../../engine/mapPresentation";
+import { mapCellBase, mapData, mapView } from "../../engine/mapPresentation";
 import { tornadoSpeed } from "../../engine/systems/tornado";
 import { beamSpeed, beamSpacing, blastSpeed, waveSpeed } from "../balancing/abilities";
 import { petLevels } from "../balancing/pets";
@@ -471,7 +471,7 @@ import {
   CONDITIONABLE,
 } from "../../engine/components/conditionable";
 import { FOG } from "../../engine/components/fog";
-import { CellType } from "../../bindings/creation";
+import { cellNames, CellType } from "../../bindings/creation";
 import { ACTIONABLE } from "../../engine/components/actionable";
 import { COLLIDABLE } from "../../engine/components/collidable";
 import { LAYER } from "../../engine/components/layer";
@@ -553,7 +553,6 @@ import {
 import { requireComponent, hasComponent, TypedEntity } from "../../engine/entities";
 import { BUMPABLE } from "../../engine/components/bumpable";
 import { artilleryImpact, createScratchParticle, drawArtilleryTrail, getSequence, hitScratchDuration } from "../../engine/systems/sequence";
-import { POI } from "../../engine/components/poi";
 import {
   getHookable,
   getHookables,
@@ -4869,12 +4868,13 @@ const mapViews = new WeakMap<
   { inputs: string; view: PopupView }
 >();
 
-export const getCachedMapView = (world: World, entity: TypedEntity<"POPUP">, state: SequenceState<PopupSequence>): PopupView => {
+const getCachedMapView = (world: World, entity: TypedEntity<"POPUP">, state: SequenceState<PopupSequence>): PopupView => {
   const hero = getPopupPlayer(world, entity, [POSITION]);
   const zoom = getVerticalIndex(world, entity);
   const inputs = JSON.stringify([
     world.metadata.gameEntity[LEVEL].name,
     zoom,
+    mapView.get(world)?.revision,
     hero?.[POSITION],
     hero?.[EQUIPPABLE]?.map,
   ]);
@@ -4893,10 +4893,7 @@ export const getCachedMapView = (world: World, entity: TypedEntity<"POPUP">, sta
 export const displayMap = displayPopupView((world, entity, state) => {
   const hero = getPopupPlayer(world, entity, [POSITION]);
   const zoom = getVerticalIndex(world, entity);
-  const projected = mapView.get(world);
-  const view = world.metadata.network && hero?.[EQUIPPABLE]?.map
-    ? { content: projected?.popup === world.getEntityId(entity) && projected.zoom === zoom ? projected.content : [] }
-    : getCachedMapView(world, entity, state);
+  const view = getCachedMapView(world, entity, state);
   const generation = world.metadata.gameEntity[RENDERABLE].generation;
   if (!hero?.[EQUIPPABLE]?.map || !view.content.length || generation % (warpBlink * 2) >= warpBlink)
     return view;
@@ -4923,12 +4920,9 @@ export const buildMapView = (world: World, entity: TypedEntity<"POPUP">): PopupV
   const size = world.metadata.gameEntity[LEVEL].size;
   const fogSprite = [mapZoom1, mapZoom2, mapZoom3, mapZoom4][verticalIndex];
 
-  const poiMap = world.getEntities([FOG, POI, POSITION]).reduce((pois, poi) => {
-    const row = pois[poi[POSITION].x] || {};
-    pois[poi[POSITION].x] = row;
-    row[poi[POSITION].y] = poi;
-    return pois;
-  }, {} as Record<number, Record<number, TypedEntity<"FOG" | "POI">>>);
+  const id = world.getEntityId(entity);
+  const data = world.metadata.network ? mapView.get(world) : mapData(world, id);
+  if (!data || data.popup !== id) return { content: [] };
 
   const content: Sprite[][] = heroEntity
     ? Array.from({ length: frameHeight - 2 }).map((_, gridY) =>
@@ -4949,29 +4943,10 @@ export const buildMapView = (world: World, entity: TypedEntity<"POPUP">): PopupV
                     x: offsetX + pixelX * resolution,
                     y: offsetY + pixelY * resolution,
                   });
-                  const initialized =
-                    world.metadata.gameEntity[LEVEL].initialized[target.x][
-                      target.y
-                    ];
-                  const cell =
-                    world.metadata.gameEntity[LEVEL].cells[target.x][target.y];
-                  const entities = initialized
-                    ? getCellEntities(world, target)
-                    : [];
-                  const discovered =
-                    initialized &&
-                    !entities.find(
-                      (entity) =>
-                        entity[FOG]?.type === "air" &&
-                        entity[FOG]?.visibility === "hidden"
-                    );
-
-                  const poi = poiMap[target.x]?.[target.y];
-                  if (poi && poi[FOG].visibility !== "hidden") {
-                    pois.push(poi);
-                  }
-
-                  if (!discovered) continue;
+                  const poi = data.points[target.x * size + target.y];
+                  if (poi) pois.push(poi);
+                  const cell = cellNames[data.terrain[target.x].charCodeAt(target.y) - mapCellBase];
+                  if (!cell) continue;
                   const cellColor = cellColorWeights[cell]?.[0] || colors.black;
                   const cellWeight = cellColorWeights[cell]?.[1] || 0.5;
                   gridColors[cellColor] =
@@ -5083,7 +5058,7 @@ export const buildMapView = (world: World, entity: TypedEntity<"POPUP">): PopupV
           // add points of interest
           if (pois.length > 0) {
             cellSprite = pois.reduce(
-              (merged, poi) => mergeSprites(merged, poi[POI].sprite),
+              (merged, poi) => mergeSprites(merged, poi),
               cellSprite
             );
           }

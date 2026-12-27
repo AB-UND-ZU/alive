@@ -21,7 +21,7 @@ it("covers the installed systems in update order and their supporting modules", 
 
 it("accounts for every sequence export and popup delegate", () => {
   const callbacks = Object.keys(sequences).filter(name =>
-    name !== "getCachedMapView" && name !== "buildMapView");
+    name !== "buildMapView");
   const listed = [...rows("Sequence callbacks"), ...rows("NPCs and quests"), ...rows("Popup handlers")];
   expect(listed.sort()).toEqual([...callbacks, "displaySpriteBuilder"].sort());
   const playback = catalog.split("## Sequence callbacks\n")[1]

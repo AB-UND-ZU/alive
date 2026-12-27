@@ -1,7 +1,9 @@
 import { moveEntity } from "../systems/map";
 import { getTabSelections, getVerticalIndex } from "../systems/popup";
 import { connectServer } from "../network/client";
-import { createTestWorld, assertHero } from "../../testing/harness";
+import { buildMapView } from "../../game/assets/sequences";
+import { mapView } from "../mapPresentation";
+import { advance, giveItems, createTestWorld, assertHero } from "../../testing/harness";
 import { connectLocal } from "./memory";
 import { systemsFrame } from "../../renderers/interface/clock";
 import { setMovementOrientations } from "../systems/movement";
@@ -212,5 +214,49 @@ it("keeps the solo dungeon room centered when walking and closing gear", () => {
     advance();
     expect(hero.PLAYER.popup).toBeUndefined();
     expect(world.getEntityId(camera(world))).toBe(local.getEntityId(room));
+  } finally { connection.close(); }
+});
+
+it("zooms through every Map scale without commands or a host cursor change", () => {
+  const local = createTestWorld();
+  const actor = assertHero(local);
+  advance(local, 2500);
+  giveItems(local, actor, [{ accessory: "map", material: "gold", amount: 1 }]);
+  const verbs: string[] = [];
+  const connection = connectLocal(local, (_, json) => {
+    const message = JSON.parse(json);
+    if (message.type === "cmd") verbs.push(message.verb.kind);
+  });
+  const world = connection.world;
+  const hero = assertHero(world);
+  try {
+    connection.render(systemsFrame);
+    expect(mapView.has(world)).toBe(true);
+    requestAction(world, hero, { kind: "gear" });
+    for (let frame = 0; frame < 20; frame++) connection.render(systemsFrame);
+    const view = world.assertByIdAndComponents(hero.PLAYER.popup, ["POPUP"]);
+    const host = local.assertByIdAndComponents(actor.PLAYER.popup, ["POPUP"]);
+    const gear = host.POPUP.horizontalIndex;
+    expect(mapView.has(world)).toBe(true);
+    requestAction(world, hero, { kind: "map" });
+    expect(view.POPUP.tabs[view.POPUP.horizontalIndex]).toBe("map");
+    for (let zoom = 0; zoom < 4; zoom++) {
+      if (zoom) requestAction(world, hero, { kind: "down" });
+      expect(getVerticalIndex(world, view)).toBe(zoom);
+      const reference = { ...host, POPUP: { ...host.POPUP,
+        horizontalIndex: view.POPUP.horizontalIndex,
+        verticalIndezes: [...view.POPUP.verticalIndezes],
+      } };
+      expect(buildMapView(world, view).content).toEqual(buildMapView(local, reference).content);
+      connection.render(systemsFrame);
+      expect(getVerticalIndex(world, view)).toBe(zoom);
+    }
+    expect(host.POPUP.horizontalIndex).toBe(gear);
+    expect(verbs).toEqual(["gear"]);
+    requestAction(world, hero, { kind: "close" });
+    for (let frame = 0; frame < 15; frame++) connection.render(systemsFrame);
+    expect(hero.PLAYER.popup).toBeUndefined();
+    expect(mapView.has(world)).toBe(true);
+    expect(verbs).toEqual(["gear", "close"]);
   } finally { connection.close(); }
 });

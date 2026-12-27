@@ -82,7 +82,7 @@ it("discards spell attempts made while frozen instead of casting them after thaw
 });
 
 it("ignores invalid tabs and clicks outside the owned dialog", () => {
-  const { world, hero, input } = setup();
+  const { world, hero } = setup();
   const use = assertIdentifierAndComponents(world, "use", [POPUP]);
   createPopup(world, use, {
     tabs: ["info"],
@@ -92,7 +92,7 @@ it("ignores invalid tabs and clicks outside the owned dialog", () => {
   });
   openPopup(world, hero, use, true);
   const tab = use[POPUP].horizontalIndex;
-  input.enqueueCommand({ kind: "tab", tab: 4096 }, 0, Infinity, () => {});
+  expect(popupInput(world, hero, { kind: "tab", tab: 4096 })).toBeUndefined();
   advance(world, 500);
   expect(use[POPUP].horizontalIndex).toBe(tab);
   expect(popupInput(world, hero, { kind: "content", index: 4096, offset: 4096 })).toBeUndefined();

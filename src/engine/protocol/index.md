@@ -15,7 +15,7 @@ Both use `createMessageReader` to validate input, `createPeer` to process comman
 
 The client sends one step per walking turn, a pause request or an action. An action can identify a view, revision, tab, row, selection path and items. A receipt means queued. The outcome reports the actual decision and its tick. Key changes and swipes stay on the client. The player never sends a position, hit, reward or elapsed time.
 
-A reset binds the view to an actor and level. The first state arrives in parts. Deltas name their base revision and include entity and component changes, removals, visibility, clocks, movement and ordered effects. The client acknowledges installed revisions and requests repair on a gap. Map rows travel separately. A reconnect can query outstanding decisions. It cannot replay them.
+A reset binds the view to an actor and level. The first state arrives in parts. Deltas name their base revision and include entity and component changes, removals, visibility, clocks, movement and ordered effects. The client acknowledges installed revisions and requests repair on a gap. Explored terrain and visible landmarks travel separately when a map is equipped. A reconnect can query outstanding decisions. It cannot replay them.
 
 Use a confirmed state change for anything needed after a reconnect. Use an event ID and tick for a brief cue such as a hit or sound. A visual driven by a known state needs no per-frame message. Keep private prompts and drafts out of other players' views.
 
@@ -921,9 +921,9 @@ These handlers draw through displayPopup. The sprite builder runs in the local w
 
 `displayMap`
 
-- Authority - Prepare map on zoom
-- View - Draw map
-- Data - Map revision and rows
+- Authority - Send explored terrain on equip and refresh it on open
+- View - Draw the map, zoom and blink the player marker
+- Data - Map revision, terrain and landmarks
 
 `displayUse`
 

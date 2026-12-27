@@ -432,7 +432,7 @@ describe("action keys", () => {
     expect(getTab(world, getMenu(world))).toBe("map");
   });
 
-  it("sends quick hosted Map arrow presses as one-shot zoom actions, not held axes", () => {
+  it("zooms the local Map once per keypress", () => {
     const { world, hero } = setup([{ accessory: "map", material: "gold", amount: 1 }]);
     press("m");
     runUntil(world, () => !!isInPopup(world, hero));
@@ -444,14 +444,15 @@ describe("action keys", () => {
     press("ArrowDown");
     press("ArrowDown", { repeat: true });
     release("ArrowDown");
+    expect(getVerticalIndex(world, popup)).toBe(zoom + 1);
     press("ArrowUp");
     release("ArrowUp");
-    expect(action.mock.calls.map(([command]) => command.kind)).toEqual(["down", "up"]);
+    expect(action).not.toHaveBeenCalled();
     expect(move).not.toHaveBeenCalled();
     expect(getVerticalIndex(world, popup)).toBe(zoom);
   });
 
-  it("sends hosted Map zoom even while Right is held", () => {
+  it("zooms the local Map even while Right is held", () => {
     const { world, hero } = setup([{ accessory: "map", material: "gold", amount: 1 }]);
     press("m");
     runUntil(world, () => !!isInPopup(world, hero));
@@ -460,7 +461,8 @@ describe("action keys", () => {
     press("ArrowRight");
     press("ArrowDown");
     release("ArrowDown");
-    expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: "down" }));
+    expect(getVerticalIndex(world, getMenu(world))).toBe(1);
+    expect(action).not.toHaveBeenCalled();
     release("ArrowRight");
     expect(move.mock.calls).toEqual([[["right"]], [[]]]);
   });

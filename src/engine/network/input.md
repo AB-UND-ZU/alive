@@ -8,7 +8,7 @@ The client samples held directions and swipes on the local player clock. Only th
 
 The host accepts up to three outstanding steps per player. Each step needs its own turn. An unused step expires after 750 ms. Pause, disconnect and transfer clear the queue.
 
-The client keeps the cursor and chat draft for each open popup. A confirmation identifies the view, tab, row, transaction step and selected items. The host checks these against the current view and inventory before running the action. Closing applies only to that opening of the dialog. Chat submits one complete line. Map zoom requests fresh rows from the host.
+The client keeps the cursor and chat draft for each open popup. A confirmation identifies the view, tab, row, transaction step and selected items. The host checks these against the current view and inventory before running the action. Closing applies only to that opening of the dialog. Chat submits one complete line. Equipping a map brings in explored terrain and visible landmarks. Opening the personal menu refreshes them. Tabs, scrolling and zoom stay local.
 
 <!-- source-types -->
 
@@ -48,11 +48,10 @@ export type NativeVerb =
   | { kind: "close"; target: PopupTarget }
   | { kind: "right" | "left"; target: PopupTarget; indices?: number[] }
   | { kind: "use"; index?: number; item?: number; target?: PopupTarget }
-  | { kind: "tab"; tab?: number }
   | {
       kind: Exclude<
         InputAction["kind"],
-        "spell" | "skill" | "close" | "right" | "left" | "scroll" | "content" | "type" | "use" | "tab"
+        "spell" | "skill" | "close" | "right" | "left" | "scroll" | "content" | "type" | "use" | "tab" | "backtab" | "up" | "down"
       >;
     };
 ```

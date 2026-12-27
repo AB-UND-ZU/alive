@@ -13,7 +13,8 @@ const previewPopup = (world: World, action: InputAction) => {
   const hero = getLocalPlayer(world, ["MOVABLE", "POSITION"]);
   const shared = action.kind === "interact";
   if (!hero || (!hero.PLAYER.interface && !world.metadata.network?.local) || hero.PLAYER.popup || action.index !== undefined ||
-      (!shared && !["stats", "gear", "equip", "inspect", "use", "chat"].includes(action.kind))) return;
+      (action.kind === "map" && !hero.EQUIPPABLE?.map) ||
+      (!shared && !["stats", "gear", "equip", "inspect", "use", "chat", "map"].includes(action.kind))) return;
   const view = shared
     ? world.getEntityByIdAndComponents(hero.ACTIONABLE?.popup, ["POPUP", "POSITION", "SEQUENCABLE"])
     : getPlayerInterface(world, hero, "use", ["POPUP", "POSITION", "SEQUENCABLE"]);

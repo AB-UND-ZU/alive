@@ -127,7 +127,7 @@ export const createTerminalInput = (
         world.metadata.network && popup && getTab(world, popup) === "map" &&
         (direction === "up" || direction === "down")
       ) {
-        if (!key.repeat) world.metadata.network.action({ kind: direction });
+        if (!key.repeat) requestAction(world, hero, { kind: direction });
         return;
       }
       setMovementOrientations(world, hero, [direction]);
