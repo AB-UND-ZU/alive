@@ -80,7 +80,7 @@ const traceSight = (
 
 // tracing reads nothing but these obstructions, so the same ones give the same sight
 const isSightCurrent = (
-  world: World,
+  obstruction: (cell: Position) => ReturnType<typeof getObstruction>,
   sight: Sight,
   size: number,
   position: Position,
@@ -91,7 +91,7 @@ const isSightCurrent = (
   sight.y === position.y &&
   sight.radius === radius &&
   sight.cells.every(
-    (cell, index) => getObstruction(world, cell) === sight.obstructions[index]
+    (cell, index) => obstruction(cell) === sight.obstructions[index]
   );
 
 const commitVisibility = (world: World, changes: Change[]) => {
@@ -224,8 +224,22 @@ export default function setupVisibility(world: World) {
     mark = checkedMark;
 
     // cells in sight and within hero layer
-    const visibleCells: Position[] = [];
+    const { visibleCells } = world.metadata;
+    visibleCells.clear();
+    const reveal = (index: number) => {
+      if (marks[index] === visibleMark) return;
+      marks[index] = visibleMark;
+      visibleCells.add(index);
+    };
     const origins = new Map<number, Sight>();
+    // Players in sight of one another check many of the same cells.
+    const obstructions = new Map<number, ReturnType<typeof getObstruction>>();
+    const obstruction = (cell: Position) => {
+      if (revealables.length === 1) return getObstruction(world, cell);
+      const index = cell.x * size + cell.y;
+      if (!obstructions.has(index)) obstructions.set(index, getObstruction(world, cell));
+      return obstructions.get(index);
+    };
     for (const revealable of revealables) {
       const radius = revealable[LIGHT].visibility;
       const flooredRadius = radius < aspectRatio ? 0 : radius;
@@ -234,31 +248,25 @@ export default function setupVisibility(world: World) {
 
       // Co-located players see the same obstructions during this update.
       const origin = revealable[POSITION].x * size + revealable[POSITION].y;
+      for (const cell of getLayerCells(world, revealable))
+        reveal(normalize(cell.x, size) * size + normalize(cell.y, size));
       const shared = origins.get(origin);
       if (shared?.radius === flooredRadius) {
         sights.set(revealable, shared);
-        visibleCells.push(...getLayerCells(world, revealable));
         continue;
       }
 
       let sight = sights.get(revealable);
       if (
         !sight ||
-        !isSightCurrent(world, sight, size, revealable[POSITION], flooredRadius)
+        !isSightCurrent(obstruction, sight, size, revealable[POSITION], flooredRadius)
       ) {
         sight = traceSight(world, size, revealable[POSITION], flooredRadius);
         sights.set(revealable, sight);
       }
 
       origins.set(origin, sight);
-      visibleCells.push(...sight.cells, ...getLayerCells(world, revealable));
-    }
-
-    world.metadata.visibleCells.clear();
-    for (const cell of visibleCells) {
-      const index = normalize(cell.x, size) * size + normalize(cell.y, size);
-      marks[index] = visibleMark;
-      world.metadata.visibleCells.add(index);
+      for (const cell of sight.cells) reveal(cell.x * size + cell.y);
     }
 
     // compare each cell once and only keep actual changes
@@ -293,23 +301,17 @@ export default function setupVisibility(world: World) {
       const visionHorizontal = Math.ceil(flooredRadius / aspectRatio);
       const visionVertical = Math.ceil(flooredRadius);
 
-      for (let x = 0; x < visionHorizontal * 2 + 3; x += 1) {
-        for (let y = 0; y < visionVertical * 2 + 3; y += 1) {
-          checkCell(
-            normalize(
-              x - (visionHorizontal + 1) + revealable[POSITION].x,
-              size
-            ),
-            normalize(y - (visionVertical + 1) + revealable[POSITION].y, size)
-          );
-        }
+      const { x, y } = revealable[POSITION];
+      for (let dx = -visionHorizontal - 1; dx <= visionHorizontal + 1; dx++) {
+        const column = normalize(x + dx, size);
+        for (let dy = -visionVertical - 1; dy <= visionVertical + 1; dy++)
+          checkCell(column, normalize(y + dy, size));
       }
     }
 
     // reveal visible area, also where it exceeds the fog area
-    for (const cell of visibleCells) {
-      checkCell(normalize(cell.x, size), normalize(cell.y, size));
-    }
+    for (const index of visibleCells)
+      checkCell(Math.floor(index / size), index % size);
 
     // apply changes
     commitVisibility(world, changes);

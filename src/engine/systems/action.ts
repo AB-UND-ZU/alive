@@ -259,7 +259,9 @@ export const updateActions = (
           const delta = { x: offsetX, y: offsetY };
           const targetPosition = add(entity[POSITION], delta);
           const adjacent = getCellEntities(world, targetPosition);
-          if (!adjacent.length && !currentPopup) continue;
+          if (!currentPopup && !adjacent.some(target =>
+            target[LOCKABLE] || target[WARPABLE] || target[MOUNTABLE] || target[POPUP]
+          )) continue;
           const lockableEntity = adjacent.find((entity) => hasComponent(entity, LOCKABLE));
           const warpableEntity = entity[PLAYER] && adjacent.find((entity) => hasComponent(entity, WARPABLE));
           const mountableEntity = entity[PLAYER] && adjacent.find((entity) => hasComponent(entity, MOUNTABLE));
