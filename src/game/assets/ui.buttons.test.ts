@@ -18,6 +18,8 @@ it("keeps in-game dialog and interaction button labels within five characters", 
       else if (
         /\.(ts|tsx)$/.test(file) &&
         !file.includes(".test.") &&
+        // Release notes illustrate old controls without interactive buttons.
+        file !== path.join("src", "game", "assets", "updates.ts") &&
         file !== path.join("src", "components", "Paused", "index.tsx")
       ) {
         const ast = ts.createSourceFile(
