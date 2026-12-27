@@ -777,10 +777,10 @@ test("isolated renderers share one server with owned controls, dialogs and recon
         view?.realm === level && view.actor === actorId && !!view.appliedAt;
     }, { timeout }).toBe(true);
   };
-  const resume = async (page) => {
-    const button = page.locator("#pause-resume");
-    if (await button.isVisible()) await button.click();
-    else if ((await read(page)).paused) await page.keyboard.press(" ");
+  const resume = async ({ page, renderer }) => {
+    if (!(await read(page)).paused) return;
+    if (renderer === "terminal") await page.keyboard.press(" ");
+    else await page.locator("#pause-resume").click();
   };
   const pause = async (page) => {
     if (!(await read(page)).paused) await page.keyboard.press("Escape");
@@ -814,7 +814,7 @@ test("isolated renderers share one server with owned controls, dialogs and recon
       client.id = (await readConnections(page))[0].id;
       await page.bringToFront();
       await ready(client, "LEVEL_MENU", 5000);
-      await resume(page);
+      await resume(client);
       await expect.poll(async () => (await read(page))?.paused).toBe(false);
       await capture(page, `${renderer}-menu.png`);
       // Only the seat under test needs to draw continuously. All remain
@@ -841,7 +841,7 @@ test("isolated renderers share one server with owned controls, dialogs and recon
       const { page, id, renderer } = client;
       await page.bringToFront();
       await ready(client, "LEVEL_TUTORIAL", 5000);
-      await resume(page);
+      await resume(client);
       await expect.poll(async () => {
         const view = await read(page);
         return view?.actorId === server.simulation.actorId(id) && view?.paused === false;
@@ -877,12 +877,16 @@ test("isolated renderers share one server with owned controls, dialogs and recon
       await expect.poll(async () => (await read(page))?.dialog).toBeNull();
       engine.giveItems(server.simulation.worldFor(id), actor, [{ accessory: "map", material: "gold", amount: 1 }]);
       await expect.poll(async () => (await read(page))?.hasMap).toBe(true);
+      const readMap = async () => (await readConnections(page)).findLast(({ closed }) => !closed)?.map;
+      // Equipping downloads terrain. Opening the reader refreshes it, even
+      // when the first download already lets the client draw the map.
+      await expect.poll(readMap).toBeDefined();
+      const equipped = await readMap();
       await page.keyboard.press("m");
       await expect.poll(async () => (await read(page))?.dialog).toBe("map");
       await expect.poll(async () => (await read(page))?.mapGlyphs).toBeGreaterThan(30);
-      const readMap = async () => (await readConnections(page)).findLast(({ closed }) => !closed)?.map;
+      await expect.poll(readMap).toEqual({ view: equipped.view, rev: equipped.rev + 1 });
       const map = await readMap();
-      expect(map?.rev).toBeGreaterThan(0);
       await capture(page, `${renderer}-map.png`);
       await page.setViewportSize({ width: 390, height: 844 });
       // Zoom uses the downloaded terrain and the reader's local row.
@@ -905,11 +909,8 @@ test("isolated renderers share one server with owned controls, dialogs and recon
     }
     const returning = clients.at(-1);
     await returning.page.reload();
-    await expect
-      .poll(async () => (await read(returning.page))?.network, {
-        timeout: 20000,
-      })
-      .toBe(true);
+    // The local peer already has a network object before the server welcomes this seat.
+    await ready(returning, "LEVEL_TUTORIAL", 20000);
     expect(
       server.simulation
         .worldFor(returning.id)
