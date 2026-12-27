@@ -121,6 +121,8 @@ export const steer = (
     // A release early in cooldown cancels the tap. Keep late taps and actions.
     const late = reference.tick - reference.delta < 50 && movable.pendingOrientation;
     reference.suspensionCounter = late || actionPending ? 1 : 0;
+    // A canceled tap must not resurface when another action wakes the clock.
+    if (!late && !actionPending) movable.pendingOrientation = undefined;
   } else {
     reference.suspensionCounter = -1;
     reference.suspended = false;

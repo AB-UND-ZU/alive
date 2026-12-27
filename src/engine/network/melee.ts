@@ -61,9 +61,13 @@ export const previewMelee = (
   const prediction = {
     target,
     replay(from: Position) {
-      if (from.x !== origin.x || from.y !== origin.y || getContactTarget(world, hero, position) !== target ||
-          (predictedHealth.get(target) ?? target.STATS?.hp) !== hp) return false;
-      if (!uncertain) predictedHealth.set(target, hit.hp);
+      if (from.x !== origin.x || from.y !== origin.y || getContactTarget(world, hero, position) !== target)
+        return false;
+      // An earlier hit can change health while the next swing is in flight.
+      // The swing alone depends on the target staying alive and in reach.
+      if (uncertain) return (target.STATS?.hp ?? 0) > 0;
+      if ((predictedHealth.get(target) ?? target.STATS?.hp) !== hp) return false;
+      predictedHealth.set(target, hit.hp);
       return true;
     },
   };
@@ -76,17 +80,18 @@ export const previewMelee = (
           castable: world.getEntityId(hero), exertables: [],
         })
       : start<AuraSequence>(hero, "previewWeapon", "castBolt1", {
-          material, element, range: stats.range, duration: stats.duration, delay: stats.delay,
+          // Contact bolts hit the first cell. A late reply must not send the preview through it.
+          material, element, range: 1, duration: 1, delay: stats.delay,
           progress: 0, areas: [], memory: { orientation: facing },
         });
     return {
       ...prediction,
-      settle(confirmed: boolean) {
+      settle(confirmed: boolean, tick?: number) {
         // A cast can be confirmed one frame before its hit area deals damage.
         const accepted = confirmed && (hero.MELEE?.hits ?? 0) > hits;
         bump(!accepted);
         predictedHealth.delete(target);
-        settleCast(hero, "previewWeapon", state, facing, accepted);
+        settleCast(hero, "previewWeapon", state, facing, accepted, tick);
       },
     };
   }

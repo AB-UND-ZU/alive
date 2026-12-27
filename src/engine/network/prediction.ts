@@ -224,8 +224,10 @@ export const createPrediction = (
 
       // A frame can settle several turns, including a return to the same cell.
       const last = frame.motion?.axisSeq ?? -1;
-      while (steps.length && (steps[0].seq <= last || (steps[0].tick ?? Infinity) <= frame.sequence))
-        steps.shift()!.preview?.settle(true);
+      while (steps.length && (steps[0].seq <= last || (steps[0].tick ?? Infinity) <= frame.sequence)) {
+        const step = steps.shift()!;
+        step.preview?.settle(true, step.tick);
+      }
       if (hero.MOVABLE.momentum) {
         const next = walkTarget(world, hero, hero.POSITION, [hero.MOVABLE.momentum]);
         if (next && same(next.target, getRenderedPosition(hero))) return;

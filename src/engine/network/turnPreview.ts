@@ -2,7 +2,8 @@ import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
 import type { Orientation } from "../components/orientable";
 import type { AuraSequence, SlashSequence, Message, SequenceState } from "../components/sequencable";
-import { getPresentations, presentationGenerations, previewSequences } from "../presentation";
+import { systemsFrame } from "../../renderers/interface/clock";
+import { completedPresentations, getPresentations, presentationGenerations, previewSequences } from "../presentation";
 import { disposeParticles } from "../systems/map";
 
 export const refresh = (entity: TypedEntity) =>
@@ -37,22 +38,27 @@ export const createTurnPreview = (world: World) => {
     return adopt;
   };
 
-  // Movement confirmations identify the caster and direction, without an effect ID.
+  // The committed turn distinguishes consecutive casts in the same direction.
   const settleCast = (caster: TypedEntity, key: string, state: SequenceState<AuraSequence | SlashSequence>,
-    facing: Orientation, accepted: boolean) => {
+    facing: Orientation, accepted: boolean, tick?: number) => {
     const id = world.getEntityId(caster);
     const source = local.get(id);
-    if (source?.[key] !== state || getPresentations(world) !== local) return;
+    if (getPresentations(world) !== local || (source?.[key] !== state && tick === undefined)) return;
     const type = state.name === "chargeSpear" ? "slash" : "aura";
     const effect = accepted && world.getEntities(["CASTABLE", "SEQUENCABLE", "ORIENTABLE"]).find(entity => {
       const live = entity.SEQUENCABLE.states[type];
       return entity.CASTABLE.caster === id && entity.ORIENTABLE.facing === facing &&
-        live?.name === state.name && live.args.material === state.args.material &&
+        live?.name === state.name && (tick === undefined ||
+          (live.started !== undefined && Math.round(live.started / systemsFrame) === tick)) &&
+        live.args.material === state.args.material &&
         live.args.element === state.args.element && !local.get(world.getEntityId(entity))?.[type];
     });
     const live = effect && effect.SEQUENCABLE.states[type];
     if (!effect || !live) return settle(false)(caster, key, state);
-    delete source[key];
+    // A newer attack has already replaced this preview and retired its particles.
+    // Mark the matching host effect as played so it cannot start a second time.
+    if (source?.[key] === state) delete source[key];
+    else completedPresentations.add(state);
     const effectId = world.getEntityId(effect);
     state.reference = live.reference;
     state.started = live.started;

@@ -79,6 +79,20 @@ it("keeps the next turn on time when a paint spans the previous turn", () => {
   expect(turns(true)).toEqual([regular[0], 21, ...regular.slice(2)]);
 });
 
+it("does not revive a canceled tap when a later menu action is confirmed between paints", () => {
+  const { replica } = setup();
+  const steering = createSteering(replica.world);
+  steering.move(["up"]);
+  expect(steering.sample(systemsFrame)).toEqual(["up"]);
+  steering.move([]);
+  steering.move(["left"]);
+  steering.move([]);
+  expect(steering.sample(450)).toBeUndefined();
+  steering.reserve(11);
+  steering.retire(11);
+  expect(steering.sample(systemsFrame)).toBeUndefined();
+});
+
 it("starts a contested step without committing the tile and reverses on rejection", () => {
   const { server, replica, send, actor } = setup();
   const mob = createCell(server, { x: 3, y: 1 }, "prism", "visible", false).cell!;
@@ -120,6 +134,47 @@ it.each([true, false])("waits for the host to award a hit when a prism moves awa
   expect(target.STATS.hp < hp).toBe(!moves);
   expect(!!getSequence(replica.world, target, "marker")).toBe(!moves);
 });
+
+it.each([
+  ["sword", 0], ["spear", 0], ["wand", 0], ["spear", 4], ["wand", 4],
+] as const)(
+  "keeps the second %s attack when the first is confirmed %i updates after impact starts", (weapon, delay) => {
+    const { server, replica, send, actor } = setup();
+    const hero = assertHero(server);
+    giveItems(server, hero, [{ weapon, ...(weapon !== "sword" && { skill: weapon }), material: "wood", amount: 1 }]);
+    const mob = createCell(server, { x: 2, y: 1 }, "prism", "visible", false).cell!;
+    registerEntity(server, mob);
+    const id = replica.world.getEntityId(actor);
+    const key = weapon === "sword" ? "melee" : "previewWeapon";
+    const preview = () => getPresentations(replica.world).get(id)?.[key];
+    send(2);
+    replica.prediction.move(["right"]);
+    replica.render(FRAME);
+    const first = preview();
+    expect(first).toBeDefined();
+    holdMove(server, ["right"]);
+    const hp = mob.STATS!.hp;
+    step(server);
+    holdMove(server, []);
+    const tick = Math.round(server.metadata.elapsed / systemsFrame);
+    if (delay) step(server, delay);
+    expect(mob.STATS!.hp < hp).toBe(!!delay || weapon === "sword");
+    for (let i = 0; i < 12 && preview() === first; i++) replica.render(FRAME);
+    const second = preview();
+    expect(second).toBeDefined();
+    expect(second).not.toBe(first);
+    replica.prediction.applied(10, tick);
+    send(tick + delay, 10, "blocked", tick);
+    replica.render(FRAME);
+    expect(preview()).toBe(second);
+    const slot = weapon === "spear" ? "slash" : "aura";
+    const effects = replica.world.getEntities(["CASTABLE", "SEQUENCABLE"]).filter(entity =>
+      entity.CASTABLE.caster === id && entity.SEQUENCABLE.states[slot]);
+    expect(effects.length).toBeGreaterThanOrEqual(!delay && weapon !== "sword" ? 1 : 0);
+    for (const effect of effects)
+      expect(getSequence(replica.world, effect, slot)?.particles).toEqual({});
+  }
+);
 
 const multiplayer = () => {
   const state = setup();
@@ -222,6 +277,26 @@ it.each([
   expect(predictedHealth.has(target)).toBe(false);
   expect(friend.STATS.hp).toBe(friendlyHp);
   expect(hero.STATS.mp).toBe(mana);
+});
+
+it("ends a contact bolt at the adjacent target even while confirmation is late", () => {
+  const { server, replica, send, hero, addPlayer } = multiplayer();
+  const view = replica.world;
+  giveItems(server, hero, [{ weapon: "wand", skill: "wand", material: "iron", amount: 1 }]);
+  const enemy = addPlayer();
+  send(2);
+  const target = view.assertById(server.getEntityId(enemy));
+  const hp = target.STATS?.hp;
+  replica.prediction.move(["right"]);
+  replica.render(FRAME);
+  replica.prediction.move([]);
+  const preview = getPresentations(view).get(server.getEntityId(hero))!.previewWeapon;
+  const bolt = preview.particles.bolt;
+  expect(view.assertById(bolt).PARTICLE?.offsetX).toBe(1);
+  for (let i = 0; i < 7; i++) replica.render(FRAME);
+  expect(preview.particles.bolt).toBeUndefined();
+  expect(view.getEntityById(bolt)).toBeUndefined();
+  expect(target.STATS?.hp).toBe(hp);
 });
 
 it.each(["spear", "wand"] as const)("clears the predicted %s when a step is rejected", weapon => {
