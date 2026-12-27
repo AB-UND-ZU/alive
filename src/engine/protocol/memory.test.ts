@@ -1,5 +1,6 @@
 import { moveEntity } from "../systems/map";
-import { getQuickSlot, getTabSelections, getVerticalIndex } from "../systems/popup";
+import { createShop } from "../../features/workstations/helpers";
+import { openPopup, getQuickSlot, getTabSelections, getVerticalIndex } from "../systems/popup";
 import { connectServer } from "../network/client";
 import { buildMapView } from "../../game/assets/sequences";
 import { mapView } from "../mapPresentation";
@@ -269,6 +270,24 @@ it("keeps the solo dungeon room centered when walking and closing gear", () => {
     advance();
     expect(hero.PLAYER.popup).toBeUndefined();
     expect(world.getEntityId(camera(world))).toBe(local.getEntityId(room));
+  } finally { connection.close(); }
+});
+
+it("binds explored terrain to a map opened outside the personal menu", () => {
+  const local = createTestWorld();
+  const actor = assertHero(local);
+  advance(local, 2500);
+  giveItems(local, actor, [{ accessory: "map", material: "gold", amount: 1 }]);
+  const popup = createShop(local, { x: 1, y: 0 }, { tabs: ["map"] });
+  openPopup(local, actor, popup, true);
+  const connection = connectLocal(local);
+  const { world } = connection;
+  try {
+    connection.render(systemsFrame);
+    const view = world.assertByIdAndComponents(assertHero(world).PLAYER.popup, ["POPUP"]);
+    const expected = buildMapView(local, popup).content;
+    expect(expected.length).toBeGreaterThan(0);
+    expect(buildMapView(world, view).content).toEqual(expected);
   } finally { connection.close(); }
 });
 

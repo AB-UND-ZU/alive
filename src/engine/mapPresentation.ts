@@ -12,7 +12,10 @@ export function activeMap(world: World, actor: number | undefined) {
   const hero = world.getEntityById(actor);
   const item = hero?.EQUIPPABLE?.map;
   if (!hero || !item) return;
-  const popup = getPlayerInterface(world, hero, "use", ["POPUP"]);
+  const open = world.getEntityByIdAndComponents(hero.PLAYER?.popup, ["POPUP"]);
+  const popup = open?.POPUP.tabs.includes("map")
+    ? open
+    : getPlayerInterface(world, hero, "use", ["POPUP"]);
   if (!popup || !popup.POPUP.tabs.includes("map")) return;
   return { id: world.getEntityId(popup), item, reference: popup.SEQUENCABLE?.states.popup?.reference };
 }
