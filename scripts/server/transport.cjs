@@ -251,7 +251,7 @@ exports.createGameServer = async ({
           }, () => socket.close(1011, "Unable to save player"));
         } else activate();
       } catch {
-        send(socket, { v: engine.protocolVersion, type: "error", code: "join" });
+        send(socket, { type: "error", code: "join" });
         socket.close(1011, "Server request failed");
       }
     };
@@ -262,7 +262,7 @@ exports.createGameServer = async ({
       const parsed = client.read(bytes.toString(), arrival);
       if (parsed === "busy") return socket.close(1013, "Input burst");
       if (typeof parsed === "string") {
-        send(socket, { v: engine.protocolVersion, type: "error", code: parsed });
+        send(socket, { type: "error", code: parsed });
         return reject(socket);
       }
       if (parsed.type !== "join") {
@@ -278,7 +278,7 @@ exports.createGameServer = async ({
   let stepClock;
   if (!manual) {
     const interval = 1000 / 30;
-    let nextPublish = 0;
+    let nextPublish = 0, budgetUntil = 0;
     stepClock = createStepClock({
       now: clock(),
       interval,
@@ -286,12 +286,15 @@ exports.createGameServer = async ({
         const start = clock();
         step();
         const ready = clock();
-        if (ready < nextPublish) return;
+        // A visible NPC turn has a timestamped path. Publish on its tick when
+        // there is budget, keeping the path for the next update under load.
+        if (ready < budgetUntil || (ready < nextPublish && !simulation.movementThisTick)) return;
         // Let simulation catch up after a save, but keep publishing during a sustained stall.
         if ((behind || ready - start >= interval) && ready < nextPublish + worldTick / 2) return;
         publish(worldTick);
-        // Budget a third of the loop for snapshots, keeping the usual 50 ms minimum.
-        nextPublish = ready + Math.min(worldTick / 2, Math.max(50, (clock() - ready) * 3));
+        // Even urgent updates share the same snapshot budget.
+        budgetUntil = ready + Math.min(worldTick / 2, (clock() - ready) * 3);
+        nextPublish = Math.max(ready + 50, budgetUntil);
       },
     });
     timers.push(setInterval(() => stepClock.observe(clock()), 10));

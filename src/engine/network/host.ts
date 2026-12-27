@@ -60,7 +60,7 @@ import { createCell, populateItems } from "../../bindings/creation";
 import { ClassKey } from "../../game/balancing/classes";
 import { TypedEntity } from "../entities";
 import { type Effect, observeEffects } from "../effectEvents";
-import type { EffectEvent } from "./networkState";
+import type { EffectEvent, Waypoint } from "./networkState";
 import { activeMap, mapData } from "../mapPresentation";
 
 type Spawn = {
@@ -162,7 +162,19 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
   const transfers = new Map<string, Transfer>();
   let eventId = 0;
   const effects = new WeakMap<World, EffectEvent[]>();
+  // Keep movement separate so a crowded room cannot evict impacts and sounds.
+  const paths = new WeakMap<World, Waypoint[]>();
+  let lastMove = -1;
   const recordEffect = (world: World, tick: number, effect: Effect) => {
+    if (effect.effect === "move") {
+      if (effect.source === null) return;
+      let path = paths.get(world);
+      if (!path) paths.set(world, path = []);
+      path.push([tick, effect.source, effect.cells[0]]);
+      if (path.length > 256) path.shift();
+      lastMove = tick;
+      return;
+    }
     let events = effects.get(world);
     if (!events) effects.set(world, events = []);
     events.push({ kind: "effect", id: ++eventId, tick, ...effect });
@@ -661,10 +673,14 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
         ]) : cell,
       };
     },
+    get movementThisTick() { return lastMove === sequence; },
     nearbyActivity(accountId: string, since: number, cells: number[], lethalOnly = false) {
       const current = inputs.get(accountId);
       if (!current) return false;
       const { world } = current;
+      const path = paths.get(world);
+      if (path) for (let i = path.length - 1; i >= 0 && path[i][0] > since; i--)
+        if (cells.includes(path[i][2])) return true;
       if (!lethalOnly) for (const slot of inputs.values()) {
         const motion = slot.input.motion;
         if (slot === current || slot.world !== world || !motion || motion.tick <= since || motion.result !== "moved")
@@ -721,6 +737,8 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
         parts,
         cells: view.sorted,
         visibleCells: view.visible,
+        waypoints: since < 0 || local ? undefined : paths.get(world)?.filter(([tick, actor, cell]) =>
+          tick > since && sequence - tick <= 30 && view.cells.has(cell) && view.entities.has(actor)),
         effects: (effects.get(world) || []).flatMap((event) => {
           if (event.tick <= since || sequence - event.tick > 150) return [];
           const cells = event.cells.filter((cell) => view.cells.has(cell));

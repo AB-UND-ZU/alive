@@ -12,7 +12,7 @@ A receipt means the host queued the command. The client asks for outstanding act
 
 ## Missing map data
 
-The host sends explored terrain separately when the player equips a map or opens the reader. If that transfer is missing after three seconds, the client checks for map repair support through the heartbeat. A server that advertises `mapOnly` in its `pong` accepts a `resync` with `mapOnly` set to true. This refreshes the map without replacing the player view. The client retries every three seconds until the map arrives or the player unequips it.
+The host sends explored terrain separately when the player equips a map or opens the reader. If that transfer is missing after three seconds, the client sends a `resync` request with `mapOnly` set to true. This refreshes the map without replacing the player view. The client retries every three seconds until the map arrives or the player unequips it.
 
 <!-- source-types -->
 

@@ -1,14 +1,14 @@
-import { maxPendingAxes, protocolVersion } from "../protocol";
+import { maxPendingAxes } from "../protocol";
 import { createCommandLedger, maxPendingVerbs } from "./commandLedger";
 
 it("distinguishes a receipt from the one terminal result for a native commit", () => {
   const ledger = createCommandLedger();
   const key = { conn: 1, seq: 0 };
   const receipt = ledger.admit(key, 2, 15, 30, 100);
-  expect(receipt).toEqual({ v: protocolVersion, type: "receipt", ...key, assignedTick: 15, ordinal: 30 });
+  expect(receipt).toEqual({ type: "receipt", ...key, assignedTick: 15, ordinal: 30 });
   expect(ledger.lookup(key, 101)).toEqual(receipt);
   const applied = ledger.finish(key, { status: "applied", reason: "ok", attemptTick: 16, commitTick: 16 }, 120);
-  expect(applied).toEqual({ v: protocolVersion, type: "outcome", ...key, scope: 2, status: "applied", reason: "ok", attemptTick: 16, commitTick: 16 });
+  expect(applied).toEqual({ type: "outcome", ...key, scope: 2, status: "applied", reason: "ok", attemptTick: 16, commitTick: 16 });
   expect(ledger.finish(key, { status: "blocked", reason: "native-block", attemptTick: 17, commitTick: null }, 121)).toBeUndefined();
   expect(ledger.lookup(key, 122)).toEqual(applied);
 });
@@ -23,7 +23,7 @@ it("retains canceled results and never alters committed outcomes on detach", () 
   ledger.admit(other, 4, 19, 21, 850);
   const started = ledger.finish(committed, { status: "started", reason: "ok", attemptTick: 18, commitTick: 18, effectId: 31 }, 810);
   expect(ledger.cancelConnection(4, "disconnect", 860)).toEqual([
-    { v: protocolVersion, type: "outcome", ...waiting, scope: 4, status: "canceled", reason: "disconnect", attemptTick: null, commitTick: null },
+    { type: "outcome", ...waiting, scope: 4, status: "canceled", reason: "disconnect", attemptTick: null, commitTick: null },
   ]);
   expect(ledger.lookup(committed, 861)).toEqual(started);
   expect(ledger.lookup(other, 861).type).toBe("receipt");

@@ -20,7 +20,7 @@ The transport configures username selection and administration callbacks on each
 
 Public popups have per-reader views: selection, scroll, viewpoint and forging progress belong to the reader, while quest/shop/brewing data remain linked to the source. Saved readers are closed and private views are removed before restoring authoritative systems. Dungeon barriers close for multiplayer fights, and each actor has a room camera. Named players use their username in tooltips.
 
-Each view covers nearby cells around the player and camera. It keeps named entities, points of interest, non-spatial state and referenced parents and particles. Opening the map requests explored rows separately. Saves retain the complete world.
+Each view covers nearby cells around the player and camera. It keeps named entities, points of interest, non-spatial state and referenced parents and particles. In the dungeon, the view follows each step with five extra cells around the viewport. It keeps one distant cover tile per room name and follows inventories and equipment from their owners. Opening the map requests explored rows separately. Saves retain the complete world.
 
 The local peer confirms movement in the same render, so it keeps a smaller margin around the player and camera. Carried items travel with their owners. Distant landmarks keep their names and fog for quests, while closed dialogs load on approach. The dungeon keeps every nearby cover tile and one distant tile per room name for chat completion.
 

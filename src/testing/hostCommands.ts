@@ -2,7 +2,6 @@ import type { createHost } from "../engine/network/host";
 import type { Orientation } from "../engine/components/orientable";
 import type { NativeVerb } from "../engine/network/input";
 import { createCommandLedger } from "../engine/network/commandLedger";
-import { protocolVersion } from "../engine/protocol";
 
 type Host = ReturnType<typeof createHost>;
 
@@ -31,7 +30,7 @@ const hostCommands = (host: Host) => {
     const current = seat;
     const { session } = current;
     const send = (verb: Parameters<typeof session.receive>[0]["verb"]) => session.receive({
-      v: protocolVersion, type: "cmd", scope: session.scope, seq: current.seq++, verb,
+      type: "cmd", scope: session.scope, seq: current.seq++, verb,
     }, now);
     if (!Array.isArray(verb)) return send(verb);
     return verb.length > 0 && send({ kind: "axes", dirs: verb });

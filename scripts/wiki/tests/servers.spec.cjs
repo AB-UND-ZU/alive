@@ -6,8 +6,8 @@ const path = require("node:path");
 const { buildServer } = require("../../server/build.cjs");
 const { createGameServer } = require("../../server/transport.cjs");
 const { useFastAudio } = require("../fast-audio.cjs");
-const trackConnections = (page, port) => page.addInitScript(({ port, version }) => {
-  const isMessage = (data, type) => data.startsWith(`{"v":${version},"type":"${type}"`);
+const trackConnections = (page, port) => page.addInitScript(({ port }) => {
+  const isMessage = (data, type) => data.startsWith(`{"type":"${type}"`);
   // Keep only welcome IDs and apply counts on the page. Sending every full
   // and delta through DevTools can delay a second renderer on small hosts.
   const NativeSocket = window.WebSocket;
@@ -51,7 +51,7 @@ const trackConnections = (page, port) => page.addInitScript(({ port, version }) 
           entry.resyncs = (entry.resyncs || 0) + 1;
         if (typeof data === "string" && isMessage(data, "cmd")) {
           const { seq, verb } = JSON.parse(data);
-          if (["map", "gear", "chat", "close", "interact", "down"].includes(verb.kind))
+          if (["axes", "map", "gear", "chat", "close", "interact", "down"].includes(verb.kind))
             entry.lastAction = { seq, kind: verb.kind };
         }
         if (typeof data === "string" && isMessage(data, "applied")) {
@@ -64,7 +64,7 @@ const trackConnections = (page, port) => page.addInitScript(({ port, version }) 
       };
     }
   };
-}, { port: String(port), version: engine.protocolVersion });
+}, { port: String(port) });
 const readConnections = (page) => page.evaluate(() => (window.serverConnections || []).filter(({ id }) => id));
 const focusGame = async (target, position) => {
   const resume = target.locator("#pause-resume");
@@ -96,6 +96,12 @@ const read = (page) =>
       target: world?.getEntityById(hero?.ACTIONABLE.popup)?.IDENTIFIABLE?.name,
       interactTarget: world?.getEntityById(hero?.PLAYER.interact?.active)?.IDENTIFIABLE?.name,
       serverAddress: popup?.POPUP.server?.address,
+      serverText: dialog === "server" && network
+        ? world.getEntities(["PARTICLE", "SPRITE"])
+            .filter(particle => world.getEntityId(particle) < 0 && particle.PARTICLE.owner === world.getEntityId(hero))
+            .sort((a, b) => a.PARTICLE.offsetY - b.PARTICLE.offsetY || a.PARTICLE.offsetX - b.PARTICLE.offsetX)
+            .map(particle => particle.SPRITE)
+        : [],
       network,
       actorId: hero && world.getEntityId(hero),
       level: world?.metadata.gameEntity.LEVEL.name,
@@ -585,15 +591,10 @@ test("the native menu portal erases credentials and leaves its old character on 
     .poll(() => world.getEntityById(hero.PLAYER.popup)?.POPUP.tabs)
     .toEqual(["server"]);
   await expect(page.locator("#left")).toBeVisible();
-  await expect.poll(() => {
-    const popup = world.getEntityById(hero.PLAYER.popup);
-    const particles = popup?.SEQUENCABLE.states.popup?.particles;
-    return Array.from("Connected", (_, i) =>
-      resolveSprite(
-        world.getEntityById(particles?.[`popup-content-0-${i}`])?.SPRITE
-      )?.layers.at(-1)?.char
-    ).join("");
-  }).toBe("Connected");
+  // Only the replica draws the text and owns the popup particles.
+  await expect.poll(async () => (await read(page))?.serverText
+    .map(sprite => resolveSprite(sprite)?.layers.at(-1)?.char).join("")
+  ).toContain("Connected");
   await page.screenshot({ path: testInfo.outputPath("native-connected.png") });
   await page.locator("#left").click();
   await expect.poll(() => hero.PLAYER.connected).toBe(false);
@@ -688,9 +689,7 @@ test("multiplayer popup hit areas follow rendered content, dragging and dialog b
         .evaluate((element) => element.style.getPropertyValue("--popup-height"))
     )
     .toBe("11");
-  await expect
-    .poll(() => popup()?.SEQUENCABLE.states.popup.args.contentClickable)
-    .toBe(true);
+  await expect(frame.locator("#content")).toHaveAttribute("data-rows", "9");
   const bar = await frame.locator("#scroll").boundingBox();
   const cell = bar.height / 9;
   await page.mouse.move(bar.x + bar.width / 2, bar.y + 2 * cell);
@@ -862,10 +861,11 @@ test("isolated renderers share one server with owned controls, dialogs and recon
       await page.keyboard.press("Escape");
       await expect.poll(async () => (await read(page))?.dialog).toBeNull();
       await expect.poll(() => actor.PLAYER.popup).toBeUndefined();
-      // A tap during Gear's cooldown can be canceled before the next turn.
-      await expect.poll(() => world.getEntityById(actor.MOVABLE.reference).REFERENCE.suspended).toBe(true);
+      // The client samples the key on its own turn after closing Gear.
       const before = { ...actor.POSITION };
-      await page.keyboard.press("ArrowRight");
+      await page.keyboard.down("ArrowRight");
+      await expect.poll(async () => (await readConnections(page)).at(-1)?.lastAction?.kind).toBe("axes");
+      await page.keyboard.up("ArrowRight");
       await expect.poll(() => actor.POSITION).not.toEqual(before);
       await expect
         .poll(async () => (await read(page))?.position)
@@ -885,21 +885,22 @@ test("isolated renderers share one server with owned controls, dialogs and recon
       expect(map?.rev).toBeGreaterThan(0);
       await capture(page, `${renderer}-map.png`);
       await page.setViewportSize({ width: 390, height: 844 });
-      const readAction = async () => (await readConnections(page)).findLast(({ closed }) => !closed)?.lastAction;
+      // Zoom uses the downloaded terrain and the reader's local row.
+      const zoom = (await read(page)).row;
       await page.keyboard.down("ArrowRight");
       await page.keyboard.down("ArrowDown");
-      const zoom = await readAction();
+      await expect.poll(async () => (await read(page))?.row).toBe(zoom + 1);
       await page.keyboard.down("ArrowDown"); // trusted repeated keydown, without keyup
       await page.keyboard.up("ArrowDown");
       await page.keyboard.up("ArrowRight");
-      expect(zoom?.kind).toBe("down");
-      expect((await readAction())?.seq).toBe(zoom.seq);
-      await expect.poll(async () => (await readMap())?.rev).toBeGreaterThan(map.rev);
-      expect((await readMap())?.view).toBe(map.view);
+      expect((await read(page)).row).toBe(zoom + 1);
+      expect(await readMap()).toEqual(map);
       await expect.poll(async () => (await read(page))?.mapGlyphs).toBeGreaterThan(30);
       await capture(page, `${renderer}-small.png`);
       await page.keyboard.press("Escape");
       await expect.poll(async () => (await read(page))?.dialog).toBeNull();
+      // Pausing cancels commands that the host has not applied yet.
+      await expect.poll(() => actor.PLAYER.popup).toBeUndefined();
       await pause(page);
     }
     const returning = clients.at(-1);

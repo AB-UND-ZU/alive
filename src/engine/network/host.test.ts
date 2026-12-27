@@ -1,6 +1,6 @@
 import * as music from "../../game/music/player";
 import { noteEffect } from "../effectEvents";
-import { CommandVerb, protocolVersion } from "../protocol";
+import { CommandVerb } from "../protocol";
 import { popupTarget } from "../systems/popupInput";
 import { sendHostCommand } from "../../testing/hostCommands";
 import {
@@ -73,7 +73,7 @@ it("accepts a pause, resume and fresh step arriving in a single turn", () => {
     { kind: "axes", dirs: ["right"] },
   ];
   verbs.forEach((verb, seq) => session.receive({
-    v: protocolVersion, type: "cmd", scope: session.scope, seq, verb,
+    type: "cmd", scope: session.scope, seq, verb,
   }, 510));
   host.step(544);
   expect(results.map(result => result.reason)).toEqual(["paused", "ok", "ok", "ok"]);
@@ -92,7 +92,7 @@ it("bounds a burst of steps and consumes each only once on a native turn", () =>
   session.setReady(true);
   for (let frame = 0; frame < 15; frame++) host.step(frame * 34);
   for (let seq = 0; seq < 100; seq++) session.receive({
-    v: protocolVersion, type: "cmd", scope: session.scope, seq,
+    type: "cmd", scope: session.scope, seq,
     verb: { kind: "axes", dirs: [seq % 2 ? "left" : "right"] },
   }, 510);
   expect(results.filter(result => result.reason === "busy")).toHaveLength(97);
@@ -224,7 +224,7 @@ it.each(["first", "second"] as const)("latches ordered held edges at the native 
   const [id] = drop.INVENTORY.items;
   [winner, winner === "first" ? "second" : "first"].forEach((seat, index) => {
     const session = sessions[seat];
-    expect(session.receive({ v: protocolVersion, type: "cmd", scope: session.scope, seq: 0, verb: {
+    expect(session.receive({ type: "cmd", scope: session.scope, seq: 0, verb: {
       kind: "axes", dirs: [seat === "first" ? "right" : "left"],
     }}, 100 + index)).toBe(true);
   });
@@ -247,7 +247,7 @@ it("reports Stats then Map only after each native tab changes, without replaying
     applied.push([message.seq, popup?.tabs[popup.horizontalIndex], message.commitTick]);
   });
   session.setReady(true);
-  const stats = { v: protocolVersion, type: "cmd", seq: 0, scope: session.scope, verb: { kind: "stats" } } as const;
+  const stats = { type: "cmd", seq: 0, scope: session.scope, verb: { kind: "stats" } } as const;
   expect(session.receive(stats, 100)).toBe(true);
   expect(session.receive(stats, 101)).toBe(true);
   expect(session.receive({ ...stats, seq: 1, verb: { kind: "map" } }, 102)).toBe(true);
@@ -270,7 +270,7 @@ it("links a spell outcome to the native cast and rejects the same cast without m
   });
   session.setReady(true);
   let now = 100;
-  const send = (seq: number) => session.receive({ v: protocolVersion, type: "cmd",
+  const send = (seq: number) => session.receive({ type: "cmd",
     seq, scope: session.scope, verb: { kind: "spell", direction: "left" },
   }, now);
   const advance = (count: number) => {
@@ -417,7 +417,7 @@ it.each(["first", "second"])(
       session.setReady(true);
       const actor = seat === "first" ? first : second;
       const view = world.assertByIdAndComponents(actor.PLAYER!.popup, [POPUP]);
-      expect(session.receive({ v: protocolVersion, type: "cmd", scope: session.scope,
+      expect(session.receive({ type: "cmd", scope: session.scope,
         seq: 0, verb: { kind: "right", target: popupTarget(world, actor, view) } }, 100 + index)).toBe(true);
     });
     expect(shop.POPUP.deals[0].stock).toBe(1);
@@ -606,16 +606,16 @@ it("cancels pending commands and releases the old session on disconnect", () => 
   });
   session.setReady(true);
   const scope = session.scope;
-  session.receive({ v: protocolVersion, type: "cmd", scope, seq: 0,
+  session.receive({ type: "cmd", scope, seq: 0,
     verb: { kind: "axes", dirs: ["right"] } }, 0);
   host.step(10);
   expect(actor.MOVABLE.orientations).toEqual(["right"]);
-  session.receive({ v: protocolVersion, type: "cmd", scope, seq: 1, verb: { kind: "stats" } }, 15);
+  session.receive({ type: "cmd", scope, seq: 1, verb: { kind: "stats" } }, 15);
   host.disconnect("walker", 20);
   expect(results.at(-1)).toMatchObject({ seq: 1, status: "canceled", reason: "disconnect" });
   expect(actor.MOVABLE.orientations).toEqual([]);
   expect(host.join("walker")).toBe(id);
-  expect(session.receive({ v: protocolVersion, type: "cmd", scope, seq: 2, verb: { kind: "stats" } }, 30)).toBe(false);
+  expect(session.receive({ type: "cmd", scope, seq: 2, verb: { kind: "stats" } }, 30)).toBe(false);
   host.step(40);
   expect(actor.PLAYER?.popup).toBeUndefined();
 });
@@ -867,6 +867,35 @@ it("reconnects after saving while several players read the same NPC without stal
   expect(
     restored.world.getEntities([POPUP]).some((entity) => entity[POPUP].source)
   ).toBe(false);
+});
+
+it("publishes visible prism turns and retains steps since the viewer's last update", () => {
+  const host = createHost();
+  host.join("watcher");
+  const { world } = host;
+  for (let i = 0; i < 5; i++) host.step();
+  const mob = createCell(world, { x: 4, y: 1 }, "prism", "visible", false).cell!;
+  const prism = world.assertComponents(mob, ["BEHAVIOUR", "ORIENTABLE", "POSITION"]);
+  prism.BEHAVIOUR.patterns = prism.BEHAVIOUR.patterns.filter(pattern => pattern.name === "prism");
+  prism.ORIENTABLE.facing = "left";
+  registerEntity(world, prism);
+  const id = world.getEntityId(prism);
+  const before = host.tick;
+  const steps = [];
+  for (let i = 0; i < 35 && steps.length < 2; i++) {
+    const x = prism.POSITION.x;
+    host.step();
+    if (prism.POSITION.x === x) continue;
+    const cell = prism.POSITION.x * world.metadata.gameEntity.LEVEL.size + prism.POSITION.y;
+    expect(host.movementThisTick).toBe(true);
+    expect(host.nearbyActivity("watcher", host.tick - 1, [cell], true)).toBe(true);
+    expect(host.nearbyActivity("watcher", host.tick - 1, [cell + 1], true)).toBe(false);
+    steps.push([host.tick, id, cell]);
+  }
+  expect(steps).toHaveLength(2);
+  expect(host.frame("watcher").waypoints).toBeUndefined();
+  expect(host.frame("watcher", before).waypoints).toEqual(steps);
+  expect(host.frame("watcher", steps[0][0]).waypoints).toEqual(steps.slice(1));
 });
 
 it("publishes nearby effects promptly even when distant activity finishes the tick", () => {

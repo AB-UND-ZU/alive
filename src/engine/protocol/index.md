@@ -17,6 +17,8 @@ The client sends one step per walking turn, a pause request or an action. An act
 
 A reset binds the view to an actor and level. On the wire, the first state arrives in parts. Deltas name their base revision and include entity and component changes, removals, visibility, clocks, movement and ordered effects. The client acknowledges installed revisions and requests repair on a gap. Explored terrain and visible landmarks travel separately when a map is equipped. A reconnect can query outstanding decisions. It cannot replay them.
 
+A visible monster step can trigger an early update within the server's snapshot budget. A multiplayer delta can include up to one second of recent steps as `[tick, actor, cell]` entries since the previous revision. The replica uses them for animation only. A full update starts from the current positions.
+
 Use a confirmed state change for anything needed after a reconnect. Use an event ID and tick for a brief cue such as a hit or sound. A visual driven by a known state needs no per-frame message. Keep private prompts and drafts out of other players' views.
 
 ## Systems

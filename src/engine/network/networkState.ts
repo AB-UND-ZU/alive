@@ -33,7 +33,9 @@ export type ViewEvent = { kind: "sound"; id: number; tick: number; event: SoundE
 export type NetworkSnapshot = Omit<WorldSnapshot, "entities"> & { entities: [number, TypedEntity][] };
 type DialogTiming = Partial<Pick<DialogSequence, "timestamp" | "active" | "lengthOffset" | "orientation">>;
 export type SequenceClock = [id: number, name: keyof Sequencable["states"], elapsed: number, dialog?: DialogTiming];
+export type Waypoint = [tick: number, actor: number, cell: number];
 export type StateBody = {
+  waypoints?: Waypoint[];
   snapshot: NetworkSnapshot;
   removed: number[];
   removedComponents: [number, (keyof Entity)[]][];
@@ -75,7 +77,7 @@ export const decodeFrame = (data: unknown): unknown => {
 /** Validate the projection and lineage anchors before mutating the live replica. */
 export const readNetworkFrame = (data: unknown, world: World, reset: Reset, tick: number, full: boolean, local = false): StateFrame => {
   const body = local ? data : decodeFrame(data);
-  if (!record(body) || !wireFields(body, "snapshot", "removed", "removedComponents", "cells", "visibleCells", "sight", "clocks", "motion", "events")) throw Error("Invalid state body");
+  if (!record(body) || !wireFields(body, "snapshot", "removed", "removedComponents", "cells", "visibleCells", "sight", "clocks", "motion", "events", "waypoints")) throw Error("Invalid state body");
   const { snapshot, removed, removedComponents, cells, visibleCells, sight, clocks, motion, events } = body;
   if (!record(snapshot) || !wireFields(snapshot, "nextId", "playtime", "game", "sequence", "render", "entities") ||
     !uint(snapshot.nextId) || !uint(snapshot.game) || !uint(snapshot.sequence) || !uint(snapshot.render) ||
@@ -157,6 +159,11 @@ export const readNetworkFrame = (data: unknown, world: World, reset: Reset, tick
   if (motion !== null && (!record(motion) || !wireFields(motion, "axisSeq", "nativeRef", "tick", "result") ||
     (motion.axisSeq !== null && !uint(motion.axisSeq)) || !uint(motion.nativeRef) || !uint(motion.tick, tick) ||
     !["idle", "blocked", "moved"].includes(String(motion.result)))) throw Error("Invalid motion result");
+  if (body.waypoints !== undefined && (full || !Array.isArray(body.waypoints) ||
+      body.waypoints.length > 256 || !body.waypoints.every((point, index, list) =>
+        Array.isArray(point) && point.length === 3 && uint(point[0], tick) &&
+        (!index || point[0] >= list[index - 1][0]) && uint(point[1]) && uint(point[2], maxCell))))
+    throw Error("Invalid movement history");
   const frame = body as StateBody;
   for (const event of events) {
     if (!record(event) || !uint(event.id) || !uint(event.tick, tick)) throw Error("Invalid view event");
@@ -177,6 +184,7 @@ export const readNetworkFrame = (data: unknown, world: World, reset: Reset, tick
     cells: frame.cells ?? undefined,
     visibleCells: sightCells ?? undefined,
     clocks: frame.clocks,
+    waypoints: frame.waypoints,
     motion: frame.motion,
     sounds: frame.events.flatMap((event) => event.kind === "sound" ? [{ ...event.event, id: event.id, time: event.tick * systemsFrame }] : []),
   };

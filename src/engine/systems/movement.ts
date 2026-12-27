@@ -1,3 +1,4 @@
+import { noteEffect } from "../effectEvents";
 import { HOMING } from "../components/homing";
 import { resolveSprite } from "../../game/assets/spriteIds";
 import { bumpEntity } from "../motion";
@@ -511,6 +512,9 @@ export default function setupMovement(world: World) {
 
           const limbPosition = combine(size, position, delta);
           moveEntity(world, part, limbPosition);
+          if (part[NPC] && part[MOVABLE]?.spring && !part[TAMEABLE]?.owner &&
+              !part[FRAGMENT] && !part[STRUCTURABLE] && part[FOG]?.visibility === "visible")
+            noteEffect(world, "move", world.getEntityId(part), limbPosition);
           rerenderEntity(world, part);
         }
       } else {

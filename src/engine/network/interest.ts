@@ -8,9 +8,9 @@ import { PLAYER } from "../components/player";
 import type { Position } from "../components/position";
 import type { TypedEntity } from "../entities";
 
-// A local step is confirmed in the same render. Keep three cells beyond
-// the moving viewport even at the edge of a retained two-cell window.
-const localOverscan = { x: 5, y: 5 };
+// Dungeon windows follow each step. Local windows can lag two cells,
+// leaving at least three extra cells beyond the moving viewport.
+const compactOverscan = { x: 5, y: 5 };
 const overscan = { x: 12, y: 8 };
 // Shared windows overlap by two cells on either side of the nearest grid line.
 // A reversal at that line can keep the current window.
@@ -48,7 +48,8 @@ export const selectNetworkView = (
   // there so crossing the doorway never shifts both windows at once.
   const dungeon = level.name === "LEVEL_TUTORIAL";
   const sharedWindow = regions && !local && !dungeon;
-  const margin = local ? localOverscan : sharedWindow ? sharedOverscan : overscan;
+  const compact = local || dungeon;
+  const margin = compact ? compactOverscan : sharedWindow ? sharedOverscan : overscan;
   const radius = local ? 2 : Math.min(margin.x, margin.y);
   const previous = dungeon ? undefined : anchors.get(player);
   const covers = (center: Position, position: Position, x = radius, y = radius) =>
@@ -82,19 +83,19 @@ export const selectNetworkView = (
   const selected = new Set<number>();
   const privateIds = new Map<number, number[]>();
   const distantPopups = local ? new Set<number>() : undefined;
-  const coversSeen = local && dungeon ? new Set<string>() : undefined;
+  const coversSeen = dungeon ? new Set<string>() : undefined;
   const pending = world
     .getEntities([])
     .filter((entity) => {
       // An offset-only particle renders through its sequence owner. The
       // dependency walk below adds it when that owner is in this view.
       if (!entity.POSITION) {
-        if (local && entity.ITEM?.carrier && !entity.IDENTIFIABLE) return false;
+        if (compact && entity.ITEM?.carrier && !entity.IDENTIFIABLE) return false;
         return !entity.PARTICLE;
       }
       const weather = entity.SEQUENCABLE?.states.weather?.args;
       const name = entity.IDENTIFIABLE?.name;
-      if (distantPopups && name && !entity.VIEWABLE && !nearby(entity.POSITION)) {
+      if (compact && name && !entity.VIEWABLE && !nearby(entity.POSITION)) {
         // Hundreds of dungeon cover tiles share each identifier. Keep a
         // representative for command completion and every tile in view.
         if (coversSeen && name.endsWith(":float")) {
@@ -103,7 +104,7 @@ export const selectNetworkView = (
         }
         // Keep the landmark and fog for quests, but leave closed shops
         // and signs on the host until they approach either camera.
-        if (entity.POPUP && !entity.POPUP.active) distantPopups.add(world.getEntityId(entity));
+        if (entity.POPUP && !entity.POPUP.active) distantPopups?.add(world.getEntityId(entity));
       }
       return (
         entity.IDENTIFIABLE ||
@@ -141,7 +142,7 @@ export const selectNetworkView = (
       ids.push(id);
       privateIds.set(owner, ids);
     }
-    if (local) {
+    if (compact) {
       // Carried items travel with their owner, even across a pickup or drop.
       if (entity.INVENTORY) for (const id of entity.INVENTORY.items) add(id);
       if (entity.EQUIPPABLE) for (const id of Object.values(entity.EQUIPPABLE)) add(id);

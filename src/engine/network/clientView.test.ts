@@ -1,4 +1,3 @@
-import { protocolVersion } from "../protocol";
 import { connectServer } from "./client";
 import { createAreaWorld, assertHero, advance } from "../../testing/harness";
 import { createSnapshot } from "../snapshot";
@@ -22,7 +21,7 @@ class Socket {
   messages: Record<string, unknown>[] = [];
   send(data: string) { this.messages.push(JSON.parse(data)); }
   receive(message: Record<string, unknown>) {
-    this.onmessage?.({ data: JSON.stringify({ v: protocolVersion, ...message }) });
+    this.onmessage?.({ data: JSON.stringify(message) });
   }
   close(code = 1000) { this.readyState = 3; this.onclose?.({ code }); }
 }
@@ -81,6 +80,16 @@ it("ignores movement before the first world and accepts the first press after jo
   } finally { connection.close(); }
 });
 
+it("requests repair before installing a future movement sample", () => {
+  const { connection, socket, ready, body, actor } = setup();
+  try {
+    ready();
+    socket.receive({ type: "delta", view: 1, base: 0, rev: 1, tick: 21,
+      data: encodeWireState({ ...body, waypoints: [[22, actor, 0]] }) });
+    expect(socket.messages.at(-1)).toEqual({ type: "resync", view: 1, rev: 0 });
+  } finally { connection.close(); }
+});
+
 it("updates sight relative to the installed mask and leaves it intact on an invalid removal", () => {
   const { connection, socket, ready, body } = setup();
   try {
@@ -92,10 +101,10 @@ it("updates sight relative to the installed mask and leaves it intact on an inva
     apply(1, { visibleCells: [first, second] });
     apply(2, { visibleCells: null, sight: [[first], [third]] });
     expect(connection.world.metadata.visibleCells).toEqual(new Set([second, third]));
-    expect(socket.messages.at(-1)).toEqual({ v: protocolVersion, type: "applied", view: 1, rev: 2 });
+    expect(socket.messages.at(-1)).toEqual({ type: "applied", view: 1, rev: 2 });
     apply(3, { visibleCells: null, sight: [[first], []] });
     expect(connection.world.metadata.visibleCells).toEqual(new Set([second, third]));
-    expect(socket.messages.at(-1)).toEqual({ v: protocolVersion, type: "resync", view: 1, rev: 2 });
+    expect(socket.messages.at(-1)).toEqual({ type: "resync", view: 1, rev: 2 });
   } finally { connection.close(); }
 });
 
@@ -110,12 +119,12 @@ it("applies an exact sequence clock only to a validated retained state", () => {
       data: encodeWireState({ ...delta, clocks: [[actor, "pointer", at]] }) });
     expect(pointer.elapsed).toBe(at);
     expect(connection.world.assertById(actor).SEQUENCABLE?.states.pointer).toBe(pointer);
-    expect(socket.messages.at(-1)).toEqual({ v: protocolVersion, type: "applied", view: 1, rev: 1 });
+    expect(socket.messages.at(-1)).toEqual({ type: "applied", view: 1, rev: 1 });
 
     socket.receive({ type: "delta", view: 1, base: 1, rev: 2, tick: 22,
       data: encodeWireState({ ...delta, clocks: [[actor, "pointer", 42], [actor, "pointer", 43]] }) });
     expect(pointer.elapsed).toBe(at);
-    expect(socket.messages.at(-1)).toEqual({ v: protocolVersion, type: "resync", view: 1, rev: 1 });
+    expect(socket.messages.at(-1)).toEqual({ type: "resync", view: 1, rev: 1 });
   } finally { connection.close(); }
 });
 
@@ -136,10 +145,10 @@ it("updates retained dialog timing without accepting a change to its text", () =
     expect(retained.elapsed).toBe(101.25);
     expect(retained.args).toEqual({ ...args, timestamp: 99.25, active: false });
     expect(retained.args.text).toBe(retained.initialArgs!.text);
-    expect(socket.messages.at(-1)).toEqual({ v: protocolVersion, type: "applied", view: 1, rev: 2 });
+    expect(socket.messages.at(-1)).toEqual({ type: "applied", view: 1, rev: 2 });
     apply(3, { clocks: [[actor, "dialog", 150, { text: [] }]] });
     expect(retained.elapsed).toBe(101.25);
-    expect(socket.messages.at(-1)).toEqual({ v: protocolVersion, type: "resync", view: 1, rev: 2 });
+    expect(socket.messages.at(-1)).toEqual({ type: "resync", view: 1, rev: 2 });
   } finally { connection.close(); }
 });
 
@@ -161,22 +170,22 @@ it("keeps the owner's native interaction available without sending account bindi
 it("starts controls only after applying a complete full, and repairs a gap without ACKing it", () => {
   const { connection, socket, actor, ready, reset, full, body, onReady, onStatus } = setup();
   try {
-    expect(socket.messages[0]).toEqual({ v: protocolVersion, type: "join" });
+    expect(socket.messages[0]).toEqual({ type: "join" });
     connection.action({ kind: "stats" });
     expect(socket.messages).toHaveLength(1);
     ready();
     expect(connection.world.getEntityById(actor)?.PLAYER).toBeDefined();
-    expect(socket.messages).toContainEqual({ v: protocolVersion, type: "applied", view: 1, rev: 0 });
+    expect(socket.messages).toContainEqual({ type: "applied", view: 1, rev: 0 });
     socket.receive({ type: "delta", view: 1, base: 1, rev: 2, tick: 22, data: encodeWireState(body) });
-    expect(socket.messages.at(-1)).toEqual({ v: protocolVersion, type: "resync", view: 1, rev: 0 });
+    expect(socket.messages.at(-1)).toEqual({ type: "resync", view: 1, rev: 0 });
     expect(connection.world.metadata.localPlayerId).toBeUndefined();
     expect(onStatus.mock.calls).toEqual([["connecting"], ["connected"]]);
     connection.action({ kind: "stats" });
-    expect(socket.messages.at(-1)).toEqual({ v: protocolVersion, type: "resync", view: 1, rev: 0 });
+    expect(socket.messages.at(-1)).toEqual({ type: "resync", view: 1, rev: 0 });
     reset(socket, 2, 1, "repair");
     full(socket, 2);
     expect(connection.world.metadata.localPlayerId).toBe(actor);
-    expect(socket.messages).toContainEqual({ v: protocolVersion, type: "applied", view: 2, rev: 0 });
+    expect(socket.messages).toContainEqual({ type: "applied", view: 2, rev: 0 });
     expect(onReady).toHaveBeenCalledTimes(1);
     expect(onStatus.mock.calls).toEqual([["connecting"], ["connected"]]);
   } finally { connection.close(); }
@@ -330,7 +339,7 @@ it("settles a blocked first preview without committing position, inventory or pr
         snapshot: { ...body.snapshot, entities: [] },
       }),
     });
-    expect(socket.messages.at(-1)).toEqual({ v: protocolVersion, type: "applied", view: 1, rev: 1 });
+    expect(socket.messages.at(-1)).toEqual({ type: "applied", view: 1, rev: 1 });
     expect(getRenderedPosition(hero)).toEqual(hero.POSITION);
     expect(sample().x).toBeCloseTo(preview.x);
     jest.advanceTimersByTime(1000);
@@ -435,6 +444,8 @@ it("stages Map until the matching confirmed revision, and drops late terrain aft
     state(3, true);
     expect(socket.readyState).toBe(1);
     expect(mapView.has(connection.world)).toBe(false);
+    jest.advanceTimersByTime(3000);
+    expect(socket.messages).toContainEqual({ type: "resync", view: 1, rev: 3, mapOnly: true });
   } finally { connection.close(); }
 });
 
@@ -448,12 +459,12 @@ it("queries prior reliable outcomes on a resumed connection without replaying th
     jest.advanceTimersByTime(300);
     const next = sockets[1];
     next.onopen?.();
-    expect(next.messages[0]).toMatchObject({ v: protocolVersion, type: "join", claim: { id: "local-seat" } });
+    expect(next.messages[0]).toMatchObject({ type: "join", claim: { id: "local-seat" } });
     welcome(next, 2);
     reset(next, 2, 2, "resume");
     full(next, 2);
     jest.advanceTimersByTime(340);
-    expect(next.messages).toContainEqual({ v: protocolVersion, type: "status", keys: [{ conn: 1, seq: 0 }] });
+    expect(next.messages).toContainEqual({ type: "status", keys: [{ conn: 1, seq: 0 }] });
     expect(next.messages.filter(({ type }) => type === "cmd")).toEqual([]);
   } finally { connection.close(); }
 });
@@ -469,10 +480,10 @@ it("applies only the current lineage and requests repair after an invalid native
     expect(connection.world.getEntityById(actor)?.POSITION).toEqual({ x: 1, y: 1 });
     socket.receive({ type: "delta", view: 1, base: 0, rev: 1, tick: 21, data: encodeWireState(updated) });
     expect(connection.world.getEntityById(actor)?.POSITION).toEqual({ x: 2, y: 1 });
-    expect(socket.messages.at(-1)).toEqual({ v: protocolVersion, type: "applied", view: 1, rev: 1 });
+    expect(socket.messages.at(-1)).toEqual({ type: "applied", view: 1, rev: 1 });
     const bad = { ...updated, snapshot: { ...updated.snapshot, entities: [] }, removed: [actor] };
     socket.receive({ type: "delta", view: 1, base: 1, rev: 2, tick: 22, data: encodeWireState(bad) });
-    expect(socket.messages.at(-1)).toEqual({ v: protocolVersion, type: "resync", view: 1, rev: 1 });
+    expect(socket.messages.at(-1)).toEqual({ type: "resync", view: 1, rev: 1 });
     expect(connection.world.metadata.localPlayerId).toBeUndefined();
   } finally { connection.close(); }
 });
@@ -495,7 +506,7 @@ it("explicitly reconnects the existing view without replaying armed or pending c
     full(next, 2);
     jest.advanceTimersByTime(350);
     expect(sockets).toHaveLength(2);
-    expect(next.messages).toContainEqual({ v: protocolVersion, type: "applied", view: 2, rev: 0 });
+    expect(next.messages).toContainEqual({ type: "applied", view: 2, rev: 0 });
     expect(next.messages.filter(({ type }) => type === "cmd")).toEqual([]);
     expect(connection.world.metadata.localPlayerId).toBe(actor);
     expect(onReady).toHaveBeenCalledTimes(1);
@@ -529,7 +540,7 @@ it("requests a fresh view when the last part of a delta never arrives", () => {
     socket.receive({ type: "deltaPart", view: 1, rev: 1, tick: 21,
       part: 0, parts: 2, bytes: 2, data: "{" });
     jest.advanceTimersByTime(2700);
-    expect(socket.messages.at(-1)).toEqual({ v: protocolVersion, type: "resync", view: 1, rev: 0 });
+    expect(socket.messages.at(-1)).toEqual({ type: "resync", view: 1, rev: 0 });
     expect(connection.world.assertById(actor)).toBe(before);
     expect(socket.readyState).toBe(1);
   } finally { connection.close(); }
@@ -545,7 +556,7 @@ it("does not expose a partial full or acknowledge a corrupt transfer", () => {
     jest.advanceTimersByTime(2000);
     expect(onReady).not.toHaveBeenCalled();
     socket.receive({ type: "fullPart", view: 1, part: 1, parts: 2, bytes: 5, rev: 0, tick: 20, data: "}" });
-    expect(socket.messages.at(-1)).toEqual({ v: protocolVersion, type: "resync", view: 1, rev: null });
+    expect(socket.messages.at(-1)).toEqual({ type: "resync", view: 1, rev: null });
     expect(onReady).not.toHaveBeenCalled();
     reset(socket, 2, 1, "repair");
     full(socket, 2);
@@ -556,16 +567,16 @@ it("does not expose a partial full or acknowledge a corrupt transfer", () => {
 it("separates pause and liveness from state ACKs and suppresses paused controls", () => {
   const { connection, socket, ready } = setup("Alice");
   try {
-    expect(socket.messages[0]).toEqual({ v: protocolVersion, type: "join", username: "Alice" });
+    expect(socket.messages[0]).toEqual({ type: "join", username: "Alice" });
     ready();
     connection.pause(true);
     connection.move(["down"]);
     connection.action({ kind: "interact" });
     jest.advanceTimersByTime(6000);
     expect(socket.messages.filter(({ type }) => type === "cmd")).toEqual([
-      { v: protocolVersion, type: "cmd", scope: 1, seq: 0, verb: { kind: "pause", paused: true } },
+      { type: "cmd", scope: 1, seq: 0, verb: { kind: "pause", paused: true } },
     ]);
-    expect(socket.messages).toContainEqual({ v: protocolVersion, type: "ping" });
+    expect(socket.messages).toContainEqual({ type: "ping" });
     expect(socket.readyState).toBe(1);
     connection.pause(false);
     expect(socket.messages.at(-1)).toMatchObject({ type: "cmd", seq: 1, verb: { kind: "pause", paused: false } });
@@ -606,10 +617,10 @@ it("retires an offline or stalled socket without waiting for a browser close eve
   } finally { connection.close(); }
 });
 
-it("rejects an incompatible protocol without falling back or retrying", () => {
+it("rejects a malformed welcome without retrying", () => {
   const { connection, socket, sockets, onStatus } = setup();
   try {
-    socket.receive({ v: 2, type: "welcome", id: "other" });
+    socket.receive({ type: "welcome", id: "other" });
     jest.advanceTimersByTime(10000);
     expect(sockets).toHaveLength(1);
     expect(onStatus).toHaveBeenLastCalledWith("rejected");

@@ -228,14 +228,16 @@ it("keeps local landmarks and loads nearby dialogs and inventories on approach",
   expect(far.get(shopId)?.IDENTIFIABLE).toEqual({ name: "guide" });
   expect(far.get(shopId)?.POPUP).toBeUndefined();
   expect(far.has(itemId)).toBe(false);
+  expect(read(false).has(itemId)).toBe(false);
   expect(read(false).get(shopId)?.POPUP).toBeDefined();
   moveEntity(world, hero, { x: 63, y: 64 });
   const near = read();
   expect(near.get(shopId)?.POPUP).toMatchObject({ tabs: ["buy"] });
+  expect(read(false).get(itemId)?.ITEM).toMatchObject({ amount: 3 });
   expect(near.get(itemId)?.ITEM).toMatchObject({ amount: 3 });
 });
 
-it("keeps local dungeon covers in view and one distant tile for each room name", () => {
+it.each([true, false])("keeps dungeon covers in view and one distant tile per room (local %s)", local => {
   const world = createAreaWorld("| ♀    |", { size: 128 });
   const hero = assertHero(world), viewer = world.getEntityId(hero);
   const ids = [127, 62, 63, 64].map(x => {
@@ -247,7 +249,7 @@ it("keeps local dungeon covers in view and one distant tile for each room name",
   });
   world.cleanup();
   const visible = () => {
-    const view = selectNetworkView(world, viewer, true);
+    const view = selectNetworkView(world, viewer, local);
     return ids.filter(id => view.entities.has(id));
   };
   expect(visible()).toEqual(ids.slice(0, 2));
@@ -437,7 +439,7 @@ it("streams the next dungeon row on each step even without a multiplayer camera"
   const world = createAreaWorld("| ♀    |", { size: 128 });
   const hero = assertHero(world);
   const player = world.getEntityId(hero);
-  const edge = 128 - Math.ceil(world.metadata.dimensions.renderedRows / 2) - 9;
+  const edge = 128 - Math.ceil(world.metadata.dimensions.renderedRows / 2) - 6;
   world.metadata.gameEntity.LEVEL.initialized[1][edge] = true;
   const cells = () => selectNetworkView(world, player).cells;
   expect(cells()).not.toContain(128 + edge);

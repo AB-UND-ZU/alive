@@ -1,4 +1,3 @@
-import { protocolVersion } from ".";
 import { appendPart, envelopeBytes, Incoming, splitBody } from "./parts";
 
 it.each([
@@ -10,7 +9,7 @@ it.each([
   const { bytes, chunks } = splitBody(text, header)!;
   expect(bytes).toBe(Buffer.byteLength(JSON.stringify(text)));
   expect(chunks.length).toBeGreaterThan(1);
-  const meta = { v: protocolVersion, ...header, bytes, parts: chunks.length };
+  const meta = { ...header, bytes, parts: chunks.length };
   expect(appendPart({ ...meta, part: 1, data: chunks[1] })).toBeUndefined();
   let body: Incoming | undefined;
   chunks.forEach((data, part) => {

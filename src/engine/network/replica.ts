@@ -32,7 +32,7 @@ import { RENDERABLE } from "../components/renderable";
 import createWorld, { createLevel } from "../ecs";
 import { restoreSnapshot, WorldSnapshot } from "../snapshot";
 import type { Motion } from "../actorInput";
-import type { SequenceClock } from "./networkState";
+import type { SequenceClock, Waypoint } from "./networkState";
 
 export type StateFrame = {
   sequence: number;
@@ -43,6 +43,7 @@ export type StateFrame = {
   cells?: number[];
   visibleCells?: number[];
   clocks?: SequenceClock[];
+  waypoints?: Waypoint[];
   snapshot: WorldSnapshot;
   realm?: LevelName;
   sounds?: (SoundEvent & { id: number; time: number })[];
@@ -103,6 +104,8 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       releaseCameraMotion(world);
     }
     const size = world.metadata.gameEntity[LEVEL]?.size;
+    if (!reset && size && frame.waypoints?.length)
+      remote.queue(frame.waypoints, sequence, frame.serverTime, size);
     let ownerMoved = false;
     if (size && sequence >= 0)
       for (const [id, components] of frame.snapshot.entities) {
@@ -118,6 +121,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
         ) {
           ownerMoved ||= id === world.metadata.localPlayerId;
           if (prediction.owns(id) || turns.owns(entity) || pets.owns(entity) || discs.owns(entity)) continue;
+          if (entity.NPC && remote.pending(entity)) continue;
           // A large player jump has no known path. Keep other entities'
           // native animation, including projectiles and scripted movement.
           const snap = reset || (entity.PLAYER && (

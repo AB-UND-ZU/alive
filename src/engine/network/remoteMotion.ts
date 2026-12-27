@@ -1,3 +1,5 @@
+import type { Waypoint } from "./networkState";
+import { systemsFrame } from "../../renderers/interface/clock";
 import { worldTickMs } from "./axes";
 import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
@@ -13,6 +15,18 @@ type Actor = TypedEntity<"POSITION">;
 export const createRemoteMotion = (world: World) => {
   const tracks = new Map<Actor, Sample[]>();
   let offset = Infinity;
+  let playback: number | undefined;
+  const trackFor = (actor: Actor, size: number) => {
+    let track = tracks.get(actor);
+    if (!track) {
+      track = [];
+      tracks.set(actor, track);
+      setPredictedPosition(actor, { ...actor.POSITION });
+      if (!getMotion(actor)) moveMotion(world, actor, actor.POSITION.x, actor.POSITION.y, size, true);
+    }
+    if (track.length >= 4) track.shift();
+    return track;
+  };
   const forget = (actor: Actor) => {
     tracks.delete(actor);
     setPredictedPosition(actor);
@@ -21,21 +35,33 @@ export const createRemoteMotion = (world: World) => {
     clear() {
       for (const actor of tracks.keys()) forget(actor);
       offset = Infinity;
+      playback = undefined;
     },
+    queue(points: Waypoint[], previous: number, time: number, size: number) {
+      // Keep one playback clock across packets. Shift it only when jitter
+      // exhausts our lead or a long pause leaves us too far behind.
+      const skew = world.metadata.renderTime - time;
+      playback = Math.max(skew, Math.min(playback ?? skew + 100, skew + 150));
+      for (const [tick, id, cell] of points) {
+        if (tick <= previous) continue;
+        const actor = world.getEntityByIdAndComponents(id, ["POSITION", "NPC", "MOVABLE"]);
+        if (!actor?.MOVABLE.spring || actor.TAMEABLE?.owner) continue;
+        const position = { x: Math.floor(cell / size), y: cell % size };
+        const from = tracks.get(actor)?.at(-1)?.position ?? actor.POSITION;
+        if (Math.abs(signedDistance(from.x, position.x, size)) +
+            Math.abs(signedDistance(from.y, position.y, size)) !== 1) continue;
+        const time = tick * systemsFrame;
+        trackFor(actor, size).push({ time, at: time + playback, position });
+      }
+    },
+    pending: (actor: Actor) => tracks.has(actor),
     sample(actor: Actor, position: Position, time: number, size: number) {
       const arrival = world.metadata.renderTime;
       const skew = arrival - time;
       // A burst may contain several successive turns. Preserve their spacing
       // while allowing the playback clock to catch up after a long pause.
       offset = Math.abs(skew - offset) > 100 ? skew : offset + (skew - offset) * 0.1;
-      let track = tracks.get(actor);
-      if (!track) {
-        track = [];
-        tracks.set(actor, track);
-        setPredictedPosition(actor, { ...actor.POSITION });
-        if (!getMotion(actor)) moveMotion(world, actor, actor.POSITION.x, actor.POSITION.y, size, true);
-      }
-      if (track.length >= 4) track.shift();
+      const track = trackFor(actor, size);
       const last = track.at(-1);
       const at = last
         ? Math.min(arrival + worldTickMs, last.at + time - last.time)
@@ -48,11 +74,20 @@ export const createRemoteMotion = (world: World) => {
       const size = world.metadata.gameEntity.LEVEL.size;
       for (const [actor, track] of tracks) {
         const motion = getMotion(actor);
-        if (!actor.POSITION || !motion || !actor.PLAYER || actor.PLAYER.connected === false) {
+        if (!actor.POSITION || !motion || actor.PLAYER?.connected === false ||
+            world.getEntityById(world.getEntityId(actor)) !== actor ||
+            (actor.STATS && actor.STATS.hp <= 0)) {
           forget(actor);
           continue;
         }
-        while (track.length && track[0].at <= time) {
+        // A teleport or incomplete path must never override the installed cell.
+        const end = track.at(-1)!.position;
+        if (end.x !== actor.POSITION.x || end.y !== actor.POSITION.y) {
+          forget(actor);
+          moveMotion(world, actor, end.x, end.y, size, false);
+          continue;
+        }
+        while (track.length && track[0].at <= time + 0.001) {
           const { position, at } = track.shift()!;
           retargetMotion(motion, motion.x + signedDistance(motion.x, position.x, size),
             motion.y + signedDistance(motion.y, position.y, size), Math.max(motion.startedAt, at));

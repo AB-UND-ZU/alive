@@ -52,7 +52,7 @@ async function open(server) {
   await once(socket, "open", { signal: signal() });
   return {
     socket, inbox, extensions,
-    send(message) { socket.send(JSON.stringify({ v: engine.protocolVersion, ...message })); },
+    send(message) { socket.send(JSON.stringify(message)); },
     async take(type, matches = () => true) {
       const deadline = signal();
       while (true) {
@@ -90,16 +90,15 @@ async function attach(server, username, claim, manual = true) {
   await peer.delivered();
   if (manual) server.step();
   const welcome = await peer.take("welcome");
-  assert.equal(welcome.v, engine.protocolVersion);
   return { ...peer, welcome, ...await loadView(peer) };
 }
 
-test("rejects unsupported protocol versions", async () => {
+test("rejects malformed joins", async () => {
   const server = await createGameServer({ engine, manual: true, transient: true });
   try {
     const peer = await open(server);
-    peer.socket.send(JSON.stringify({ v: 2, type: "join", username: "OldClient" }));
-    assert.equal((await peer.take("error")).code, "version");
+    peer.socket.send(JSON.stringify({ type: "join", username: 42 }));
+    assert.equal((await peer.take("error")).code, "protocol");
     assert.ok(!peer.inbox.some(({ type }) => type === "welcome"));
   } finally { await server.close(); }
 });
@@ -493,7 +492,7 @@ test("rejoin keeps the actor, cancels uncommitted commands and never replays con
     assert.equal(resumed.reset.actor, first.reset.actor);
     assert.notEqual(resumed.reset.scope, first.reset.scope);
     resumed.send({ type: "status", keys: [{ conn, seq: 0 }] });
-    assert.deepEqual(await resumed.take("outcome"), { v: engine.protocolVersion, type: "outcome", conn, seq: 0,
+    assert.deepEqual(await resumed.take("outcome"), { type: "outcome", conn, seq: 0,
       scope: first.reset.scope, status: "canceled", reason: "disconnect", attemptTick: null, commitTick: null });
     for (let i = 0; i < 12; i++) { now += 34; server.step(); }
     assert.deepEqual(actor.POSITION, { x, y });

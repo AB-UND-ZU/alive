@@ -3,7 +3,7 @@ import { encodeWireState } from "./codec";
 import { connectServer } from "./client";
 import { createCommandLedger } from "./commandLedger";
 import { createHost } from "./host";
-import { parseClientMessage, protocolVersion } from "../protocol";
+import { parseClientMessage } from "../protocol";
 import { getRenderedPosition, getMotion, sampleMotion } from "../motion";
 import type { Orientation } from "../components/orientable";
 import { isWalkable } from "../systems/movement";
@@ -49,7 +49,7 @@ const play = (rtt: number) => {
     const now = performance.now();
     const at = Math.max(lastOutgoing, now + rtt / 2 + (holdStall ? 2 * reference.REFERENCE.tick : 0));
     lastOutgoing = at;
-    setTimeout(() => socket.onmessage?.({ data: JSON.stringify({ v: protocolVersion, ...message }) }), at - now);
+    setTimeout(() => socket.onmessage?.({ data: JSON.stringify(message) }), at - now);
   };
   const session = host.openCommands("motion", 1, createCommandLedger(), deliver);
   session.setReady(true);

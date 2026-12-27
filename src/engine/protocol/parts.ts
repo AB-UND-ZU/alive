@@ -1,4 +1,4 @@
-import { isWireInteger as uint, protocolVersion, wireFields } from ".";
+import { isWireInteger as uint, wireFields } from ".";
 
 export const envelopeBytes = 128 * 1024;
 export const commandBytes = 4096;
@@ -31,7 +31,7 @@ export const splitBody = (graph: unknown, header: Header) => {
   const body = JSON.stringify(graph);
   if (body.length > max.bytes) return;
   const overhead = utf8Bytes(JSON.stringify({
-    v: protocolVersion, ...header, ...max, part: max.parts - 1, data: "",
+    ...header, ...max, part: max.parts - 1, data: "",
   }));
   const chunks: string[] = [];
   let start = 0, size = overhead, bytes = 0;
@@ -62,7 +62,7 @@ export const appendPart = (message: Record<string, unknown>, current?: Incoming)
   if (type !== "fullPart" && type !== "deltaPart" && type !== "mapPart") return;
   const max = limits[type];
   const fields = type !== "mapPart" ? ["rev", "tick"] : ["atRev", "mapRev"];
-  if (!wireFields(message, "v", "type", "view", "part", "parts", "bytes", "data", ...fields) ||
+  if (!wireFields(message, "type", "view", "part", "parts", "bytes", "data", ...fields) ||
       !uint(parts, max.parts) || !uint(part, parts - 1) || !uint(bytes, max.bytes) ||
       typeof data !== "string") return;
   const body: Incoming = current ?? { parts, bytes, received: 0, chunks: [] };

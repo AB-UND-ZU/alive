@@ -1,3 +1,4 @@
+import { systemsFrame } from "../../renderers/interface/clock";
 import { createHost } from "./host";
 import { createCell } from "../../bindings/creation";
 import { moveEntity, registerEntity } from "../systems/map";
@@ -34,6 +35,61 @@ const setup = (now?: () => number) => {
   send(0);
   return { server, replica, send };
 };
+
+it.each([5, 3])("plays coalesced prism steps through the middle cell before ending at %i", end => {
+  const server = createAreaWorld("| ♀       |", { size: 32 });
+  const mob = createCell(server, { x: 3, y: 0 }, "prism", "visible", false).cell!;
+  registerEntity(server, mob);
+  const id = server.getEntityId(mob);
+  const replica = createReplica();
+  const snapshot = createSnapshot(server);
+  replica.receive({ sequence: 0, serverTime: 0, snapshot });
+  const copy = replica.world.assertByIdAndComponents(id, ["POSITION"]);
+  replica.render(12 * systemsFrame);
+  replica.receive({
+    sequence: 12, serverTime: 12 * systemsFrame, removed: [],
+    waypoints: [[2, id, 4 * 32], [12, id, end * 32]],
+    snapshot: { ...snapshot, entities: end === 3 ? [] : [[id, { POSITION: { x: end, y: 0 } }]] },
+  });
+  expect(copy.POSITION.x).toBe(end);
+  replica.render(1);
+  expect(getRenderedPosition(copy).x).toBe(4);
+  replica.render(101);
+  expect(getRenderedPosition(copy).x).toBe(end);
+  expect(getMotion(copy)?.x).toBe(end);
+});
+
+it("keeps a prism on its turn clock across jitter and discards a pending step on teleport", () => {
+  const server = createAreaWorld("| ♀       |", { size: 32 });
+  const mob = createCell(server, { x: 0, y: 0 }, "prism", "visible", false).cell!;
+  registerEntity(server, mob);
+  const id = server.getEntityId(mob);
+  const replica = createReplica();
+  const snapshot = createSnapshot(server);
+  replica.receive({ sequence: 0, serverTime: 0, snapshot });
+  const copy = replica.world.assertByIdAndComponents(id, ["POSITION"]);
+  const move = (tick: number, x: number, teleport = false) => replica.receive({
+    sequence: tick, serverTime: tick * systemsFrame, removed: [],
+    waypoints: teleport ? undefined : [[tick, id, x * 32]],
+    snapshot: { ...snapshot, entities: [[id, { POSITION: { x, y: 0 } }]] },
+  });
+  replica.render(10 * systemsFrame);
+  move(10, 31);
+  replica.render(101);
+  expect(getMotion(copy)?.x).toBe(-1);
+  replica.render(10 * systemsFrame - 51);
+  move(20, 30);
+  replica.render(49);
+  expect(getRenderedPosition(copy).x).toBe(31);
+  replica.render(2);
+  expect(getMotion(copy)?.x).toBe(-2);
+  replica.render(10 * systemsFrame - 100);
+  move(30, 29);
+  move(31, 14, true);
+  replica.render(200);
+  expect(getRenderedPosition(copy).x).toBe(14);
+  expect(getMotion(copy)).toBeUndefined();
+});
 
 it("applies state in place without replacing actor references or local ownership", () => {
   const { server, replica, send } = setup();

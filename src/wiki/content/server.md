@@ -15,7 +15,7 @@ In the game, use the Servers portal and select **(Add server)**. Enter the print
 PORT=0 npm run server -- --transient
 ```
 
-This mode prints a loopback address that only clients on this computer can use. It does not read or write a server save and does not allow admins. Reconnect at the same address during the session to keep your character. Stopping the server ends the session and discards its characters. Use matching builds of the server and clients; unsupported protocol versions cannot join.
+This mode prints a loopback address that only clients on this computer can use. It does not read or write a server save and does not allow admins. Reconnect at the same address during the session to keep your character. Stopping the server ends the session and discards its characters. Run the server and clients from the same build.
 
 ## Shared world
 

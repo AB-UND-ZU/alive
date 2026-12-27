@@ -1,18 +1,18 @@
 import { frameHeight, frameWidth } from "../../game/assets/utils";
 import { keyboardColumns, keyboardPages, keyboardRows } from "../../game/assets/keyboard";
-import { parseClientMessage, protocolVersion } from ".";
+import { parseClientMessage } from ".";
 
 const target = { popup: 1, reference: 2, revision: 1, row: 0, tab: 1, path: [], items: [] };
-const cmd = (verb: unknown) => ({ v: protocolVersion, type: "cmd", scope: 1, seq: 0, verb });
+const cmd = (verb: unknown) => ({ type: "cmd", scope: 1, seq: 0, verb });
 
 it.each([
-  { v: protocolVersion, type: "join" },
-  { v: protocolVersion, type: "join", claim: { id: "fixture", token: "x".repeat(43) }, username: "User_1" },
-  { v: protocolVersion, type: "ping" },
-  { v: protocolVersion, type: "applied", view: 1, rev: 0 },
-  { v: protocolVersion, type: "resync", view: 1, rev: null },
-  { v: protocolVersion, type: "resync", view: 1, rev: 2, mapOnly: true },
-  { v: protocolVersion, type: "status", keys: [{ conn: 1, seq: 4 }] },
+  { type: "join" },
+  { type: "join", claim: { id: "fixture", token: "x".repeat(43) }, username: "User_1" },
+  { type: "ping" },
+  { type: "applied", view: 1, rev: 0 },
+  { type: "resync", view: 1, rev: null },
+  { type: "resync", view: 1, rev: 2, mapOnly: true },
+  { type: "status", keys: [{ conn: 1, seq: 4 }] },
   cmd({ kind: "axes", dirs: ["right", "up"] }),
   cmd({ kind: "skill", direction: "left" }),
   cmd({ kind: "pause", paused: true }),
@@ -30,19 +30,18 @@ it.each([
 it.each([
   null,
   [],
-  { v: 2, type: "ping" },
-  { type: "join", username: "User" },
-  { v: protocolVersion, type: "join", username: "x".repeat(17) },
-  { v: protocolVersion, type: "join", claim: { id: "fixture" } },
-  { v: protocolVersion, type: "join", claim: { id: "x".repeat(65), token: "x".repeat(43) } },
-  { v: protocolVersion, type: "ping", tick: 20 },
-  { v: protocolVersion, type: "applied", view: 1, rev: null },
-  { v: protocolVersion, type: "resync", view: -1, rev: 0 },
-  { v: protocolVersion, type: "resync", view: 1, rev: null, mapOnly: true },
-  { v: protocolVersion, type: "resync", view: 1, rev: 2, mapOnly: 1 },
-  { v: protocolVersion, type: "applied", view: 1, rev: 2, mapOnly: true },
-  { v: protocolVersion, type: "status", keys: Array(17).fill({ conn: 1, seq: 0 }) },
-  { v: protocolVersion, type: "status", keys: [{ conn: 1, seq: 0, actor: 2 }] },
+  { type: "join", username: 1 },
+  { type: "join", username: "x".repeat(17) },
+  { type: "join", claim: { id: "fixture" } },
+  { type: "join", claim: { id: "x".repeat(65), token: "x".repeat(43) } },
+  { type: "ping", tick: 20 },
+  { type: "applied", view: 1, rev: null },
+  { type: "resync", view: -1, rev: 0 },
+  { type: "resync", view: 1, rev: null, mapOnly: true },
+  { type: "resync", view: 1, rev: 2, mapOnly: 1 },
+  { type: "applied", view: 1, rev: 2, mapOnly: true },
+  { type: "status", keys: Array(17).fill({ conn: 1, seq: 0 }) },
+  { type: "status", keys: [{ conn: 1, seq: 0, actor: 2 }] },
   { ...cmd({ kind: "stats" }), seq: Number.MAX_SAFE_INTEGER + 1 },
   { ...cmd({ kind: "interact" }), actor: 123 },
   { ...cmd({ kind: "interact" }), tick: 20 },

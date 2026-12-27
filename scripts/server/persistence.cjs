@@ -32,7 +32,7 @@ exports.createPersistence = (file) => {
   let pending = Promise.resolve();
   const save = (data) => {
     // Capture before awaiting I/O, while the authoritative state is consistent.
-    const bytes = serialize({ version: 1, data });
+    const bytes = serialize({ data });
     const write = pending
       .catch(() => {})
       .then(async () => {
@@ -66,8 +66,8 @@ exports.createPersistence = (file) => {
       throw error;
     }
     const stored = deserialize(bytes);
-    if (stored.version !== 1)
-      throw new Error("Unsupported server save version");
+    if (!stored || !Object.hasOwn(stored, "data"))
+      throw new Error("Invalid server save");
     return stored.data;
   };
   return { save, load };

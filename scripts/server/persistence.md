@@ -4,6 +4,6 @@
 
 `createCredential` returns a public random account ID, a 256-bit random bearer token and its SHA-256 hash. Return the token only to its owner during account creation. Persist only the ID and hash alongside that account's character binding, never the raw token or the server's account table in a world snapshot. `verifyCredential` validates the bounded token format and compares hashes with a constant-time comparison. Possessing an entity ID or another account's token is insufficient.
 
-These are persistence and authentication primitives. They are not yet connected to a WebSocket handshake, reconnect UI or realm save lifecycle. The eventual server must also validate its saved world version, bind authenticated accounts to actors, cap connections and messages, and use WSS when transport confidentiality is required.
+The server stores accounts and the hosted world together. On startup it checks the shape of the data before restoring the world. A transient server skips this step.
 
 Run `npm run test:server` for native Node simulation and persistence tests. Temporary test files are created outside the repository and removed afterward.

@@ -1,6 +1,6 @@
 import { signKeys } from "../../game/assets/signContent";
 import type { ClientMessage, ReplyChannel } from ".";
-import { parseClientMessage, protocolVersion } from ".";
+import { parseClientMessage } from ".";
 import { createBudget } from "../network/commandSession";
 import type { createCommandLedger } from "../network/commandLedger";
 import type { createHost } from "../network/host";
@@ -75,6 +75,7 @@ const stateBody = (frame: Update) => ({
   ...(frame.sight ? { sight: frame.sight } : {}),
   ...(frame.clocks?.length ? { clocks: frame.clocks } : {}),
   motion: frame.motion,
+  ...(frame.waypoints?.length ? { waypoints: frame.waypoints } : {}),
   events: [
     ...frame.sounds
       .map(({ id, tick, time, ...event }) => ({ kind: "sound", id, tick, event })),
@@ -228,7 +229,7 @@ const encodeFrame = (frame: Frame, compared: Compared, previous?: Frame) => {
     shared = JSON.stringify(encodeWireState(stateBody(update)));
     deltas.set(key, shared);
   }
-  const personal = { ...frame, snapshot: parts.personal, cells: [], visibleCells: [],
+  const personal = { ...frame, snapshot: parts.personal, cells: [], visibleCells: [], waypoints: undefined,
     sounds: frame.sounds.filter(event => event.source?.owner !== undefined), effects: [] };
   const update = previous && before
     ? deltaFrame({ ...previous, snapshot: before.personal, cells: [], visibleCells: [] }, personal, compared)
@@ -243,7 +244,7 @@ export const createMessageReader = () => {
     if (data.length > commandBytes || utf8Bytes(data) > commandBytes) return "protocol";
     try {
       const value = JSON.parse(data);
-      return parseClientMessage(value) ?? (value?.v === protocolVersion ? "protocol" : "version");
+      return parseClientMessage(value) ?? "protocol";
     } catch {
       return "protocol";
     }
@@ -278,12 +279,12 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
         oldest: oldest?.rev, age: oldest && clock() - oldest.at });
     }
     if (channel.bufferedAmount < beforeStateBytes)
-      channel.send(JSON.stringify({ v: protocolVersion, type: "error", code }), false, () => {});
+      channel.send(JSON.stringify({ type: "error", code }), false, () => {});
     channel.close(code === "slow" || code === "full" || code === "sequence" ? 1013 : 1008, code);
   };
   const send = (message: Fields, state = false, callback?: (error?: Error) => void) => {
     if (!channel.open) return false;
-    const json = JSON.stringify({ v: protocolVersion, ...message });
+    const json = JSON.stringify(message);
     const size = utf8Bytes(json);
     if (state && size > envelopeBytes) {
       observe?.({ kind: "state-limit", type: message.type, bytes: size, tick: message.tick });
@@ -358,7 +359,7 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
         // Do not apply a later command across a gap. A fresh connection
         // starts a new sequence and can still query earlier decisions.
         if (!commands.receive(message, now)) fail("sequence");
-      } else if (message.type === "ping") send({ type: "pong", tick: simulation.tick, mapOnly: true });
+      } else if (message.type === "ping") send({ type: "pong", tick: simulation.tick });
       else if (message.type === "status") {
         if (!statusBudget(now)) return;
         for (const key of message.keys) send(ledger.lookup(key, now));

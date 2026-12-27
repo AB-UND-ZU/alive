@@ -1,4 +1,4 @@
-import { maxPendingAxes, protocolVersion } from "../protocol";
+import { maxPendingAxes } from "../protocol";
 
 export type CommandKey = { conn: number; seq: number };
 type NoCommitReason =
@@ -21,13 +21,11 @@ type NoCommit = {
 };
 export type TerminalResult = Commit | NoCommit;
 export type CommandReceipt = CommandKey & {
-  v: typeof protocolVersion;
   type: "receipt";
   assignedTick: number;
   ordinal: number;
 };
 export type CommandOutcome = CommandKey & {
-  v: typeof protocolVersion;
   type: "outcome";
 } & (
   | ({ scope: number } & TerminalResult)
@@ -52,7 +50,7 @@ export const createCommandLedger = () => {
   };
   const record = (key: CommandKey, scope: number, result: TerminalResult, now: number) => {
     const outcome: CommandOutcome = {
-      v: protocolVersion, type: "outcome", conn: key.conn, seq: key.seq, scope, ...result,
+      type: "outcome", conn: key.conn, seq: key.seq, scope, ...result,
     };
     terminal.set(index(key), { outcome, at: now });
     clean(now);
@@ -71,7 +69,7 @@ export const createCommandLedger = () => {
       const id = index(key);
       if (pending.size >= pendingLimit || pending.has(id) || terminal.has(id)) return;
       const receipt: CommandReceipt = {
-        v: protocolVersion, type: "receipt", conn: key.conn, seq: key.seq, assignedTick, ordinal,
+        type: "receipt", conn: key.conn, seq: key.seq, assignedTick, ordinal,
       };
       pending.set(id, { receipt, scope });
       return receipt;
@@ -87,7 +85,7 @@ export const createCommandLedger = () => {
       clean(now);
       const id = index(key);
       return pending.get(id)?.receipt ?? terminal.get(id)?.outcome ?? {
-        v: protocolVersion, type: "outcome", conn: key.conn, seq: key.seq,
+        type: "outcome", conn: key.conn, seq: key.seq,
         scope: null, status: "unknown", reason: "unknown", attemptTick: null, commitTick: null,
       };
     },

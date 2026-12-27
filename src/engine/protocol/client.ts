@@ -6,14 +6,13 @@ import type { InputAction } from "../network/input";
 import type { Orientation } from "../components/orientable";
 import { appendPart, commandBytes, envelopeBytes, Incoming, utf8Bytes } from "./parts";
 import { isRealm, readNetworkFrame, Reset } from "../network/networkState";
-import { isClaim, isWireInteger as uint, isWireRecord as record, parseClientMessage, protocolVersion, wireFields } from ".";
+import { isClaim, isWireInteger as uint, isWireRecord as record, parseClientMessage, wireFields } from ".";
 import type { Claim, ClientMessage, CommandVerb } from ".";
 import { maxPendingVerbs, type CommandKey, type CommandOutcome } from "../network/commandLedger";
 import type { Channel } from ".";
 import type { ConnectionStatus } from "../network/client";
 import { createMapReceiver } from "../network/mapReceiver";
 
-type Outgoing = ClientMessage extends infer M ? M extends ClientMessage ? Omit<M, "v"> : never : never;
 const retryMs = 2000;
 const bufferedMax = 16 * 1024;
 
@@ -45,7 +44,6 @@ export const createClient = (
   let stopped = false, paused = false, readyOnce = false;
   let pausePending = false;
   let nextStatus = 0, nextAck = 0;
-  let supportsMapRepair = false;
   let status: ConnectionStatus = "connecting";
   let conn: number | undefined, seq = 0, reset: Reset | undefined;
   let rev: number | null = null, tick = 0, repairAt: number | undefined;
@@ -63,9 +61,8 @@ export const createClient = (
     status = next;
     options.onStatus?.(next);
   };
-  const send = (payload: Outgoing) => {
+  const send = (message: ClientMessage) => {
     if (!socket?.open) return false;
-    const message = { v: protocolVersion, ...payload };
     const json = JSON.stringify(message);
     const bytes = utf8Bytes(json);
     if (socket.bufferedAmount + bytes > bufferedMax || bytes > commandBytes) return false;
@@ -76,7 +73,7 @@ export const createClient = (
   const command = (verb: CommandVerb, remember = false) => {
     if (stopped || status !== "connected" || conn === undefined || !reset || rev === null || repairAt !== undefined || seq >= Number.MAX_SAFE_INTEGER) return;
     const message = { type: "cmd" as const, scope: reset.scope, seq, verb };
-    if (!parseClientMessage({ v: protocolVersion, ...message }) || !send(message)) return;
+    if (!parseClientMessage(message) || !send(message)) return;
     const sent = seq++;
     if ((remember || verb.kind === "pause") && !reliable.size && !pauses.size)
       nextStatus = Date.now() + retryMs;
@@ -194,7 +191,6 @@ export const createClient = (
       return;
     }
     socket = current;
-    supportsMapRepair = false;
     lastState = Date.now();
     lastSent = -Infinity;
     seq = 0;
@@ -209,10 +205,10 @@ export const createClient = (
         if (typeof data !== "string" || data.length > envelopeBytes || utf8Bytes(data) > envelopeBytes)
           throw Error("Oversized server response");
         const message: unknown = JSON.parse(data);
-        if (!record(message) || message.v !== protocolVersion) return cut(1002);
+        if (!record(message)) return cut(1002);
         if (message.type === "welcome") {
           if (conn !== undefined || !uint(message.conn) || typeof message.resumed !== "boolean" ||
-            !wireFields(message, "v", "type", "conn", "id", "token", "resumed")) return cut(1002);
+            !wireFields(message, "type", "conn", "id", "token", "resumed")) return cut(1002);
           const credential = { id: message.id, token: message.token };
           if (message.resumed) {
             if (!claim || claim.id !== message.id || message.token !== undefined) return cut(1002);
@@ -230,7 +226,7 @@ export const createClient = (
           return;
         }
         if (message.type === "error") {
-          if (["version", "protocol", "unavailable"].includes(String(message.code))) cut(1002);
+          if (["protocol", "unavailable"].includes(String(message.code))) cut(1002);
           else cut();
           return;
         }
@@ -240,7 +236,7 @@ export const createClient = (
           return cut();
         if (conn === undefined) return cut(1002);
         if (message.type === "reset") {
-          if (!wireFields(message, "v", "type", "view", "scope", "actor", "realm", "tick", "reason") ||
+          if (!wireFields(message, "type", "view", "scope", "actor", "realm", "tick", "reason") ||
             !uint(message.view) || !uint(message.scope) || !uint(message.actor) ||
             !isRealm(message.realm) || !uint(message.tick) ||
             !["join", "resume", "transfer", "repair"].includes(String(message.reason))) return cut(1002);
@@ -275,7 +271,7 @@ export const createClient = (
           if (uint(message.rev) && rev !== null && message.rev <= rev) return;
           if (parts || rev === null || !uint(message.rev) || message.rev !== rev + 1 || message.base !== rev ||
             !uint(message.tick) || message.tick <= tick ||
-            !wireFields(message, "v", "type", "view", "rev", "base", "tick", "data")) return repair(false);
+            !wireFields(message, "type", "view", "rev", "base", "tick", "data")) return repair(false);
           apply(message.data, message.rev, message.tick);
         } else if (message.type === "mapPart") {
           if (reset && message.view === reset.view && repairAt === undefined) map.receive(message, rev);
@@ -301,9 +297,7 @@ export const createClient = (
             roundTrip = performance.now() - probe.at;
             probe = undefined;
           }
-        } else if (message.type === "pong") {
-          supportsMapRepair = message.mapOnly === true;
-        } else cut(1002);
+        } else if (message.type !== "pong") cut(1002);
       } catch { cut(1002); }
     };
     current.listen({
@@ -323,12 +317,8 @@ export const createClient = (
     const now = Date.now();
     if (conn === undefined && now - lastState >= 5000) return cut();
     if (repairAt !== undefined && now - repairAt >= 3000) return cut();
-    if (reset && rev !== null && repairAt === undefined && map.retry(now)) {
-      // Older peers strictly validate resync fields. Probe support before
-      // asking for terrain alone so normal world updates can continue.
-      if (supportsMapRepair) send({ type: "resync", view: reset.view, rev, mapOnly: true });
-      else send({ type: "ping" });
-    }
+    if (reset && rev !== null && repairAt === undefined && map.retry(now))
+      send({ type: "resync", view: reset.view, rev, mapOnly: true });
     if (conn !== undefined && now - lastSent >= 2000) send({ type: "ping" });
     if ((reliable.size || pauses.size) && now >= nextStatus) queryPending();
     if (reset && repairAt === undefined) {
