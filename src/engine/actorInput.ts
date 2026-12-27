@@ -1,6 +1,7 @@
 import { applyPopupTarget } from "./systems/popupInput";
 import { requestAction } from "./playerInput";
 import { setMovementOrientations } from "./systems/movement";
+import { getActiveSpell } from "./systems/magic";
 import { isActionable } from "./systems/freeze";
 import { isDead } from "./systems/damage";
 import { POPUP } from "./components/popup";
@@ -70,7 +71,7 @@ export const createPlayerInput = (world: World, playerId: number) => {
   const enqueueStep = (dirs: Orientation[], ordinal: number, seq: number, arrival: number, resolve: NonNullable<QueuedInput["resolve"]>) => {
     steps.push({ dirs, ordinal, seq, deadline: arrival + 750, resolve });
   };
-  const clearSteps = (reason: "disconnect" | "transfer" | "paused" = "transfer") => {
+  const clearSteps = (reason: "disconnect" | "transfer" | "paused" | "cooldown" = "transfer") => {
     for (const step of steps.splice(0)) settle(step, reason);
     attempted = undefined;
   };
@@ -91,7 +92,7 @@ export const createPlayerInput = (world: World, playerId: number) => {
     player?.ACTIONABLE?.spellTriggered || player?.ACTIONABLE?.skillTriggered ||
     player?.ACTIONABLE?.interactTriggered || player?.PLAYER?.actionTriggered;
 
-  const release = (reason: "disconnect" | "transfer" | "paused" = "disconnect") => {
+  const release = (reason: "disconnect" | "transfer" | "paused" | "cooldown" = "disconnect") => {
     settle(activeAction, reason);
     for (const action of actions) settle(action, reason);
     actions.length = 0;
@@ -118,7 +119,8 @@ export const createPlayerInput = (world: World, playerId: number) => {
       ACTIONABLE,
     ]);
     if (!player) {
-      release();
+      const caster = world.getEntityById(playerId);
+      release(caster && getActiveSpell(world, caster, "castDash") ? "cooldown" : "disconnect");
       return;
     }
     const frame = world.getEntityByIdAndComponents(player[MOVABLE].reference, [

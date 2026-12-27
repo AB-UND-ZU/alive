@@ -1,6 +1,6 @@
 # Visual prediction
 
-The local player uses the same [steering rules](../systems/movement.md) and [reference clock](../systems/tick.md) as the host. A direction change updates held input. The next eligible turn chooses a walkable cell. A spring animates the result without deciding when to move.
+The local player uses the same [steering rules](../systems/movement.md) and [reference clock](../systems/tick.md) as the host. A direction change updates held input. During a dash the client tracks changes and releases, then samples the held direction when the player can walk again. The next eligible turn chooses a walkable cell. A spring animates the result without deciding when to move.
 
 The client advances a private copy of the player and world clocks. Terrain and auras affect the step interval. A spell or other action can take the next turn. After a missed paint the client keeps the remaining time up to one turn and sends at most one step per paint. Releasing a short tap early in cooldown cancels it, even if a later action wakes the clock. A late tap counts even if the player releases before the turn.
 

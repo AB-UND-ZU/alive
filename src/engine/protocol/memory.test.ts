@@ -8,6 +8,7 @@ import { openPopup, typeChat, getQuickSlot, getTab, getTabSelections, getVertica
 import { connectServer } from "../network/client";
 import { buildMapView } from "../../game/assets/sequences";
 import { mapView } from "../mapPresentation";
+import { castAs, createArea } from "../../features/spells/helpers";
 import { getUnit, setupHero } from "../../features/skills/helpers";
 import { advance, createAreaWorld, face, step, countItems, giveItems, createTestWorld, assertHero } from "../../testing/harness";
 import * as codec from "../network/codec";
@@ -53,6 +54,50 @@ it("installs an isolated view and sends commands, decisions and acknowledged del
     expect(hero.PLAYER.popup).toBe(actor.PLAYER.popup);
     expect(getLocalPlayer(world, ["PLAYER"])).toBe(hero);
     expect(messages).not.toContain("client resync");
+  } finally { connection.close(); }
+});
+
+it.each([true, false])("samples only the direction still held after a moving dash, held %s", held => {
+  const local = createAreaWorld(createArea(28, 12, { "♀": { x: 2, y: 1 } }), { size: 36 });
+  advance(local, 2500);
+  const actor = assertHero(local);
+  const connection = connectLocal(local);
+  const render = (frames: number) => {
+    for (let i = 0; i < frames; i++) connection.render(systemsFrame);
+  };
+  try {
+    connection.move(["right"]);
+    render(3);
+    castAs(local, actor, { spell: "dash", material: "wood" }, "right");
+    connection.move(["down"]);
+    render(4);
+    expect(actor.MOVABLE).toBeUndefined();
+    expect(connection.world.assertById(local.getEntityId(actor)).MOVABLE).toBeUndefined();
+    if (!held) connection.move([]);
+    const y = actor.POSITION.y;
+    render(45);
+    expect(actor.MOVABLE).toBeDefined();
+    expect(actor.POSITION.y > y).toBe(held);
+    expect(assertHero(connection.world).POSITION).toEqual(actor.POSITION);
+  } finally { connection.close(); }
+});
+
+it("expires an input received while dashing without reporting a disconnect", () => {
+  const local = createAreaWorld(createArea(28, 3, { "♀": { x: 2, y: 1 } }), { size: 36 });
+  advance(local, 2500);
+  const actor = assertHero(local);
+  const outcomes: string[] = [];
+  const connection = connectLocal(local, (_, data) => {
+    const message = JSON.parse(data);
+    if (message.type === "outcome") outcomes.push(message.reason);
+  });
+  try {
+    castAs(local, actor, { spell: "dash", material: "wood" }, "right");
+    for (let i = 0; i < 4; i++) connection.render(systemsFrame);
+    expect(actor.MOVABLE).toBeUndefined();
+    connection.action({ kind: "skill" });
+    for (let i = 0; i < 4; i++) connection.render(systemsFrame);
+    expect(outcomes).toEqual(["cooldown"]);
   } finally { connection.close(); }
 });
 

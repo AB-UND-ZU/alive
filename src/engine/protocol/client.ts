@@ -1,4 +1,5 @@
 import { createActionPreviews } from "../actionPreviews";
+import { getActiveSpell } from "../systems/magic";
 import { createPopupControl } from "../systems/popupInput";
 import { createSoundPlayer } from "../network/sound";
 import { createReplica } from "../network/replica";
@@ -51,7 +52,7 @@ export const createClient = (
   let lastState = Date.now(), lastSent = -Infinity, attempts = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let needsRelease = false;
-  let repairing = false;
+  let resumeMovement = false;
   let held: Orientation[] = [];
   const reliable = new Map<string, CommandKey>();
   let probe: { seq: number; at: number } | undefined;
@@ -91,17 +92,17 @@ export const createClient = (
     nextStatus = Date.now() + retryMs;
   };
   const popup = createPopupControl(replica.world);
-  const disarm = (repair = false) => {
+  const disarm = (keepHeld = false) => {
     popup.stop();
-    repairing = repair;
-    if (!repair) {
+    resumeMovement = keepHeld;
+    if (!keepHeld) {
       if (held.length) needsRelease = true;
       held = [];
     }
     replica.prediction.clear();
   };
-  const clearView = (repair = false) => {
-    disarm(repair);
+  const clearView = (keepHeld = false) => {
+    disarm(keepHeld);
     previews.clear();
     map.clear();
     sounds.reset();
@@ -172,10 +173,14 @@ export const createClient = (
     rev = revision;
     tick = at;
     map.applied(revision);
-    if (repairing) {
-      repairing = false;
-      const player = replica.world.getEntityById(reset.actor)?.PLAYER;
-      // Start on the repaired clock. Never replay a buffered tap or a command.
+    const actor = replica.world.getEntityById(reset.actor);
+    if (actor?.PLAYER && !actor.MOVABLE && getActiveSpell(replica.world, actor, "castDash")) {
+      // The dash temporarily takes the movement clock off the player.
+      if (!resumeMovement) disarm(true);
+    } else if (resumeMovement) {
+      resumeMovement = false;
+      const player = actor?.PLAYER;
+      // Start on the new clock. Never replay a buffered tap or a command.
       if (player && !player.popup && !player.mount && !player.ghost) replica.prediction.move(held);
       else held = [];
     }
@@ -351,9 +356,9 @@ export const createClient = (
     world: replica.world,
     move(directions: Orientation[]) {
       if (!directions.length) needsRelease = false;
-      if (paused || needsRelease || status !== "connected" || (rev === null && !repairing)) return;
-      held = !repairing && popup.move(directions[0]) ? [] : [...directions];
-      if (!repairing) replica.prediction.move(held);
+      if (paused || needsRelease || status !== "connected" || (rev === null && !resumeMovement)) return;
+      held = !resumeMovement && popup.move(directions[0]) ? [] : [...directions];
+      if (!resumeMovement) replica.prediction.move(held);
     },
     action(action: InputAction) {
       const notSent = () => options.onNotSent?.(action.kind);
