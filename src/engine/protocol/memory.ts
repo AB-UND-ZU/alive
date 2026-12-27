@@ -37,6 +37,10 @@ export const createMemoryChannel = (
     close,
   };
   const server: ReplyChannel = {
+    // A protocol trace needs the actual JSON envelopes for playback.
+    state: observe ? undefined : (view, rev, tick, body) => {
+      replies.push(() => receiver.state!(view, rev, tick, body));
+    },
     get open() { return open; },
     bufferedAmount: 0,
     send(data, compress, done) {

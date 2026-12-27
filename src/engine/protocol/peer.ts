@@ -262,6 +262,7 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
   reason: "join" | "resume";
   observe?: (event: Fields) => void;
 }) => {
+  const localState = simulation.local && channel.state;
   let view: View | undefined;
   let pendingReset: typeof reason | "repair" | "transfer" | undefined = reason;
   let writing = 0;
@@ -390,16 +391,20 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
         if (channel.bufferedAmount >= beforeStateBytes) return;
         const frame = simulation.frame(id, -1, true);
         const number = nextView();
-        const full = splitBody(encodeFrame(frame, compared), {
+        const full = localState ? undefined : splitBody(encodeFrame(frame, compared), {
           type: "fullPart", view: number, rev: 0, tick: frame.sequence,
         });
-        if (!full) return fail("full");
+        if (!full && !localState) return fail("full");
         view = { number, scope: commands.scope, publishedAt: now, feedback,
           parts: full, previous: frame, applied: -1, sent: 0,
           unapplied: [{ rev: 0, at: now }], mapRev: 0 };
         send({ type: "reset", view: number, scope: view.scope, actor: feedback.actor,
           realm: frame.realm, tick: frame.sequence, reason: pendingReset });
         pendingReset = undefined;
+        if (localState) {
+          ownerChanged = true;
+          return localState(number, 0, frame.sequence, stateBody(frame));
+        }
       }
       if (!view) return;
       if (view.parts) return pump();
@@ -419,21 +424,25 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
             (motion?.result === "blocked" && previous?.result === "blocked")) return;
       }
       const frame = simulation.frame(id, view.previous.sequence, true);
-      const data = encodeFrame(frame, compared, view.previous);
       const base = view.sent, rev = base + 1;
       const current = view;
-      current.writingDelta = true;
-      if (!send({ type: "delta", view: current.number, base, rev, tick: frame.sequence, data }, true, () => {
-        current.writingDelta = false;
-      })) {
-        current.writingDelta = false;
-        if (!channel.open) return;
-        // A busy fight can exceed one envelope. Keep the same view and
-        // baseline until the client has applied every part of this revision.
-        view.parts = splitBody(data, {
-          type: "deltaPart", view: current.number, rev, tick: frame.sequence,
-        });
-        if (!view.parts) return reset("repair");
+      if (localState) {
+        localState(current.number, rev, frame.sequence, stateBody(deltaFrame(current.previous, frame, compared)));
+      } else {
+        const data = encodeFrame(frame, compared, view.previous);
+        current.writingDelta = true;
+        if (!send({ type: "delta", view: current.number, base, rev, tick: frame.sequence, data }, true, () => {
+          current.writingDelta = false;
+        })) {
+          current.writingDelta = false;
+          if (!channel.open) return;
+          // A busy fight can exceed one envelope. Keep the same view and
+          // baseline until the client has applied every part of this revision.
+          view.parts = splitBody(data, {
+            type: "deltaPart", view: current.number, rev, tick: frame.sequence,
+          });
+          if (!view.parts) return reset("repair");
+        }
       }
       view.sent = rev;
       view.publishedAt = now;

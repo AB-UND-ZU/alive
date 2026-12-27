@@ -135,13 +135,13 @@ export const createClient = (
     replica.detach(discard);
     repairAt = Date.now();
   };
-  const apply = (data: unknown, revision: number, at: number) => {
+  const apply = (data: unknown, revision: number, at: number, local = false) => {
     if (!reset) return;
     let changed = false;
     let pending: InputAction[] | undefined;
     try {
       previews.beforeFrame();
-      const frame = readNetworkFrame(data, replica.world, reset, at, revision === 0);
+      const frame = readNetworkFrame(data, replica.world, reset, at, revision === 0, local);
       // Only our local actor gets the account binding already known from welcome.
       const owner = frame.snapshot.entities.find(([id]) => id === reset?.actor)?.[1];
       if (!options.local && claim && owner && record(owner.PLAYER)) owner.PLAYER = { ...owner.PLAYER, accountId: claim.id };
@@ -285,6 +285,11 @@ export const createClient = (
     current.listen({
       open: onOpen,
       message: onMessage,
+      state: (view, revision, at, body) => {
+        if (!options.local || stopped || socket !== current || !reset || view !== reset.view || repairAt !== undefined) return;
+        if (revision !== (rev ?? -1) + 1 || (rev === null ? at !== reset.tick : at <= tick)) return repair(false);
+        apply(body, revision, at, true);
+      },
       close: code => abandon(current, code),
       error: () => { if (socket === current) cut(); },
     });

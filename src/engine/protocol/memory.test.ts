@@ -9,6 +9,7 @@ import { connectServer } from "../network/client";
 import { buildMapView } from "../../game/assets/sequences";
 import { mapView } from "../mapPresentation";
 import { advance, countItems, giveItems, createTestWorld, assertHero } from "../../testing/harness";
+import * as codec from "../network/codec";
 import { connectLocal } from "./memory";
 import { systemsFrame } from "../../renderers/interface/clock";
 import { setMovementOrientations } from "../systems/movement";
@@ -52,6 +53,32 @@ it("installs an isolated view and sends commands, decisions and acknowledged del
     expect(getLocalPlayer(world, ["PLAYER"])).toBe(hero);
     expect(messages).not.toContain("client resync");
   } finally { connection.close(); }
+});
+
+it("passes detached local state without encoding the initial view or deltas", () => {
+  const local = createTestWorld();
+  const encode = jest.spyOn(codec, "encodeWireState");
+  const decode = jest.spyOn(codec, "decodeWireState");
+  const connection = connectLocal(local);
+  try {
+    const actor = assertHero(local);
+    const hero = assertHero(connection.world);
+    expect(hero.POSITION).not.toBe(actor.POSITION);
+    expect(hero.INVENTORY.items).not.toBe(actor.INVENTORY.items);
+    const start = actor.POSITION.x;
+    connection.render(systemsFrame);
+    connection.move(["right"]);
+    for (let frame = 0; frame < 12; frame++) connection.render(systemsFrame);
+    expect(actor.POSITION.x).not.toBe(start);
+    expect(hero.POSITION).toEqual(actor.POSITION);
+    expect(hero.POSITION).not.toBe(actor.POSITION);
+    expect(encode).not.toHaveBeenCalled();
+    expect(decode).not.toHaveBeenCalled();
+  } finally {
+    connection.close();
+    encode.mockRestore();
+    decode.mockRestore();
+  }
 });
 
 it.each([

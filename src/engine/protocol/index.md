@@ -8,14 +8,14 @@ The [client](../network/client.md) sends JSON through `Channel`. A `Receiver` ha
 
 Both use `createMessageReader` to validate input, `createPeer` to process commands and publish state, and `createClient` to apply replies to a separate [replica](../network/replica.md). The renderer only reads the replica and its local presentation. Predicted movement and popup cursors never write to the simulation.
 
-- In solo play, the browser or terminal runs one host with one player. The memory channel queues replies until the sender has recorded its command or revision. Pausing stops the local clock. The device saves the simulation.
+- In solo play, the browser or terminal runs one host with one player. The memory channel queues replies until the sender has recorded its command or revision. It passes detached state directly to the same validation and restore steps used for network messages. Recording a protocol trace uses the WebSocket encoding so the trace can be replayed. Pausing stops the local clock. The device saves the simulation.
 - In multiplayer, the server authenticates each player and runs the clock. WebSockets carry the same messages. Heartbeats detect a stalled connection. Pausing releases that player's input while the world keeps running. The server saves the simulation.
 
 ## Messages
 
 The client sends one step per walking turn, a pause request or an action. An action can identify a view, revision, tab, row, selection path and items. A receipt means queued. The outcome reports the actual decision and its tick. Key changes and swipes stay on the client. The player never sends a position, hit, reward or elapsed time.
 
-A reset binds the view to an actor and level. The first state arrives in parts. Deltas name their base revision and include entity and component changes, removals, visibility, clocks, movement and ordered effects. The client acknowledges installed revisions and requests repair on a gap. Explored terrain and visible landmarks travel separately when a map is equipped. A reconnect can query outstanding decisions. It cannot replay them.
+A reset binds the view to an actor and level. On the wire, the first state arrives in parts. Deltas name their base revision and include entity and component changes, removals, visibility, clocks, movement and ordered effects. The client acknowledges installed revisions and requests repair on a gap. Explored terrain and visible landmarks travel separately when a map is equipped. A reconnect can query outstanding decisions. It cannot replay them.
 
 Use a confirmed state change for anything needed after a reconnect. Use an event ID and tick for a brief cue such as a hit or sound. A visual driven by a known state needs no per-frame message. Keep private prompts and drafts out of other players' views.
 
@@ -616,6 +616,16 @@ Five sequences only change the world. The view interpolates arrow positions, fol
 - Authority - Choose prompt availability
 - Local playback - Float hint
 - Data - Anchor, text and force flag
+
+`discLaunch`
+
+- Authority - Create projectiles and resolve hits
+- Preview - Show the launch at the predicted origins until the host responds
+- Data - Origins, facing, projectile type and targeting
+
+`tooltipDelay`
+
+- Shared timing - Keep a persistent tooltip visible for 500 ms after it becomes inactive
 
 `dialogText`
 
