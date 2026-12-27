@@ -66,7 +66,7 @@ export const previewHarvest = (
     ? Math.min(amount, previous.remaining) : amount;
   if (available <= 0) return;
   const remaining = available - (hero.CONDITIONABLE?.[tool]?.amount ?? 0);
-  const swing = { target, facing, started: state.elapsed, remaining };
+  const swing = { target, facing, started: state.elapsed, remaining, pending: true };
   toolSwings.set(state, swing);
   return {
     target,
@@ -76,7 +76,9 @@ export const previewHarvest = (
     },
     settle(confirmed: boolean) {
       const current = toolSwings.get(state);
-      if (current === swing && !confirmed) {
+      if (current !== swing) return;
+      current.pending = false;
+      if (!confirmed) {
         current.cancel?.();
         toolSwings.delete(state);
       }

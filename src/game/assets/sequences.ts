@@ -1043,7 +1043,8 @@ export const toolCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITIO
         orientation: swing.facing,
       }];
     }
-    if (!modifier && !condition.modifier && !state.args.scratches) toolSwings.delete(state);
+    // A round trip can outlast the swing. Keep the predicted resource count until settlement.
+    if (!swing.pending && !modifier && !condition.modifier && !state.args.scratches) toolSwings.delete(state);
   }
   const delta = facing ? orientationPoints[facing] : { x: 0, y: 0 };
   if (toolParticle[PARTICLE].offsetX !== delta.x || toolParticle[PARTICLE].offsetY !== delta.y ||

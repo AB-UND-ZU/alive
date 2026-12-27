@@ -66,6 +66,7 @@ export const toolSwings = new WeakMap<object, {
   facing: import("./components/orientable").Orientation;
   started: number;
   remaining: number;
+  pending: boolean;
   cancel?: () => void;
 }>();
 export const pendingXp = new WeakMap<TypedEntity, number>();

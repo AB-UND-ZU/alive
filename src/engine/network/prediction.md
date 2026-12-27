@@ -12,7 +12,7 @@ A step toward a visible pickup hides the selected stack and animates it toward t
 
 The shop previews the selected deal, including the message, stock and player balances. Each pending trade belongs to one command. Confirmation replaces those amounts with the host's counts. Rejection removes the pending trade.
 
-Equipping a tool starts its animation immediately. A numbered step toward a visible resource swings the tool and shows the impact halfway through the turn. The host checks the target again at impact and decides how much remains.
+Equipping a tool starts its animation immediately. A numbered step toward a visible resource swings the tool and shows the impact halfway through the turn. The client counts pending swings even after the animation ends. The host checks the target again at impact and decides how much remains.
 
 The planting and building menus preview a valid selection. The host checks materials and places the crop or construction. A planted crop can show its next growth stage on the scheduled world turn.
 

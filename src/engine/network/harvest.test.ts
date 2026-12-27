@@ -1,6 +1,7 @@
 import { assertHero, createAreaWorld, FRAME, giveItems, step } from "../../testing/harness";
 import { connectLocal } from "../protocol/memory";
-import { createGrowthPrediction } from "./harvest";
+import { createGrowthPrediction, previewHarvest } from "./harvest";
+import { renderPresentations } from "./presentation";
 import { presentationSprites } from "../presentation";
 import { requestAction } from "../playerInput";
 import { plantSeed } from "../systems/harvest";
@@ -42,6 +43,37 @@ it.each([["axe", "#"], ["pickaxe", "█"]] as const)(
     expect(outcomes.slice(0, 4)).toEqual(Array(4).fill("applied"));
   }
 );
+
+it("counts pending pickaxe blows even when the swing finishes before confirmation", () => {
+  const host = createAreaWorld("|       |\n| ♀█    |\n|       |", { size: 32 });
+  const hero = assertHero(host);
+  giveItems(host, hero, [
+    { weapon: "sword", material: "wood", amount: 1 },
+    { tool: "pickaxe", material: "iron", amount: 1 },
+  ]);
+  step(host, 64);
+  const client = connectLocal(host);
+  try {
+    const world = client.world;
+    const actor = world.assertByIdAndComponents(host.getEntityId(hero), ["POSITION"]);
+    requestAction(world, actor, { kind: "skill" });
+    for (let frame = 0; frame < 15; frame++) client.render(FRAME);
+    const swing = () => previewHarvest(world, actor, actor.POSITION, "right");
+    // No host frame between local swings. The rock still shows its original amount.
+    const strike = () => {
+      const blow = swing();
+      for (let frame = 0; frame < 11; frame++) renderPresentations(world, Infinity, FRAME, 0);
+      return blow;
+    };
+    expect(strike()).toBeDefined();
+    expect(strike()).toBeDefined();
+    const last = strike();
+    expect(last).toBeDefined();
+    expect(swing()).toBeUndefined();
+    last!.settle(false);
+    expect(swing()).toBeDefined();
+  } finally { client.close(); }
+});
 
 it("previews the scheduled sapling without advancing the farm", () => {
   const host = createAreaWorld("|       |\n| ♀☼    |\n|       |", { size: 32 });
