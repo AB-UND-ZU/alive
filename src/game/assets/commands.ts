@@ -1,3 +1,4 @@
+import { completeOption, completeServerCommand } from "./cheatCommands";
 import { bringPetsToHero } from "../levels/tutorial/barrier";
 import { hasTrap } from "../../engine/systems/magic";
 import { getEntityEquipmentStats } from "../../engine/systems/damage";
@@ -695,6 +696,8 @@ export const completeCommand = (
 
   if (words.length === 1) {
     values = Object.keys(commandSignatures).map((name) => `/${name}`);
+  } else if (words[0] === "/server") {
+    return completeServerCommand(world, input, selection);
   } else if (expandCommand(words[0].slice(1)) === "kit") {
     values = completeKit(words.slice(1), stat => {
       const actor = getLocalPlayer(world, [STATS, SPAWNABLE]);
@@ -732,15 +735,6 @@ export const completeCommand = (
       return typeof parsed === "string" ? [] : extraElementOptions(parsed, slot);
     };
     const argumentsByCommand: Record<string, readonly (readonly string[])[]> = {
-      server: [
-        ["players", "kick", "kickall", "ban", "unban", "restart", "admin"],
-        words[1] === "players"
-          ? ["online", "offline", "banned"]
-          : (world.metadata.gameEntity[LEVEL].serverPlayers || []).flatMap(
-              (player) => (player.username ? [player.username] : [])
-            ),
-        words[1] === "admin" ? ["on", "off"] : [],
-      ],
       help: [Object.keys(commandSignatures)],
       give: [
         Object.keys(commandItems).filter((name) =>
@@ -796,13 +790,7 @@ export const completeCommand = (
     values = argumentsByCommand[command || ""]?.[words.length - 2] || [];
   }
 
-  const matches = sorted([...new Set(values)]).filter((value) =>
-    words[0] === "/server" && words.length === 3 && words[1] !== "players"
-      ? value.toLowerCase().startsWith(last.toLowerCase())
-      : value.startsWith(last)
-  );
-  if (!matches.length) return "";
-  return matches[normalize(selection, matches.length)].slice(last.length) + " ";
+  return completeOption(values, last, selection);
 };
 
 export const parseCommand = (prompt: string): CommandCall | undefined => {

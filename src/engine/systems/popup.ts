@@ -107,7 +107,7 @@ import {
   keyboardColumns,
   keyboardSize,
 } from "../../game/assets/keyboard";
-import { getCheatCommands } from "../../game/assets/cheatCommands";
+import { completeChatCommand, getCheatCommands } from "../../game/assets/cheatCommands";
 import {
   addBackground,
   brew,
@@ -309,7 +309,7 @@ export const navigateChat = (
   const input = getTabSelections(world, popup).map(getKeyFromIndex).join("");
   const historyIndex = getVerticalIndex(world, popup);
   if (input.trim() && historyIndex === 0) {
-    if (isTestMode(world, heroEntity) && getCheatCommands()?.completeCommand(world, input)) {
+    if (isTestMode(world, heroEntity) && completeChatCommand(world, input)) {
       popup[POPUP].chatSuggestion =
         (popup[POPUP].chatSuggestion || 0) + direction;
       rerenderEntity(world, popup);
@@ -338,7 +338,7 @@ export const completeChat = (world: World, heroEntity: TypedEntity) => {
   ]);
   if (!popup || getTab(world, popup) !== "chat") return;
   const input = getTabSelections(world, popup).map(getKeyFromIndex).join("");
-  const completion = getCheatCommands()?.completeCommand(world, input, popup[POPUP].chatSuggestion);
+  const completion = completeChatCommand(world, input, popup[POPUP].chatSuggestion);
   if (!completion) return;
   const indices = [...completion].flatMap((key) => {
     const index = getIndexFromKey(key);

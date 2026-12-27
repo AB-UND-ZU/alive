@@ -20,7 +20,7 @@ import { warnOn, warnOff } from "./sprites/particles";
 import { getMotion, getRenderedPosition, setParticleMotion } from "../../engine/motion";
 import { pendingPlots, pendingStrikes, predictedHealth, previewSequences, toolSwings } from "../../engine/presentation";
 import { displaySpriteBuilder } from "./spriteBuilder";
-import { getCheatCommands } from "./cheatCommands";
+import { completeChatCommand } from "./cheatCommands";
 import { NPC } from "../../engine/components/npc";
 import { getWarpMap, portalDuration, warpBlink } from "./warp";
 import { getUpdateDetails } from "./updates";
@@ -7381,7 +7381,7 @@ export const displayChat = displayPopupView((world, entity, state) => {
   const suggestion =
     !server && isTestMode(world, getPopupPlayer(world, entity, [PLAYER]))
       ? createText(
-          getCheatCommands()?.completeCommand(world, input, entity[POPUP].chatSuggestion) ?? "",
+          completeChatCommand(world, input, entity[POPUP].chatSuggestion),
           colors.grey
         )
       : [];

@@ -1,5 +1,6 @@
 import { createHero } from "../../engine/systems/fate";
 import { resolveSprite } from "../../game/assets/spriteIds";
+import { completeServerCommand } from "../../game/assets/cheatCommands";
 import { completeCommand } from "../../game/assets/commands";
 import {
   completeChat,
@@ -212,6 +213,9 @@ it("completes server actions, player names and admin modes", () => {
     { id: "a", username: "Alice", status: "online", admin: true },
     { id: "b", username: "Bob", status: "offline", admin: false },
   ];
+  expect(completeServerCommand(world, "/se")).toBe("rver ");
+  expect(completeServerCommand(world, "/server admin al")).toBe("ice ");
+  expect(completeServerCommand(world, "/give ")).toBe("");
   expect(completeCommand(world, "/server pl")).toBe("ayers ");
   expect(completeCommand(world, "/server players of")).toBe("fline ");
   expect(completeCommand(world, "/server kick al")).toBe("ice ");
