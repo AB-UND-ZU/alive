@@ -185,6 +185,7 @@ export const runTerminal = async () => {
       restored.metadata.initial = false;
       checkUnlocks(restored);
       createSystems(restored);
+      restored.metadata.headless = true;
       preloadLevel(restored);
       attach(restored);
       suspended = false;
@@ -258,6 +259,7 @@ export const runTerminal = async () => {
       next.metadata.initial = false;
       if (source) next.metadata.saveId = world.metadata.saveId;
       createSystems(next);
+      next.metadata.headless = true;
       preloadLevel(next);
       attach(next);
       if (frameArg === -1 && destination.level !== "LEVEL_MENU") save(snapshot);

@@ -1,12 +1,27 @@
+import type { SpriteRef } from "./components/sprite";
 import type { TypedEntity } from "./entities";
 import type { World } from "./ecs";
-import type { SequenceState, SlashSequence } from "./components/sequencable";
+import type { SequenceState } from "./components/sequencable";
 
 export const presentationNames = new Set([
   "menuNpc",
+  "wormRoom",
+  "changeRadius",
   "chargeSlash",
   "chargeSpear",
   "castBeam1",
+  "acquireXp",
+  "soulRespawn",
+  "swordAttack",
+  "artilleryWarning",
+  "giantMegaSpell",
+  "giantRingSpikes",
+  "giantAscension",
+  "giantDemolition",
+  "levelUp",
+  "fountainSplash",
+  "toolCondition",
+  "hookCondition",
   "zapCondition",
   "blockCondition",
   "shovelCondition",
@@ -19,6 +34,8 @@ export const presentationNames = new Set([
   "totemAura",
   "lightningFlash",
   "unitFreeze",
+  "unitLimbs",
+  "creatureVanish",
   "creatureDecay",
   "creatureEvaporate",
   "doorUnlock",
@@ -40,12 +57,18 @@ export const presentationNames = new Set([
   "dialogText",
 ]);
 
+export const presentationSprites = new WeakMap<TypedEntity, SpriteRef>();
 export const presentationGenerations = new WeakMap<object, number>();
 
 export const presentations = new WeakMap<
   World,
   Map<number, Record<string, SequenceState<any>>>
 >();
+export const getBrightness = (world: World | null, entity?: TypedEntity | null) =>
+  (world && entity && entity.SEQUENCABLE?.states.vision &&
+    presentations.get(world)?.get(world.getEntityId(entity))?.vision?.args.brightness as number | undefined)
+    ?? entity?.LIGHT?.brightness;
+
 export const inputFeedback = new WeakMap<World, { actor: number; particles: number[] }>();
 
 export const presentationTabs = [
@@ -81,7 +104,6 @@ export const isPresentationSequence = (
   state: SequenceState<any>
 ) =>
   presentationNames.has(state.name) &&
-  (state.name !== "chargeSlash" || !(state.args as SlashSequence).sweep) &&
   (state.name !== "dialogText" || !!entity.TOOLTIP) &&
   (state.name !== "displayPopup" ||
     (!!entity.POPUP &&

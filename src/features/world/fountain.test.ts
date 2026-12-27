@@ -27,8 +27,9 @@ const setup = (area: string) => {
 };
 
 describe("fountain", () => {
-  it("heals a hurt hero standing next to it up to full health", () => {
+  it.each([false, true])("heals a nearby hero to full health (headless %s)", headless => {
     const { world, hero } = setup(plaza);
+    world.metadata.headless = headless;
 
     advanceUntil(world, () => hero[STATS].hp > 5, 10000);
     advanceUntil(world, () => hero[STATS].hp === hero[STATS].maxHp, 60000);

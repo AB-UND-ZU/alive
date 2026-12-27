@@ -5,6 +5,13 @@ import type {
   DialogSequence,
   SpellSequence,
   TornadoSequence,
+  ConditionSequence,
+  XpSequence,
+  ReviveSequence,
+  NpcSequence,
+  VisionSequence,
+  LimbSequence,
+  VanishSequence,
   WeatherSequence,
   DiscoverySequence,
   InteractSequence,
@@ -206,8 +213,19 @@ const projectPresentation = (
   const weather = state.name === "weatherStorm" && state.args as WeatherSequence;
   const spell = state.args as SpellSequence;
   const tornado = state.name === "tornadoSpin" && state.args as TornadoSequence;
+  const condition = state.args as ConditionSequence;
+  const limb = state.name === "unitLimbs" && state.args as LimbSequence;
+  const soul = state.name === "soulRespawn" && state.args as ReviveSequence;
   const args: Record<string, unknown> = {
     ...(state.initialArgs as object),
+    ...(state.name === "acquireXp" && { dots: (state.args as XpSequence).dots }),
+    ...(state.name === "wormRoom" && { artillery: (state.args as NpcSequence).artillery }),
+    ...(state.name === "changeRadius" && { previousLight: (state.args as VisionSequence).previousLight }),
+    ...(limb && { orientation: limb.orientation, offsets: limb.offsets }),
+    ...(state.name === "creatureVanish" && { limbs: (state.args as VanishSequence).limbs }),
+    ...(soul && { inFlight: soul.inFlight, pet: soul.pet, origin: soul.origin }),
+    ...(state.name === "hookCondition" && { catching: condition.modifier <= 0, showBait: condition.showBait }),
+    ...(state.name === "toolCondition" && { scratches: condition.scratches }),
     ...((key === "spell" || key === "aura") && {
       duration: spell.duration,
       range: state.name === "castDash" ? spell.memory?.target : spell.range,

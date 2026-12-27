@@ -19,7 +19,7 @@ import { REFERENCE } from "../../engine/components/reference";
 import { VIEWABLE } from "../../engine/components/viewable";
 import { signedDistance } from "../../game/math/std";
 import { LEVEL } from "../../engine/components/level";
-import { LIGHT } from "../../engine/components/light";
+import { getBrightness } from "../../engine/presentation";
 import { Entity, TypedEntity } from "../../engine/entities";
 import { IDENTIFIABLE } from "../../engine/components/identifiable";
 
@@ -228,7 +228,7 @@ export const useViewpoint = () => {
     position,
     jump,
     config: viewable?.[VIEWABLE].spring || cameraSpring,
-    radius: viewable?.[LIGHT]?.brightness || Infinity,
+    radius: getBrightness(ecs, viewable) || Infinity,
     fraction: viewable?.[VIEWABLE].fraction || zeroFraction,
     viewable,
   };

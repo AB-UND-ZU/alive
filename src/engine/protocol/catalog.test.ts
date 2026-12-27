@@ -24,6 +24,7 @@ it("accounts for every sequence export and popup delegate", () => {
     name !== "getCachedMapView" && name !== "buildMapView");
   const listed = [...rows("Sequence callbacks"), ...rows("NPCs and quests"), ...rows("Popup handlers")];
   expect(listed.sort()).toEqual([...callbacks, "displaySpriteBuilder"].sort());
-  const playback = catalog.split("The current local playback list")[1].split(".")[0];
-  expect(callbacks.filter(name => playback.includes(name)).sort()).toEqual([...presentationNames].sort());
+  const playback = catalog.split("## Sequence callbacks\n")[1]
+    .matchAll(/^`(\w+)`\n\n- Authority - .*\n- Local playback - /gm);
+  expect(Array.from(playback, match => match[1]).sort()).toEqual([...presentationNames].sort());
 });

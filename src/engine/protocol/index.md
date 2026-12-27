@@ -1,6 +1,6 @@
 # Protocol catalog
 
-Each entry lists the rules the host runs, what the view can draw locally and the data it needs. Some callbacks still mix rules and drawing. For those, the protocol can send complete changed components and particles until the two jobs are split.
+Each entry lists the host's rules, the client's drawing work and the data they share. Both transports use the same commands and the same view callbacks.
 
 ## Transports
 
@@ -349,48 +349,50 @@ These helpers run inside systems or callbacks. They have no independent update i
 
 Keep frame lifetime, random gameplay choices, hit cells and disposal on the authority. A local callback may use private particles and private elapsed time. Never replay a mixed callback against the simulation to catch up a visual.
 
-The current local playback list covers menuNpc on remote clients, castBeam1, zapCondition, blockCondition, shovelCondition, buildCondition, castBolt1, castBlast, castDash, castWave1, trapAura, totemAura, lightningFlash, unitFreeze, creatureDecay, creatureEvaporate, doorUnlock, itemCollect, flaskConsume, tornadoSpin, chargeSpear, chargeSlash without a boss sweep, weatherStorm, smokeWind, vortexDots, focusCircle, pointerArrow, bubbleSplash, fireBurn, amountMarker, transientMessage, discoveryIdle, popupInteract, dialogText and supported displayPopup tabs. Only the host creates and removes hit areas, applies damage and spends items. Check `isPresentationSequence` for ownership and tab conditions. Other entries describe possible splits. They still rely on projected state.
+Local playback uses the confirmed start time and inputs. The host sends changed targets, phases and the end of the effect. It alone decides contacts, healing, damage, loot and item costs. The view animates between updates. A late view can join an effect in progress.
+
+Five sequences only change the world. The view interpolates arrow positions, follows the portal camera, types grave text through dialogText, removes expired entities and displays the Oak's solid branches. It never advances those five sequences.
 
 `swordAttack`
 
 - Authority - Finish swing and reset weapon
-- View - Rotate sword
+- Local playback - Rotate sword
 - Data - Facing and swing interval
 
 `zapCondition`
 
 - Authority - Expire zap
-- View - Blink spark
+- Local playback - Blink spark
 - Data - Condition start and end
 
 `blockCondition`
 
 - Authority - Resolve block and expiry
-- View - Blink and burst bubble
+- Local playback - Blink and burst bubble
 - Data - Condition and burst
 
 `toolCondition`
 
 - Authority - Apply harvest on contact
-- View - Swing tool and scratch
+- Local playback - Swing tool and scratch
 - Data - Tool, impact and result
 
 `shovelCondition`
 
 - Authority - Resolve digging
-- View - Swing shovel
+- Local playback - Swing shovel
 - Data - Facing and changed tile
 
 `buildCondition`
 
 - Authority - Resolve construction
-- View - Show tool stroke
+- Local playback - Show tool stroke
 - Data - Placement and result
 
 `hookCondition`
 
 - Authority - Place bait and resolve line
-- View - Animate cast and reel
+- Local playback - Animate cast and reel
 - Data - Hook path and catch
 
 `arrowShot`
@@ -402,151 +404,151 @@ The current local playback list covers menuNpc on remote clients, castBeam1, zap
 `tornadoSpin`
 
 - Authority - Move force cells and gusts
-- View - Draw rotating debris
+- Local playback - Draw rotating debris
 - Data - Gust paths and force cells
 
 `chargeSlash`
 
 - Authority - Create and retire attack area
-- View - Sweep ring
+- Local playback - Sweep ring
 - Data - Center, timing and hits
 
 `chargeSpear`
 
 - Authority - Manage thrust and area
-- View - Extend weapon
+- Local playback - Extend weapon
 - Data - Facing and reach
 
 `castBeam1`
 
 - Authority - Resolve beam cells and expiry
-- View - Animate beam edges
+- Local playback - Animate beam edges
 - Data - Path and duration
 
 `trapAura`
 
 - Authority - Arm and trigger trap
-- View - Blink warning
+- Local playback - Blink warning
 - Data - Cell and trigger time
 
 `castDash`
 
 - Authority - Lock, move and release actor
-- View - Show trail
+- Local playback - Show trail
 - Data - Path and resulting position
 
 `castBolt1`
 
 - Authority - Advance spell area
-- View - Draw bolt
+- Local playback - Draw bolt
 - Data - Path and impacts
 
 `castBlast`
 
 - Authority - Move blast and area
-- View - Animate blast sides
+- Local playback - Animate blast sides
 - Data - Heading and area
 
 `totemAura`
 
 - Authority - Drain totem and move area
-- View - Pulse aura
+- Local playback - Pulse aura
 - Data - Center, HP and radius
 
 `amountMarker`
 
 - Authority - Keep marker lifetime
-- View - Float number and scratch
+- Local playback - Float number and scratch
 - Data - Amount, color and start
 
 `transientMessage`
 
 - Authority - Start each queued line and share combat numbers with other players
-- View - Animate the letters
+- Local playback - Animate the letters
 - Data - Line, audience, stack number and start time
 
 `creatureDecay`
 
 - Authority - Enable loot after decay
-- View - Show decay
+- Local playback - Show decay
 - Data - Deadline and lootability
 
 `creatureEvaporate`
 
 - Authority - Retire effect
-- View - Fade remains
+- Local playback - Fade remains
 - Data - Start and duration
 
 `creatureVanish`
 
 - Authority - Resolve remains and cleanup
-- View - Animate limbs and shout
-- Data - Footprint and phase
+- Local playback - Animate limbs and shout
+- Data - Limb offsets and start ticks
 
 `weatherStorm`
 
 - Authority - Resolve landings and terrain
-- View - Draw precipitation
+- Local playback - Draw precipitation
 - Data - Weather, region and time
 
 `bubbleSplash`
 
 - Authority - Retire splash
-- View - Animate bubbles
+- Local playback - Animate bubbles
 - Data - Cell and start
 
 `levelUp`
 
 - Authority - Apply stat progression
-- View - Show rising cross
+- Local playback - Show rising cross
 - Data - Stat changes and phase
 
 `acquireXp`
 
 - Authority - Credit arriving XP
-- View - Animate orbs
+- Local playback - Animate orbs
 - Data - Amount, origin and time
 
 `displayPopup`
 
 - Authority - Validate active reader
-- View - Route to tab renderer
+- Local playback - Route to tab renderer
 - Data - Owner, source and revision
 
 `castWave1`
 
 - Authority - Advance wave area
-- View - Draw wavefront
+- Local playback - Draw wavefront
 - Data - Center, range and timing
 
 `fireBurn`
 
 - Authority - Apply effects and expiry
-- View - Animate flame and sparks
+- Local playback - Animate flame and sparks
 - Data - Burn phase and intensity
 
 `unitFreeze`
 
 - Authority - Reduce freeze counter
-- View - Draw ice
+- Local playback - Draw ice
 - Data - Counter and condition
 
 `smokeWind`
 
 - Authority - Retain frame until expiry
-- View - Drift and fade puffs
+- Local playback - Drift and fade puffs
 - Data - Origin, wind and start
 
 `lightningFlash`
 
 - Authority - Keep flash lifetime
-- View - Blink lightning and play cue
+- Local playback - Blink lightning and play cue
 - Data - Endpoints and timing
 
 `doorUnlock`
 
 - Authority - Keep unlock timing
-- View - Animate key and hole
+- Local playback - Animate key and hole
 - Data - Door, key and start
 
 `enterPortal`
@@ -558,7 +560,7 @@ The current local playback list covers menuNpc on remote clients, castBeam1, zap
 `changeRadius`
 
 - Authority - Set light for visibility
-- View - Blend light
+- Local playback - Blend light
 - Data - Light endpoints and time
 
 `tragicDeath`
@@ -570,7 +572,7 @@ The current local playback list covers menuNpc on remote clients, castBeam1, zap
 `artilleryWarning`
 
 - Authority - Keep impact timing
-- View - Pulse warning
+- Local playback - Pulse warning
 - Data - Cell and impact tick
 
 `entityDispose`
@@ -582,61 +584,61 @@ The current local playback list covers menuNpc on remote clients, castBeam1, zap
 `itemCollect`
 
 - Authority - Transfer item on arrival
-- View - Animate pickup
+- Local playback - Animate pickup
 - Data - Item, path and owner
 
 `flaskConsume`
 
 - Authority - Apply healing or mana
-- View - Show flask and amount
+- Local playback - Show flask and amount
 - Data - Resource change and time
 
 `soulRespawn`
 
 - Authority - Move soul and mark ready
-- View - Follow soul
+- Local playback - Follow soul
 - Data - Position and readiness
 
 `focusCircle`
 
 - Authority - Keep focus lifetime
-- View - Rotate highlight
+- Local playback - Rotate highlight
 - Data - Owner and target
 
 `popupInteract`
 
 - Authority - Maintain prompt state
-- View - Animate button and bar
+- Local playback - Animate button and bar
 - Data - Action, anchor and owner
 
 `discoveryIdle`
 
 - Authority - Choose prompt availability
-- View - Float hint
+- Local playback - Float hint
 - Data - Anchor, text and force flag
 
 `dialogText`
 
 - Authority - Manage text and expiry
-- View - Type and untype bubble
+- Local playback - Type and untype bubble
 - Data - Text, timing and owner
 
 `pointerArrow`
 
 - Authority - Track target
-- View - Rotate and highlight
+- Local playback - Rotate and highlight
 - Data - Target or bearing
 
 `vortexDots`
 
 - Authority - Keep emitter lifetime
-- View - Orbit dots
+- Local playback - Orbit dots
 - Data - Position and start
 
 `fountainSplash`
 
 - Authority - Apply periodic healing
-- View - Animate droplets
+- Local playback - Animate droplets
 - Data - Start and healing result
 
 `oakBranch`
@@ -648,29 +650,29 @@ The current local playback list covers menuNpc on remote clients, castBeam1, zap
 `unitLimbs`
 
 - Authority - Maintain damage cells
-- View - Pose limbs
-- Data - Limb offsets and active area
+- Local playback - Pose limbs
+- Data - Limb offsets and facing
 
 `giantRingSpikes`
 
 - Authority - Place damaging ring
-- View - Show spikes
+- Local playback - Show spikes
 - Data - Cells and activation time
 
 `giantMegaSpell`
 
 - Authority - Resolve large spell
-- View - Animate attack
+- Local playback - Animate attack
 - Data - Area and phase
 
 ## NPCs and quests
 
-The script cursor stays with the simulation. The view only needs each change the script makes visible. Quest hints can belong to one actor even when progress is shared.
+Local playback here covers the remote menu, Worm artillery and the Giant's debris. The script cursor stays with the simulation. The view only needs each change the script makes visible. Quest hints can belong to one actor even when progress is shared.
 
 `menuNpc`
 
 - Authority - Handle title blocks and portal access
-- View - Highlight the local player’s row and switch device settings
+- Local playback - Highlight the local player’s row and switch device settings
 - Data - Menu layout, player position and confirmed bumps
 
 `tutorialNpc`
@@ -796,7 +798,7 @@ The script cursor stays with the simulation. The view only needs each change the
 `wormRoom`
 
 - Authority - Gate lake encounter
-- View - Frame lake and quake
+- Local playback - Frame the lake, blink the marker and animate artillery
 - Data - Arena, phase and reward
 
 `glacierRoomsNpc`
@@ -808,7 +810,7 @@ The script cursor stays with the simulation. The view only needs each change the
 `giantDemolition`
 
 - Authority - Resolve destruction
-- View - Show collapse
+- Local playback - Show collapse and flying debris
 - Data - Affected cells and timing
 
 `giantRevival`
@@ -820,7 +822,7 @@ The script cursor stays with the simulation. The view only needs each change the
 `giantAscension`
 
 - Authority - Advance transformation
-- View - Show ascent
+- Local playback - Show ascent and flying debris
 - Data - Phase and entities
 
 `largeGiantFight`
@@ -879,7 +881,7 @@ The script cursor stays with the simulation. The view only needs each change the
 
 ## Popup handlers
 
-These handlers share displayPopup. Browse locally when the view has enough data. A choice that spends, grants, teleports or changes shared progress must identify the original selection and pass the current checks. Device storage belongs to the local game.
+These handlers draw through displayPopup. The sprite builder runs in the local wiki. Browse locally when the view has enough data. A choice that spends, grants, teleports or changes shared progress must identify the original selection and pass the current checks. Device storage belongs to the local game.
 
 `displayBuy`
 

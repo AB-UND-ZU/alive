@@ -10,6 +10,7 @@ import { FOG } from "../../engine/components/fog";
 import { LEVEL } from "../../engine/components/level";
 import { VIEWABLE } from "../../engine/components/viewable";
 import { LAYER } from "../../engine/components/layer";
+import { getBrightness } from "../../engine/presentation";
 import { LIGHT } from "../../engine/components/light";
 import { LIQUID } from "../../engine/components/liquid";
 import { PROJECTILE } from "../../engine/components/projectile";
@@ -104,6 +105,7 @@ export const getSceneFrame = (
 ): SceneSprite[] => {
   const size = world.metadata.gameEntity[LEVEL].size;
   const hero = getLocalPlayer(world, [POSITION]);
+  const radius = getBrightness(world, hero) || Infinity;
   const heroCell = hero && { x: normalize(hero[POSITION].x, size), y: normalize(hero[POSITION].y, size) };
   const viewable = selectViewable(
     world.getEntities([VIEWABLE, POSITION]),
@@ -184,8 +186,7 @@ export const getSceneFrame = (
     const outside = !inside && isOutside(world, entity, structure);
     const opaque = (entity[LIGHT]?.darkness || 0) > 0;
     const inRadius =
-      getDistance(hero?.[POSITION] || camera, entity[POSITION], size) <
-      (hero?.[LIGHT]?.brightness || Infinity);
+      getDistance(hero?.[POSITION] || camera, entity[POSITION], size) < radius;
     const hidden =
       (visibility === "hidden" && !air) ||
       (visibility !== "hidden" && air) ||

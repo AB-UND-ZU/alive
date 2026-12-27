@@ -9,7 +9,9 @@ import {
   countItems,
 } from "../../testing/harness";
 import { getMotion, sampleMotion } from "../motion";
-import { getSequence } from "../systems/sequence";
+import { createCell } from "../../bindings/creation";
+import { getBrightness } from "../presentation";
+import { createSequence, getSequence } from "../systems/sequence";
 import { createHero } from "../systems/fate";
 import { registerEntity, moveEntity } from "../systems/map";
 import { ensurePlayerInterface } from "../../bindings/interface";
@@ -181,3 +183,52 @@ it.each(["slash", "spear", "beam", "wave", "wand", "blast"] as const)(
     expect(poses.size).toBeGreaterThanOrEqual(attack === "slash" ? 8 : 2);
   }
 );
+
+it("animates light and fountain drops without revealing terrain or healing between snapshots", () => {
+  const world = createAreaWorld("|        |\n| ♀      |\n|        |", { size: 24 });
+  world.metadata.headless = true;
+  const hero = world.assertComponents(assertHero(world), ["LIGHT", STATS]);
+  const id = world.getEntityId(hero);
+  const position = { x: hero.POSITION.x + 1, y: hero.POSITION.y };
+  const fountain = createCell(world, position, "fountain", "visible", false).cell;
+  registerEntity(world, fountain);
+  advance(world, 3000);
+  hero.STATS.hp = 5;
+  hero.STATS.maxHp = 20;
+  createSequence(world, hero, "vision", "changeRadius", {
+    fast: false, light: { brightness: 1, visibility: 1, darkness: 0 },
+  });
+  step(world);
+  expect(getSequence(world, fountain, "fountain")!.particles).toEqual({});
+
+  const replica = createReplica();
+  const view = replica.world;
+  view.metadata.localPlayerId = id;
+  replica.receive({
+    sequence: 1, serverTime: world.metadata.elapsed,
+    snapshot: createSnapshot(world, selectNetworkView(world, id)),
+  });
+  const actor = view.assertByIdAndComponents(id, ["LIGHT", STATS]);
+  const source = view.assertById(world.getEntityId(fountain));
+  const poses = new Set<number>();
+  for (let frame = 0; frame < 20; frame++) {
+    replica.render(33);
+    poses.add(getBrightness(view, actor)!);
+  }
+  expect(poses.size).toBeGreaterThan(5);
+  expect(actor.LIGHT).toEqual(hero.LIGHT);
+  expect(actor.STATS.hp).toBe(5);
+  const drops = Object.values(getSequence(view, source, "fountain")!.particles);
+  expect(drops.length).toBeGreaterThan(1);
+  expect(drops.every(key => key < 0)).toBe(true);
+  advance(world, 6000);
+  expect(hero.STATS.hp).toBeGreaterThan(5);
+  expect(actor.STATS.hp).toBe(5);
+  replica.receive({
+    sequence: 2, serverTime: world.metadata.elapsed,
+    snapshot: createSnapshot(world, selectNetworkView(world, id)),
+  });
+  replica.render(33);
+  expect(actor.STATS.hp).toBe(hero.STATS.hp);
+  expect(getBrightness(view, actor)).toBe(hero.LIGHT.brightness);
+});

@@ -143,7 +143,7 @@ import { PLAYER } from "../components/player";
 import { decayHoming, shootHoming } from "./homing";
 import { EQUIPPABLE } from "../components/equippable";
 import { SHOOTABLE } from "../components/shootable";
-import { createSequence, drawArtilleryTrail, getSequence } from "./sequence";
+import { createSequence, getSequence } from "./sequence";
 import {
   BranchSequence,
   LimbSequence,
@@ -5147,16 +5147,7 @@ export default function setupAi(world: World) {
             const marker = world.getEntityById(memory.marker);
             if (marker) disposeEntity(world, marker);
             delete memory.marker;
-            if (room && roomSequence) {
-              for (let line = 0; line < 3; line += 1) {
-                const shot = world.getEntityById(
-                  roomSequence.particles[`artillery${line}`]
-                );
-                if (shot) disposeEntity(world, shot);
-                delete roomSequence.particles[`artillery${line}`];
-              }
-              rerenderEntity(world, room);
-            }
+            if (roomSequence) delete roomSequence.args.artillery;
           };
           const fireWave = (
             large: boolean,
@@ -5922,21 +5913,19 @@ export default function setupAi(world: World) {
               });
               registerEntity(world, marker);
               memory.marker = world.getEntityId(marker);
-              memory.warningStarted = roomSequence?.elapsed || 0;
+              if (roomSequence) roomSequence.args.artillery = {
+                marker: memory.marker, started: roomSequence.elapsed,
+              };
               setIdentifier(world, marker, "worm:warning");
             }
-            if ((cycle === 3 || cycle === 4) && roomSequence) {
-              for (let line = 0; line < 3; line += 1) {
-                const previous = world.getEntityById(
-                  roomSequence.particles[`artillery${line}`]
-                );
-                if (previous) disposeEntity(world, previous);
-              }
-              const position = cycle === 3 ? entity[POSITION] : memory.target;
-              const offsetX = signedDistance(center.x, position.x, size);
-              const offsetY = signedDistance(center.y, position.y, size);
-              drawArtilleryTrail(world, roomSequence.particles, { x: offsetX, y: offsetY }, cycle === 3);
-              rerenderEntity(world, room!);
+            if ((cycle === 3 || cycle === 4) && roomSequence?.args.artillery) {
+              const rising = cycle === 3;
+              const position = rising ? entity[POSITION] : memory.target;
+              const offset = {
+                x: signedDistance(center.x, position.x, size),
+                y: signedDistance(center.y, position.y, size),
+              };
+              roomSequence.args.artillery = { ...roomSequence.args.artillery, offset, rising };
             }
             if (cycle === 6) {
               clearArtillery();

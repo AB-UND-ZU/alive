@@ -13,12 +13,13 @@ import {
   SequenceState,
   WeatherSequence,
   SpellSequence,
+  SlashSequence,
 } from "../components/sequencable";
 import { REFERENCE } from "../components/reference";
 import * as sequences from "../../game/assets/sequences";
 import { rerenderEntity } from "./renderer";
 import { hasComponent, requireComponent, TypedEntity } from "../entities";
-import { disposeFrame, disposeParticles, disposeSequence, removeSequenceState } from "./map";
+import { disposeEntity, disposeFrame, disposeParticles, disposeSequence, removeSequenceState } from "./map";
 import { entities } from "..";
 import { PARTICLE } from "../components/particle";
 import { lootHeight, particleHeight } from "../../renderers/interface/segments";
@@ -28,6 +29,7 @@ import { colors } from "../../game/assets/colors";
 import { createText } from "../../game/assets/ui";
 import { add, choice } from "../../game/math/std";
 import { Position } from "../components/position";
+import { Orientation, orientationPoints } from "../components/orientable";
 import { SHOOTABLE } from "../components/shootable";
 
 export const hitScratchDuration = 150;
@@ -45,6 +47,31 @@ export function createScratchParticle(
     [RENDERABLE]: { generation: 1 },
     [SPRITE]: createText(choice(...scratchChars), color)[0],
   });
+}
+
+export type Scratches = Record<string, { offset: Position; side: Orientation; color: string; end: number }>;
+
+export function updateScratches(world: World, state: SequenceState<{ scratches: Scratches }>) {
+  const { scratches } = state.args;
+  let updated = false;
+  if (!world.metadata.presentation)
+    for (const [name, scratch] of Object.entries(scratches))
+      if (scratch.end <= state.elapsed) delete scratches[name];
+  if (!world.metadata.headless) {
+    for (const [name, id] of Object.entries(state.particles)) {
+      if (scratches[name]?.end > state.elapsed) continue;
+      disposeEntity(world, world.assertById(id));
+      delete state.particles[name];
+      updated = true;
+    }
+    for (const [name, { offset, side, color, end }] of Object.entries(scratches)) {
+      if (state.particles[name] || end <= state.elapsed) continue;
+      const part = createScratchParticle(world, offset, orientationPoints[side], color, end - state.elapsed);
+      state.particles[name] = world.getEntityId(part);
+      updated = true;
+    }
+  }
+  return updated;
 }
 
 export const artilleryImpact = {
@@ -165,8 +192,12 @@ export const createSequence = <T extends keyof Sequencable["states"], A>(
           started: world.metadata.elapsed,
           initialArgs: {
             ...(args as object),
-            ...(name === "menuNpc" ? { memory: {} } : {}),
-            ...((args as SpellSequence)?.areas && { areas: [] }),
+            ...(type === "npc" ? { memory: {} } : {}),
+            ...(name !== "giantRingSpikes" && (args as SpellSequence)?.areas && { areas: [] }),
+            ...(name === "giantMegaSpell" ? { memory: { ...(args as SpellSequence).memory } } : {}),
+            ...(name === "chargeSlash" && (args as SlashSequence).sweep ? {
+              sweep: (args as SlashSequence).sweep!.map(({ offset, sprite }) => ({ offset, sprite, areas: [] })),
+            } : {}),
             ...(name === "tornadoSpin" ? { gusts: [], exertables: [] } : {}),
             ...(name === "chargeSlash" || name === "chargeSpear" ? { exertables: [] } : {}),
             ...(name === "weatherStorm" ? {

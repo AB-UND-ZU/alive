@@ -1,11 +1,8 @@
 import type {
   DialogSequence,
   DiscoverySequence,
-  InteractSequence,
   MessageSequence,
   SpellSequence,
-  TornadoSequence,
-  AuraSequence,
   FlashSequence,
   WeatherSequence,
 } from "../components/sequencable";
@@ -28,7 +25,7 @@ import { PARTICLE } from "../components/particle";
 import type { Sequence } from "../components/sequencable";
 import * as sequences from "../../game/assets/sequences";
 
-const localSounds = new Set(["popupInteract", "doorUnlock", "trapAura", "lightningFlash", "blockCondition", "zapCondition"]);
+const localSounds = new Set(["popupInteract", "chargeSlash", "artilleryWarning", "doorUnlock", "trapAura", "lightningFlash", "blockCondition", "zapCondition"]);
 const completed = new WeakSet<object>();
 
 /** Preserve world-space drops when a snapshot moves their confirmed anchor. */
@@ -43,6 +40,23 @@ export const rebaseAmbientWeather = (world: World, id: number, from: Position, t
     particle[PARTICLE].offsetY += signedDistance(to.y, drop.position.y, size) -
       signedDistance(from.y, drop.position.y, size);
   }
+};
+
+// Refresh confirmed inputs without resetting local animation progress.
+const liveFields: Record<string, string[]> = {
+  giantAscension: ["scratches"],
+  giantDemolition: ["scratches"],
+  wormRoom: ["artillery"],
+  acquireXp: ["dots"],
+  soulRespawn: ["origin", "pet", "inFlight"],
+  unitLimbs: ["orientation", "offsets"],
+  creatureVanish: ["limbs"],
+  hookCondition: ["catching", "showBait"],
+  toolCondition: ["scratches"],
+  tornadoSpin: ["radius", "amount", "inward"],
+  trapAura: ["armed"],
+  castBeam1: ["duration"],
+  popupInteract: ["active"],
 };
 
 /** Run only audited presentation callbacks; gameplay sequences never execute here. */
@@ -99,7 +113,7 @@ export const renderPresentations = (world: World, sequenceTime: number, delta: n
             ...playing,
             args: {
               ...playing.args,
-              ...(playing.name === "castWave1" ? { memory: { ...(playing.args as SpellSequence).memory } } : {}),
+              ...(playing.name === "castWave1" || playing.name === "giantMegaSpell" ? { memory: { ...(playing.args as SpellSequence).memory } } : {}),
               ...(playing.name === "lightningFlash" && (playing.args as FlashSequence).blink
                 ? { blink: { ...(playing.args as FlashSequence).blink } } : {}),
               ...(playing.name === "tornadoSpin" ? { gusts: [] } : {}),
@@ -126,12 +140,11 @@ export const renderPresentations = (world: World, sequenceTime: number, delta: n
           state.args.end = weather.end;
           if (weather.local) state.args.drops = weather.drops;
         }
-        if (playing.name === "tornadoSpin") {
-          const { radius, amount, inward } = playing.args as TornadoSequence;
-          Object.assign(state.args, { radius, amount, inward });
+        const fields = liveFields[playing.name];
+        if (fields) {
+          const inputs = playing.args as Record<string, unknown>;
+          for (const field of fields) state.args[field] = inputs[field];
         }
-        if (playing.name === "trapAura") state.args.armed = (playing.args as AuraSequence).armed;
-        if (playing.name === "castBeam1") state.args.duration = (playing.args as SpellSequence).duration;
         if (playing.name === "dialogText") {
           const text = remoteMenu && entity.IDENTIFIABLE?.name.startsWith("settings_")
             ? entity.TOOLTIP!.dialogs[0]
@@ -144,8 +157,6 @@ export const renderPresentations = (world: World, sequenceTime: number, delta: n
         }
         if (playing.name === "discoveryIdle" && !remoteMenu)
           state.args.force = (playing.args as DiscoverySequence).force;
-        if (playing.name === "popupInteract")
-          state.args.active = (playing.args as InteractSequence).active;
         // A preview starts on the input frame. Keep its unfolding and typing
         // clock through confirmation, tab changes and irregular snapshots.
         const localClock = state.name === "popupInteract" ||

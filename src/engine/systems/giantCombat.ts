@@ -17,6 +17,7 @@ import { Orientation, orientations, orientationPoints } from "../components/orie
 import { Position } from "../components/position";
 import { Sequence, SlashSequence, SlashSweep, SpellSequence } from "../components/sequencable";
 import { World } from "../ecs";
+import { presentationSprites } from "../presentation";
 import { TypedEntity } from "../entities";
 import { getClosestPlayer } from "../players";
 import { getLimbs, isDead } from "./damage";
@@ -91,17 +92,26 @@ export const giantRingSpikes: Sequence<SpellSequence, "CASTABLE"> = (world, cast
   const raised = state.elapsed - (4.25 * tick);
   const duration = state.args.duration * tick;
   const giant = world.getEntityById(cast.CASTABLE.caster);
-  if (raised >= duration || !giant || isDead(world, giant)) {
+  if (!world.metadata.presentation && (raised >= duration || !giant || isDead(world, giant))) {
     for (const id of state.args.areas) disposeEntity(world, world.assertById(id));
     state.args.areas = [];
     return { finished: true, updated: true };
   }
 
+  if (world.metadata.headless) {
+    if (raised >= 0 && state.args.progress < 0) {
+      state.args.progress = 0;
+      const castable = world.getEntityId(cast);
+      for (const id of state.args.areas)
+        world.addComponentToEntity(world.assertById(id), "EXERTABLE", { castable });
+    }
+    return { finished: false, updated: false };
+  }
   const frame = Math.floor(raised / (tick / 4));
   const pose = raised >= 0
     ? Math.min(frame, 2, state.args.duration * 4 - 1 - frame)
     : state.elapsed >= 4 * tick ? -3 : -1 - Math.floor(state.elapsed / getWarningStep(world)) % 2;
-  if (pose === state.args.progress) return { finished: false, updated: false };
+  if (!world.metadata.presentation && pose === state.args.progress) return { finished: false, updated: false };
   state.args.progress = pose;
   const sprite: SpriteRef = pose >= 0
     ? { id: spikes.id, amount: pose + 1 }
@@ -109,11 +119,16 @@ export const giantRingSpikes: Sequence<SpellSequence, "CASTABLE"> = (world, cast
   const castable = world.getEntityId(cast);
   const tiles: number[] = raised >= 0 ? state.args.areas : state.args.memory.warnings;
   for (const id of tiles) {
-    const tile = world.assertByIdAndComponents(id, ["SPRITE", "RENDERABLE"]);
-    if (tile.SPRITE.id === sprite.id && tile.SPRITE.amount === sprite.amount) continue;
-    tile.SPRITE = sprite;
-    if (raised >= 0 && !tile.EXERTABLE)
-      world.addComponentToEntity(tile, "EXERTABLE", { castable });
+    const tile = world.getEntityByIdAndComponents(id, ["SPRITE", "RENDERABLE"]);
+    if (!tile) continue;
+    const previous = presentationSprites.get(tile) ?? tile.SPRITE;
+    if (previous.id === sprite.id && previous.amount === sprite.amount) continue;
+    if (world.metadata.presentation) presentationSprites.set(tile, sprite);
+    else {
+      tile.SPRITE = sprite;
+      if (raised >= 0 && !tile.EXERTABLE)
+        world.addComponentToEntity(tile, "EXERTABLE", { castable });
+    }
     rerenderEntity(world, tile);
   }
   return { finished: false, updated: false };

@@ -4,6 +4,8 @@ import { POSITION } from "../../engine/components/position";
 import { Layer, Sprite, SPRITE } from "../../engine/components/sprite";
 import { World } from "../../engine";
 import { requireComponent, TypedEntity } from "../../engine/entities";
+import { presentationSprites } from "../../engine/presentation";
+import { getSequence } from "../../engine/systems/sequence";
 import { SEQUENCABLE } from "../../engine/components/sequencable";
 import { EQUIPPABLE } from "../../engine/components/equippable";
 import { LIGHT } from "../../engine/components/light";
@@ -180,7 +182,7 @@ export const getSegments = <Props extends RenderLayerProps>(
   }
 
   // Stow hand gear while sailing, wielding a tool or placing a building.
-  const particles = entity[EQUIPPABLE] && entity[SEQUENCABLE]?.states.condition?.particles;
+  const particles = entity[EQUIPPABLE] && getSequence(world, entity, "condition")?.particles;
   const hands = entity[PLAYER]?.mount || particles?.tool || particles?.preview
     ? undefined
     : entity[EQUIPPABLE];
@@ -206,8 +208,9 @@ export const getSegments = <Props extends RenderLayerProps>(
 
   // 4. The slot silhouette sits directly behind the body.
   if (showFootprint && footprint.shape !== "ground") addFootprint(-3, slotShadow);
-  const sprite =
-    (inside && entity[ENTERABLE]?.sprite) || resolveSprite(requireComponent(entity, SPRITE));
+  const warning = entity[SEQUENCABLE]?.states.dispose && getSequence(world, entity, "dispose")?.args.warning;
+  const pose = warning ?? presentationSprites.get(entity) ?? requireComponent(entity, SPRITE);
+  const sprite = (inside && entity[ENTERABLE]?.sprite) || resolveSprite(pose);
   orderedSegments.push({
     id: world.getEntityId(entity),
     sprite,
@@ -221,7 +224,7 @@ export const getSegments = <Props extends RenderLayerProps>(
         Math.floor(
           (requireComponent(entity, HARVESTABLE).amount / (requireComponent(entity, HARVESTABLE).maximum || 1)) * 3
         )
-      : entity[SPRITE]?.amount,
+      : pose.amount,
     offsetX: 0,
     offsetY: 0,
     offsetZ,
@@ -237,7 +240,7 @@ export const getSegments = <Props extends RenderLayerProps>(
     orderedSegments.push({
       id: world.getEntityId(swordEntity),
       sprite: resolveSprite(swordEntity[SPRITE]),
-      facing: swordEntity[ORIENTABLE].facing,
+      facing: getSequence(world, entity, "melee")?.args.pose ?? swordEntity[ORIENTABLE].facing,
       offsetX: 0,
       offsetY: 0,
       offsetZ,

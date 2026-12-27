@@ -27,6 +27,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { createGameClock } from "../../../game/music/clock";
 import { collectScene } from "../../interface/scene";
 import { LAYER } from "../../../engine/components/layer";
+import { getBrightness } from "../../../engine/presentation";
 import { LIGHT } from "../../../engine/components/light";
 import { VIEWABLE } from "../../../engine/components/viewable";
 import { orientationPoints } from "../../../engine/components/orientable";
@@ -45,7 +46,7 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
     useHero() || (ecs && getLocalPlayer(ecs, [RENDERABLE, POSITION]));
   const heroX = hero?.[POSITION].x || 0;
   const heroY = hero?.[POSITION].y || 0;
-  const brightness = hero?.[LIGHT]?.brightness || 0;
+  const brightness = getBrightness(ecs, hero) || 0;
   const occlusionGeneration = ecs?.metadata.occlusionGeneration || 0;
   const shadowCasters = useMemo(() => {
     const casters = new Set<number>();
@@ -193,7 +194,7 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
                 hero?.[POSITION] || position,
                 entity[POSITION],
                 size
-              ) < (hero?.[LIGHT]?.brightness || Infinity)
+              ) < (brightness || Infinity)
             }
             castShadow={shadowCasters.has(Number(entityId))}
             inWater={!!entity[SHADOWABLE] && isImmersible(ecs, entity[POSITION])}

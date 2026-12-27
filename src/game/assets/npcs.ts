@@ -143,7 +143,8 @@ import {
 } from "../../bindings/creation";
 import { SOUL } from "../../engine/components/soul";
 import { matrixFactory } from "../math/matrix";
-import { getSequence } from "../../engine/systems/sequence";
+import { drawArtilleryTrail, getSequence } from "../../engine/systems/sequence";
+import { presentationSprites } from "../../engine/presentation";
 import { IDENTIFIABLE } from "../../engine/components/identifiable";
 import { roomSize, tutorialRooms } from "../levels/tutorial/areas";
 import { isGhost, isRespawning } from "../../engine/systems/fate";
@@ -3947,12 +3948,33 @@ export const wanderingTornadoNpc: Sequence<NpcSequence, "POSITION"> = (
 };
 
 export const wormRoom: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state) => {
+  const shot = state.args.artillery;
+  let updated = false;
+  if (shot && !world.metadata.headless) {
+    const marker = world.getEntityByIdAndComponents(shot.marker, [SPRITE]);
+    const blink = Math.floor((state.elapsed - shot.started) / (world.metadata.gameEntity[REFERENCE].tick / 2));
+    const sprite = blink % 2 ? warnOff : warnOn;
+    if (marker && (presentationSprites.get(marker) ?? marker[SPRITE]).id !== sprite.id) {
+      if (world.metadata.presentation) presentationSprites.set(marker, spriteRef(sprite));
+      else marker[SPRITE] = spriteRef(sprite);
+      rerenderEntity(world, marker);
+      updated = true;
+    }
+  }
+  if (!world.metadata.headless && state.args.rising !== shot?.rising) {
+    for (const id of Object.values(state.particles)) disposeEntity(world, world.assertById(id));
+    state.particles = {};
+    state.args.rising = shot?.rising;
+    if (shot?.offset) drawArtilleryTrail(world, state.particles, shot.offset, !!shot.rising);
+    updated = true;
+  }
+  if (world.metadata.presentation) return { finished: false, updated };
   const stage: QuestStage<NpcSequence> = {
     world,
     entity,
     state,
     finished: false,
-    updated: false,
+    updated,
   };
   const hero = getScriptPlayer(world, entity, [POSITION, VIEWABLE]);
   if (!hero) return { finished: false, updated: false };
@@ -3963,23 +3985,8 @@ export const wormRoom: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
     Math.abs(signedDistance(center.y, hero[POSITION].y, size)) < wormSize.y;
   const boss = getIdentifier(world, "worm_boss");
   const bait = getIdentifier(world, "worm_bait");
-  const bossMemory = boss?.[BEHAVIOUR]?.patterns.find(
-    (pattern) => pattern.name === "worm_boss"
-  )?.memory;
-  const marker =
-    bossMemory && world.getEntityByIdAndComponents(bossMemory.marker, [SPRITE]);
-  if (marker) {
-    const blink = Math.floor(
-      (state.elapsed - bossMemory.warningStarted) /
-        (world.metadata.gameEntity[REFERENCE].tick / 2)
-    );
-    const sprite = blink % 2 ? warnOff : warnOn;
-    if (marker[SPRITE]?.id !== sprite.id) {
-      marker[SPRITE] = spriteRef(sprite);
-      rerenderEntity(world, marker);
-    }
-  }
   const cleanup = () => {
+    delete state.args.artillery;
     for (const candidate of world.getEntities([IDENTIFIABLE, POSITION])) {
       if (candidate[IDENTIFIABLE].name.startsWith("worm:"))
         disposeEntity(world, candidate);

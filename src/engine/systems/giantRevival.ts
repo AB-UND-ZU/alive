@@ -22,8 +22,8 @@ import { getIdentifierAndComponents, getIdentifiersAndComponents, setIdentifier 
 import { getLimbs, isDead } from "./damage";
 import { setGiantCharge, readyGiantTowers } from "./giantTowers";
 import { rerenderEntity } from "./renderer";
-import { disposeEntity, disposeParticles, disposeSequence, getCellEntities, invalidateOcclusion, moveEntity, registerEntity } from "./map";
-import { createScratchParticle, createSequence, getSequence, hitScratchDuration, replaceSequence } from "./sequence";
+import { disposeEntity, disposeSequence, getCellEntities, invalidateOcclusion, moveEntity, registerEntity } from "./map";
+import { Scratches, updateScratches, createSequence, getSequence, hitScratchDuration, replaceSequence } from "./sequence";
 import { castSpell, lockDoor, removeFromInventory } from "./trigger";
 
 type Revival = {
@@ -197,8 +197,8 @@ type Demolition = {
     next: number;
     blast?: number;
     hit?: boolean;
-    scratchUntil?: number;
   };
+  scratches: Scratches;
 };
 
 function collapseIgloo(world: World, structure: number | undefined, scratch: (position: Position, color: string, sides: Orientation[]) => void) {
@@ -245,10 +245,8 @@ export const giantDemolition: Sequence<Demolition, "POSITION" | "TOOLTIP"> = (wo
   const { memory, step } = state.args;
   const clock = world.metadata.gameEntity;
   const tick = clock.RENDERABLE.generation;
-  if (memory.scratchUntil !== undefined && state.elapsed >= memory.scratchUntil) {
-    disposeParticles(world, state);
-    delete memory.scratchUntil;
-  }
+  const updated = updateScratches(world, state);
+  if (world.metadata.presentation) return { finished: false, updated };
   const origin = add(giant.POSITION, { x: 0, y: -1 });
   const doorDistance = origin.y - memory.doorway.y;
   if (step === "blast") {
@@ -258,11 +256,11 @@ export const giantDemolition: Sequence<Demolition, "POSITION" | "TOOLTIP"> = (wo
       const scratch = (position: Position, color: string, sides: Orientation[]) => {
         const offset = { x: position.x - giant.POSITION.x, y: position.y - giant.POSITION.y };
         for (const side of sides) {
-          const particle = createScratchParticle(world, offset, orientationPoints[side], color, hitScratchDuration);
-          state.particles[`scratch-${position.x}-${position.y}-${side}`] = world.getEntityId(particle);
+          state.args.scratches[`scratch-${position.x}-${position.y}-${side}`] = {
+            offset, side, color, end: state.elapsed + hitScratchDuration,
+          };
         }
       };
-      memory.scratchUntil = state.elapsed + hitScratchDuration;
       if (memory.shot === 0) {
         scratch(memory.doorway, colors.teal, ["left", "up", "right"]);
         const door = world.getEntityById(memory.door);
@@ -272,6 +270,7 @@ export const giantDemolition: Sequence<Demolition, "POSITION" | "TOOLTIP"> = (wo
         const rubble = createCell(world, memory.doorway, "rubble", "visible", false).cell;
         registerEntity(world, rubble);
       } else collapseIgloo(world, memory.building, scratch);
+      if (!world.metadata.headless) updateScratches(world, state);
       for (const view of world.getEntities(["VIEWABLE", "RENDERABLE"])) {
         if (!view.VIEWABLE.active) continue;
         view.VIEWABLE.quake = tick + 2;
@@ -486,7 +485,7 @@ export const giantRevival: Sequence<Revival, "CASTABLE" | "POSITION" | "SPRITE">
     enemy: true, override: "visible", changed: true,
   });
   createSequence<"npc", Demolition>(world, giant, "npc", "giantDemolition", {
-    step: "shout",
+    step: "shout", scratches: {},
     memory: {
       door: memory.door, building: door.FRAGMENT?.structure, doorway: copy(door.POSITION),
       shot: 0, next: world.metadata.gameEntity.RENDERABLE.generation + 5,

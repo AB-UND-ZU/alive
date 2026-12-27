@@ -1547,9 +1547,9 @@ describe("worm cave encounter", () => {
     boss[STATS].hp = 0;
     advanceUntil(
       world,
-      () => !!getSequence(world, boss, "vanish")?.particles.shout
+      () => !!getSequence(world, boss, "vanish")?.args.speaker
     );
-    const speakerId = getSequence(world, boss, "vanish")!.particles.shout;
+    const speakerId = getSequence(world, boss, "vanish")!.args.speaker!;
     const speaker = world.assertByIdAndComponents(speakerId, [TOOLTIP]);
     expect(
       speaker[TOOLTIP].dialogs[0]
@@ -1570,7 +1570,7 @@ describe("worm cave encounter", () => {
       )
     ).not.toBe(true);
     advanceUntil(world, () => !world.getEntityById(speakerId), 2000);
-    expect(getSequence(world, boss, "vanish")?.particles.shout).toBeUndefined();
+    expect(getSequence(world, boss, "vanish")?.args.speaker).toBeUndefined();
   });
 
   it("launches consecutive artillery shots seven ticks apart", () => {

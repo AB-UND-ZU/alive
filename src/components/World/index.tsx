@@ -160,6 +160,7 @@ export default function World({
     ) => {
       connectWorld(world);
       world.metadata.initial = initial;
+      world.metadata.headless = true;
       createSystems(world);
       preloadLevel(world);
       prepare?.(world);

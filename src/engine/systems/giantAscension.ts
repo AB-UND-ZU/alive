@@ -21,7 +21,7 @@ import { shootHoming } from "./homing";
 import { largeGiantWidth, startLargeGiantFight } from "./giantFinal";
 import { disposeEntity, getCellEntities, moveEntity, registerEntity } from "./map";
 import { rerenderEntity } from "./renderer";
-import { createScratchParticle, createSequence, hitScratchDuration } from "./sequence";
+import { Scratches, updateScratches, createSequence, hitScratchDuration } from "./sequence";
 import { removeFromInventory } from "./trigger";
 
 const at = (a: Position, b: Position) => a.x === b.x && a.y === b.y;
@@ -59,7 +59,6 @@ type AscensionMemory = {
   since: number;
   debris: { tiles: Debris[]; applied: number }[];
   vents: number[];
-  scratches: Record<string, number>;
   rings: Ring[];
   ring: number;
   ringStep: number;
@@ -74,6 +73,7 @@ type AscensionMemory = {
 export type GiantAscensionSequence = {
   step: "wait" | "quake" | "settle" | "rings" | "build";
   memory: AscensionMemory;
+  scratches: Scratches;
 };
 
 export const giantBody = (center: Position): Block[] =>
@@ -135,9 +135,9 @@ export function startGiantAscension(world: World, giant: TypedEntity<"POSITION">
   rings.push(makeRing(center, inner, inner.filter(point => isIglooCorner(center, point))));
   rings.push({ steps: [[center]], tiles: [] });
   createSequence<"npc", GiantAscensionSequence>(world, anchor, "npc", "giantAscension", {
-    step: "wait",
+    step: "wait", scratches: {},
     memory: {
-      center, grave: copy(grave), since: 0, debris: [], vents: [], scratches: {},
+      center, grave: copy(grave), since: 0, debris: [], vents: [],
       rings, ring: 0, ringStep: 0, queue: shuffle(giantBody(center).filter(tile => !at(tile.position, grave))),
       built: [], shots: [],
     },
@@ -263,14 +263,8 @@ export const giantAscension: Sequence<GiantAscensionSequence, "POSITION" | "CAST
     memory.since = state.elapsed;
     return { finished: false, updated: true };
   };
-  const idle = { finished: false, updated: false };
-  for (const [name, end] of Object.entries(memory.scratches)) {
-    if (state.elapsed < end) continue;
-    disposeEntity(world, world.assertById(state.particles[name]));
-    delete state.particles[name];
-    delete memory.scratches[name];
-    idle.updated = true;
-  }
+  const idle = { finished: false, updated: updateScratches(world, state) };
+  if (world.metadata.presentation) return idle;
   if (step === "wait") {
     if (age < 3 * tick) return idle;
     startGiantQuake(world, memory);
@@ -286,14 +280,13 @@ export const giantAscension: Sequence<GiantAscensionSequence, "POSITION" | "CAST
         const offset = { x: debris.position.x - anchor.POSITION.x, y: debris.position.y - anchor.POSITION.y };
         if (debris.kind === "igloo") for (const side of orientations) {
           const name = `rubble-${offset.x}-${offset.y}-${side}`;
-          const particle = createScratchParticle(world, offset, orientationPoints[side], colors.aqua, hitScratchDuration);
-          state.particles[name] = world.getEntityId(particle);
-          memory.scratches[name] = state.elapsed + hitScratchDuration;
+          state.args.scratches[name] = { offset, side, color: colors.aqua, end: state.elapsed + hitScratchDuration };
         }
         updated = true;
       }
       batch.applied = index;
     }
+    if (updated && !world.metadata.headless) updateScratches(world, state);
     if (age < duration) return { finished: false, updated };
     return advance("settle");
   }

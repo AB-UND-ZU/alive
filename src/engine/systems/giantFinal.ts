@@ -106,6 +106,7 @@ function moveWaveParticles(
   world: World, state: SequenceState<SpellSequence>, cells: PictureCell[]
 ) {
   const { center } = state.args.memory as MegaMemory;
+  const now = world.metadata.presentation ? world.metadata.renderTime : world.metadata.elapsed;
   const previous = state.particles;
   state.particles = {};
   for (const { offset, sprite } of cells) {
@@ -116,11 +117,11 @@ function moveWaveParticles(
     if (particle) {
       delete previous[key];
       const motion = getMotion(particle);
-      const from = motion ? sampleMotion(motion, world.metadata.elapsed) : origin;
+      const from = motion ? sampleMotion(motion, now) : origin;
       particle.PARTICLE.offsetX = offset.x;
       particle.PARTICLE.offsetY = offset.y;
       particle.PARTICLE.animatedOrigin = from;
-      setParticleMotion(particle, from.x, from.y, world.metadata.elapsed, megaWaveStep);
+      setParticleMotion(particle, from.x, from.y, now, megaWaveStep);
       state.particles[offsetKey(offset)] = world.getEntityId(particle);
     } else {
       state.particles[offsetKey(offset)] = world.getEntityId(entities.createParticle(world, {
@@ -141,7 +142,8 @@ function paint(world: World, cast: TypedEntity<"POSITION" | "CASTABLE">, state: 
   const old = (state.args.memory as MegaMemory).tiles ?? {};
   const tiles: NonNullable<MegaMemory["tiles"]> = {};
   const id = world.getEntityId(cast);
-  if (kind === "wave") moveWaveParticles(world, state, cells);
+  if (kind === "wave" && !world.metadata.headless) moveWaveParticles(world, state, cells);
+  if (world.metadata.presentation ? kind !== "warn" : world.metadata.headless && kind === "warn") return;
   for (const { offset, sprite } of cells) {
     const key = offsetKey(offset);
     if (old[key]) {
@@ -243,7 +245,7 @@ export const giantMegaSpell: Sequence<SpellSequence, "POSITION" | "CASTABLE"> = 
   const releasing = kind === "bolt" && !memory.moving && flight >= 0;
   const moved = kind === "bolt" && (state.args.progress === -1 || releasing);
   if (moved) {
-    moveMegaBlast(world, state, memory);
+    if (!world.metadata.headless) moveMegaBlast(world, state, memory);
     memory.moving = releasing;
   }
   if (!releasing && progress === state.args.progress) return { finished: false, updated: moved };
