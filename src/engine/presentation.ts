@@ -68,6 +68,7 @@ export const toolSwings = new WeakMap<object, {
 }>();
 export const pendingXp = new WeakMap<TypedEntity, number>();
 export const pendingPickups = new WeakMap<TypedEntity, number>();
+export const predictedBarOffset = new WeakMap<TypedEntity, number>();
 export const predictedHealth = new WeakMap<TypedEntity, number>();
 export const pendingStrikes = new WeakMap<TypedEntity, number>();
 export const presentationSprites = new WeakMap<TypedEntity, SpriteRef>();

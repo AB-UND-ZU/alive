@@ -5,7 +5,7 @@ import { colors } from "../../../game/assets/colors";
 import { particleHeight, stack, stackHeight } from "../../interface/segments";
 import { useDimensions } from "../../../components/Dimensions";
 import { pixels } from "../../../components/Dimensions/sizing";
-import { predictedHealth } from "../../../engine/presentation";
+import { predictedBarOffset, predictedHealth } from "../../../engine/presentation";
 import { Countable, STATS } from "../../../engine/components/stats";
 import { isEnemy, isNeutral } from "../../../engine/systems/damage";
 import { World } from "../../../engine";
@@ -47,7 +47,7 @@ export default function Bar({
   const offsetX = entity[STATS]?.offsetX
     ? entity[STATS].offsetX * dimensions.aspectRatio
     : 0;
-  const offsetY = entity[STATS]?.offsetY ? -entity[STATS].offsetY : 0;
+  const offsetY = -(predictedBarOffset.get(entity) ?? entity[STATS]?.offsetY ?? 0);
   const offsetZ = player ? 2 / stack : 0;
   const width = (dimensions.aspectRatio - 1 / pixels) * scale;
   const center = offsetX - (0.5 / pixels) * scale;

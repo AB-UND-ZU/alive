@@ -282,6 +282,25 @@ const goldGolemParts = new Map([
   [sprite, recolorSprite(sprite, goldGolemColors, `gold_${sprite.id}`)]
 ));
 
+// Only the unfolding poses are fixed. Later turns depend on the target
+// and on which limbs are still alive.
+export const golemPose = (world: World, entity: TypedEntity<"POSITION">, phase: number) => {
+  const stone = (sprite: Sprite) => spriteRef(
+    entity.NPC?.type === "goldGolem" ? goldGolemParts.get(sprite)! : sprite
+  );
+  if (phase === 1) return [{ limb: entity, sprite: stone(awakenedGolem), position: entity.POSITION }];
+  if (phase !== 2 && phase !== 4 && phase !== 5) return [];
+  return getLimbs(world, entity).flatMap(part => {
+    if (part === entity || !part.POSITION) return [];
+    const limb = world.assertComponents(part, ["POSITION"]);
+    if (phase === 2) return [{ limb, sprite: stone(rock1), position: entity.POSITION }];
+    const facing = part.ORIENTABLE?.facing;
+    if (!facing || (phase === 4) !== (facing === "up" || facing === "down")) return [];
+    return [{ limb, sprite: stone(phase === 4 ? golemBody : golemArm),
+      position: combine(world.metadata.gameEntity.LEVEL.size, entity.POSITION, orientationPoints[facing]) }];
+  });
+};
+
 export const chickenEmote = (bird: TypedEntity, memory: Pattern["memory"], until: number, sprite: typeof heart) => {
   memory.noise = until;
   const tooltip = requireComponent(bird, TOOLTIP);
@@ -4091,6 +4110,15 @@ export default function setupAi(world: World) {
             rerenderEntity(world, entity);
           }
 
+          const phase = pattern.memory.phase;
+          for (const { limb, sprite, position } of golemPose(world, entity, phase)) {
+            if (limb !== entity) moveEntity(world, limb, position);
+            limb.SPRITE = sprite;
+            if (phase === 2 && limb.SHADOWABLE)
+              world.removeComponentFromEntity(world.assertComponents(limb, ["SHADOWABLE"]), "SHADOWABLE", false);
+            rerenderEntity(world, limb);
+          }
+
           if (pattern.memory.phase === 0) {
             if (!pattern.memory.awake && entity[STATS].hp === entity[STATS].maxHp) {
               if (entity[BELONGABLE].faction !== "unit") {
@@ -4109,24 +4137,12 @@ export default function setupAi(world: World) {
             });
             break;
           } else if (pattern.memory.phase === 1) {
-            entity[SPRITE] = spriteRef(stone(awakenedGolem));
-            rerenderEntity(world, entity);
-
             patterns.splice(patterns.indexOf(pattern), 1, {
               name: "golem",
               memory: { phase: 2 },
             });
             break;
           } else if (pattern.memory.phase === 2) {
-            // contract rocks
-            limbs.forEach((limb) => {
-              if (limb === entity) return;
-
-              moveEntity(world, limb, entity[POSITION]);
-              limb[SPRITE] = spriteRef(stone(rock1));
-              if (limb.SHADOWABLE) world.removeComponentFromEntity(world.assertComponents(limb, ["SHADOWABLE"]), "SHADOWABLE", false);
-              rerenderEntity(world, limb);
-            });
             entity[STATS].offsetY = 0;
             rerenderEntity(world, entity);
 
@@ -4163,22 +4179,6 @@ export default function setupAi(world: World) {
             );
             break;
           } else if (pattern.memory.phase === 4) {
-            // extend body
-            const targetOrientations = ["up", "down"];
-            limbs.forEach((limb) => {
-              const orientation = requireComponent(limb, ORIENTABLE).facing as Orientation;
-              if (limb === entity || !targetOrientations.includes(orientation))
-                return;
-
-              moveEntity(
-                world,
-                limb,
-                add(entity[POSITION], orientationPoints[orientation])
-              );
-
-              limb[SPRITE] = spriteRef(stone(golemBody));
-              rerenderEntity(world, limb);
-            });
             entity[STATS].offsetY = 1;
             rerenderEntity(world, entity);
 
@@ -4197,23 +4197,6 @@ export default function setupAi(world: World) {
             );
             break;
           } else if (pattern.memory.phase === 5) {
-            // extend body
-            const targetOrientations = ["left", "right"];
-            limbs.forEach((limb) => {
-              const orientation = requireComponent(limb, ORIENTABLE).facing as Orientation;
-              if (limb === entity || !targetOrientations.includes(orientation))
-                return;
-
-              moveEntity(
-                world,
-                limb,
-                add(entity[POSITION], orientationPoints[orientation])
-              );
-
-              limb[SPRITE] = spriteRef(stone(golemArm));
-              rerenderEntity(world, limb);
-            });
-
             // start fighting
             patterns.splice(
               patterns.indexOf(pattern),

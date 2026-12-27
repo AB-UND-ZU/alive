@@ -1,5 +1,7 @@
 import { resolveSprite } from "../../game/assets/spriteIds";
 import { colorPalettes } from "../../game/assets/templates";
+import { createWorldTurns } from "../../engine/network/worldTurns";
+import { presentationSprites } from "../../engine/presentation";
 import { getSequence } from "../../engine/systems/sequence";
 import { BEHAVIOUR, Pattern } from "../../engine/components/behaviour";
 import { EQUIPPABLE } from "../../engine/components/equippable";
@@ -98,6 +100,22 @@ describe("golem", () => {
 
     expect(golem[POSITION]).toEqual(start);
     expect(phases()).toEqual([0]);
+  });
+
+  it("shows the next unfolding pose without moving a limb on the host", () => {
+    const { world, golem, phases } = setup();
+    golem.STATS.hp--;
+    advanceUntil(world, () => phases().includes(1), 5000);
+    const turns = createWorldTurns(world);
+    const original = golem.SPRITE;
+    turns.render(world.metadata.elapsed, world.metadata.gameEntity.RENDERABLE.generation + 1, false);
+    const preview = presentationSprites.get(golem);
+    expect(preview?.id).toBe("golem_awake");
+    expect(golem.SPRITE).toBe(original);
+    advanceUntil(world, () => phases().includes(2), 5000);
+    turns.receive(world.metadata.elapsed, false);
+    expect(presentationSprites.has(golem)).toBe(false);
+    expect(golem.SPRITE).toEqual(preview);
   });
 
   it("unfolds after being hit and starts walking", () => {

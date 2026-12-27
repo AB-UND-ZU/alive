@@ -1034,6 +1034,7 @@ export const castSpell = (
     castableEntity[STATS].mp -= 1;
     rerenderEntity(world, castableEntity);
   }
+  if (entity.NPC) noteEffect(world, "launch", world.getEntityId(spellEntity), origin);
   return spellEntity;
 };
 

@@ -79,6 +79,7 @@ import { BELONGABLE } from "../components/belongable";
 import { CASTABLE, getEmptyCastable } from "../components/castable";
 import { createCell, populateInventory } from "../../bindings/creation";
 import { HOOKABLE } from "../components/hookable";
+import { noteEffect } from "../effectEvents";
 import { FRAGMENT } from "../components/fragment";
 import { STRUCTURABLE } from "../components/structurable";
 import {
@@ -632,6 +633,8 @@ export default function setupDrop(world: World) {
             { stackable: "resource", material: "wood", element: "air", amount: 1 },
           ]);
         }
+        if (entity.FRAGMENT && entity.POSITION)
+          noteEffect(world, "impact", entity.FRAGMENT.structure, entity.POSITION);
         play(world, entity, "die", {
           variant: entity[NPC] ? 1 : 2,
           intensity: entity[STATS]?.maxHp,
@@ -675,6 +678,8 @@ export default function setupDrop(world: World) {
           const hero = getScriptPlayer(world, entity, [PLAYER]);
           if (hero) rewardPetKill(world, hero, entity);
         }
+        if (entity.FRAGMENT && entity.POSITION)
+          noteEffect(world, "impact", entity.FRAGMENT.structure, entity.POSITION);
         play(world, entity, "die", {
           variant: entity[NPC] ? 1 : 2,
           intensity: entity[STATS]?.maxHp,

@@ -10,7 +10,7 @@ import { FOG } from "../../engine/components/fog";
 import { LEVEL } from "../../engine/components/level";
 import { VIEWABLE } from "../../engine/components/viewable";
 import { LAYER } from "../../engine/components/layer";
-import { getBrightness, pendingPickups, predictedHealth } from "../../engine/presentation";
+import { getBrightness, pendingPickups, predictedBarOffset, predictedHealth } from "../../engine/presentation";
 import { LIGHT } from "../../engine/components/light";
 import { LIQUID } from "../../engine/components/liquid";
 import { PROJECTILE } from "../../engine/components/projectile";
@@ -285,7 +285,7 @@ export const getSceneFrame = (
             : colors.lime,
           scale: stats.scale ?? 1,
           x: stats.offsetX || 0,
-          y: stats.offsetY || 0,
+          y: predictedBarOffset.get(entity) ?? stats.offsetY ?? 0,
         };
       }
     }

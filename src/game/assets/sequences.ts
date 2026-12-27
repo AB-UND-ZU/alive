@@ -2604,6 +2604,14 @@ export const castBolt1: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POS
     Object.keys(entity[CASTABLE].affected).length > 0;
   let updated = false;
 
+  if (previewSequences.has(state)) {
+    const player = getLocalPlayer(world, ["POSITION"]);
+    const position = player && getRenderedPosition(player);
+    const cell = combine(size, entity.POSITION, { x: delta.x * progress, y: delta.y * progress });
+    if (position && position.x === cell.x && position.y === cell.y &&
+        state.elapsed > (progress - 1) * boltSpeed + 0.001) finished = true;
+  }
+
   // create bolt particle
   if (!world.metadata.headless && !state.particles.bolt) {
     const boltParticle = entities.createParticle(world, {

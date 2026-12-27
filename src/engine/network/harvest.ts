@@ -8,7 +8,7 @@ import { spriteRef } from "../../game/assets/spriteIds";
 import { getHarvestTarget, saplings } from "../systems/harvest";
 import { isSnowy } from "../systems/freeze";
 import { castableSkill } from "../systems/action";
-import { getPresentations, presentationSprites, toolSwings } from "../presentation";
+import { getPresentations, notifyPresentations, presentationSprites, toolSwings } from "../presentation";
 import { createTurnPreview, refresh } from "./turnPreview";
 
 export const previewTool = (world: World, hero: TypedEntity<"POSITION">) => {
@@ -84,5 +84,6 @@ export const createGrowthPrediction = (world: World) => {
       growing.add(entity);
       refresh(entity);
     }
+    if (growing.size) notifyPresentations(world);
   };
 };

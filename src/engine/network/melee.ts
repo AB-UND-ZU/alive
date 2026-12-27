@@ -6,7 +6,7 @@ import { Orientation, orientationPoints, orientations } from "../components/orie
 import type { Position } from "../components/position";
 import { getRenderedPosition, getMotion, previewBump, sampleMotion, setParticleMotion } from "../motion";
 import { getPresentations, predictedHealth, previewSequences } from "../presentation";
-import { amountMessage, calculateDamage, getAttackable, isFriendlyFire, weaponMarker } from "../systems/damage";
+import { amountMessage, calculateDamage, getAttackable, getRoot, isFriendlyFire, weaponMarker } from "../systems/damage";
 import { deathDropDelay, lootSpeed } from "../../game/assets/utils";
 import { planDrops } from "../systems/drop";
 import { getLootable } from "../systems/collect";
@@ -28,9 +28,14 @@ export const previewMelee = (
   const target = getAttackable(world, position);
   if (!target?.STATS || !target.SEQUENCABLE || !target.POSITION || !hero.MELEE ||
       target.FOG?.visibility !== "visible" || target.CONDITIONABLE?.block ||
-      target.FRAGMENT || target.STRUCTURABLE || isFriendlyFire(world, hero, target) ||
+      isFriendlyFire(world, hero, target) ||
       getLootable(world, position) || hero.CONDITIONABLE?.axe || hero.CONDITIONABLE?.pickaxe)
     return;
+  const root = getRoot(world, target);
+  const multipart = target.FRAGMENT || target.STRUCTURABLE;
+  if (multipart && root?.NPC?.type !== "golem" && root?.NPC?.type !== "goldGolem") return;
+  const impact = getAttackable(world, position, true);
+  const markerTarget = impact?.SEQUENCABLE ? impact : target;
   const weapon = world.getEntityByIdAndComponents(hero.EQUIPPABLE?.weapon, ["ITEM"]);
   if (weapon?.ITEM.weapon !== "sword") return;
   const hp = predictedHealth.get(target) ?? target.STATS.hp;
@@ -45,11 +50,11 @@ export const previewMelee = (
   const bump = previewBump(world, hero, facing);
 
   const swing = start(hero, "melee", "swordAttack", { facing, rotate: false, tick: actorTick(world, world.getEntityId(hero)) });
-  const marker = start(target, "marker", "amountMarker", { amount: -hit.damage, orientation: facing, type });
-  const finishMessage = announce(target, amountMessage(-hit.damage, facing, type));
+  const marker = start(markerTarget, "marker", "amountMarker", { amount: -hit.damage, orientation: facing, type });
+  const finishMessage = announce(markerTarget, amountMessage(-hit.damage, facing, type));
 
   // Drop runs after Sequence on the host, so decay starts on the following frame.
-  const dying = hit.hp === 0 && target.DROPPABLE && !target.PLAYER && !target.TAMEABLE &&
+  const dying = !multipart && hit.hp === 0 && target.DROPPABLE && !target.PLAYER && !target.TAMEABLE &&
     !target.BURNABLE?.burning && !target.BURNABLE?.combusted;
   const decay = dying && start(target, "decay", "creatureDecay", { fast: false }, -delta);
   const items = dying ? target.INVENTORY?.items.filter(id => {
@@ -82,7 +87,7 @@ export const previewMelee = (
       const adopt = settle(accepted);
       const current = target.SEQUENCABLE?.states;
       adopt(hero, "melee", swing, hero.SEQUENCABLE?.states.melee);
-      adopt(target, "marker", marker, current?.marker);
+      adopt(markerTarget, "marker", marker, markerTarget.SEQUENCABLE?.states.marker);
       if (decay) adopt(target, "decay", decay, current?.decay);
       finishMessage(accepted);
       for (const { key, state } of drops) {

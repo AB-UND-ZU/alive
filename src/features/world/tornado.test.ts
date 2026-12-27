@@ -13,7 +13,7 @@ import {
 import { SPRITE } from "../../engine/components/sprite";
 import { STATS } from "../../engine/components/stats";
 import { collectScene } from "../../renderers/interface/scene";
-import { createTornadoPrediction } from "../../engine/network/tornado";
+import { createWorldTurns } from "../../engine/network/worldTurns";
 import { npcSequence } from "../../game/assets/utils";
 import { FRAME } from "../../testing/harness";
 import { getRenderedPosition, getMotion, sampleMotion } from "../../engine/motion";
@@ -87,7 +87,7 @@ describe("tornado", () => {
     const generation = world.metadata.gameEntity.RENDERABLE.generation;
     const storm = addTornado(world, { x: hero.POSITION.x + 3, y: hero.POSITION.y }, 2);
     npcSequence(world, storm, "wanderingTornadoNpc", { orientation: "left", lastMove: generation - 2 });
-    const forecast = createTornadoPrediction(world);
+    const forecast = createWorldTurns(world);
     forecast.render(FRAME, generation + 1, false);
     expect(getRenderedPosition(storm).x).toBe(hero.POSITION.x + 2);
     expect(getRenderedPosition(hero)).toBe(hero.POSITION);
