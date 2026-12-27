@@ -31,6 +31,7 @@ export const invalidateOcclusion = (world: World) => {
 };
 
 export const updateWalkable = (world: World, position: Position) => {
+  if (world.metadata.presentation) return;
   // update walkable map after initialization
   const level = world.metadata.gameEntity[LEVEL];
 

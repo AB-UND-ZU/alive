@@ -64,7 +64,8 @@ export const clickEntity = (
     entity[ORIENTABLE].facing = orientation;
   }
   if (entity[BUMPABLE]) bumpEntity(world, entity, orientation);
-  requireComponent(target, CLICKABLE).clicked = true;
+  if (!world.metadata.warpPlayer || !target.IDENTIFIABLE?.name.startsWith("settings_"))
+    requireComponent(target, CLICKABLE).clicked = true;
   rerenderEntity(world, entity);
 };
 

@@ -1,3 +1,5 @@
+import { assertIdentifierAndComponents } from "../utils";
+import { leverOff, leverOn, popupSelection } from "../../game/assets/sprites";
 import { createCell } from "../../bindings/creation";
 import { sendHostCommand } from "../../testing/hostCommands";
 import { popupTarget } from "../systems/popupInput";
@@ -255,4 +257,46 @@ it("renders an anvil locally while only the host resolves its hit", () => {
   receive();
   expect(local.FORGABLE).toEqual(view.FORGABLE);
   expect(local.FORGABLE.lastAction).not.toBe("trigger");
+});
+
+it("keeps menu selection and control switches on the device that moved", () => {
+  const host = createHost();
+  const join = (name: string, y: number) => {
+    const id = host.join(name);
+    moveEntity(host.world, host.world.assertById(id), { x: 7, y });
+    const replica = createReplica();
+    const { world } = replica;
+    world.metadata.localPlayerId = id;
+    world.metadata.network = { action: jest.fn(), move: jest.fn(), render: jest.fn(), pause: jest.fn() };
+    world.metadata.setFlipped = jest.fn();
+    return {
+      world,
+      show() {
+        replica.receive(host.frame(name));
+        replica.render(34);
+        const arrows = world.getEntities(["MOVABLE", "POSITION", "SPRITE"])
+          .filter(entity => entity.SPRITE.id === popupSelection.id);
+        expect(arrows.map(entity => entity.POSITION.y)).toEqual([y]);
+      },
+    };
+  };
+  const alice = join("alice", 20);
+  const bob = join("bob", 2);
+  const controls = (world: typeof host.world) =>
+    assertIdentifierAndComponents(world, "settings_controls", ["SPRITE", "TOOLTIP"]);
+  const draw = () => {
+    for (let frame = 0; frame < 12; frame++) host.step();
+    alice.show();
+    bob.show();
+  };
+  draw();
+  sendHostCommand(host, "alice", ["right"]);
+  draw();
+  draw();
+  expect(alice.world.metadata.setFlipped).toHaveBeenCalledTimes(1);
+  expect(alice.world.metadata.setFlipped).toHaveBeenCalledWith(true);
+  expect(bob.world.metadata.setFlipped).not.toHaveBeenCalled();
+  expect(controls(alice.world).SPRITE.id).toBe(leverOff.id);
+  expect(controls(bob.world).SPRITE.id).toBe(leverOn.id);
+  expect(controls(host.world).SPRITE.id).toBe(leverOn.id);
 });

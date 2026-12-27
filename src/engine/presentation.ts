@@ -3,6 +3,7 @@ import type { World } from "./ecs";
 import type { SequenceState, SlashSequence } from "./components/sequencable";
 
 export const presentationNames = new Set([
+  "menuNpc",
   "chargeSlash",
   "chargeSpear",
   "castBeam1",

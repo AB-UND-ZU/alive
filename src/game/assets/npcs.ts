@@ -2,6 +2,7 @@ import { bringPetsToHero, createRoomBarrier } from "../levels/tutorial/barrier";
 import { revealRoom } from "../../engine/systems/visibility";
 import { resolveSprite, spriteRef } from "./spriteIds";
 import { ensurePlayerInterface } from "../../bindings/interface";
+import { getRenderedPosition } from "../../engine/motion";
 import { getScriptPlayer } from "../../engine/players";
 import { entities } from "../../engine";
 import { TAMEABLE } from "../../engine/components/tameable";
@@ -288,135 +289,12 @@ type ContactCircle = {
 const shade = shaded([none], colors.grey)[0];
 const dots = dotted([none], colors.red)[0];
 
-export const menuNpc: Sequence<NpcSequence> = (world, entity, state) => {
-  const stage: QuestStage<NpcSequence> = {
-    world,
-    entity,
-    state,
-    finished: false,
-    updated: false,
-  };
+const settingLabels: Record<string, Sprite[]> = {};
 
-  const size = world.metadata.gameEntity[LEVEL].size;
-  const heroEntity = getScriptPlayer(world, entity, [MOVABLE, POSITION]);
-  const heroPosition =
-    heroEntity && !isDead(world, heroEntity)
-      ? heroEntity[POSITION]
-      : { x: 0, y: 0 };
-
-  if (!state.args.memory.circles) {
-    // initialize circles
-    state.args.memory.circles = [];
-
-    // create moving arrow
-    const frameEntity = entities.createFrame(world, {
-      [REFERENCE]: {
-        tick: -1,
-        delta: 0,
-        suspended: true,
-        suspensionCounter: -1,
-      },
-      [RENDERABLE]: { generation: 0 },
-    });
-    const arrowEntity = entities.createTransient(world, {
-      [FOG]: {
-        visibility: "visible",
-        type: "terrain",
-      },
-      [MOVABLE]: {
-        orientations: [],
-        reference: world.getEntityId(frameEntity),
-        spring: {
-          duration: 200,
-        },
-        lastInteraction: 0,
-        flying: false,
-        swimming: false,
-      },
-      [POSITION]: add(menuOffset, { x: -1, y: 1 }),
-      [RENDERABLE]: { generation: 0 },
-      [SPRITE]: none,
-    });
-    state.args.memory.arrow = world.getEntityId(arrowEntity);
-
-    // set controlled discovery
-    world.getEntities([SEQUENCABLE]).forEach((entity) => {
-      const discovery = getSequence(world, entity, "discovery");
-      if (!discovery) return;
-      discovery.args.force = false;
-    });
-  }
-
-  const arrowEntity = world.assertByIdAndComponents(state.args.memory.arrow, [
-    SPRITE,
-    POSITION,
-  ]);
-
+const updateTitle = (stage: QuestStage<NpcSequence>) => {
+  const { world, state } = stage;
   const circles = state.args.memory.circles as ContactCircle[];
   const circleGeneration = Math.floor(state.elapsed / circleTime);
-
-  // handle settings
-  const soundLever = assertIdentifierAndComponents(world, "settings_sound", [
-    CLICKABLE,
-    SPRITE,
-    TOOLTIP,
-  ]);
-  const controlsLever = assertIdentifierAndComponents(
-    world,
-    "settings_controls",
-    [CLICKABLE, SPRITE, TOOLTIP]
-  );
-
-  const musicLever = assertIdentifierAndComponents(world, "settings_music", [CLICKABLE, SPRITE, TOOLTIP]);
-  if (musicLever[CLICKABLE].clicked) {
-    setMusicEnabled(!isMusicEnabled());
-    musicLever[CLICKABLE].clicked = false;
-    play(world, undefined, "lever", { intensity: 1 });
-  }
-  // The menu is generated in a worker, while the preference lives with playback.
-  if ((musicLever[SPRITE].id === leverOn.id) !== isMusicEnabled()) {
-    musicLever[SPRITE] = spriteRef(isMusicEnabled() ? leverOn : leverOff);
-    musicLever[TOOLTIP].dialogs = [createDialog(isMusicEnabled() ? "Music on" : "Music off")];
-    musicLever[TOOLTIP].changed = true;
-    rerenderEntity(world, musicLever);
-  }
-
-  if (soundLever[CLICKABLE].clicked) {
-    if (soundLever[SPRITE].id === leverOn.id) {
-      muteAudio();
-      soundLever[SPRITE] = spriteRef(leverOff);
-      soundLever[TOOLTIP].dialogs = [createDialog("Sound off")];
-      soundLever[TOOLTIP].changed = true;
-    } else {
-      unmuteAudio();
-      play(world, undefined, "lever", { intensity: 1 });
-      soundLever[SPRITE] = spriteRef(leverOn);
-      soundLever[TOOLTIP].dialogs = [createDialog("Sound on")];
-      soundLever[TOOLTIP].changed = true;
-    }
-
-    rerenderEntity(world, soundLever);
-    soundLever[CLICKABLE].clicked = false;
-  }
-
-  if (controlsLever[CLICKABLE].clicked) {
-    if (controlsLever[SPRITE].id === leverOn.id) {
-      world.metadata.setFlipped(true);
-      play(world, undefined, "lever", { intensity: 2 });
-      controlsLever[SPRITE] = spriteRef(leverOff);
-      controlsLever[TOOLTIP].dialogs = [createDialog("Right side")];
-      controlsLever[TOOLTIP].changed = true;
-    } else {
-      world.metadata.setFlipped(false);
-      play(world, undefined, "lever", { intensity: 1 });
-      controlsLever[SPRITE] = spriteRef(leverOn);
-      controlsLever[TOOLTIP].dialogs = [createDialog("Left side")];
-      controlsLever[TOOLTIP].changed = true;
-    }
-
-    rerenderEntity(world, controlsLever);
-    controlsLever[CLICKABLE].clicked = false;
-  }
 
   // handle clicks on blocks
   world
@@ -505,6 +383,130 @@ export const menuNpc: Sequence<NpcSequence> = (world, entity, state) => {
     // enter current menu item again to update it
     state.args.lastStep = undefined;
   }
+};
+
+export const menuNpc: Sequence<NpcSequence> = (world, entity, state) => {
+  const stage: QuestStage<NpcSequence> = {
+    world,
+    entity,
+    state,
+    finished: false,
+    updated: false,
+  };
+
+  const size = world.metadata.gameEntity[LEVEL].size;
+  const heroEntity = getScriptPlayer(world, entity, [MOVABLE, POSITION]);
+  const heroPosition =
+    heroEntity && !isDead(world, heroEntity)
+      ? getRenderedPosition(heroEntity)
+      : { x: 0, y: 0 };
+
+  if (!state.args.memory.circles) {
+    // initialize circles
+    state.args.memory.circles = [];
+
+    // create moving arrow
+    const frameEntity = entities.createFrame(world, {
+      [REFERENCE]: {
+        tick: -1,
+        delta: 0,
+        suspended: true,
+        suspensionCounter: -1,
+      },
+      [RENDERABLE]: { generation: 0 },
+    });
+    const arrowEntity = entities.createTransient(world, {
+      [FOG]: {
+        visibility: "visible",
+        type: "terrain",
+      },
+      [MOVABLE]: {
+        orientations: [],
+        reference: world.getEntityId(frameEntity),
+        spring: {
+          duration: 200,
+        },
+        lastInteraction: 0,
+        flying: false,
+        swimming: false,
+      },
+      [POSITION]: add(menuOffset, { x: -1, y: 1 }),
+      [RENDERABLE]: { generation: 0 },
+      [SPRITE]: none,
+    });
+    if (world.metadata.presentation) registerEntity(world, arrowEntity);
+    state.args.memory.arrow = world.getEntityId(arrowEntity);
+
+    // set controlled discovery
+    world.getEntities([SEQUENCABLE]).forEach((entity) => {
+      const discovery = getSequence(world, entity, "discovery");
+      if (!discovery) return;
+      discovery.args.force = false;
+    });
+  }
+
+  const arrowEntity = world.assertByIdAndComponents(state.args.memory.arrow, [
+    SPRITE,
+    POSITION,
+  ]);
+
+  if (!world.metadata.presentation) {
+    updateTitle(stage);
+    if (world.metadata.warpPlayer) return { finished: false, updated: stage.updated };
+  }
+
+  const { memory } = state.args;
+  const lever = (name: string) =>
+    assertIdentifierAndComponents(world, name, [CLICKABLE, SPRITE, TOOLTIP]);
+  const music = lever("settings_music");
+  const sound = lever("settings_sound");
+  const controls = lever("settings_controls");
+
+  // A hosted lever belongs to the device that bumped it. A snapshot can
+  // repeat the last bump, including the one present when joining.
+  if (world.metadata.presentation) {
+    const bump = heroEntity?.BUMPABLE;
+    if (heroEntity && bump?.orientation && memory.bump !== undefined &&
+        memory.bump !== bump.generation) {
+      const target = add(heroEntity[POSITION], orientationPoints[bump.orientation]);
+      for (const cell of getCellEntities(world, target)) {
+        if (cell === music || cell === sound || cell === controls) cell[CLICKABLE]!.clicked = true;
+      }
+    }
+    memory.bump = bump?.generation;
+  }
+
+  if (music[CLICKABLE].clicked) {
+    setMusicEnabled(!isMusicEnabled());
+    play(world, undefined, "lever", { intensity: 1 });
+  }
+  if (sound[CLICKABLE].clicked) {
+    memory.muted = !memory.muted;
+    if (memory.muted) muteAudio();
+    else {
+      unmuteAudio();
+      play(world, undefined, "lever", { intensity: 1 });
+    }
+  }
+  if (controls[CLICKABLE].clicked) {
+    memory.flipped = !memory.flipped;
+    world.metadata.setFlipped(memory.flipped);
+    play(world, undefined, "lever", { intensity: memory.flipped ? 2 : 1 });
+  }
+
+  const showSetting = (target: typeof music, on: boolean, text: string) => {
+    target[CLICKABLE].clicked = false;
+    const sprite = on ? leverOn : leverOff;
+    const label = (settingLabels[text] ??= createDialog(text));
+    if (target[SPRITE].id === sprite.id && target[TOOLTIP].dialogs[0] === label) return;
+    if (!world.metadata.presentation && target[SPRITE].id !== sprite.id) target[TOOLTIP].changed = true;
+    target[SPRITE] = spriteRef(sprite);
+    target[TOOLTIP].dialogs = [label];
+    rerenderEntity(world, target);
+  };
+  showSetting(music, isMusicEnabled(), isMusicEnabled() ? "Music on" : "Music off");
+  showSetting(sound, !memory.muted, memory.muted ? "Sound off" : "Sound on");
+  showSetting(controls, !memory.flipped, memory.flipped ? "Right side" : "Left side");
 
   // select and deselect menu items
   menuItems.forEach(({ name, disabled }, menuIndex) => {
@@ -522,13 +524,14 @@ export const menuNpc: Sequence<NpcSequence> = (world, entity, state) => {
       name,
       forceEnter: () => within(topLeft, bottomRight, heroPosition, size),
       onEnter: () => {
-        const blocked = !!disabled?.();
+        const blocked = !!disabled && (world.metadata.presentation || disabled());
         const position = add(topLeft, { x: menuPadding - 1, y: 1 });
         if (arrowEntity[SPRITE].id === none.id || arrowEntity[POSITION].y !== position.y) {
           play(world, undefined, "select", {
             variant: heroEntity?.[ORIENTABLE]?.facing === "up" ? 2 : 1,
           });
         }
+        stage.updated = true;
         deselectItem(stage);
         arrowEntity[SPRITE] = spriteRef(
           blocked ? popupBlocked : popupSelection

@@ -349,7 +349,7 @@ These helpers run inside systems or callbacks. They have no independent update i
 
 Keep frame lifetime, random gameplay choices, hit cells and disposal on the authority. A local callback may use private particles and private elapsed time. Never replay a mixed callback against the simulation to catch up a visual.
 
-The current local playback list covers castBeam1, chargeSpear, chargeSlash without a boss sweep, weatherStorm, smokeWind, vortexDots, focusCircle, bubbleSplash, fireBurn, amountMarker, transientMessage, discoveryIdle, popupInteract, dialogText and supported displayPopup tabs. Only the host creates and removes hit areas, applies damage and spends items. Check `isPresentationSequence` for ownership and tab conditions. Other entries describe possible splits. They still rely on projected state.
+The current local playback list covers menuNpc on remote clients, castBeam1, chargeSpear, chargeSlash without a boss sweep, weatherStorm, smokeWind, vortexDots, focusCircle, bubbleSplash, fireBurn, amountMarker, transientMessage, discoveryIdle, popupInteract, dialogText and supported displayPopup tabs. Only the host creates and removes hit areas, applies damage and spends items. Check `isPresentationSequence` for ownership and tab conditions. Other entries describe possible splits. They still rely on projected state.
 
 `swordAttack`
 
@@ -669,9 +669,9 @@ The script cursor stays with the simulation. The view only needs each change the
 
 `menuNpc`
 
-- Authority - Advance menu and settings
-- View - Show guidance
-- Data - Prompts and active choice
+- Authority - Handle title blocks and portal access
+- View - Highlight the local player’s row and switch device settings
+- Data - Menu layout, player position and confirmed bumps
 
 `tutorialNpc`
 

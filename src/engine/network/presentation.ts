@@ -7,6 +7,7 @@ import type {
   WeatherSequence,
 } from "../components/sequencable";
 import type { Position } from "../components/position";
+import { isRemote } from "../mode";
 import { signedDistance } from "../../game/math/std";
 import { captureSounds } from "../../game/sound/events";
 import type { World } from "../ecs";
@@ -44,6 +45,7 @@ export const rebaseAmbientWeather = (world: World, id: number, from: Position, t
 export const renderPresentations = (world: World, sequenceTime: number, delta: number) => {
   let local = presentations.get(world);
   if (!local) presentations.set(world, (local = new Map()));
+  const remoteMenu = isRemote(world) && world.metadata.gameEntity.LEVEL.name === "LEVEL_MENU";
   let updated = false;
   world.metadata.presentation = true;
   try {
@@ -77,6 +79,7 @@ export const renderPresentations = (world: World, sequenceTime: number, delta: n
         entity[SEQUENCABLE].states
       )) {
         if (!playing || !isPresentationSequence(entity, playing)) continue;
+        if (playing.name === "menuNpc" && !remoteMenu) continue;
         if (
           playing.name === "displayPopup" &&
           (!entity.POPUP?.active ||
@@ -92,6 +95,7 @@ export const renderPresentations = (world: World, sequenceTime: number, delta: n
             ...playing,
             args: {
               ...playing.args,
+              ...(playing.name === "menuNpc" ? { memory: {} } : {}),
               ...(playing.name === "transientMessage" ? { messages: [], index: 0, received: 0 } : {}),
               ...(playing.name === "weatherStorm" ? { drops: [] } : {}),
             },
@@ -115,9 +119,17 @@ export const renderPresentations = (world: World, sequenceTime: number, delta: n
           if (weather.local) state.args.drops = weather.drops;
         }
         if (playing.name === "castBeam1") state.args.duration = (playing.args as SpellSequence).duration;
-        if (playing.name === "dialogText")
-          state.args.text = (playing.args as DialogSequence).text;
-        if (playing.name === "discoveryIdle")
+        if (playing.name === "dialogText") {
+          const text = remoteMenu && entity.IDENTIFIABLE?.name.startsWith("settings_")
+            ? entity.TOOLTIP!.dialogs[0]
+            : (playing.args as DialogSequence).text;
+          if (text.length !== state.args.text.length) {
+            disposeParticles(world, state);
+            state.elapsed = state.args.timestamp = 0;
+          }
+          state.args.text = text;
+        }
+        if (playing.name === "discoveryIdle" && !remoteMenu)
           state.args.force = (playing.args as DiscoverySequence).force;
         if (playing.name === "popupInteract")
           state.args.active = (playing.args as InteractSequence).active;
@@ -131,7 +143,9 @@ export const renderPresentations = (world: World, sequenceTime: number, delta: n
           : Math.max(0, sequenceTime - playing.started!);
         if (completed.has(state)) continue;
         let changed = false;
-        if (state.name === "displayPopup") {
+        if (state.name === "menuNpc") {
+          changed = sequences.menuNpc(world, entity, state).updated;
+        } else if (state.name === "displayPopup") {
           const popup = entity.POPUP!;
           changed = captureSounds(
             () => {},
