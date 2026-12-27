@@ -129,15 +129,7 @@ export const isEmpty = (world: World, entity: TypedEntity) =>
 const makesSword = (entity: TypedEntity, stackable: Item["stackable"]) =>
   stackable === "stick" && entity[MELEE] && !entity[TAMEABLE] && !entity[EQUIPPABLE]?.weapon;
 
-export const collectItem = (
-  world: World,
-  entity: TypedEntity,
-  target: TypedEntity,
-  orientation?: Orientation,
-  selected?: number
-) => {
-  const carried = carriesLoot(entity);
-  if (carried && getSequence(world, entity, "collect")) return false;
+export const findPickup = (world: World, target: TypedEntity, selected?: number) => {
   // handle pick up
   for (
     let itemIndex = requireComponent(target, INVENTORY).items.length - 1;
@@ -155,87 +147,107 @@ export const collectItem = (
     )
       continue;
 
-    // reduce counter items
-    const stat = itemEntity[ITEM].stat;
-    const material = itemEntity[ITEM].material;
-    const consume = itemEntity[ITEM].consume;
-    const stackable = itemEntity[ITEM].stackable;
-    const isEquipment = slots.some((slot) => itemEntity[ITEM][slot]);
-    let collectedId = itemId;
-    const collectAmount = isFinite(itemEntity[ITEM].amount)
-      ? itemEntity[ITEM].amount
-      : 1;
+    return itemEntity;
+  }
+};
 
-    if (carried || isEquipment) {
-      removeFromInventory(world, target, itemEntity);
-      itemEntity[ITEM].carrier = world.getEntityId(entity);
-      if (carried) {
-        const stack = !isEquipment && mergeStack(world, entity, itemEntity, collectAmount);
-        if (stack) {
-          collectedId = world.getEntityId(stack);
-          disposeEntity(world, itemEntity);
-        } else {
-          if (stackable && itemEntity[SPRITE]) itemEntity[SPRITE] = spriteRef(getItemBaseSprite(itemEntity[ITEM]));
-          requireComponent(entity, INVENTORY).items.push(itemId);
-        }
+export const pickupMessage = (world: World, entity: TypedEntity, item: Item, collectAmount: number) => {
+  const { stackable, stat, material } = item;
+  const isEquipment = slots.some(slot => item[slot]);
+  // The first stick is announced as the sword it becomes.
+  const stored = makesSword(entity, stackable) ? collectAmount - 1 : collectAmount;
+  if (stored > 0 && !(stat && !material)) {
+    const sprite = getItemSprite(item);
+    const textColor = isEquipment ? colors.black : colors.silver;
+    const backgroundColor = isEquipment ? colors.silver : colors.black;
+
+    return {
+      line: [
+        ...createText(String(stored), textColor, backgroundColor),
+        ...addBackground(
+          [
+            recolorSprite(times, {
+              [colors.white]: textColor,
+              [colors.black]: backgroundColor,
+            }),
+          ],
+          backgroundColor
+        ),
+        ...createText(`${sprite.name}`, textColor, backgroundColor),
+      ],
+      orientation: "up" as const,
+      fast: false,
+      delay: getLootDelay(world, entity, 1),
+    };
+  }
+};
+
+export const collectItem = (
+  world: World,
+  entity: TypedEntity,
+  target: TypedEntity,
+  orientation?: Orientation,
+  selected?: number
+) => {
+  const carried = carriesLoot(entity);
+  if (carried && getSequence(world, entity, "collect")) return false;
+  const itemEntity = findPickup(world, target, selected);
+  if (!itemEntity) return false;
+  const itemId = world.getEntityId(itemEntity);
+  // reduce counter items
+  const stat = itemEntity[ITEM].stat;
+  const material = itemEntity[ITEM].material;
+  const consume = itemEntity[ITEM].consume;
+  const stackable = itemEntity[ITEM].stackable;
+  const isEquipment = slots.some((slot) => itemEntity[ITEM][slot]);
+  let collectedId = itemId;
+  const collectAmount = isFinite(itemEntity[ITEM].amount)
+    ? itemEntity[ITEM].amount
+    : 1;
+
+  if (carried || isEquipment) {
+    removeFromInventory(world, target, itemEntity);
+    itemEntity[ITEM].carrier = world.getEntityId(entity);
+    if (carried) {
+      const stack = !isEquipment && mergeStack(world, entity, itemEntity, collectAmount);
+      if (stack) {
+        collectedId = world.getEntityId(stack);
+        disposeEntity(world, itemEntity);
+      } else {
+        if (stackable && itemEntity[SPRITE]) itemEntity[SPRITE] = spriteRef(getItemBaseSprite(itemEntity[ITEM]));
+        requireComponent(entity, INVENTORY).items.push(itemId);
       }
-    } else if (isFinite(itemEntity[ITEM].amount)) {
-      // mark stacks as empty
-      itemEntity[ITEM].amount = 0;
-      removeFromInventory(world, target, itemEntity);
     }
-
-    // initiate collecting animation on player
-    const position = requireComponent(target, POSITION);
-    createSequence<"collect", CollectSequence>(
-      world,
-      entity,
-      "collect",
-      "itemCollect",
-      { origin: position, itemId: collectedId, drop: false, amount: collectAmount }
-    );
-
-    // The first stick is announced as the sword it becomes.
-    const stored = makesSword(entity, stackable) ? collectAmount - 1 : collectAmount;
-    if (orientation && stored > 0 && !(stat && !material)) {
-      const sprite = getItemSprite(itemEntity[ITEM]);
-      const textColor = isEquipment ? colors.black : colors.silver;
-      const backgroundColor = isEquipment ? colors.silver : colors.black;
-
-      queueMessage(world, entity, {
-        line: [
-          ...createText(String(stored), textColor, backgroundColor),
-          ...addBackground(
-            [
-              recolorSprite(times, {
-                [colors.white]: textColor,
-                [colors.black]: backgroundColor,
-              }),
-            ],
-            backgroundColor
-          ),
-          ...createText(`${sprite.name}`, textColor, backgroundColor),
-        ],
-        orientation: "up",
-        fast: false,
-        delay: getLootDelay(world, entity, 1),
-      });
-    }
-
-    // play sound
-    if (!(stat && !material)) {
-      const options = pickupOptions[(stackable || consume)!];
-      play(world, entity, "pickup", { ...options });
-    }
-
-    // update walkable
-    updateWalkable(world, position);
-
-    rerenderEntity(world, target);
-    return true;
+  } else if (isFinite(itemEntity[ITEM].amount)) {
+    // mark stacks as empty
+    itemEntity[ITEM].amount = 0;
+    removeFromInventory(world, target, itemEntity);
   }
 
-  return false;
+  // initiate collecting animation on player
+  const position = requireComponent(target, POSITION);
+  createSequence<"collect", CollectSequence>(
+    world,
+    entity,
+    "collect",
+    "itemCollect",
+    { origin: position, itemId: collectedId, drop: false, amount: collectAmount }
+  );
+
+  const message = orientation && pickupMessage(world, entity, itemEntity[ITEM], collectAmount);
+  if (message) queueMessage(world, entity, message);
+
+  // play sound
+  if (!(stat && !material)) {
+    const options = pickupOptions[(stackable || consume)!];
+    play(world, entity, "pickup", { ...options });
+  }
+
+  // update walkable
+  updateWalkable(world, position);
+
+  rerenderEntity(world, target);
+  return true;
 };
 
 export const attemptEquipItem = (

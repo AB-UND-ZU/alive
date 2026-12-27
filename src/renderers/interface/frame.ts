@@ -10,7 +10,7 @@ import { FOG } from "../../engine/components/fog";
 import { LEVEL } from "../../engine/components/level";
 import { VIEWABLE } from "../../engine/components/viewable";
 import { LAYER } from "../../engine/components/layer";
-import { getBrightness, predictedHealth } from "../../engine/presentation";
+import { getBrightness, pendingPickups, predictedHealth } from "../../engine/presentation";
 import { LIGHT } from "../../engine/components/light";
 import { LIQUID } from "../../engine/components/liquid";
 import { PROJECTILE } from "../../engine/components/projectile";
@@ -339,6 +339,7 @@ export const getSceneFrame = (
       hasLoot && !hidden && (opaque ? inRadius : visible) && !outside;
     if (hasLoot && (lootVisible || includeHidden)) {
       const items = (entity[INVENTORY]?.items || [])
+        .filter(itemId => pendingPickups.get(entity) !== itemId)
         .map((itemId: number) =>
           world.getEntityByIdAndComponents(itemId, [ITEM, SPRITE])
         )

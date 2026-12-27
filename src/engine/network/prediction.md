@@ -6,6 +6,8 @@ The client advances a private copy of the player and world clocks. Terrain and a
 
 Each walking turn sends one numbered step and previews the same direction. A reply never restarts the local clock. The client keeps up to three unconfirmed steps. When a frame arrives, it removes the steps the host processed and replays the rest from the confirmed cell. This also works when two opposite steps return to the same cell.
 
+A step toward a visible pickup hides the selected stack and animates it toward the player. A refused pickup reveals the stack again. The host chooses the item and updates the inventory.
+
 A numbered step toward a visible enemy can preview a sword swing, damage text and the health bar. A predicted killing blow also starts decay and the flight of known [drops](../systems/drop.md). When the host confirms the hit, the client keeps the animation clocks and attaches each flying item to its confirmed ground container. If the destination changed, the item travels there from its current position. A rejected hit clears the preview. Only the host changes health and inventory.
 
 A blocked step corrects from the displayed pose. Teleports, actor changes and repairs discard the old prediction. Unknown terrain, forced motion, mounts and ghosts rely on confirmed movement. After a door or an ice slide, prediction resumes if the player still holds the direction.
@@ -22,6 +24,6 @@ type Input = {
   seq: number;
   tick?: number;
   dirs: Orientation[];
-  melee?: ReturnType<typeof previewMelee>;
+  preview?: ReturnType<typeof previewMelee> | ReturnType<typeof previewPickup>;
 };
 ```

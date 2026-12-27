@@ -29,6 +29,7 @@ import { PARTICLE } from "../../../engine/components/particle";
 import Swimming from "./Swimming";
 import Bar from "./Bar";
 import { LayerProps } from "./Layer";
+import { pendingPickups } from "../../../engine/presentation";
 import { INVENTORY } from "../../../engine/components/inventory";
 import { isCollecting, isLootable } from "../../../engine/systems/collect";
 import { ITEM } from "../../../engine/components/item";
@@ -178,6 +179,7 @@ function Entity({
   let lootAmountOverride: number | undefined;
   if (hasLoot) {
     for (const itemId of entity[INVENTORY]!.items) {
+      if (pendingPickups.get(entity) === itemId) continue;
       const item = ecs.getEntityByIdAndComponents(itemId, [SPRITE, ITEM]);
 
       // skip if item has just been collected

@@ -1,6 +1,7 @@
 import type { World } from "../ecs";
 import type { StateFrame } from "./replica";
 import type { Orientation } from "../components/orientable";
+import { previewPickup } from "./pickup";
 import { previewMelee } from "./melee";
 import { notifyPresentations, predictedHealth } from "../presentation";
 import { usesMovementTurn } from "../systems/trigger";
@@ -45,7 +46,7 @@ type Input = {
   seq: number;
   tick?: number;
   dirs: Orientation[];
-  melee?: ReturnType<typeof previewMelee>;
+  preview?: ReturnType<typeof previewMelee> | ReturnType<typeof previewPickup>;
 };
 const same = (a: Position, b: Position) => a.x === b.x && a.y === b.y;
 
@@ -110,7 +111,7 @@ export const createPrediction = (
   };
   const clear = (snap = false) => {
     steering.clear();
-    for (const step of steps) step.melee?.settle(false);
+    for (const step of steps) step.preview?.settle(false);
     steps.length = 0;
     const hero = owner;
     owner = undefined;
@@ -127,19 +128,19 @@ export const createPrediction = (
     let position = owner.POSITION;
     const allowed = canPreviewStep(owner) && !owner.MOVABLE.momentum;
     for (const step of steps) {
-      if (!step.melee) continue;
-      predictedHealth.delete(step.melee.target);
+      if (!step.preview) continue;
+      predictedHealth.delete(step.preview.target);
       if (!allowed) {
-        step.melee.settle(false);
-        step.melee = undefined;
+        step.preview.settle(false);
+        step.preview = undefined;
       }
     }
     if (allowed) {
       for (const step of steps) {
-        if (step.melee) {
-          if (step.melee.replay(position)) continue;
-          step.melee.settle(false);
-          step.melee = undefined;
+        if (step.preview) {
+          if (step.preview.replay(position)) continue;
+          step.preview.settle(false);
+          step.preview = undefined;
         }
         const next = walkTarget(world, owner, position, step.dirs);
         if (!next) continue;
@@ -163,10 +164,10 @@ export const createPrediction = (
       const index = steps.findIndex(entry => entry.seq === seq);
       if (index >= 0) {
         const [step] = steps.splice(index, 1);
-        step.melee?.settle(false);
+        step.preview?.settle(false);
         replay();
         // A refusal can arrive without a world update to redraw the target.
-        if (step.melee) notifyPresentations(world);
+        if (step.preview) notifyPresentations(world);
       }
     },
     action(kind: string, seq: number) {
@@ -199,15 +200,15 @@ export const createPrediction = (
       // A frame can settle several turns, including a return to the same cell.
       const last = frame.motion?.axisSeq ?? -1;
       while (steps.length && (steps[0].seq <= last || (steps[0].tick ?? Infinity) <= frame.sequence))
-        steps.shift()!.melee?.settle(true);
+        steps.shift()!.preview?.settle(true);
       if (hero.MOVABLE.momentum) {
         const next = walkTarget(world, hero, hero.POSITION, [hero.MOVABLE.momentum]);
         if (next && same(next.target, getRenderedPosition(hero))) return;
       }
       replay();
     },
-    hasLaterSwing(seq: number) {
-      return steps.some(step => step.seq > seq && step.melee);
+    hasLaterBump(seq: number) {
+      return steps.some(step => step.seq > seq && step.preview);
     },
     owns(id: number) {
       return !!owner && world.getEntityId(owner) === id;
@@ -221,10 +222,11 @@ export const createPrediction = (
         if (seq !== undefined) {
           owner = hero;
           confirmed = { ...hero.POSITION };
-          const melee = canPreviewStep(hero) && dirs.length
-            ? previewMelee(world, hero, getRenderedPosition(hero), dirs[0], delta)
+          const origin = getRenderedPosition(hero);
+          const preview = canPreviewStep(hero) && dirs.length
+            ? previewPickup(world, hero, origin, dirs[0]) ?? previewMelee(world, hero, origin, dirs[0], delta)
             : undefined;
-          steps.push({ seq, dirs, melee });
+          steps.push({ seq, dirs, preview });
           deadline = now() + Math.max(1000, maxPendingAxes * actorTick(world));
           replay();
         }

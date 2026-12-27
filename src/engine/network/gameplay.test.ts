@@ -8,6 +8,7 @@ import {
   GivenItem,
   countItems,
 } from "../../testing/harness";
+import { placeDrop } from "../../features/items/helpers";
 import { getSceneFrame } from "../../renderers/interface/frame";
 import { getMotion, sampleMotion } from "../motion";
 import { createCell } from "../../bindings/creation";
@@ -26,6 +27,38 @@ import { POSITION } from "../components/position";
 import { STATS } from "../components/stats";
 import { NPC } from "../components/npc";
 import { ORIENTABLE } from "../components/orientable";
+
+it("previews only the selected ground stack and restores it when the host refuses the pickup", () => {
+  const host = createAreaWorld("| ♀  |", { size: 32 });
+  const hero = assertHero(host);
+  const stack = placeDrop(host, { x: 2, y: 0 }, [
+    { stackable: "ore", amount: 1 }, { stackable: "coin", amount: 3 },
+  ]);
+  advance(host, 1000);
+  const id = host.getEntityId(hero);
+  const replica = createReplica(undefined, () => 1);
+  const view = replica.world;
+  view.metadata.localPlayerId = id;
+  replica.receive({
+    sequence: 1, serverTime: host.metadata.elapsed,
+    snapshot: createSnapshot(host, selectNetworkView(host, id)),
+  });
+  const actor = view.assertByIdAndComponents(id, ["INVENTORY"]);
+  const ground = view.assertByIdAndComponents(host.getEntityId(stack), ["INVENTORY"]);
+  const loot = () => getSceneFrame(view, 11, 11).filter(s => s.entity === ground && s.loot && !s.hidden);
+  const before = loot();
+  replica.prediction.move(["right"]);
+  replica.render(34);
+  replica.prediction.move([]);
+  expect(getSequence(view, actor, "collect")?.args.itemId).toBe(stack.INVENTORY.items[1]);
+  expect(loot().length).toBeLessThan(before.length);
+  expect(ground.INVENTORY.items).toEqual(stack.INVENTORY.items);
+  expect(actor.INVENTORY.items).toEqual(hero.INVENTORY.items);
+  replica.prediction.rejected(1);
+  expect(loot()).toHaveLength(before.length);
+  expect(getSequence(view, actor, "collect")).toBeUndefined();
+  expect(getSequence(view, actor, "message")).toBeUndefined();
+});
 
 it("plans the same spread from a replica's collision grid before the host drops inventory", () => {
   const world = createAreaWorld("|     |\n| ♀ß  |\n|     |", { size: 32 });
