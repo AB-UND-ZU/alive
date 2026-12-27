@@ -51,6 +51,8 @@ export const createClient = (
   let lastState = Date.now(), lastSent = -Infinity, attempts = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let needsRelease = false;
+  let repairing = false;
+  let held: Orientation[] = [];
   const reliable = new Map<string, CommandKey>();
   let probe: { seq: number; at: number } | undefined;
   let roundTrip = 0;
@@ -89,13 +91,17 @@ export const createClient = (
     nextStatus = Date.now() + retryMs;
   };
   const popup = createPopupControl(replica.world);
-  const disarm = () => {
+  const disarm = (repair = false) => {
     popup.stop();
-    if (replica.prediction.direction) needsRelease = true;
+    repairing = repair;
+    if (!repair) {
+      if (held.length) needsRelease = true;
+      held = [];
+    }
     replica.prediction.clear();
   };
-  const clearView = () => {
-    disarm();
+  const clearView = (repair = false) => {
+    disarm(repair);
     previews.clear();
     map.clear();
     sounds.reset();
@@ -140,7 +146,7 @@ export const createClient = (
   const repair = (discard: boolean) => {
     if (!reset || repairAt !== undefined) return;
     if (!send({ type: "resync", view: reset.view, rev })) return cut();
-    clearView();
+    clearView(true);
     replica.detach(discard);
     repairAt = Date.now();
   };
@@ -166,6 +172,13 @@ export const createClient = (
     rev = revision;
     tick = at;
     map.applied(revision);
+    if (repairing) {
+      repairing = false;
+      const player = replica.world.getEntityById(reset.actor)?.PLAYER;
+      // Start on the repaired clock. Never replay a buffered tap or a command.
+      if (player && !player.popup && !player.mount && !player.ghost) replica.prediction.move(held);
+      else held = [];
+    }
     if (pending) for (const action of pending) connection.action(action);
     lastState = Date.now();
     if (!send({ type: "applied", view: reset.view, rev })) return cut();
@@ -241,7 +254,8 @@ export const createClient = (
             !isRealm(message.realm) || !uint(message.tick) ||
             !["join", "resume", "transfer", "repair"].includes(String(message.reason))) return cut(1002);
           if (reset && message.view <= reset.view) return;
-          clearView();
+          clearView(message.reason === "repair" && reset?.scope === message.scope &&
+            reset.actor === message.actor && reset.realm === message.realm);
           reset = { view: message.view, scope: message.scope, actor: message.actor, realm: message.realm, tick: message.tick };
           rev = null;
           tick = message.tick;
@@ -337,8 +351,9 @@ export const createClient = (
     world: replica.world,
     move(directions: Orientation[]) {
       if (!directions.length) needsRelease = false;
-      if (paused || needsRelease || rev === null || status !== "connected") return;
-      replica.prediction.move(popup.move(directions[0]) ? [] : directions);
+      if (paused || needsRelease || status !== "connected" || (rev === null && !repairing)) return;
+      held = !repairing && popup.move(directions[0]) ? [] : [...directions];
+      if (!repairing) replica.prediction.move(held);
     },
     action(action: InputAction) {
       const notSent = () => options.onNotSent?.(action.kind);

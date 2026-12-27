@@ -4,7 +4,7 @@
 
 The client acknowledges a revision only after installing the full view or delta. A gap or invalid state requests a fresh view. After two seconds without a new revision, the WebSocket client repeats the latest acknowledgment. If an initial view or multipart update stops arriving for two and a half seconds, the client requests a fresh view. A stalled repair leads to a reconnect.
 
-The device stores reconnect credentials for each server. Reconnecting clears held movement and requests a fresh view. [Prediction](prediction.md) draws each step while the host checks it.
+The device stores reconnect credentials for each server. A repair on the same connection can resume a direction still held for the same actor and level. Releasing during the repair cancels it. Reconnecting clears held movement and requests a fresh view. [Prediction](prediction.md) draws each step while the host checks it.
 
 ## Missing decisions
 

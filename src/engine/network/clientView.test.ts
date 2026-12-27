@@ -191,6 +191,48 @@ it("starts controls only after applying a complete full, and repairs a gap witho
   } finally { connection.close(); }
 });
 
+it.each([
+  ["held", "right"],
+  ["expired", "right"],
+  ["tap during repair", undefined],
+  ["changed", "up"],
+  ["released", undefined],
+  ["paused", undefined],
+  ["transfer", undefined],
+  ["different scope", undefined],
+] as const)("samples only current directions after repairing a gap with input %s", (input, expected) => {
+  const { connection, socket, ready, reset, full, body } = setup();
+  try {
+    ready();
+    connection.move(["right"]);
+    connection.render(34);
+    const commands = () => socket.messages.filter(m => m.type === "cmd");
+    expect(commands()).toHaveLength(1);
+    if (input === "expired") {
+      jest.advanceTimersByTime(1800);
+      connection.render(100);
+    }
+    socket.receive({ type: "delta", view: 1, base: 1, rev: 2, tick: 22, data: encodeWireState(body) });
+    expect(socket.messages.at(-1)).toMatchObject({ type: "resync" });
+    if (input === "changed") connection.move(["up"]);
+    if (input === "tap during repair") {
+      connection.move(["left"]);
+      connection.move([]);
+    }
+    if (input === "paused") connection.pause(true);
+    reset(socket, 2, input === "different scope" ? 2 : 1, input === "transfer" ? "transfer" : "repair");
+    if (input === "released") connection.move([]);
+    connection.render(400);
+    expect(commands()).toHaveLength(1);
+    full(socket, 2);
+    connection.render(34);
+    const sent = commands().slice(1);
+    expect(sent).toMatchObject(input === "paused"
+      ? [{ verb: { kind: "pause", paused: true } }]
+      : expected ? [{ seq: 1, verb: { dirs: [expected] } }] : []);
+  } finally { connection.close(); }
+});
+
 it("sends one sampled step for a burst and repeats only on the player clock", () => {
   const { connection, socket, ready, actor } = setup();
   try {

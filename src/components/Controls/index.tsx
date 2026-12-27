@@ -753,9 +753,10 @@ export default function Controls({
   const handleMove = useCallback(
     (orientations: Orientation[]) => {
       const heroEntity = heroRef.current;
-      if (ecs && heroEntity && (ecs.metadata.network || !isDead(ecs, heroEntity))) {
+      // A release can arrive while a view repair has detached the player.
+      if (ecs?.metadata.network) ecs.metadata.network.move(orientations);
+      else if (ecs && heroEntity && !isDead(ecs, heroEntity))
         setMovementOrientations(ecs, heroEntity, orientations);
-      }
     },
     [ecs]
   );

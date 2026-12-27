@@ -432,6 +432,17 @@ describe("action keys", () => {
     expect(getTab(world, getMenu(world))).toBe("map");
   });
 
+  it("forwards a release even while the local actor is absent during a repair", () => {
+    const { world, update } = setup();
+    const move = jest.fn();
+    world.metadata.network = { action: jest.fn(), move, pause: jest.fn(), render: jest.fn() };
+    press("ArrowRight");
+    world.metadata.localPlayerId = 99999;
+    update({});
+    release("ArrowRight");
+    expect(move.mock.calls).toEqual([[["right"]], [[]]]);
+  });
+
   it("zooms the local Map once per keypress", () => {
     const { world, hero } = setup([{ accessory: "map", material: "gold", amount: 1 }]);
     press("m");
