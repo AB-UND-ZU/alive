@@ -3,6 +3,8 @@ import React, { useContext, useState } from "react";
 import { useSpring } from "@react-spring/three";
 import { useDimensions } from "../../../components/Dimensions";
 import { SPRITE } from "../../../engine/components/sprite";
+import { getLocalPlayer } from "../../../engine/players";
+import { PLAYER } from "../../../engine/components/player";
 import { LIGHT } from "../../../engine/components/light";
 import { MOVABLE } from "../../../engine/components/movable";
 import { FOG } from "../../../engine/components/fog";
@@ -86,7 +88,9 @@ function Entity({
   const isOpaque = !!entity[LIGHT] && entity[LIGHT].darkness > 0;
   const opaqueOrientation =
     isOpaque && ecs ? getOpaqueOrientation(ecs, entity) : undefined;
-  const isBright = !!entity[LIGHT] && entity[LIGHT].brightness > 0;
+  // Each player has a personal light and darkness mask.
+  const isBright = !!entity[LIGHT] && entity[LIGHT].brightness > 0 &&
+    (!entity[PLAYER] || (ecs && entity === getLocalPlayer(ecs, [])));
   const isSwimming = !!entity[SWIMMABLE]?.swimming;
   const isLiquid = !!entity[LIQUID];
   const isFlying = !!entity[MOVABLE]?.flying;

@@ -40,6 +40,7 @@ import { thawTerrain, freezeTerrain } from "../../../engine/systems/freeze";
 import { getImmersible } from "../../../engine/systems/immersion";
 import { moveEntity, registerEntity } from "../../../engine/systems/map";
 import { saveAndLoad } from "../../../testing/saves";
+import { createHero } from "../../../engine/systems/fate";
 import { createHost } from "../../../engine/network/host";
 import { createReplica } from "../../../engine/network/replica";
 import { collectScene } from "../../interface/scene";
@@ -381,6 +382,21 @@ describe("Entity", () => {
       expect(thick).toEqual({ ...risen, char: "≈" });
     });
   });
+});
+
+it("only mounts a personal shadow light for the local player", async () => {
+  const world = createAreaWorld(area);
+  registerEntity(world, createHero(world, assertHero(world)));
+  const players = world.getEntities(["PLAYER", LIGHT, POSITION, SPRITE, RENDERABLE]);
+  expect(players).toHaveLength(2);
+  world.metadata.localPlayerId = world.getEntityId(players[1]);
+  for (const player of players) {
+    player[LIGHT].brightness = 5;
+    const { renderer } = await renderEntity(world, player);
+    const lights = renderer.scene.findAll(node => node.instance instanceof THREE.PointLight);
+    expect(lights).toHaveLength(player === players[1] ? 1 : 0);
+    await renderer.unmount();
+  }
 });
 
 it("can hide circular lighting without changing unit glyphs or fog visibility", async () => {
