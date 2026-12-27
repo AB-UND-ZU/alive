@@ -11,6 +11,7 @@ export const presentationNames = new Set([
   "smokeWind",
   "vortexDots",
   "focusCircle",
+  "pointerArrow",
   "bubbleSplash",
   "fireBurn",
   "amountMarker",

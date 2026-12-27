@@ -821,26 +821,26 @@ test("advances an unchanged sequence with its exact clock rather than its entire
     const world = server.simulation.world;
     const entity = world.createEntity();
     const id = world.getEntityId(entity);
-    const pointer = { name: "pointerArrow", args: {}, particles: {}, elapsed: 9.5, reference: 1 };
-    world.addComponentToEntity(entity, "SEQUENCABLE", { states: { pointer } });
+    const dispose = { name: "entityDispose", args: {}, particles: {}, elapsed: 9.5, reference: 1 };
+    world.addComponentToEntity(entity, "SEQUENCABLE", { states: { dispose } });
     world.addComponentToEntity(entity, "LEVEL_MENU", {});
     world.cleanup();
     const peer = await attach(server, "Clocks");
-    assert.deepEqual(new Map(peer.state.snapshot.entities).get(id).SEQUENCABLE.states.pointer, pointer);
-    pointer.elapsed = 99.25;
+    assert.deepEqual(new Map(peer.state.snapshot.entities).get(id).SEQUENCABLE.states.dispose, dispose);
+    dispose.elapsed = 99.25;
     server.step();
     const delta = await peer.take("delta");
     const body = engine.decodeWireState(delta.data);
-    assert.deepEqual(body.clocks.find(([owner]) => owner === id), [id, "pointer", 99.25]);
+    assert.deepEqual(body.clocks.find(([owner]) => owner === id), [id, "dispose", 99.25]);
     assert.equal(new Map(body.snapshot.entities).get(id)?.SEQUENCABLE, undefined);
 
     // A structural change still sends the complete component, not a timer patch.
-    pointer.args = { updated: true };
-    pointer.elapsed = 107.75;
+    dispose.args = { delay: 200 };
+    dispose.elapsed = 107.75;
     server.step();
     const changed = engine.decodeWireState((await peer.take("delta")).data);
     assert.equal(changed.clocks?.some(([owner]) => owner === id) || false, false);
-    assert.deepEqual(new Map(changed.snapshot.entities).get(id).SEQUENCABLE.states.pointer, pointer);
+    assert.deepEqual(new Map(changed.snapshot.entities).get(id).SEQUENCABLE.states.dispose, dispose);
   } finally { await server.close(); }
 });
 

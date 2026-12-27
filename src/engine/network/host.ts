@@ -242,6 +242,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
   };
   for (const data of saved?.realms || []) {
     const world = restoreSnapshot(data.snapshot);
+    world.metadata.headless = true;
     for (const view of [...world.getEntities([POPUP])])
       if (view[POPUP].source) disposeEntity(world, view, false, false);
     world.metadata.elapsed = elapsed;
@@ -268,6 +269,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     const existing = realms.get(name);
     if (existing) return existing;
     const world = local ?? createWorld();
+    world.metadata.headless = true;
     if (!local) {
       world.metadata.elapsed = elapsed;
       createLevel(world, name, levelConfig[name].size);

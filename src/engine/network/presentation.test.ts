@@ -86,9 +86,7 @@ it("renders each confirmed message locally once, including additions to the same
     });
     host.step();
     const frame = host.frame("a");
-    const ids: number[] = Object.values(actor.SEQUENCABLE.states.message!.particles);
-    expect(ids.length).toBeGreaterThan(0);
-    expect(frame.snapshot.entities.some(([id]) => ids.includes(id))).toBe(false);
+    expect(actor.SEQUENCABLE.states.message!.particles).toEqual({});
     replica.receive(frame);
     replica.render(34);
   };
@@ -113,10 +111,11 @@ it("renders each confirmed message locally once, including additions to the same
     });
   show("E");
   expect(letters()).toHaveLength(9);
-  // Expiring stack 1 must leave the letters in stack 10 alone.
+  // Expiring stack 1 must leave the line in stack 10 alone.
   host.step();
   host.step();
-  expect(Object.keys(actor.SEQUENCABLE.states.message!.particles)).toHaveLength(9);
+  expect(actor.SEQUENCABLE.states.message!.args.messages).toHaveLength(9);
+  expect(actor.SEQUENCABLE.states.message!.particles).toEqual({});
 });
 
 it("runs decorative particles locally without advancing authoritative systems or allocating server IDs", () => {
@@ -152,7 +151,7 @@ it("runs decorative particles locally without advancing authoritative systems or
     )) {
     expect(
       getParticles(world, entity).every(
-        (particle) => world.getEntityId(particle) < 0 || particle.PARTICLE
+        (particle) => world.getEntityId(particle) < 0
       )
     ).toBe(true);
   }
@@ -379,6 +378,7 @@ it("reveals complete dialog content without invalidating its own authoritative i
         .SPRITE!).layers.slice(-1)[0].char
   ).join("");
   expect(text.trim()).toBe("VISIBLE CONTENT");
+  expect(world.assertByIdAndComponents(popupId, ["SEQUENCABLE"]).SEQUENCABLE.states.popup!.particles).toEqual({});
   const generation = popup.RENDERABLE.generation;
   replica.render(16);
   expect(popup.RENDERABLE.generation).toBe(generation);

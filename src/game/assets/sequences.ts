@@ -2966,6 +2966,7 @@ export const amountMarker: Sequence<MarkerSequence> = (
   const markerTime =
     (state.args.amount > 0 ? healMultiplier : 1) * hitScratchDuration;
   const finished = state.elapsed > markerTime;
+  if (world.metadata.headless) return { finished, updated: false };
   let updated = false;
   const particleAmount = getParticleAmount(world, Math.abs(state.args.amount));
 
@@ -3037,6 +3038,10 @@ export const transientMessage: Sequence<MessageSequence> = (
       // mark message as executing
       message.stack = state.args.index;
       state.args.index += 1;
+      if (world.metadata.headless) {
+        remainingMessages.push(message);
+        return;
+      }
 
       const line = inPopup
         ? addBackground(message.line, colors.black)
@@ -3573,7 +3578,7 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
           particle: dropName,
         });
 
-        if (!world.metadata.warpPlayer) createDrop(dropName);
+        if (!world.metadata.headless) createDrop(dropName);
         if (local) noteEffect(world, "targeted-weather", world.getEntityId(entity), target);
         updated = true;
       }
@@ -3619,7 +3624,7 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
       }
       continue;
     }
-    if (world.metadata.warpPlayer) {
+    if (world.metadata.headless) {
       remainingDrops.push(drop);
       continue;
     }
@@ -3658,7 +3663,7 @@ export const bubbleSplash: Sequence<Record<string, never>, "LIQUID"> = (
     disposeEntity(world, entity);
     return { finished: true, updated: true };
   }
-  if (world.metadata.warpPlayer) return { finished: false, updated: false };
+  if (world.metadata.headless) return { finished: false, updated: false };
   const amount = Math.min(phase, last);
   const updated = amount !== entity[LIQUID].amount;
   entity[LIQUID].amount = amount;
@@ -3959,6 +3964,12 @@ export const acquireXp: Sequence<XpSequence, "POSITION"> = (world, entity, state
 };
 
 export const displayPopup: Sequence<PopupSequence, "POPUP"> = (world, entity, state) => {
+  const transaction = getTab(world, entity);
+  if (world.metadata.headless && !entity[POPUP].sprite) {
+    if (transaction === "forge" && entity[FORGABLE])
+      updateForgeAnimation(world, world.assertComponents(entity, [FORGABLE]), state);
+    return { finished: !entity[POPUP].active, updated: false };
+  }
   const hero = getPopupPlayer(world, entity, [INVENTORY, RENDERABLE]);
   if (
     hero &&
@@ -3967,7 +3978,6 @@ export const displayPopup: Sequence<PopupSequence, "POPUP"> = (world, entity, st
   ) {
     updatePopupSelection(world, hero, entity);
   }
-  const transaction = getTab(world, entity);
   let handler: Sequence<PopupSequence, "POPUP"> = displayInfo;
 
   if (entity[POPUP].sprite) {
@@ -5938,9 +5948,29 @@ const updateForgeAnimation = (
   const hittingDone = isHitting && forgingCompleted(entity);
   // show hammer for hitting
   const tick = world.metadata.gameEntity[REFERENCE].tick;
-  const hammerGeneration = Math.floor(
+  let hammerGeneration = Math.floor(
     (state.elapsed - entity[FORGABLE].lastElapsed) / tick
   );
+  const forge: Forgable = entity[FORGABLE];
+  const striking = isHitting && !hittingDone && forge.lastAction && forge.lastAction !== "swing";
+  if (striking && !world.metadata.presentation) {
+    if (hammerGeneration >= 3) performForgeHit(world, entity);
+    if (hammerGeneration >= 5) {
+      forge.lastElapsed = state.elapsed;
+      hammerGeneration = 0;
+      if (forge.lastAction === "hit") forge.progress += 1;
+      const next = forge.steps[forge.progress];
+      if (next?.result === "failed") {
+        forge.lastAction = undefined;
+      } else {
+        if (next) forge.target = chooseForgeTarget(next, forge.target);
+        forge.lastAction = "swing";
+      }
+      rerenderEntity(world, entity);
+    }
+  }
+  if (world.metadata.headless) return { updated, isHitting };
+
   const hammerLeft = (hittingWidth + 1) / -2;
   const hammerRight = (hittingWidth + 1) / 2 - 2;
   const hammerStart = {
@@ -6010,47 +6040,27 @@ const updateForgeAnimation = (
           particleEntity,
           fromX,
           hammerStart.y,
-          world.metadata.elapsed - offset,
+          (world.metadata.presentation ? world.metadata.renderTime : world.metadata.elapsed) - offset,
           duration,
           true
         );
         rerenderEntity(world, particleEntity);
       });
-    } else if (
-      animateHammer &&
-      ["trigger", "hit", "miss", "ouch"].includes((entity[FORGABLE].lastAction ?? ""))
-    ) {
-      if (!world.metadata.presentation && hammerGeneration >= 3) performForgeHit(world, entity);
-      if (!world.metadata.presentation && hammerGeneration >= 5) {
-        entity[FORGABLE].lastElapsed = state.elapsed;
-        if (entity[FORGABLE].lastAction === "hit") {
-          entity[FORGABLE].progress += 1;
+    } else if (striking) {
+      particles.forEach(([particleEntity], index) => {
+        if (hammerGeneration < 2) {
+          particleEntity[PARTICLE].offsetX =
+            hammerLeft + index + (entity[FORGABLE].hitIndex ?? 0);
+          particleEntity[PARTICLE].duration = tick / 2;
+        } else if (hammerGeneration < 3) {
+          particleEntity[PARTICLE].offsetY = -6;
+        } else if (hammerGeneration < 4) {
+          particleEntity[PARTICLE].offsetY = -8;
+        } else if (hammerGeneration < 5) {
+          particleEntity[PARTICLE].offsetX = hammerStart.x + index;
         }
-        const forge: Forgable = entity[FORGABLE];
-        const next = forge.steps[forge.progress];
-        if (next?.result === "failed") {
-          forge.lastAction = undefined;
-        } else {
-          if (next) forge.target = chooseForgeTarget(next, forge.target);
-          forge.lastAction = "swing";
-        }
-        rerenderEntity(world, entity);
-      } else {
-        particles.forEach(([particleEntity], index) => {
-          if (hammerGeneration < 2) {
-            particleEntity[PARTICLE].offsetX =
-              hammerLeft + index + (entity[FORGABLE].hitIndex ?? 0);
-            particleEntity[PARTICLE].duration = tick / 2;
-          } else if (hammerGeneration < 3) {
-            particleEntity[PARTICLE].offsetY = -6;
-          } else if (hammerGeneration < 4) {
-            particleEntity[PARTICLE].offsetY = -8;
-          } else if (hammerGeneration < 5) {
-            particleEntity[PARTICLE].offsetX = hammerStart.x + index;
-          }
-          rerenderEntity(world, particleEntity);
-        });
-      }
+        rerenderEntity(world, particleEntity);
+      });
     } else {
       particles.forEach(([particleEntity, sprite], index) => {
         particleEntity[SPRITE] = spriteRef(isHitting ? sprite : none);
@@ -7812,7 +7822,7 @@ export const fireBurn: Sequence<BurnSequence, "AFFECTABLE" | "BURNABLE" | "POSIT
     isUnitBurning || world.metadata.presentation ? burnGeneration : worldGeneration;
   const changed = generation && isBurning && generation !== state.args.generation;
   const isCrackle = changed && !isUnitBurning && random(0, 4) === 0;
-  if (!world.metadata.warpPlayer) {
+  if (!world.metadata.headless) {
     if (isBurning && !state.particles.fire) {
       // create fire particle
       const fireParticle = entities.createParticle(world, {
@@ -8105,7 +8115,7 @@ export const smokeWind: Sequence<SmokeSequence> = (world, entity, state) => {
   const generation = world.metadata.presentation
     ? Math.ceil(state.elapsed / world.metadata.gameEntity[REFERENCE].tick)
     : world.metadata.gameEntity[RENDERABLE].generation;
-  if (world.metadata.warpPlayer) {
+  if (world.metadata.headless) {
     // Detached smoke needs its shared frame until the final puff can fade.
     if (isBurning || !state.args.generation) state.args.generation = generation;
     const tail = entity[CASTABLE] ? state.args.extinguish + 12 : 0;
@@ -8852,6 +8862,7 @@ const lineSprites: Record<NonNullable<Focusable["highlight"]>, Sprite[]> = {
 const focusSpeed = 200;
 
 export const focusCircle: Sequence<FocusSequence, "FOCUSABLE"> = (world, entity, state) => {
+  if (world.metadata.headless) return { finished: false, updated: false };
   const finished = false;
   let updated = false;
 
@@ -8942,6 +8953,7 @@ export const popupInteract: Sequence<InteractSequence> = (
   entity,
   state
 ) => {
+  if (world.metadata.headless) return { finished: !state.args.active, updated: false };
   const heroEntity =
     state.args.owner === undefined
       ? getScriptPlayer(world, entity, [POSITION])
@@ -9177,6 +9189,7 @@ export const discoveryIdle: Sequence<DiscoverySequence, "POSITION"> = (
   entity,
   state
 ) => {
+  if (world.metadata.headless) return { finished: state.args.idle.id === none.id, updated: false };
   const heroEntity = getScriptPlayer(world, entity, [POSITION, PLAYER]);
 
   if (world.metadata.presentation && heroEntity && hasReadSign(world, heroEntity, entity))
@@ -9370,7 +9383,7 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
     state.args.active = false;
     return { finished: false, updated };
   }
-  if (charsLength === 0 && !expired) {
+  if (!world.metadata.headless && charsLength === 0 && !expired) {
     for (let i = 0; i < totalLength; i += 1) {
       const origin = add(orientationPoints[state.args.orientation], {
         x: -leftOffset,
@@ -9412,15 +9425,7 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
     state.particles.bubble = world.getEntityId(bubbleParticle);
   }
 
-  const cursorIndex = Array.from({ length: totalLength }).findIndex((_, i) => {
-    const particleName = `char-${i}`;
-    const particleEntity = world.getEntityByIdAndComponents(
-      state.particles[particleName],
-      [SPRITE]
-    );
-    return !particleEntity || particleEntity[SPRITE].id === none.id;
-  });
-  const currentLength = cursorIndex === -1 ? totalLength : cursorIndex;
+  const currentLength = state.args.visibleLength ?? 0;
 
   // update timestamp on active change
   if (active !== state.args.active) {
@@ -9445,6 +9450,7 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
     ? Math.min(state.args.lengthOffset + charCount, totalLength)
     : Math.max(Math.min(totalLength, state.args.lengthOffset) - charCount, 0);
 
+  state.args.visibleLength = targetLength;
   let finished = false;
   if (currentLength !== targetLength) {
     updated = true;
@@ -9512,6 +9518,7 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
   );
   const tooltipOrientation = tooltipCorner?.[ORIENTABLE].facing;
   if (
+    !world.metadata.headless &&
     !state.args.isDialog &&
     !state.args.isIdle &&
     totalLength >= 3 &&
@@ -9565,7 +9572,7 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
   if (
     !active &&
     currentLength === 0 &&
-    Object.keys(state.particles).length > 0 &&
+    (world.metadata.headless || Object.keys(state.particles).length > 0) &&
     !state.particles.idle
   ) {
     for (const particleName in state.particles) {
@@ -9584,7 +9591,7 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
     if (expired && entity[TOOLTIP].dialogs.length > nextDialog) {
       if (!world.metadata.presentation) entity[TOOLTIP].nextDialog = nextDialog;
       finished = true;
-    } else if (entity[TOOLTIP].idle) {
+    } else if (!world.metadata.headless && entity[TOOLTIP].idle) {
       // add idle particle
       const idleParticle = entities.createParticle(world, {
         [PARTICLE]: {
@@ -9639,6 +9646,7 @@ export const pointerArrow: Sequence<PointerSequence, "POSITION"> = (
   entity,
   state
 ) => {
+  if (world.metadata.headless) return { finished: false, updated: false };
   let updated = false;
   let finished = false;
 
@@ -9737,6 +9745,7 @@ const vortexChars = "/-:·\u0106\u0108÷>±\u011f";
 const vortexColors = ["red", "lime", "yellow"] as const;
 
 export const vortexDots: Sequence<VortexSequence, "POSITION"> = (world, entity, state) => {
+  if (world.metadata.headless) return { finished: false, updated: false };
   const generation = Math.floor(state.elapsed / vortexTime);
   const size = world.metadata.gameEntity[LEVEL].size;
   const heroEntity = getScriptPlayer(world, entity, [POSITION]);

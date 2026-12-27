@@ -231,6 +231,7 @@ export type DialogSequence = {
   active: boolean;
   timestamp: number;
   lengthOffset: number;
+  visibleLength?: number;
   isDialog: boolean;
   isIdle: boolean;
   isEnemy: boolean;

@@ -147,19 +147,14 @@ export const renderPresentations = (world: World, sequenceTime: number, delta: n
           changed = sequences.menuNpc(world, entity, state).updated;
         } else if (state.name === "displayPopup") {
           const popup = entity.POPUP!;
-          changed = captureSounds(
-            () => {},
-            () => sequences.displayPopup(world, world.assertComponents(entity, ["POPUP"]), state as never)
-          ).updated;
+          changed = sequences.displayPopup(world, world.assertComponents(entity, ["POPUP"]), state as never).updated;
           for (const id of Object.values(state.particles)) {
             const particle = world.getEntityByIdAndComponents(id, [PARTICLE]);
             if (particle) particle[PARTICLE].owner = popup.owner;
           }
         } else {
-          const result = captureSounds(
-            () => {},
-            () => (sequences[state.name] as Sequence<unknown>)(world, entity, state)
-          );
+          const draw = () => (sequences[state.name] as Sequence<unknown>)(world, entity, state);
+          const result = state.name === "popupInteract" ? draw() : captureSounds(() => {}, draw);
           if (state.name === "popupInteract")
             for (const id of Object.values(state.particles)) {
               const particle = world.getEntityByIdAndComponents(id, [PARTICLE]);
