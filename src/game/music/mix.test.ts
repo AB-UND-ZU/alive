@@ -12,6 +12,8 @@ import { NpcType } from "../../engine/components/npc";
 import { entities } from "../../engine";
 import { createItemAsDrop } from "../../engine/systems/drop";
 import { disposeEntity, moveEntity, registerEntity } from "../../engine/systems/map";
+import { selectNetworkView } from "../../engine/network/interest";
+import { createReplica } from "../../engine/network/replica";
 import { createSnapshot, restoreSnapshot } from "../../engine/snapshot";
 import { getIdentifierAndComponents, setIdentifier } from "../../engine/utils";
 import { getItemSprite, npcSequence } from "../assets/utils";
@@ -553,6 +555,26 @@ it("selects one piano by the most common distinct building type in sight", () =>
   igloo.FOG.visibility = "hidden";
   otherIgloo.FOG.visibility = "hidden";
   expect(piano()).toEqual([0, 1, 0]);
+});
+
+it("plays the house piano on a multiplayer replica without terrain cells", () => {
+  const { world, hero } = arena();
+  const position = { x: 1, y: 0 };
+  const { cell } = createCell(world, position, "house", "visible", false);
+  registerEntity(world, world.assertComponents(cell, ["POSITION"]));
+  assignBuilding(world, position);
+
+  const id = world.getEntityId(hero);
+  const view = selectNetworkView(world, id);
+  const replica = createReplica();
+  replica.world.metadata.localPlayerId = id;
+  replica.receive({
+    sequence: 1,
+    serverTime: world.metadata.elapsed,
+    snapshot: createSnapshot(world, view),
+    cells: view.sorted,
+  });
+  expect(sceneMusic(replica.world).houses).toBe(1);
 });
 
 it("marks the mix as indoors only while the hero is inside a building", () => {

@@ -294,9 +294,11 @@ export function sceneMusic(world: World): MusicMix {
             seenBuildings.add(id);
             const center = world.getEntityByIdAndComponents(id, ["POSITION"])
               ?.POSITION;
-            const style = center
-              ? level.cells[normalize(center.x, level.size)][normalize(center.y, level.size)]
-              : cell;
+            const style =
+              (center &&
+                level.cells[normalize(center.x, level.size)]?.[
+                  normalize(center.y, level.size)
+                ]) ?? cell;
             if (style?.startsWith("fortress_")) buildingCounts.buildings++;
             else if (style === "igloo" || style?.startsWith("igloo_"))
               buildingCounts.igloos++;
