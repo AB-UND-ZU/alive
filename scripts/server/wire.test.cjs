@@ -118,6 +118,11 @@ test("publishes quiet world state once per 350 ms but does not wait on a native 
     const idle = await peer.take("delta");
     assert.equal(idle.tick, simulation.tick);
     const { actor, x, y } = stageLane(server, peer);
+    // A push or a teleport moves the actor without an input sequence.
+    simulation.step(now += 34);
+    server.publish(0);
+    const displaced = engine.decodeWireState((await peer.take("delta")).data);
+    assert.deepEqual(displaced.snapshot.entities.find(([id]) => id === peer.reset.actor)[1].POSITION, { x, y });
     axes(peer, 0);
     await peer.take("receipt");
     simulation.step(now += 34);

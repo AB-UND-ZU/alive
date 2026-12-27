@@ -26,6 +26,7 @@ type View = {
   number: number;
   scope: number;
   publishedAt: number;
+  feedback: NonNullable<ReturnType<Simulation["feedback"]>>;
   parts?: Parts;
   previous: Frame;
   applied: number;
@@ -341,8 +342,8 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
     },
     publish(compared: Compared = new WeakMap(), interval = 0) {
       if (!channel.open) return;
-      const actor = simulation.actorId(id);
-      if (actor === undefined) return fail("unavailable");
+      const feedback = simulation.feedback(id);
+      if (!feedback) return fail("unavailable");
       if (view && view.scope !== commands.scope) reset("transfer");
       const now = clock();
       if (view?.unapplied.length && now - view.unapplied[0].at >= 4500) return fail("slow", "apply");
@@ -356,10 +357,10 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
           type: "fullPart", view: number, rev: 0, tick: frame.sequence,
         });
         if (!full) return fail("full");
-        view = { number, scope: commands.scope, publishedAt: now,
+        view = { number, scope: commands.scope, publishedAt: now, feedback,
           parts: full, previous: frame, applied: -1, sent: 0,
           unapplied: [{ rev: 0, at: now }], mapRev: 0 };
-        send({ type: "reset", view: number, scope: view.scope, actor,
+        send({ type: "reset", view: number, scope: view.scope, actor: feedback.actor,
           realm: frame.realm, tick: frame.sequence, reason: pendingReset });
         pendingReset = undefined;
       }
@@ -370,19 +371,14 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
       if (view.writingDelta || view.sent - view.applied >= windowSize ||
           channel.bufferedAmount >= beforeStateBytes) return;
       if (view.previous.sequence >= simulation.tick) return publishMap(now);
-      // Quiet state follows the world tick. New owner movement feedback can
-      // settle prediction early; repeating a known block need not rebuild the view.
-      // The terrain snapshot must follow the state that equips the map.
+      // A push or teleport can change the tile without an input or a motion result.
       const age = now - view.publishedAt;
       if (!ownerChanged && age < interval &&
+          feedback.actor === view.feedback.actor && feedback.state === view.feedback.state &&
           !((simulation.local || age >= 100) && simulation.nearbyActivity(id, view.previous.sequence, view.previous.cells))) {
         const motion = simulation.motion(id), previous = view.previous.motion;
-        if (motion?.tick === previous?.tick) return;
-        if (motion?.result === "blocked" && previous?.result === "blocked") {
-          const before = view.previous.snapshot.entities.find(([entity]) => entity === actor)?.[1].POSITION as { x: number; y: number } | undefined;
-          const position = simulation.worldFor(id)?.getEntityById(actor)?.POSITION;
-          if (before && position && before.x === position.x && before.y === position.y) return;
-        }
+        if (motion?.tick === previous?.tick ||
+            (motion?.result === "blocked" && previous?.result === "blocked")) return;
       }
       const frame = simulation.frame(id, view.previous.sequence);
       const body = stateBody(deltaFrame(view.previous, frame, compared));
@@ -405,6 +401,7 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
       view.sent = rev;
       view.publishedAt = now;
       view.previous = frame;
+      view.feedback = feedback;
       ownerChanged = false;
       view.unapplied.push({ rev, at: now });
       publishMap(now);

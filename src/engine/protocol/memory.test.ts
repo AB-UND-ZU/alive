@@ -276,6 +276,20 @@ it("rolls back a predicted quick use when the host changes the quick slot", () =
   } finally { connection.close(); }
 });
 
+it("publishes a displacement without waiting for input or the world tick", () => {
+  const local = createTestWorld();
+  advance(local, 2500);
+  const actor = assertHero(local);
+  const connection = connectLocal(local);
+  try {
+    connection.render(systemsFrame);
+    const hero = assertHero(connection.world);
+    moveEntity(local, actor, { ...actor.POSITION, x: actor.POSITION.x + 1 });
+    connection.render(systemsFrame);
+    expect(hero.POSITION).toEqual(actor.POSITION);
+  } finally { connection.close(); }
+});
+
 it("coalesces quiet steps but publishes new feedback before the next world tick", () => {
   const local = createTestWorld();
   advance(local, 2500);
