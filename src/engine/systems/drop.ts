@@ -57,7 +57,7 @@ import {
   Orientation,
   orientationPoints,
 } from "../components/orientable";
-import { decayTime, getItemBaseSprite, lootSpeed } from "../../game/assets/utils";
+import { deathDropDelay, decayTime, getItemBaseSprite, lootSpeed } from "../../game/assets/utils";
 import { LAYER } from "../components/layer";
 import { RECHARGABLE } from "../components/rechargable";
 import { IDENTIFIABLE } from "../components/identifiable";
@@ -262,8 +262,6 @@ function createDropSearch(
     return position;
   };
 }
-
-export const deathDropDelay = lootSpeed + decayTime / 2;
 
 // A replica knows the inventory IDs and collision grid before the killing blow.
 // Keep placement independent of cosmetic randomness and of other players' turns.
