@@ -1,3 +1,4 @@
+import { isRemote } from "../../engine/mode";
 import { useEffect } from "react";
 import Dimensions, { useDimensions } from "../../components/Dimensions";
 import World from "../../components/World";
@@ -13,7 +14,7 @@ function TerminalClient() {
   const dimensions = useDimensions();
   const preview = isClientPreview();
   useEffect(() => {
-    if (!suspended && !preview) {
+    if (!suspended && !preview && !isRemote(ecs)) {
       setInitial(false);
       setPaused(false);
     }

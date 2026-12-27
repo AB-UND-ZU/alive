@@ -73,8 +73,15 @@ describe("Paused", () => {
     expect(overlay()[0]).toContain("Menu...");
   });
 
+  it("keeps the menu loading message until its first frame", () => {
+    const { container } = renderHud(menu, <Paused preparing />, { paused: false, suspended: false });
+    expect(readRows(container, ".LoadingRow")[0]).toContain("Menu...");
+  });
+
   it("keeps the map loading row visible while the installed scene prepares its first frame", () => {
-    const { container } = renderHud(menu, <Paused preparingMap />, { paused: false, suspended: false });
+    const world = createAreaWorld(area);
+    world.metadata.gameEntity.LEVEL.name = "LEVEL_ISLAND";
+    const { container } = renderHud(world, <Paused preparing />, { paused: false, suspended: false });
     expect(readRows(container, ".LoadingRow")[0]).toContain("Loading map...");
     expect(container.querySelectorAll(".LoadingRow .Cell")).toHaveLength("Loading map...".length + 2);
     expect(container.querySelector("#resume")).not.toBeInTheDocument();

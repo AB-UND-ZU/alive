@@ -85,11 +85,10 @@ export const createClient = (
     if (replica.prediction.direction) needsRelease = true;
     replica.prediction.clear();
   };
-  const detach = (discard = false) => {
+  const clearView = () => {
     disarm();
     previews.clear();
     map.clear();
-    replica.detach(discard);
     sounds.reset();
     parts = undefined;
   };
@@ -101,7 +100,7 @@ export const createClient = (
   const abandon = (current: Channel, code: number) => {
     if (socket !== current || stopped) return;
     socket = undefined;
-    detach();
+    clearView();
     reset = undefined;
     rev = null;
     conn = undefined;
@@ -132,7 +131,8 @@ export const createClient = (
   const repair = (discard: boolean) => {
     if (!reset || repairAt !== undefined) return;
     if (!send({ type: "resync", view: reset.view, rev })) return cut();
-    detach(discard);
+    clearView();
+    replica.detach(discard);
     repairAt = Date.now();
   };
   const apply = (data: unknown, revision: number, at: number) => {
@@ -145,6 +145,8 @@ export const createClient = (
       // Only our local actor gets the account binding already known from welcome.
       const owner = frame.snapshot.entities.find(([id]) => id === reset?.actor)?.[1];
       if (!options.local && claim && owner && record(owner.PLAYER)) owner.PLAYER = { ...owner.PLAYER, accountId: claim.id };
+      // Keep the last complete scene and its camera while a transfer is in flight.
+      if (revision === 0) replica.detach();
       replica.world.metadata.localPlayerId = reset.actor;
       changed = true;
       // Restore the pending reader before the camera and listeners sample it.
@@ -225,7 +227,7 @@ export const createClient = (
             !isRealm(message.realm) || !uint(message.tick) ||
             !["join", "resume", "transfer", "repair"].includes(String(message.reason))) return cut(1002);
           if (reset && message.view <= reset.view) return;
-          detach();
+          clearView();
           reset = { view: message.view, scope: message.scope, actor: message.actor, realm: message.realm, tick: message.tick };
           rev = null;
           tick = message.tick;
@@ -327,6 +329,7 @@ export const createClient = (
       if (status === "connected" && rev !== null && repairAt === undefined) pauseCommand();
     },
     render(delta: number) {
+      if (rev === null || repairAt !== undefined) return;
       popup.render(delta);
       replica.render(delta, roundTrip);
       previews.afterRender();

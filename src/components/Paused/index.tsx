@@ -46,8 +46,9 @@ function PauseButton({
   );
 }
 
-function LoadingRow({ preparingMap }: { preparingMap: boolean }) {
+function LoadingRow({ preparing }: { preparing: boolean }) {
   const { ecs } = useWorld();
+  const preparingMap = preparing && ecs?.metadata.gameEntity[LEVEL]?.name === "LEVEL_ISLAND";
   const line =
     useContext(LoadingContext) ??
     worldLoading(
@@ -56,7 +57,7 @@ function LoadingRow({ preparingMap }: { preparingMap: boolean }) {
   return <Row className="LoadingRow" cells={preparingMap ? mapLoading : line} />;
 }
 
-export default function Paused({ preparingMap = false }: { preparingMap?: boolean }) {
+export default function Paused({ preparing = false }: { preparing?: boolean }) {
   const {
     ecs,
     paused,
@@ -103,7 +104,7 @@ export default function Paused({ preparingMap = false }: { preparingMap?: boolea
     [initial, setPaused, setInitial, blocked]
   );
 
-  const loading = suspended || preparingMap;
+  const loading = suspended || preparing;
   if (!paused && !initial && !loading) return null;
 
   const coverRow = repeat(backdrop, dimensions.renderedColumns);
@@ -118,7 +119,7 @@ export default function Paused({ preparingMap = false }: { preparingMap?: boolea
       <div className="Overlay">
         {loading ? (
           <>
-            <LoadingRow preparingMap={preparingMap} />
+            <LoadingRow preparing={preparing} />
             <Row />
             <Row />
           </>

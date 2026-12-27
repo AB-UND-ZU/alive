@@ -26,8 +26,7 @@ export default function Terminal({
 
   const [ready, setReady] = useState(false);
   const onReady = useCallback(() => setReady(true), []);
-  const preparingMap =
-    !ready && ecs?.metadata.gameEntity[LEVEL]?.name === "LEVEL_ISLAND";
+  const preparing = !ready && !!ecs?.metadata.network && !suspended;
 
   const clickTitle = (event: React.MouseEvent<HTMLElement>) => {
     const level = ecs?.metadata.gameEntity[LEVEL];
@@ -94,7 +93,7 @@ export default function Terminal({
           cellHeight={dimensions.cellHeight}
           paused={paused || suspended}
           shadows={shadows}
-          onReady={preparingMap ? onReady : undefined}
+          onReady={preparing ? onReady : undefined}
         />
       )}
       <div className="RightEdge">
@@ -105,7 +104,7 @@ export default function Terminal({
         )}
       </div>
       {children}
-      <Paused preparingMap={preparingMap} />
+      <Paused preparing={preparing} />
     </main>
   );
 }

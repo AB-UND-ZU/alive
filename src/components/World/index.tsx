@@ -20,6 +20,7 @@ import {
   LoadingContext,
   SaveStatus,
   WorldProvider,
+  useWorldListener,
 } from "../../renderers/interface/hooks";
 import {
   fadeBackingForWarp,
@@ -277,6 +278,16 @@ export default function World({
   });
   const { ecs } = current;
   const view = localRef.current?.world ?? ecs;
+  // A hosted warp replaces the level inside the same replica. Drop the
+  // previous scene's entity references just as we do for a local load.
+  const level = view.metadata.gameEntity.LEVEL.name;
+  const refreshLevel = useCallback((reset?: boolean) => {
+    if (reset && view.metadata.gameEntity.LEVEL.name !== level)
+      setCurrent((previous) => previous.ecs === view
+        ? { ...previous, key: previous.key + 1 }
+        : previous);
+  }, [view, level]);
+  useWorldListener(view, ecs.metadata.network ? refreshLevel : undefined);
 
   useEffect(() => {
     if (!current.boot) return;
@@ -446,7 +457,7 @@ export default function World({
 
   return (
     <WorldProvider value={context}>
-      <LoadingContext.Provider value={loading}>
+      <LoadingContext.Provider value={suspended ? loading : undefined}>
         <Fragment key={current.key}>{children}</Fragment>
       </LoadingContext.Provider>
     </WorldProvider>

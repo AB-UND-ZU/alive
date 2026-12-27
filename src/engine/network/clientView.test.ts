@@ -484,6 +484,7 @@ it("explicitly reconnects the existing view without replaying armed or pending c
     connection.action({ kind: "stats" });
     connection.move(["right"]);
     connection.reconnect();
+    expect(connection.world.metadata.localPlayerId).toBe(actor);
     expect(socket.readyState).toBe(3);
     expect(sockets).toHaveLength(2);
     const next = sockets[1];
@@ -498,6 +499,25 @@ it("explicitly reconnects the existing view without replaying armed or pending c
     expect(next.messages.filter(({ type }) => type === "cmd")).toEqual([]);
     expect(connection.world.metadata.localPlayerId).toBe(actor);
     expect(onReady).toHaveBeenCalledTimes(1);
+  } finally { connection.close(); }
+});
+
+it("holds the last complete player view until the transfer snapshot is ready", () => {
+  const { connection, socket, ready, actor, reset, full } = setup();
+  try {
+    ready();
+    connection.render(40);
+    const { metadata } = connection.world;
+    const { renderTime } = metadata;
+    reset(socket, 2, 2, "transfer");
+    connection.render(400);
+    expect(metadata.localPlayerId).toBe(actor);
+    expect(metadata.renderTime).toBe(renderTime);
+    connection.move(["right"]);
+    expect(socket.messages.at(-1)).toMatchObject({ type: "applied", view: 1 });
+    full(socket, 2);
+    expect(socket.messages.at(-1)).toMatchObject({ type: "applied", view: 2 });
+    expect(metadata.localPlayerId).toBe(actor);
   } finally { connection.close(); }
 });
 
