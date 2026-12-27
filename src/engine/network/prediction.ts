@@ -6,7 +6,7 @@ import { Position } from "../components/position";
 import { maxPendingAxes } from "../protocol";
 import { getLocalPlayer } from "../players";
 import { isActionable } from "../systems/freeze";
-import { walkTarget } from "../systems/movement";
+import { isContested, walkTarget } from "../systems/movement";
 import { signedDistance } from "../../game/math/std";
 import { actorTick, createSteering, worldTickMs } from "./axes";
 import {
@@ -118,8 +118,12 @@ export const createPrediction = (
     if (!owner) return;
     let position = owner.POSITION;
     if (canPreviewStep(owner) && !owner.MOVABLE.momentum) {
-      for (const step of steps)
-        position = walkTarget(world, owner, position, step.dirs)?.target ?? position;
+      for (const step of steps) {
+        const next = walkTarget(world, owner, position, step.dirs);
+        if (!next) continue;
+        if (step.tick === undefined && isContested(world, owner, next.target)) break;
+        position = next.target;
+      }
     }
     display(owner, position);
     if (!steps.length && !steering.direction) owner = undefined;

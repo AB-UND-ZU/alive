@@ -22,6 +22,7 @@ import {
   getLimbs,
   getRoot,
   isDead,
+  isCooperating,
   isFriendlyFire,
   isNeutral,
 } from "./damage";
@@ -262,6 +263,14 @@ export const walkTarget = (
   }
   return undefined;
 };
+
+// An enemy one step away can turn a walk into a melee hit on the same tick.
+export const isContested = (world: World, entity: TypedEntity, target: Position) =>
+  orientations.some(direction => {
+    const neighbor = combine(world.metadata.gameEntity[LEVEL].size, target, orientationPoints[direction]);
+    const unit = getAttackable(world, neighbor);
+    return unit?.[MOVABLE] && !isDead(world, unit) && !isCooperating(world, entity, unit);
+  });
 
 export const isFlyable = (world: World, position: Position) => {
   const lockable = getLockable(world, position);

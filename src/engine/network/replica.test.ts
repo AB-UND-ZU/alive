@@ -1,5 +1,6 @@
 import { createHost } from "./host";
-import { moveEntity } from "../systems/map";
+import { createCell } from "../../bindings/creation";
+import { moveEntity, registerEntity } from "../systems/map";
 import { initializeArea } from "../systems/initialize";
 import { getMotion, sampleMotion, getCameraMotion, getRenderedPosition } from "../motion";
 import { createReplica } from "./replica";
@@ -362,6 +363,32 @@ it("patches changed collision cells without replacing spatial grids or forgettin
     snapshot: { ...snapshot, entities: [] },
   });
   expect(level.walkable[3][1]).toBe(1);
+});
+
+it.each([true, false])("waits for a contested tile and follows the confirmed step (blocked: %s)", blocked => {
+  const { server, replica, send } = setup();
+  const foe = server.assertComponents(
+    createCell(server, { x: 3, y: 1 }, "eye", "visible", false).cell,
+    [POSITION, "MOVABLE"]
+  );
+  registerEntity(server, foe);
+  send(1);
+  const hero = assertHero(replica.world);
+  replica.prediction.move(["right"]);
+  replica.render(34);
+  replica.prediction.move([]);
+  replica.render(180);
+  expect(getRenderedPosition(hero)).toEqual({ x: 1, y: 1 });
+  const tile = { x: 2, y: 1 };
+  if (blocked) {
+    moveEntity(server, foe, tile);
+    replica.prediction.rejected(10);
+  } else {
+    moveEntity(server, assertHero(server), tile);
+    replica.prediction.applied(10, 2);
+  }
+  send(2);
+  expect(getRenderedPosition(hero)).toEqual(blocked ? { x: 1, y: 1 } : tile);
 });
 
 it("keeps known empty floor predictable when a roster update replaces level data", () => {
