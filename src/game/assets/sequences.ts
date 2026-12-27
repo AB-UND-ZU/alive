@@ -13,11 +13,11 @@ import type { World } from "../../engine";
 import type { SequenceState } from "../../engine/components/sequencable";
 import { getPopupInputs, isPopupViewCurrent, PopupView } from "./popupView";
 import { RESTORABLE } from "../../engine/components/restorable";
-import { bumpEntity } from "../../engine/motion";
+import { bumpEntity, previewBump } from "../../engine/motion";
 import { carryPet, landPets } from "../../engine/systems/vessel";
 import { warnOn, warnOff } from "./sprites/particles";
 import { getMotion, getRenderedPosition, setParticleMotion } from "../../engine/motion";
-import { pendingStrikes, predictedHealth } from "../../engine/presentation";
+import { pendingStrikes, predictedHealth, previewSequences, toolSwings } from "../../engine/presentation";
 import { displaySpriteBuilder } from "./spriteBuilder";
 import { getCheatCommands } from "./cheatCommands";
 import { NPC } from "../../engine/components/npc";
@@ -868,8 +868,10 @@ export const toolCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITIO
   ]);
   const conditionName =
     toolEntity?.[ITEM].tool && harvestConditions[toolEntity[ITEM].tool];
+  const equipping = previewSequences.has(state) && state.started === undefined;
   const condition =
-    conditionName && (entity[CONDITIONABLE] as Conditionable)[conditionName];
+    conditionName && ((entity[CONDITIONABLE] as Conditionable)[conditionName] ||
+      (equipping ? { modifier: 0, amount: 0, orientation: undefined } : undefined));
 
   const finished =
     !toolEntity ||
@@ -923,6 +925,8 @@ export const toolCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITIO
       targetOrientation &&
       progress > tick / 2
     ) {
+      noteEffect(world, "impact", world.getEntityId(entity), requireComponent(targetEntity, POSITION),
+        [world.getEntityId(targetEntity)]);
       play(world, targetEntity, "harvest", {
         actor: entity,
         variant:
@@ -1016,25 +1020,48 @@ export const toolCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITIO
     ORIENTABLE,
     PARTICLE,
   ]);
-  const facing = condition.orientation;
+  let { orientation: facing, modifier } = condition;
+  let scratches = state.args.scratches;
+  const swing = toolSwings.get(state);
+  if (swing) {
+    // The host may publish only the return stroke, or skip both halves.
+    const progress = state.elapsed - swing.started;
+    facing = progress <= tick / 2 ? swing.facing : undefined;
+    modifier = progress <= tick ? 1 : 0;
+    scratches = undefined;
+    if (!facing && modifier && swing.target.HARVESTABLE) {
+      if (!swing.cancel) {
+        const bumps = getLimbs(world, swing.target)
+          .filter(limb => limb.BUMPABLE)
+          .map(limb => previewBump(world, limb, swing.facing));
+        bumps.forEach(finish => finish());
+        swing.cancel = () => bumps.forEach(finish => finish(true));
+      }
+      scratches = [{
+        color: harvestScratches[swing.target.HARVESTABLE.resource],
+        orientation: swing.facing,
+      }];
+    }
+    if (!modifier && !condition.modifier && !state.args.scratches) toolSwings.delete(state);
+  }
   const delta = facing ? orientationPoints[facing] : { x: 0, y: 0 };
   if (toolParticle[PARTICLE].offsetX !== delta.x || toolParticle[PARTICLE].offsetY !== delta.y ||
-      (!condition.modifier && toolParticle[ORIENTABLE].facing)) {
+      (!modifier && toolParticle[ORIENTABLE].facing)) {
     toolParticle[PARTICLE].offsetX = delta.x;
     toolParticle[PARTICLE].offsetY = delta.y;
-    if (facing || !condition.modifier) toolParticle[ORIENTABLE].facing = facing;
+    if (facing || !modifier) toolParticle[ORIENTABLE].facing = facing;
     rerenderEntity(world, toolParticle);
     updated = true;
   }
-  if (state.args.scratches && !state.particles["scratch-0"]) {
-    state.args.scratches.forEach(({ orientation, color }, index) => {
+  if (scratches && !state.particles["scratch-0"]) {
+    scratches.forEach(({ orientation, color }, index) => {
       const delta = orientationPoints[orientation];
       state.particles[`scratch-${index}`] = world.getEntityId(
         createScratchParticle(world, delta, delta, color, tick / 2)
       );
     });
     updated = true;
-  } else if (!state.args.scratches) {
+  } else if (!scratches) {
     for (const name in state.particles) {
       if (!name.startsWith("scratch-")) continue;
       disposeEntity(world, world.assertById(state.particles[name]));
@@ -1067,7 +1094,7 @@ export const shovelCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDIT
   const finished =
     !conditionName ||
     !entity[ACTIONABLE].toolEquipped ||
-    !entity[CONDITIONABLE][conditionName] ||
+    (!entity[CONDITIONABLE][conditionName] && !previewSequences.has(state)) ||
     !harvestSpeed ||
     state.elapsed > harvestSpeed ||
     toolEntity?.[ITEM].tool !== "shovel";
@@ -1095,6 +1122,8 @@ export const shovelCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDIT
     updated = true;
   }
 
+  if (finished && previewSequences.has(state) && entity.BUMPABLE)
+    previewBump(world, entity, "down")();
   if (finished && !world.metadata.presentation) {
     play(world, entity, "dig");
     performDig(world, entity, toolEntity);

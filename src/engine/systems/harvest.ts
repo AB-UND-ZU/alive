@@ -15,6 +15,7 @@ import {
   orientationPoints,
   orientations,
 } from "../components/orientable";
+import { orderNativeAttempts, reportNativeMotion } from "../nativeOrder";
 import { isControllable, isSnowy } from "./freeze";
 import { Harvestable, HARVESTABLE, Resource } from "../components/harvestable";
 import { addToInventory, getLootable } from "./collect";
@@ -811,13 +812,14 @@ export default function setupHarvest(world: World) {
     }
 
     // handle player harvesting entities or refilling land
-    for (const entity of world.getEntities([
+    const harvesters = world.getEntities([
       POSITION,
       MOVABLE,
       EQUIPPABLE,
       CONDITIONABLE,
       ORIENTABLE,
-    ])) {
+    ]);
+    for (const entity of orderNativeAttempts(world, harvesters, "movement")) {
       const entityId = world.getEntityId(entity);
       const entityReference = world.assertByIdAndComponents(
         entity[MOVABLE].reference,
@@ -925,6 +927,7 @@ export default function setupHarvest(world: World) {
       }
 
       entity[MOVABLE].lastInteraction = entityReference;
+      reportNativeMotion(world, entity, entityReference, targetEntity ? "idle" : "blocked");
     }
   };
 

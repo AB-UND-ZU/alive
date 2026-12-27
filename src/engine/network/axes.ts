@@ -39,7 +39,7 @@ export const createSteering = (world: World) => {
       clock ??= start();
       if (!clock) return;
       clock.reference.suspended = false;
-      if (!clock.movement.orientations.length) clock.reference.suspensionCounter = actions.length;
+      if (clock.reference.suspensionCounter !== -1) clock.reference.suspensionCounter = actions.length;
     },
     retire(seq: number) {
       const index = actions.indexOf(seq);

@@ -1,6 +1,7 @@
 import type { World } from "../ecs";
 import type { StateFrame } from "./replica";
 import type { Orientation } from "../components/orientable";
+import { previewHarvest, previewTool } from "./harvest";
 import { previewPickup } from "./pickup";
 import { previewMelee } from "./melee";
 import { notifyPresentations, predictedHealth } from "../presentation";
@@ -46,7 +47,7 @@ type Input = {
   seq: number;
   tick?: number;
   dirs: Orientation[];
-  preview?: ReturnType<typeof previewMelee> | ReturnType<typeof previewPickup>;
+  preview?: ReturnType<typeof previewMelee> | ReturnType<typeof previewPickup> | ReturnType<typeof previewHarvest>;
 };
 const same = (a: Position, b: Position) => a.x === b.x && a.y === b.y;
 
@@ -184,6 +185,10 @@ export const createPrediction = (
         nextActionAt =
           world.metadata.renderTime +
           (world.getEntityById(hero.MOVABLE.reference)?.REFERENCE?.tick || worldTickMs);
+        if (kind === "skill" && hero.ACTIONABLE?.toolEquipped) {
+          const tool = previewTool(world, hero);
+          if (tool) return tool;
+        }
         return previewBump(world, hero, steering.direction || hero.ORIENTABLE?.facing || "up");
       }
     },
@@ -224,7 +229,9 @@ export const createPrediction = (
           confirmed = { ...hero.POSITION };
           const origin = getRenderedPosition(hero);
           const preview = canPreviewStep(hero) && dirs.length
-            ? previewPickup(world, hero, origin, dirs[0]) ?? previewMelee(world, hero, origin, dirs[0], delta)
+            ? previewPickup(world, hero, origin, dirs[0]) ??
+              previewHarvest(world, hero, origin, dirs[0]) ??
+              previewMelee(world, hero, origin, dirs[0], delta)
             : undefined;
           steps.push({ seq, dirs, preview });
           deadline = now() + Math.max(1000, maxPendingAxes * actorTick(world));

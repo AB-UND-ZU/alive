@@ -59,6 +59,13 @@ export const presentationNames = new Set([
 
 export const completedPresentations = new WeakSet<object>();
 export const previewSequences = new WeakSet<object>();
+export const toolSwings = new WeakMap<object, {
+  target: TypedEntity;
+  facing: import("./components/orientable").Orientation;
+  started: number;
+  remaining: number;
+  cancel?: () => void;
+}>();
 export const pendingXp = new WeakMap<TypedEntity, number>();
 export const pendingPickups = new WeakMap<TypedEntity, number>();
 export const predictedHealth = new WeakMap<TypedEntity, number>();
