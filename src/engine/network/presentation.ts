@@ -62,7 +62,7 @@ const liveFields: Record<string, string[]> = {
 };
 
 /** Run only audited presentation callbacks; gameplay sequences never execute here. */
-export const renderPresentations = (world: World, sequenceTime: number, delta: number, roundTrip: number) => {
+export const renderPresentations = (world: World, limit: number, delta: number, roundTrip: number) => {
   const local = getPresentations(world);
   const remoteMenu = isRemote(world) && world.metadata.gameEntity.LEVEL.name === "LEVEL_MENU";
   let updated = false;
@@ -148,7 +148,7 @@ export const renderPresentations = (world: World, sequenceTime: number, delta: n
             particles: {},
           };
         if (playing.name === "transientMessage") {
-          // A stack number is assigned once, when the host starts a line.
+          // The host numbers the lines when queued, including delayed ones.
           const { messages, index } = playing.args as MessageSequence;
           if (index > state.args.received) {
             for (const { stack, ...line } of messages)
@@ -156,7 +156,6 @@ export const renderPresentations = (world: World, sequenceTime: number, delta: n
                 state.args.messages.push(line);
             state.args.received = index;
           }
-          if (!state.args.messages.length) continue;
         }
         if (playing.name === "weatherStorm") {
           const weather = playing.args as WeatherSequence;
@@ -184,18 +183,23 @@ export const renderPresentations = (world: World, sequenceTime: number, delta: n
         // A preview starts on the input frame. Keep its unfolding and typing
         // clock through confirmation, tab changes and irregular snapshots.
         const localClock = previewCasts.has(state) || state.name === "popupInteract" ||
+          state.name === "transientMessage" || state.name === "amountMarker" ||
           (state.name === "dialogText" && !state.args.overridden && !state.args.isIdle) ||
           (state.name === "displayPopup" && (!initial || playing.started === undefined));
-        state.elapsed = localClock
-          ? state.elapsed + delta
-          : Math.max(0, sequenceTime - playing.started!);
-        // A strike is judged on arrival. Account for the incoming snapshot
-        // and outgoing input, with at most one tick of anticipation.
-        if (state.name === "displayPopup" && playing.started !== undefined && entity.FORGABLE?.lastAction) {
-          const lead = entity.FORGABLE.lastAction === "swing"
+        // Time drawn ahead for an earlier effect must not age a fresh one.
+        // Each effect advances locally between confirmed server times.
+        const strike = state.name === "displayPopup" && entity.FORGABLE?.lastAction;
+        if (playing.started === undefined || (localClock && !strike)) {
+          state.elapsed += delta;
+        } else {
+          const lead = strike === "swing"
             ? Math.min(roundTrip, world.metadata.gameEntity.REFERENCE.tick) : 0;
-          state.elapsed = Math.max(0, sequenceTime - playing.started + lead);
+          state.elapsed = Math.min(
+            limit - playing.started + lead,
+            Math.max(state.elapsed, world.metadata.elapsed - playing.started + lead) + delta
+          );
         }
+        if (state.name === "transientMessage" && !state.args.messages.length) continue;
         if (completed.has(state)) continue;
         let changed = false;
         if (state.name === "menuNpc") {

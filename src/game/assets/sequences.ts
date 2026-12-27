@@ -3064,10 +3064,6 @@ export const transientMessage: Sequence<MessageSequence> = (
       // mark message as executing
       message.stack = state.args.index;
       state.args.index += 1;
-      if (world.metadata.headless) {
-        remainingMessages.push(message);
-        return;
-      }
 
       const line = inPopup
         ? addBackground(message.line, colors.black)
@@ -3843,7 +3839,7 @@ export const acquireXp: Sequence<XpSequence, "POSITION"> = (world, entity, state
   if (!world.metadata.presentation) {
     const { offering } = state.args;
     const recipient = offering
-      ? world.getEntityByIdAndComponents(offering.pet, [POSITION, STATS])
+      ? world.getEntityByIdAndComponents(offering.pet ?? offering.owner, [POSITION, STATS])
       : getScriptPlayer(world, entity, [PLAYER, POSITION, STATS]);
     if (!recipient) return { finished: true, updated };
     const generation = Math.floor(state.elapsed / xpTime);
@@ -3864,8 +3860,8 @@ export const acquireXp: Sequence<XpSequence, "POSITION"> = (world, entity, state
         if (!offset) continue;
         const position = add(entity[POSITION], offset);
         if (getDistance(recipient[POSITION], position, world.metadata.gameEntity[LEVEL].size) === 0) {
-          if (offering) gainPetXp(world, recipient, offering.owner, 1 / 4);
-          else recipient[STATS].xp += 1 / 4;
+          if (offering?.pet !== undefined) gainPetXp(world, recipient, offering.owner, 1 / 4);
+          else if (!offering) recipient[STATS].xp += 1 / 4;
           rerenderEntity(world, recipient);
           play(world, undefined, "xp", { delay: random(0, (recipient[STATS].xp % 1) * 75 + 75) });
           delete dots[key];
@@ -3877,7 +3873,7 @@ export const acquireXp: Sequence<XpSequence, "POSITION"> = (world, entity, state
       state.args.generation = generation;
       updated = true;
     }
-    if (finished && recipient[PLAYER]) recipient[PLAYER].receivedStats.xp += 1;
+    if (finished && !offering && recipient[PLAYER]) recipient[PLAYER].receivedStats.xp += 1;
   }
   if (world.metadata.headless) return { finished, updated };
 

@@ -6,7 +6,7 @@ import { popupTarget } from "../systems/popupInput";
 import { createReplica } from "./replica";
 import { createHost } from "./host";
 import { requestAction } from "../playerInput";
-import { createPopup, getVerticalIndex, openPopup } from "../systems/popup";
+import { closePopup, createPopup, getVerticalIndex, openPopup } from "../systems/popup";
 import { createPopupControl } from "../systems/popupInput";
 import {
   createAreaWorld,
@@ -136,6 +136,31 @@ it("maintains independent nearby interaction targets and hides foreign prompts",
     )
   ).toBe(true);
   expect(getParticles(world, prompts[1])).toEqual([]);
+});
+
+it("never targets a private reader after closing a shared popup", () => {
+  const host = createHost();
+  const { world } = host;
+  const names = ["one", "two"];
+  const players = names.map(name =>
+    world.assertByIdAndComponents(host.join(name), [PLAYER, POSITION])
+  );
+  const sign = world.getEntities([POPUP, POSITION])
+    .find(entity => entity.POPUP.tabs.includes("info"))!;
+  const source = world.getEntityId(sign);
+  const { x, y } = sign.POSITION;
+  moveEntity(world, players[0], { x: x - 1, y });
+  moveEntity(world, players[1], { x: x + 1, y });
+  for (let i = 0; i < 20; i++) host.step();
+  for (const name of names) sendHostCommand(host, name, { kind: "interact", focus: source });
+  for (let i = 0; i < 20; i++) host.step();
+  for (const player of players)
+    closePopup(world, player, world.assertByIdAndComponents(player.PLAYER.popup, [POPUP]));
+  for (let i = 0; i < 20; i++) host.step();
+  for (const player of players) {
+    expect(getInteraction(world, player).active).toBeUndefined();
+    expect(player.ACTIONABLE?.popup).toBe(source);
+  }
 });
 
 it("restores personal interface IDs and selections instead of sharing or duplicating them", () => {

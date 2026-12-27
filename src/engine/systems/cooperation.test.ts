@@ -1,5 +1,5 @@
 import { setupTown, skipTo } from "../../features/story/town";
-import { countItems, giveItems, step } from "../../testing/harness";
+import { advance, countItems, giveItems, step } from "../../testing/harness";
 import { createHero } from "./fate";
 import { registerEntity } from "./map";
 import { completeQuest } from "./trigger";
@@ -34,6 +34,12 @@ it("gives every character the chief's compass and experience exactly once", () =
   synchronizeRewards(world);
   expect(countItems(world, late, { accessory: "compass" })).toBe(1);
   expect(late[STATS].xp).toBe(3);
+  advance(world, 500);
+  expect(world.getEntities(["SEQUENCABLE"]).some(entity =>
+    entity.SEQUENCABLE.states.xp?.args.offering?.owner === world.getEntityId(hero)
+  )).toBe(true);
+  advance(world, 4500);
+  for (const actor of [hero, second, late]) expect(actor[STATS].xp).toBe(3);
 });
 
 it("shares the chosen quest tool while charging only the completing player", () => {

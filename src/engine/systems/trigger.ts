@@ -428,14 +428,18 @@ const receiveItem = (
   instant = false
 ) => {
   if (item.stat === "xp" && !item.material) {
-    if (world.metadata.warpPlayer) {
-      grantInventoryItem(world, entity, item);
-      return;
-    }
-    createItemAsDrop(world, copy(position), entities.createItem, {
+    const xp = createItemAsDrop(world, copy(position), entities.createItem, {
       [ITEM]: { ...item, bound: false },
       [SPRITE]: none,
     });
+    if (world.metadata.warpPlayer) {
+      // Credit the shared reward immediately, even if the player leaves
+      // before the dots reach them. No other player can collect it again.
+      grantInventoryItem(world, entity, item);
+      const drop = world.assertByIdAndComponents(xp[ITEM].carrier, ["LOOTABLE", HOOKABLE]);
+      drop.LOOTABLE.offering = { owner: world.getEntityId(entity) };
+      world.removeComponentFromEntity(drop, HOOKABLE);
+    }
     return;
   }
 

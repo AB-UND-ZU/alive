@@ -118,6 +118,25 @@ it("renders each confirmed message locally once, including additions to the same
   expect(actor.SEQUENCABLE.states.message!.particles).toEqual({});
 });
 
+it("keeps staggered reward lines apart when they arrive in one snapshot", () => {
+  const host = createHost();
+  const id = host.join("a");
+  const actor = host.world.assertByIdAndComponents(id, ["SEQUENCABLE"]);
+  const replica = createReplica();
+  replica.world.metadata.localPlayerId = id;
+  for (const text of ["A", "B"])
+    queueMessage(host.world, actor, {
+      line: createText(text), orientation: "up", fast: false, delay: 0,
+    });
+  for (let i = 0; i < 10; i++) host.step();
+  replica.receive(host.frame("a"));
+  replica.render(16);
+  const state = presentations.get(replica.world)!.get(id)!.message;
+  expect(Object.keys(state.particles)).toHaveLength(1);
+  replica.render(250);
+  expect(Object.keys(state.particles)).toHaveLength(2);
+});
+
 it("runs decorative particles locally without advancing authoritative systems or allocating server IDs", () => {
   const host = createHost();
   const id = host.join("a");
@@ -389,14 +408,17 @@ it("animates confirmed hit markers locally without transmitting their particles 
   const host = createHost(),
     id = host.join("hit");
   const hero = host.world.assertByIdAndComponents(id, ["STATS"]);
+  const replica = createReplica();
+  replica.world.metadata.localPlayerId = id;
+  replica.receive(host.frame("hit"));
+  // The client has drawn ahead during a quiet interval. A new hit is still fresh.
+  replica.render(400);
   createSequence(host.world, hero, "marker", "amountMarker", {
     amount: -2,
     type: "melee",
     orientation: "right",
   });
   host.step();
-  const replica = createReplica();
-  replica.world.metadata.localPlayerId = id;
   replica.receive(host.frame("hit"));
   const actor = replica.world.assertByIdAndComponents(id, ["STATS"]);
   const hp = actor.STATS.hp;

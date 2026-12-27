@@ -256,7 +256,7 @@ export type DialogSequence = {
 export type XpSequence = {
   dots?: Partial<Record<Orientation, Position>>;
   generation: number;
-  offering?: { pet: number; owner: number };
+  offering?: { pet?: number; owner: number };
 };
 export type VortexSequence = { generation: number };
 export type FountainSequence = {

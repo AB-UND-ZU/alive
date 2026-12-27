@@ -51,7 +51,6 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
   let knownCells = new Set<number>();
   let sequence = -1;
   let serverTime = -1;
-  let sequenceTime = 0;
   let localPlayerId: number | undefined;
   const receive = (frame: StateFrame, afterRestore?: () => void) => {
     if (
@@ -260,7 +259,6 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
     if (rebuild || changedOcclusion) world.metadata.occlusionGeneration += 1;
     sequence = frame.sequence;
     serverTime = frame.serverTime;
-    sequenceTime = reset ? serverTime : Math.max(sequenceTime, serverTime);
     localPlayerId = world.metadata.localPlayerId;
     for (const listener of Object.values(world.metadata.listeners))
       listener(reset);
@@ -301,11 +299,10 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
         limit,
         world.metadata.renderTime + motionStep
       );
-      sequenceTime = Math.min(limit, sequenceTime + step);
       prediction.render(world.metadata.renderTime === limit, step);
       retargetedAt = undefined;
       remote.render();
-      renderPresentations(world, sequenceTime, step, roundTrip);
+      renderPresentations(world, limit, step, roundTrip);
     },
     get sequence() {
       return sequence;

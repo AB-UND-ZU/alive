@@ -22,6 +22,7 @@ import { registerEntity, moveEntity } from "./map";
 import {
   getDiscoveryTab,
   isInPopup,
+  isPopupAvailable,
   getPopupAction,
   popupIdles,
 } from "./popup";
@@ -273,7 +274,7 @@ export default function setupInteract(world: World) {
     >[] = [
       ...world
         .getEntities([POSITION, POPUP, RENDERABLE, SEQUENCABLE])
-        .filter((entity) => entity[IDENTIFIABLE]?.name !== "use"),
+        .filter((entity) => isPopupAvailable(world, entity)),
       ...world.getEntities([POSITION, LOCKABLE, RENDERABLE, SEQUENCABLE]),
       ...world.getEntities([POSITION, REVIVABLE, RENDERABLE, SEQUENCABLE]),
       ...world.getEntities([POSITION, FARMABLE, RENDERABLE, SEQUENCABLE]),

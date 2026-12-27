@@ -1,4 +1,5 @@
 import { resolveSprite } from "../../game/assets/spriteIds";
+import { noteEffect } from "../effectEvents";
 import { bumpEntity } from "../motion";
 import { World } from "../ecs";
 import { Position, POSITION } from "../components/position";
@@ -1052,6 +1053,7 @@ export default function setupDamage(world: World) {
 
         // create hit marker
         if (!absorbed && !(healing && displayedDamage === 0)) {
+          noteEffect(world, "impact", entityId, targetPosition, [world.getEntityId(targetEntity)]);
           createAmountMarker(
             world,
             fragmentEntity,

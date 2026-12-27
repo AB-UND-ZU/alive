@@ -1208,6 +1208,11 @@ export const queueMessage = (
     ? states.notice
     : getSequence(world, entity, "message");
 
+  // Publish the full schedule together so a quiet connection need not
+  // wait for another world tick to start each line.
+  if (world.metadata.headless)
+    message = { ...message, stack: messageState ? messageState.args.index++ : 0 };
+
   if (messageState) {
     let delay = messageState.elapsed + message.delay;
 
@@ -1230,7 +1235,7 @@ export const queueMessage = (
     return delay - messageState.elapsed;
   }
 
-  const args = { messages: [message], index: 0, lastMessage: message.delay };
+  const args = { messages: [message], index: world.metadata.headless ? 1 : 0, lastMessage: message.delay };
   if (local && states) {
     states.notice = { name: "transientMessage", reference: id, elapsed: 0, args, particles: {} };
     local.set(id, states);
