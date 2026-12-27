@@ -142,9 +142,9 @@ test("ban removes character state and reserves both identity and case-insensitiv
     banned: true,
     reset: true,
   });
-  assert.equal(s.admin.choose("b", "New"), "Session unavailable!");
+  assert.equal(s.admin.choose("b", "New"), "Session invalid!");
   s.accounts.set("d", { id: "d" });
-  assert.equal(s.admin.choose("d", "bOB"), "Name already used!");
+  assert.equal(s.admin.choose("d", "bOB"), "Name in use!");
   await s.command("a", "players", "banned");
   assert.match(s.output.get("a"), /Bob/);
   await s.command("a", "ban");
@@ -162,7 +162,7 @@ test("username selection validates and persists once; returning identities retai
   s.accounts.set("d", { id: "d" });
   for (const name of ["", "two words", "a".repeat(17), {}, "<script>"])
     assert.match(s.admin.choose("d", name), /Use 1-16/);
-  assert.equal(s.admin.choose("d", "aLiCe"), "Name already used!");
+  assert.equal(s.admin.choose("d", "aLiCe"), "Name in use!");
   assert.equal(s.admin.choose("d", "Dora_2"), undefined);
   assert.equal(s.accounts.get("d").username, "Dora_2");
   s.admin.choose("d", "Stolen");

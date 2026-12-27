@@ -30,7 +30,7 @@ it("asks for an address then a username before connecting a new single-player se
   expect(popup.POPUP.server?.adding).toBe(true);
   submitChat(world, hero, "ftp://invalid");
   expect(connect).not.toHaveBeenCalled();
-  expect(world.metadata.serverError).toBe("Invalid server URL!");
+  expect(world.metadata.serverError).toBe("Invalid URL!");
   submitChat(world, hero, "localhost:3001");
   expect(connect).not.toHaveBeenCalled();
   expect(popup.POPUP.server?.address).toBe("ws://localhost:3001/");

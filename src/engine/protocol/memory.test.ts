@@ -208,7 +208,7 @@ it("cancels a failed join on edit and goes back from an empty name in one step",
   const portal = createShop(local, { x: 1, y: 0 }, { tabs: ["server"] });
   openPopup(local, actor, portal, true);
   portal.POPUP.server = { adding: true, address: "ws://localhost/" };
-  local.metadata.connectServer = jest.fn(() => { local.metadata.serverError = "Connection failed!"; });
+  local.metadata.connectServer = jest.fn(() => { local.metadata.serverError = "Join failed!"; });
   local.metadata.cancelServerJoin = jest.fn();
   const connection = connectLocal(local);
   const { world } = connection;

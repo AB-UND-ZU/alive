@@ -72,7 +72,7 @@ it("pauses only its own server connection, avoids local game saves and returns t
   const options = jest.mocked(connectServer).mock.calls[2][1]!;
   expect(options.storage).toBe(storage);
   act(() => options.onStatus!("reconnecting"));
-  expect(local.metadata.serverError).toBe("Connection failed!");
+  expect(local.metadata.serverError).toBe("Join failed!");
   expect(connection.pause).not.toHaveBeenCalled();
   act(() => {
     options.onStatus!("connected");

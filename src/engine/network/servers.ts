@@ -75,7 +75,7 @@ export const createServerSession = (
         if (active !== attempt) return;
         callbacks.status(status);
         if (status !== "reconnecting" && status !== "rejected") return;
-        if (attempt.origin) attempt.origin.metadata.serverError = "Connection failed!";
+        if (attempt.origin) attempt.origin.metadata.serverError = "Join failed!";
         else {
           connection?.pause(true);
           callbacks.pause();

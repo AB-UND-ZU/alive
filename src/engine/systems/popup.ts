@@ -395,7 +395,7 @@ export const submitChat = (
           : "Enter a username!";
       }
     } catch {
-      world.metadata.serverError = "Invalid server URL!";
+      world.metadata.serverError = "Invalid URL!";
     }
     rerenderEntity(world, serverPopup);
     return;

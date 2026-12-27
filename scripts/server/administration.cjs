@@ -55,7 +55,7 @@ exports.createAdministration = ({
   };
   const choose = (id, username) => {
     const account = accounts.get(id);
-    if (!account || account.banned) return "Session unavailable!";
+    if (!account || account.banned) return "Session invalid!";
     if (account.username) return;
     if (!validUsername(username)) return "Use 1-16 letters, digits, _ or -.";
     if (
@@ -64,7 +64,7 @@ exports.createAdministration = ({
           other.id !== id && normalize(other.username) === normalize(username)
       )
     )
-      return "Name already used!";
+      return "Name in use!";
     account.username = username;
     sync();
     simulation().named(id);
