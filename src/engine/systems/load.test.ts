@@ -26,6 +26,8 @@ import { PLAYER } from "../components/player";
 import { MOVABLE } from "../components/movable";
 import { getTab, getTabSelections, getVerticalIndex, isInPopup } from "./popup";
 import { getSequence } from "./sequence";
+import { createShop } from "../../features/workstations/helpers";
+import { presentations } from "../presentation";
 import { assertIdentifier } from "../utils";
 import { STATS } from "../components/stats";
 import { INVENTORY } from "../components/inventory";
@@ -39,6 +41,7 @@ import { TypedEntity } from "../entities";
 import { playedSounds, resetPlayedSounds } from "../../testing/env";
 import {
   createSave,
+  restoreSavedWorld,
   getSaveSummaries,
   getSummary,
   saveVersion,
@@ -102,6 +105,76 @@ const confirm = (world: World, outcome: () => boolean) => {
   trigger(world, "right");
   advanceUntil(world, outcome, 1000);
 };
+
+const resumeLocalSave = (saved: World) => {
+  const world = restoreSavedWorld(createSave(saved));
+  world.metadata.initial = false;
+  world.metadata.headless = true;
+  createSystems(world);
+  preloadLevel(world);
+  return connectLocal(world);
+};
+
+it("redraws an interaction prompt that was already extended in a solo save", () => {
+  const saved = createAreaWorld(area);
+  createShop(saved, { x: 2, y: 1 }, { tabs: ["buy"] });
+  step(saved, 30);
+  const id = saved.metadata.interact.active!;
+  const sequence = saved.assertByIdAndComponents(id, ["SEQUENCABLE"]).SEQUENCABLE.states.interact!;
+  expect(sequence.args.generation).toBeGreaterThan(1);
+  delete sequence.initialArgs;
+  delete sequence.started;
+  const client = resumeLocalSave(saved);
+  try {
+    for (let frame = 0; frame < 20; frame++) client.render(systemsFrame);
+    expect(presentations.get(client.world)?.get(id)?.interact.particles["cell-0"]).toBeDefined();
+    const hero = assertHero(client.world);
+    requestAction(client.world, hero, { kind: "interact" });
+    for (let frame = 0; frame < 20; frame++) client.render(systemsFrame);
+    expect(hero.PLAYER.popup).toBe(id);
+  } finally { client.close(); }
+});
+
+it("draws discovery hints from a solo save without peer animation metadata", () => {
+  const saved = createTestWorld({ level: "LEVEL_TUTORIAL" });
+  advance(saved, 1000);
+  const hint = saved.getEntities(["SEQUENCABLE", "POSITION"]).find(
+    entity => entity.SEQUENCABLE.states.discovery
+  )!;
+  const id = saved.getEntityId(hint);
+  const sequence = hint.SEQUENCABLE.states.discovery!;
+  delete sequence.initialArgs;
+  delete sequence.started;
+  const client = resumeLocalSave(saved);
+  try {
+    client.render(systemsFrame);
+    const discovery = presentations.get(client.world)?.get(id)?.discovery;
+    expect(discovery?.args.idle).toEqual(sequence.args.idle);
+    expect(discovery?.particles.discovery).toBeDefined();
+  } finally { client.close(); }
+});
+
+it.each([true, false])("resumes the saved dialog on a fresh local clock (legacy %s)", legacy => {
+  const saved = createAreaWorld(area);
+  advance(saved, 2500);
+  act(saved, "gear");
+  step(saved, 12);
+  const popup = saved.assertByIdAndComponents(assertHero(saved).PLAYER.popup, [POPUP]);
+  const id = saved.getEntityId(popup);
+  const sequence = getSequence(saved, popup, "popup")!;
+  if (legacy) {
+    delete popup.POPUP.owner;
+    delete sequence.initialArgs;
+    delete sequence.started;
+  }
+  const client = resumeLocalSave(saved);
+  try {
+    client.render(systemsFrame);
+    const dialog = presentations.get(client.world)?.get(id)?.popup;
+    expect(dialog?.elapsed).toBeGreaterThanOrEqual(sequence.elapsed);
+    expect(Object.keys(dialog!.particles).length).toBeGreaterThan(0);
+  } finally { client.close(); }
+});
 
 describe("continue portal", () => {
   beforeEach(() => {

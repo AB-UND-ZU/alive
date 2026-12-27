@@ -177,11 +177,8 @@ export default function setupInteract(world: World) {
           buildCondition ? delta : { x: 0, y: 0 }
         );
 
-        if (
-          !interactSequence &&
-          !interaction.active &&
-          interaction.last !== entityId
-        ) {
+        const available = !interaction.active && interaction.last !== entityId;
+        if (available && !interactSequence) {
           if (personal && !prompt) {
             const viewpoint = entities.createViewpoint(world, {
               [POSITION]: copy(entity[POSITION]),
@@ -234,6 +231,9 @@ export default function setupInteract(world: World) {
               offset: buildCondition ? delta : { x: 0, y: 0 },
             }
           );
+        }
+        // A save retains the prompt sequence, but the input target is session state.
+        if (available && (!interactSequence || interactSequence.args.active)) {
           Object.assign(interaction, {
             position: targetPosition,
             size: { x: horizontal ? text.length + 2 : text.length, y: 1 },

@@ -4,6 +4,7 @@ import { createClient } from "./client";
 import { createHost } from "../network/host";
 import { createCommandLedger } from "../network/commandLedger";
 import { createFrameClock } from "../../renderers/interface/clock";
+import { resumePresentations } from "../systems/sequence";
 import type { World } from "../ecs";
 
 type Observe = (direction: "client" | "server", message: string) => void;
@@ -60,6 +61,7 @@ export const createMemoryChannel = (
 };
 
 export const connectLocal = (authority: World, observe?: Observe) => {
+  resumePresentations(authority);
   const simulation = createHost(undefined, authority);
   const ledger = createCommandLedger();
   const clock = () => simulation.serverTime;

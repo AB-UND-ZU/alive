@@ -1,6 +1,7 @@
 import { customSprite, spriteRef } from "../../game/assets/spriteIds";
 import { presentationNames, presentations } from "../presentation";
 import { soundSource, withSoundSource } from "../../game/sound/events";
+import { popupArgs } from "./popup";
 import { PLAYER } from "../components/player";
 import { POPUP } from "../components/popup";
 import { RENDERABLE } from "../components/renderable";
@@ -159,6 +160,45 @@ export const getSequence = <T extends keyof Sequencable["states"]>(
     type
   ] as Sequencable["states"][T]) || entity[SEQUENCABLE]?.states[type];
 
+const initialPresentationArgs = <A>(
+  type: keyof Sequencable["states"],
+  name: SequenceState<A>["name"],
+  args: A
+) => ({
+  ...(args as object),
+  ...(type === "interact" ? { generation: 0 } : {}),
+  ...(type === "npc" ? { memory: {} } : {}),
+  ...(name !== "giantRingSpikes" && (args as SpellSequence)?.areas && { areas: [] }),
+  ...(name === "giantMegaSpell" ? { memory: { ...(args as SpellSequence).memory } } : {}),
+  ...(name === "chargeSlash" && (args as SlashSequence).sweep ? {
+    sweep: (args as SlashSequence).sweep!.map(({ offset, sprite }) => ({ offset, sprite, areas: [] })),
+  } : {}),
+  ...(name === "tornadoSpin" ? { gusts: [], exertables: [] } : {}),
+  ...(name === "chargeSlash" || name === "chargeSpear" ? { exertables: [] } : {}),
+  ...(name === "weatherStorm" ? {
+    drops: [],
+    // Only confirmed landings are visible. The future target queue is private.
+    ...((args as WeatherSequence).local && { local: { targets: [], perTick: 0 } }),
+  } : {}),
+} as A);
+
+export const resumePresentations = (world: World) => {
+  // Save files retain sequence progress, but the local clock restarts on load.
+  // Older saves have only live arguments, including an already drawn popup.
+  for (const entity of world.getEntities(["SEQUENCABLE_ACTIVE", "SEQUENCABLE"])) {
+    const { states } = entity.SEQUENCABLE;
+    for (const type of Object.keys(states) as (keyof Sequencable["states"])[]) {
+      const state: SequenceState<unknown> = states[type]!;
+      if (!presentationNames.has(state.name)) continue;
+      if (state.started === undefined || world.metadata.elapsed === 0)
+        state.started = world.metadata.elapsed - state.elapsed;
+      state.initialArgs ??= type === "popup" && states.popup
+        ? popupArgs(states.popup.args.transaction, states.popup.args.instant)
+        : initialPresentationArgs(type, state.name, state.args);
+    }
+  }
+};
+
 export const createSequence = <T extends keyof Sequencable["states"], A>(
   world: World,
   entity: TypedEntity,
@@ -195,22 +235,7 @@ export const createSequence = <T extends keyof Sequencable["states"], A>(
     ...(presentationNames.has(name)
       ? {
           started: world.metadata.elapsed,
-          initialArgs: {
-            ...(args as object),
-            ...(type === "npc" ? { memory: {} } : {}),
-            ...(name !== "giantRingSpikes" && (args as SpellSequence)?.areas && { areas: [] }),
-            ...(name === "giantMegaSpell" ? { memory: { ...(args as SpellSequence).memory } } : {}),
-            ...(name === "chargeSlash" && (args as SlashSequence).sweep ? {
-              sweep: (args as SlashSequence).sweep!.map(({ offset, sprite }) => ({ offset, sprite, areas: [] })),
-            } : {}),
-            ...(name === "tornadoSpin" ? { gusts: [], exertables: [] } : {}),
-            ...(name === "chargeSlash" || name === "chargeSpear" ? { exertables: [] } : {}),
-            ...(name === "weatherStorm" ? {
-              drops: [],
-              // Only confirmed landings are visible. The future target queue is private.
-              ...((args as WeatherSequence).local && { local: { targets: [], perTick: 0 } }),
-            } : {}),
-          } as A,
+          initialArgs: initialPresentationArgs(type, name, args),
         }
       : {}),
     reference: world.getEntityId(sequenceEntity),
