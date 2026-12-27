@@ -174,6 +174,7 @@ export default function World({
       destination: LevelDestination,
       preview?: typeof preset
     ) => {
+      servers.disconnect();
       fadeBackingForWarp();
       setSuspended(true);
       generation.current?.abort();
@@ -223,6 +224,7 @@ export default function World({
     };
 
     const loadGame = async (saveId: string) => {
+      servers.disconnect();
       fadeBackingForWarp();
       setSuspended(true);
       try {

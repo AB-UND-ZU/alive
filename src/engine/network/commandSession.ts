@@ -39,7 +39,6 @@ export const createCommandSession = (
   let closed = false;
   let pendingVerbs = 0;
   let pendingAxes = 0;
-  let pendingPause: "pause" | "resume" | undefined;
   let releaseAxes = false;
   let clock = 0;
   const queue: Envelope[] = [];
@@ -52,13 +51,11 @@ export const createCommandSession = (
     else pendingVerbs--;
     finish(seq, result);
   };
-  const invalidate = (input: Input | undefined, reason: "disconnect" | "transfer" | "paused", now: number) => {
+  const invalidate = (input: Input | undefined, reason: "disconnect" | "transfer", now: number) => {
     clock = now;
     input?.release(reason);
-    if (reason === "paused") return;
     queue.length = 0;
     pendingAxes = pendingVerbs = 0;
-    pendingPause = undefined;
     ready = false;
     for (const outcome of ledger.cancelConnection(conn, reason, now)) emit(outcome);
     if (reason === "transfer") scope = ++order.scope;
@@ -87,14 +84,17 @@ export const createCommandSession = (
       const { verb } = command;
       if (command.scope !== scope) return deny("stale-scope");
       if (!ready) return deny("not-ready");
-      const control = verb.kind === "pause";
-      if (paused && !control && pendingPause !== "resume") return deny("paused");
-      if (control ? pendingPause : verb.kind === "axes" ? pendingAxes >= maxPendingAxes : pendingVerbs >= maxPendingVerbs)
-        return deny("busy");
-      if (!control && !(verb.kind === "axes" ? axesBudget(arrival) : verbBudget(arrival))) return deny("rate");
+      if (verb.kind !== "pause") {
+        if (paused) return deny("paused");
+        const axes = verb.kind === "axes";
+        if (axes ? pendingAxes >= maxPendingAxes : pendingVerbs >= maxPendingVerbs) return deny("busy");
+        if (!(axes ? axesBudget : verbBudget)(arrival)) return deny("rate");
+      }
       const receipt = ledger.admit(key, scope, nextTick(), ordinal, arrival);
       if (!receipt) return deny("busy");
-      if (verb.kind === "pause") pendingPause = verb.paused ? "pause" : "resume";
+      // Admit following input in receipt order, even when both transitions
+      // arrive between ticks. Only drain may release the actor's controls.
+      if (verb.kind === "pause") paused = verb.paused;
       else if (verb.kind === "axes") pendingAxes++;
       else pendingVerbs++;
       queue.push({ command, ordinal, arrival });
@@ -108,14 +108,11 @@ export const createCommandSession = (
       while (queue.length && queue[0].ordinal <= cutoff) {
         const { command: { verb, seq }, ordinal, arrival } = queue.shift()!;
         if (verb.kind === "pause") {
-          pendingPause = undefined;
-          paused = verb.paused;
-          if (paused) invalidate(input, "paused", now);
+          if (verb.paused) input.release("paused");
           finish(seq, applied(tick));
         } else {
           const resolve = commandResult(verb.kind, seq);
-          if (paused) resolve(failure("paused", tick));
-          else if (verb.kind === "axes" && releaseAxes) resolve(failure("not-ready", tick));
+          if (verb.kind === "axes" && releaseAxes) resolve(failure("not-ready", tick));
           else if (verb.kind === "axes") input.enqueueStep(verb.dirs, ordinal, seq, arrival, resolve);
           else if (!input.enqueueCommand(verb, ordinal, arrival, resolve)) resolve(failure("invalid-target", tick));
         }

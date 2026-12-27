@@ -37,7 +37,7 @@ export type CommandOutcome = CommandKey & {
 const retentionMs = 60_000;
 const terminalLimit = 256;
 export const maxPendingVerbs = 16;
-const pendingLimit = maxPendingVerbs + maxPendingAxes + 1; // Includes one pause/resume.
+const pendingLimit = maxPendingVerbs + maxPendingAxes + 1; // Reserve space for pause even at the input limits.
 const index = ({ conn, seq }: CommandKey) => `${conn}:${seq}`;
 
 /** One ledger per authenticated seat, never keyed by an unvalidated claim. */
@@ -91,7 +91,7 @@ export const createCommandLedger = () => {
         scope: null, status: "unknown", reason: "unknown", attemptTick: null, commitTick: null,
       };
     },
-    cancelConnection(conn: number, reason: "disconnect" | "transfer" | "paused", now: number) {
+    cancelConnection(conn: number, reason: "disconnect" | "transfer", now: number) {
       const outcomes: CommandOutcome[] = [];
       for (const { receipt } of pending.values()) {
         if (receipt.conn !== conn) continue;

@@ -41,9 +41,9 @@ export const createServerSession = (
 ) => {
   const servers = createServerList(storage);
   let connection: ReturnType<typeof connectServer> | undefined;
-  let generation = 0;
+  let active: { url: string; origin?: World } | undefined;
   const disconnect = () => {
-    generation++;
+    active = undefined;
     connection?.close();
     connection = undefined;
     callbacks.status();
@@ -51,29 +51,33 @@ export const createServerSession = (
   return {
     ...servers,
     disconnect,
+    erase(address: string) {
+      if (active?.origin && active.url === serverUrl(address)) disconnect();
+      servers.erase(address);
+    },
     join(world: World, address: string, username?: string) {
       disconnect();
-      const attempt = generation;
-      let origin: World | undefined = world;
-      origin.metadata.serverError = "";
+      const attempt: typeof active = { url: "", origin: world };
+      active = attempt;
+      world.metadata.serverError = "";
       const onStatus = (status: ConnectionStatus) => {
-        if (attempt !== generation) return;
+        if (active !== attempt) return;
         callbacks.status(status);
         if (status !== "reconnecting" && status !== "rejected") return;
-        if (origin) origin.metadata.serverError = "Connection failed!";
+        if (attempt.origin) attempt.origin.metadata.serverError = "Connection failed!";
         else {
           connection?.pause(true);
           callbacks.pause();
         }
       };
       try {
-        const url = servers.add(address);
-        connection = connect(url, {
+        attempt.url = servers.add(address);
+        connection = connect(attempt.url, {
           storage, username, onStatus,
           onReady(world) {
-            if (attempt !== generation) return;
-            origin = undefined;
-            world.metadata.serverAddress = url;
+            if (active !== attempt) return;
+            attempt.origin = undefined;
+            world.metadata.serverAddress = attempt.url;
             callbacks.ready(world);
           },
         });

@@ -93,6 +93,11 @@ export const createClient = (
     sounds.reset();
     parts = undefined;
   };
+  const reject = () => {
+    stopped = true;
+    clearInterval(timer);
+    notify("rejected");
+  };
   const abandon = (current: Channel, code: number) => {
     if (socket !== current || stopped) return;
     socket = undefined;
@@ -104,9 +109,7 @@ export const createClient = (
     repairAt = undefined;
     pauses.clear();
     if (code === 1008 || code === 1002) {
-      stopped = true;
-      clearInterval(timer);
-      notify("rejected");
+      reject();
     } else {
       notify("reconnecting");
       retry = setTimeout(open, Math.min(5000, 250 * ++attempts));
@@ -168,7 +171,13 @@ export const createClient = (
 
   function open() {
     if (stopped) return;
-    const current = transport();
+    let current: Channel;
+    try {
+      current = transport();
+    } catch {
+      reject();
+      return;
+    }
     socket = current;
     lastState = Date.now();
     lastSent = -Infinity;

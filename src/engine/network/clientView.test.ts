@@ -538,6 +538,18 @@ it("separates pause and liveness from state ACKs and suppresses paused controls"
   } finally { connection.close(); }
 });
 
+it("does not leave a heartbeat running when opening a socket throws", () => {
+  const before = jest.getTimerCount();
+  const onStatus = jest.fn();
+  connectServer("localhost:3001", {
+    onStatus,
+    storage: { getItem: () => null, setItem: jest.fn() },
+    socket: () => { throw Error("Unavailable"); },
+  });
+  expect(onStatus).toHaveBeenLastCalledWith("rejected");
+  expect(jest.getTimerCount()).toBe(before);
+});
+
 it("retires an offline or stalled socket without waiting for a browser close event", () => {
   const { connection, socket, sockets, onStatus, welcome, reset, full } = setup();
   try {

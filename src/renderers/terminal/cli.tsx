@@ -137,7 +137,6 @@ export const runTerminal = async () => {
     },
   });
   const menu = () => {
-    servers.disconnect();
     paused = false;
     void generate({ level: "LEVEL_MENU" });
   };
@@ -181,6 +180,7 @@ export const runTerminal = async () => {
     };
     world.metadata.loadGame = () => {
       if (!saved) return;
+      servers.disconnect();
       const restored = restoreSavedWorld(saved);
       restored.metadata.initial = false;
       checkUnlocks(restored);
@@ -230,6 +230,7 @@ export const runTerminal = async () => {
     destination: LevelDestination,
     source?: WorldSnapshot
   ) => {
+    servers.disconnect();
     fadeBackingForWarp();
     suspended = true;
     loading = worldLoading(levelConfig[destination.level].name);

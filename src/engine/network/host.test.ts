@@ -1,5 +1,5 @@
 import { noteEffect } from "../effectEvents";
-import { protocolVersion } from "../protocol";
+import { CommandVerb, protocolVersion } from "../protocol";
 import { popupTarget } from "../systems/popupInput";
 import { sendHostCommand } from "../../testing/hostCommands";
 import {
@@ -39,6 +39,31 @@ it("preserves the owner's reference phase without leaking it to other viewers", 
     expect(clock("watcher")).toMatchObject({ delta: 0 });
     expect(clock("walker")).toMatchObject({ delta: phase });
   } finally { done(); }
+});
+
+it("accepts a pause, resume and fresh step arriving in a single turn", () => {
+  const host = createHost();
+  const id = host.join("walker");
+  const hero = host.world.assertByIdAndComponents(id, [POSITION]);
+  moveEntity(host.world, hero, { x: 4, y: 1 });
+  const results: CommandOutcome[] = [];
+  const session = host.openCommands("walker", 1, createCommandLedger(), message => {
+    if (message.type === "outcome") results.push(message);
+  });
+  session.setReady(true);
+  for (let frame = 0; frame < 15; frame++) host.step(frame * 34);
+  const verbs: CommandVerb[] = [
+    { kind: "axes", dirs: ["left"] },
+    { kind: "pause", paused: true },
+    { kind: "pause", paused: false },
+    { kind: "axes", dirs: ["right"] },
+  ];
+  verbs.forEach((verb, seq) => session.receive({
+    v: protocolVersion, type: "cmd", scope: session.scope, seq, verb,
+  }, 510));
+  host.step(544);
+  expect(results.map(result => result.reason)).toEqual(["paused", "ok", "ok", "ok"]);
+  expect(hero.POSITION).toEqual({ x: 5, y: 1 });
 });
 
 it("bounds a burst of steps and consumes each only once on a native turn", () => {

@@ -53,7 +53,15 @@ it("pauses only its own server connection, avoids local game saves and returns t
     </World>
   );
   act(() => context.joinServer!("host:3001"));
-  const options = jest.mocked(connectServer).mock.calls[0][1]!;
+  const failed = jest.mocked(connectServer).mock.calls[0][1]!;
+  act(() => failed.onStatus!("reconnecting"));
+  act(() => local.metadata.eraseServer("host:3001"));
+  act(() => failed.onReady!(replica.world));
+  expect(context!.ecs).toBe(local);
+  expect(connection.close).toHaveBeenCalledTimes(1);
+  connection.close.mockClear();
+  act(() => context.joinServer!("host:3001"));
+  const options = jest.mocked(connectServer).mock.calls[1][1]!;
   expect(options.storage).toBe(storage);
   act(() => options.onStatus!("reconnecting"));
   expect(local.metadata.serverError).toBe("Connection failed!");
