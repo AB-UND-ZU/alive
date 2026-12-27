@@ -1,5 +1,7 @@
 import { sendHostCommand } from "../../testing/hostCommands";
 import { playedSounds } from "../../testing/env";
+import { connectLocal } from "../protocol/memory";
+import { systemsFrame } from "../../renderers/interface/clock";
 import { createSoundPlayer } from "./sound";
 import { createAreaWorld, assertHero } from "../../testing/harness";
 import { createSnapshot } from "../snapshot";
@@ -95,4 +97,23 @@ it("transmits native movement and private dialog sounds from the authoritative s
       source: expect.objectContaining({ owner: id }),
     })
   );
+});
+
+it.each([false, true])("plays the first local step once (after pause %s)", pause => {
+  const world = createAreaWorld("| ♀    |");
+  const hero = assertHero(world);
+  const local = connectLocal(world);
+  try {
+    for (let frame = 0; frame < 20; frame++) local.render(systemsFrame);
+    if (pause) {
+      local.pause(true);
+      local.pause(false);
+    }
+    playedSounds.length = 0;
+    local.move(["right"]);
+    local.render(systemsFrame);
+    local.move([]);
+    expect(hero.POSITION.x).toBe(2);
+    expect(playedSounds.filter(sound => sound === "move")).toHaveLength(1);
+  } finally { local.close(); }
 });

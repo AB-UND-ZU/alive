@@ -330,7 +330,8 @@ export const createClient = (
       pausePending = true;
       disarm();
       previews.clear();
-      sounds.reset();
+      // The local clock stops, so the first frame after resume contains fresh sounds.
+      if (!options.local) sounds.reset();
       if (status === "connected" && rev !== null && repairAt === undefined) pauseCommand();
     },
     render(delta: number) {
