@@ -128,12 +128,13 @@ export const runTerminal = async () => {
     if (saved) setSaveSummaries([getSummary(saved)]);
   };
   let serverStatus: ConnectionStatus | undefined;
+  let remotePaused: boolean | undefined;
   const servers = createServerSession(createServerStorage(), connectTerminalServer, {
     status(value) { serverStatus = value; },
     pause() { paused = true; },
     ready(next) {
       attach(next);
-      paused = suspended = false;
+      suspended = false;
     },
   });
   const menu = () => {
@@ -159,6 +160,7 @@ export const runTerminal = async () => {
     input.stop();
     local?.close();
     authority = world = next;
+    remotePaused = undefined;
     state = { castableQuadrants: {} };
     world.metadata.connectServer = (address, username) => servers.join(world, address, username);
     world.metadata.listServers = servers.list;
@@ -423,7 +425,6 @@ export const runTerminal = async () => {
   process.stdout.on("resize", render);
   process.once("SIGTERM", stop);
   process.once("SIGINT", stop);
-  let remotePaused: boolean | undefined;
   let previous = performance.now();
   const timer = setInterval(() => {
     const now = performance.now();

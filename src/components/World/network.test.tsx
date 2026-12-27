@@ -2,7 +2,7 @@ import { act, render } from "@testing-library/react";
 import World from ".";
 import { useWorld, WorldContext } from "../../bindings/hooks";
 import { connectServer } from "../../engine/network/client";
-import { createAreaWorld } from "../../testing/harness";
+import { createAreaWorld, createTestWorld } from "../../testing/harness";
 import { createReplica } from "../../engine/network/replica";
 import { createSnapshot } from "../../engine/snapshot";
 import { storeGame, loadSaveSummaries } from "../../game/saves/storage";
@@ -108,4 +108,35 @@ it("pauses only its own server connection, avoids local game saves and returns t
   act(() => options.onReady!(replica.world));
   expect(context!.ecs).toBe(menu);
   view.unmount();
+});
+
+it("keeps a pause requested during the handshake until the player resumes", () => {
+  const local = createTestWorld();
+  const replica = createReplica();
+  replica.receive({ sequence: 1, serverTime: 0, snapshot: createSnapshot(local) });
+  const remote = replica.world;
+  const pause = jest.fn();
+  remote.metadata.network = { render: jest.fn(), move: jest.fn(), action: jest.fn(), pause };
+  let context: WorldContext;
+  function Probe() {
+    context = useWorld();
+    return null;
+  }
+  render(
+    <World createInitialWorld={() => local} persistent>
+      <Probe />
+    </World>
+  );
+  act(() => context.setPaused(false));
+  act(() => context.joinServer!("host:3001"));
+  const options = jest.mocked(connectServer).mock.calls.at(-1)![1]!;
+  act(() => context.setPaused(true, true));
+  act(() => {
+    options.onStatus!("connected");
+    options.onReady!(remote);
+  });
+  expect(context!.paused).toBe(true);
+  expect(pause).toHaveBeenLastCalledWith(true);
+  act(() => context.setPaused(false));
+  expect(pause).toHaveBeenLastCalledWith(false);
 });

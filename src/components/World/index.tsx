@@ -240,6 +240,7 @@ export default function World({
       }
     };
 
+    let startedPaused = false;
     const servers = createServerSession(serverStorage || localStorage, connectServer, {
       status(value) {
         serverStatusRef.current = value;
@@ -256,12 +257,18 @@ export default function World({
         setSuspended(false);
         setInitial(false);
         setSaveStatus(undefined);
-        pauseRef.current = false;
-        setPaused(false);
+        // An embedded preview starts paused. A pause during the handshake
+        // belongs to the player and must carry over to the new connection.
+        if (!startedPaused && pauseRef.current) world.metadata.network?.pause(true);
+        else {
+          pauseRef.current = false;
+          setPaused(false);
+        }
       },
     });
     const joinServer = (address: string, username?: string) => {
       if (!activeWorld.current) return;
+      startedPaused = pauseRef.current;
       ensureAudio();
       servers.join(activeWorld.current, address, username);
     };
