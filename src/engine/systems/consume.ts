@@ -154,10 +154,31 @@ export const getConsumption = (
   return getItemConsumption(item);
 };
 
-export const pendingUses = new WeakSet<TypedEntity>();
+export const pendingUses = new WeakMap<TypedEntity, ItemConsumption>();
 
-export const displayedAmount = (item: TypedEntity<"ITEM">) =>
-  Math.max(0, item[ITEM].amount - Number(pendingUses.has(item)));
+export const displayedAmount = (item: TypedEntity<"ITEM">, hero?: TypedEntity) =>
+  Math.max(0, item[ITEM].amount - Number(!!hero && pendingUses.get(hero)?.item === item));
+
+const consumptionAmount = (stats: UnitStats, consumption: ItemConsumption) => {
+  const stat = consumption.countable;
+  const maximum = stats[getMaxCounter(stat) || stat];
+  return consumption.percentage
+    ? Math.round((maximum * consumption.amount) / 100)
+    : consumption.amount;
+};
+
+export const isFull = (stats: UnitStats, consumption: ItemConsumption) => {
+  const stat = consumption.countable;
+  return stat !== "xp" && consumption.amount > 0 && stats[stat] >= stats[getMaxCounter(stat) || stat];
+};
+
+export const displayedStats = (hero: TypedEntity, stats: UnitStats) => {
+  const pending = pendingUses.get(hero);
+  if (!pending || pending.countable === "xp") return stats;
+  const stat = pending.countable;
+  const maximum = stats[getMaxCounter(stat) || stat];
+  return { ...stats, [stat]: clamp(stats[stat] + consumptionAmount(stats, pending), 0, maximum) };
+};
 
 export const getItemConsumption = (
   item: TypedEntity<"ITEM">
@@ -178,9 +199,8 @@ export const consumeItem = (
 
   const stat = consumption.countable;
   const stats = requireComponent(entity, STATS);
-  const maximum = stats[getMaxCounter(stat) || stat];
   if (entity[PLAYER]) {
-    if (stat !== "xp" && consumption.amount > 0 && stats[stat] >= maximum) {
+    if (isFull(stats, consumption)) {
       play(world, undefined, "deny");
       queueMessage(world, entity, {
         line: addBackground(
@@ -205,9 +225,7 @@ export const consumeItem = (
   rerenderEntity(world, entity);
 
   // add stats
-  const amount = consumption.percentage
-    ? Math.round((maximum * consumption.amount) / 100)
-    : consumption.amount;
+  const amount = consumptionAmount(stats, consumption);
   const itemData = {
     [ITEM]: {
       stat,

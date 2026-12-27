@@ -93,12 +93,13 @@ import { EQUIPPABLE, slots } from "../components/equippable";
 import {
   closePopup,
   getQuickSlot,
+  quickMenuAction,
   getDeal,
   getPickedClass,
   getTab,
   getTabSelections,
   isInPopup,
-  isInTab,
+  canOpenMap,
   isPopupAvailable,
   matchesItem,
   missingFunds,
@@ -1173,53 +1174,15 @@ export default function setupTrigger(world: World) {
         VIEWABLE,
       ]);
 
-      if (
-        entity[PLAYER]?.actionTriggered === "content" &&
-        currentPopup?.[IDENTIFIABLE]?.name === "use"
-      ) {
-        // remap quick screen clicks
-        const contentIndex = entity[PLAYER].contentTriggered;
-        const offsetIndex = entity[PLAYER].offsetTriggered;
-        const selections = getTabSelections(world, currentPopup);
-        const tab = getTab(world, currentPopup);
-
-        if (
-          contentIndex === undefined ||
-          offsetIndex === undefined ||
-          tab !== "use" ||
-          selections.length === 2
-        ) {
-          // ignore
+      if (entity[PLAYER]?.actionTriggered === "content" && currentPopup === useEntity) {
+        const player = entity[PLAYER];
+        if (getTab(world, useEntity) !== "use" || getTabSelections(world, useEntity).length === 2)
           continue;
-        } else if (contentIndex === 0 && offsetIndex >= 10) {
-          entity[PLAYER].actionTriggered = "inspect";
-        } else if (contentIndex === 2 && offsetIndex >= 10) {
-          entity[PLAYER].actionTriggered = "equip";
-        } else if (contentIndex === 4 && offsetIndex >= 10) {
-          entity[PLAYER].actionTriggered = "gear";
-        } else if (contentIndex === 6 && offsetIndex >= 10) {
-          entity[PLAYER].actionTriggered = "stats";
-        } else if (contentIndex === 8 && offsetIndex >= 10) {
-          entity[PLAYER].actionTriggered = "map";
-        } else if (contentIndex % 2 === 0) {
-          const rowIndex = (contentIndex - (contentIndex % 2)) / 2;
-          const columnIndex = Math.floor(offsetIndex / 5);
-          const index = rowIndex * 2 + columnIndex;
-          const hotkey = index >= 9 ? 0 : index + 1;
-
-          entity[PLAYER].actionTriggered = "use";
-          entity[PLAYER].contentTriggered = hotkey;
-        } else if (isTestMode(world, entity) || world.metadata.warpPlayer) {
-          // open player chat
-          entity[PLAYER].actionTriggered = "chat";
-        } else continue;
-
-        // mark interaction
-        if (entity[PLAYER].actionTriggered !== "use") {
-          entity[PLAYER].contentTriggered = undefined;
-          entity[PLAYER].offsetTriggered = undefined;
-        }
-
+        const action = quickMenuAction(world, entity, player.contentTriggered, player.offsetTriggered);
+        if (!action) continue;
+        player.actionTriggered = action.kind;
+        player.contentTriggered = action.kind === "use" ? action.index : undefined;
+        player.offsetTriggered = undefined;
         entity[MOVABLE].lastInteraction = entityReference;
       } else if (
         entity[PLAYER] &&
@@ -1255,27 +1218,7 @@ export default function setupTrigger(world: World) {
         entity[PLAYER].offsetTriggered = undefined;
         entity[PLAYER].tabTriggered = undefined;
 
-        // skip trying to open missing map
-        if (targetTab === "map" && !entity[EQUIPPABLE]?.map) {
-          if (currentPopup === useEntity && isInTab(world, entity, "use")) {
-            if (entity[PLAYER]) play(world, undefined, "deny", { actor: entity });
-            queueMessage(world, entity, {
-              line: addBackground(
-                [
-                  ...createText("Need ", colors.silver),
-                  ...createItemName({
-                    accessory: "map",
-                    material: "gold",
-                  }),
-                  ...createText("!", colors.silver),
-                ],
-                colors.black
-              ),
-              orientation: "up",
-              fast: false,
-              delay: 0,
-            });
-          }
+        if (targetTab === "map" && !canOpenMap(world, entity)) {
           continue;
         } else if (targetTab === "use" && contentIndex !== undefined) {
           // prevent while viewing other popups or editing

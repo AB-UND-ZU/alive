@@ -14,6 +14,7 @@ import type { World } from "../ecs";
 import { SEQUENCABLE } from "../components/sequencable";
 import {
   isPresentationSequence,
+  getPresentations,
   presentations,
   presentationGenerations,
 } from "../presentation";
@@ -61,8 +62,7 @@ const liveFields: Record<string, string[]> = {
 
 /** Run only audited presentation callbacks; gameplay sequences never execute here. */
 export const renderPresentations = (world: World, sequenceTime: number, delta: number, roundTrip: number) => {
-  let local = presentations.get(world);
-  if (!local) presentations.set(world, (local = new Map()));
+  const local = getPresentations(world);
   const remoteMenu = isRemote(world) && world.metadata.gameEntity.LEVEL.name === "LEVEL_MENU";
   let updated = false;
   world.metadata.presentation = true;
@@ -70,6 +70,16 @@ export const renderPresentations = (world: World, sequenceTime: number, delta: n
     for (const [id, states] of local) {
       const entity = world.getEntityById(id);
       for (const [type, state] of Object.entries(states)) {
+        if (type === "notice" && entity?.SEQUENCABLE && entity.RENDERABLE) {
+          state.elapsed += delta;
+          const result = sequences.transientMessage(world, world.assertComponents(entity, [SEQUENCABLE, RENDERABLE]), state);
+          if (result.updated) {
+            rerenderEntity(world, entity);
+            updated = true;
+          }
+          if (result.finished) delete states[type];
+          continue;
+        }
         const playing =
           entity?.[SEQUENCABLE]?.states[
             type as keyof typeof entity.SEQUENCABLE.states

@@ -20,6 +20,7 @@ import { LEVEL } from "../../engine/components/level";
 import { menuName } from "../../game/levels/menu";
 import { recolorLine } from "../../game/assets/pixels";
 import { isTestMode } from "../../engine/mode";
+import { displayedStats } from "../../engine/systems/consume";
 import { isDead } from "../../engine/systems/damage";
 import {
   createProgress,
@@ -245,7 +246,7 @@ export default function Stats() {
     <PureState
       padding={dimensions.padding}
       width={dimensions.visibleColumns}
-      {...hero?.[STATS]}
+      {...(hero?.[STATS] && displayedStats(hero, hero[STATS]))}
       {...hero?.[EQUIPPABLE]}
       hidden={!ecs || !hero || isDead(ecs, hero)}
       handleQuick={handleQuick}

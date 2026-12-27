@@ -1,5 +1,6 @@
 import { getElementalVariant } from "./templates";
 import { customSprite, spriteRef } from "./spriteIds";
+import { getPresentations } from "../../engine/presentation";
 import { getPopupPlayer } from "../../engine/players";
 import { getPopupInputs, getPopupView, PopupView } from "./popupView";
 import { getMotion, setParticleMotion, updateParticleMotion } from "../../engine/motion";
@@ -1199,9 +1200,13 @@ export const queueMessage = (
   entity: TypedEntity,
   message: Message
 ) => {
-  const messageState = getSequence(world, entity, "message") as
-    | SequenceState<MessageSequence>
-    | undefined;
+  // Private UI hints run alongside confirmed messages, even between snapshots.
+  const local = world.metadata.network && getPresentations(world);
+  const id = world.getEntityId(entity);
+  const states = local && (local.get(id) || {});
+  const messageState: SequenceState<MessageSequence> | undefined = states
+    ? states.notice
+    : getSequence(world, entity, "message");
 
   if (messageState) {
     let delay = messageState.elapsed + message.delay;
@@ -1223,20 +1228,16 @@ export const queueMessage = (
       delay,
     });
     return delay - messageState.elapsed;
-  } else {
-    createSequence<"message", MessageSequence>(
-      world,
-      entity,
-      "message",
-      "transientMessage",
-      {
-        messages: [message],
-        index: 0,
-        lastMessage: message.delay,
-      }
-    );
-    return message.delay;
   }
+
+  const args = { messages: [message], index: 0, lastMessage: message.delay };
+  if (local && states) {
+    states.notice = { name: "transientMessage", reference: id, elapsed: 0, args, particles: {} };
+    local.set(id, states);
+  } else {
+    createSequence<"message", MessageSequence>(world, entity, "message", "transientMessage", args);
+  }
+  return message.delay;
 };
 
 export const getItemConfig = (

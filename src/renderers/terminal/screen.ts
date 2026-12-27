@@ -18,6 +18,7 @@ import { POSITION } from "../../engine/components/position";
 import { ACTIONABLE } from "../../engine/components/actionable";
 import { ITEM } from "../../engine/components/item";
 import { SPRITE, Sprite } from "../../engine/components/sprite";
+import { displayedStats } from "../../engine/systems/consume";
 import { getEntityStats } from "../../engine/systems/damage";
 import { castableSpell, castableSkill, getSkillSlot } from "../../engine/systems/action";
 import { canCast } from "../../engine/systems/magic";
@@ -241,7 +242,7 @@ export const getTerminalFrame = (
         Math.floor((columns - 21) / 2) + (session.flipped ? 18 : 0)
       );
     } else {
-      const stats = getEntityStats(world, hero);
+      const stats = displayedStats(hero, getEntityStats(world, hero));
       const progressLeft =
         Math.floor((columns - 21) / 2) + (session.flipped ? 5 : 3);
       line(progress(stats, "hp", false), top - 4, progressLeft);

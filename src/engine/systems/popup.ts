@@ -54,6 +54,7 @@ import {
   createItemName,
   getItemBaseSprite,
   frameHeight,
+  frameWidth,
   popupDelay,
   questSequence,
   queueMessage,
@@ -1208,13 +1209,48 @@ export const isItemEquipped = (
   item: TypedEntity<"ITEM">
 ) => equippedId(hero, item[ITEM]) === world.getEntityId(item) && isSelected(hero, item[ITEM]);
 
+export const canOpenMap = (world: World, hero: TypedEntity) => {
+  if (hero[EQUIPPABLE]?.map) return true;
+  if (isInTab(world, hero, "use")) {
+    play(world, undefined, "deny", { actor: hero });
+    queueMessage(world, hero, {
+      line: addBackground([
+        ...createText("Need ", colors.silver),
+        ...createItemName({ accessory: "map", material: "gold" }),
+        ...createText("!", colors.silver),
+      ], colors.black),
+      orientation: "up",
+      fast: false,
+      delay: 0,
+    });
+  }
+  return false;
+};
+
+export const quickMenuAction = (
+  world: World,
+  hero: TypedEntity,
+  row?: number,
+  column?: number
+) => {
+  if (row === undefined || column === undefined ||
+      row < 0 || row >= frameHeight - 2 || column < 0 || column >= frameWidth - 2) return;
+  if (row % 2) {
+    if (isTestMode(world, hero) || isMultiplayer(world)) return { kind: "chat" } as const;
+    return;
+  }
+  if (column >= 10)
+    return { kind: (["inspect", "equip", "gear", "stats", "map"] as const)[row / 2] };
+  return { kind: "use" as const, index: (row + Math.floor(column / 5) + 1) % 10 };
+};
+
 export const getQuickSlot = (world: World, hero: TypedEntity, key: number) => {
   const item = hero[PLAYER]?.quickItems[key];
   // Shortcuts identify a kind of item, so prefer the worn copy over a spare.
   const worn = item && world.getEntityByIdAndComponents(equippedId(hero, item), [ITEM]);
   const matches = !!worn && matchesItem(world, worn[ITEM], item);
   const owned = matches ? worn : item && existingItem(world, hero, item);
-  const amount = owned ? displayedAmount(owned) : 0;
+  const amount = owned ? displayedAmount(owned, hero) : 0;
   const selected = matches && isSelected(hero, item);
   const available = amount ? owned : undefined;
   // A spear or wand still attacks on contact while its shortcut can restore the skill.

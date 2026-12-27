@@ -1,6 +1,8 @@
+import { displayedStats } from "../systems/consume";
+import { presentations } from "../presentation";
 import { moveEntity } from "../systems/map";
 import { createShop } from "../../features/workstations/helpers";
-import { openPopup, getQuickSlot, getTabSelections, getVerticalIndex } from "../systems/popup";
+import { openPopup, getQuickSlot, getTab, getTabSelections, getVerticalIndex } from "../systems/popup";
 import { connectServer } from "../network/client";
 import { buildMapView } from "../../game/assets/sequences";
 import { mapView } from "../mapPresentation";
@@ -77,12 +79,62 @@ it("sends a submission and close in order even before the opening frame arrives"
   } finally { connection.close(); }
 });
 
+it("routes quick grid clicks through the same item command and local tabs as shortcuts", () => {
+  const local = createTestWorld();
+  advance(local, 2500);
+  const actor = assertHero(local);
+  giveItems(local, actor, [{ stackable: "apple", amount: 3 }]);
+  actor.STATS.hp = 4;
+  actor.STATS.maxHp = 20;
+  actor.PLAYER.quickItems[1] = { stackable: "apple" };
+  const verbs: string[] = [];
+  const connection = connectLocal(local, (_, json) => {
+    const message = JSON.parse(json);
+    if (message.type === "cmd") verbs.push(message.verb.kind);
+  });
+  const { world } = connection;
+  const render = () => {
+    for (let frame = 0; frame < 18; frame++) connection.render(systemsFrame);
+  };
+  try {
+    const hero = assertHero(world);
+    requestAction(world, hero, { kind: "use" });
+    render();
+    const view = world.assertByIdAndComponents(hero.PLAYER.popup, ["POPUP"]);
+    const amount = () => getQuickSlot(world, hero, 1).amount;
+    const before = amount();
+    requestAction(world, hero, { kind: "content", index: 0, offset: 1 });
+    expect(amount()).toBe(before - 1);
+    expect(actor.STATS.hp).toBe(4);
+    expect(displayedStats(hero, hero.STATS).hp).toBe(6);
+    render();
+    expect(actor.STATS.hp).toBe(6);
+    expect(displayedStats(hero, hero.STATS).hp).toBe(6);
+    expect(amount()).toBe(before - 1);
+    requestAction(world, hero, { kind: "content", index: 8, offset: 14 });
+    expect(getTab(world, view)).toBe("use");
+    const notice = () => presentations.get(world)?.get(world.getEntityId(hero))?.notice;
+    connection.render(systemsFrame);
+    expect(Object.keys(notice()!.particles)).toHaveLength(10);
+    render();
+    requestAction(world, hero, { kind: "content", index: 6, offset: 14 });
+    expect(getTab(world, view)).toBe("stats");
+    render();
+    expect(getTab(world, view)).toBe("stats");
+    expect(getTab(local, local.assertByIdAndComponents(actor.PLAYER.popup, ["POPUP"]))).toBe("use");
+    expect(verbs).toEqual(["use", "use"]);
+    render();
+    expect(notice()).toBeUndefined();
+  } finally { connection.close(); }
+});
+
 it("rolls back a predicted quick use when the host changes the quick slot", () => {
   const local = createTestWorld();
   advance(local, 2500);
   const actor = assertHero(local);
   giveItems(local, actor, [{ stackable: "apple", amount: 3 }]);
   actor.PLAYER.quickItems[1] = { stackable: "apple" };
+  actor.STATS.hp = actor.STATS.maxHp - 1;
   const reasons: string[] = [];
   const connection = connectLocal(local, (_, json) => {
     const message = JSON.parse(json);

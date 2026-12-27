@@ -1,5 +1,6 @@
 import { hasQuestBuilding } from "../../engine/systems/popup";
 import type { TypedEntity } from "../../engine/entities";
+import { presentationGenerations } from "../../engine/presentation";
 import { getPopupPlayer } from "../../engine/players";
 import type { World } from "../../engine";
 import type {
@@ -131,6 +132,7 @@ export const getPopupInputs = (
       usesHeroItems && [
         world.getEntityId(hero),
         hero[RENDERABLE].generation,
+        presentationGenerations.get(hero),
         hero[STATS],
         hero[BELONGABLE],
         hero[EQUIPPABLE],

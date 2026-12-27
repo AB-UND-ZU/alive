@@ -1,5 +1,6 @@
 import { createPopup, openPopup } from "./systems/popup";
 import { moveEntity } from "./systems/map";
+import { displayedStats } from "./systems/consume";
 import { getSequence } from "./systems/sequence";
 import { requestAction } from "./playerInput";
 import { createActionPreviews } from "./actionPreviews";
@@ -61,6 +62,7 @@ it("discards rejected personal views and item previews without spending or heali
   previews.outcome(1, null);
   expect(hero.PLAYER.popup).toBeUndefined();
   const slot = () => getQuickSlot(world, hero, 1);
+  hero.STATS.hp = hero.STATS.maxHp - 1;
   const hp = hero.STATS.hp;
   const item = slot().available!;
   const amount = item.ITEM.amount;
@@ -69,10 +71,54 @@ it("discards rejected personal views and item previews without spending or heali
   expect(slot().amount).toBe(amount - 1);
   expect(item.ITEM.amount).toBe(amount);
   expect(hero.STATS.hp).toBe(hp);
+  expect(displayedStats(hero, hero.STATS).hp).toBe(hp + 1);
   expect(getBumpMotion(hero)).toBeDefined();
   previews.outcome(2, null);
   expect(slot().amount).toBe(amount);
   expect(getBumpMotion(hero)).toBeUndefined();
+  expect(displayedStats(hero, hero.STATS).hp).toBe(hp);
+  hero.STATS.hp = hero.STATS.maxHp;
+  expect(previews.start(request, 3)).toBe(false);
+});
+
+it("keeps the quick grid local without predicting consumption for edits or drops", () => {
+  const { world, hero, previews } = setup();
+  previews.start({ kind: "use" }, 1);
+  const view = world.assertByIdAndComponents(hero.PLAYER.popup, ["POPUP"]);
+  hero.STATS.hp = hero.STATS.maxHp - 1;
+  const click = (index: number, offset: number) =>
+    popupInput(world, hero, { kind: "content", index, offset });
+  expect(click(8, 6)).toMatchObject({ kind: "use", index: 0 });
+  expect(click(10, 0)).toBeUndefined();
+  const path = getTabSelections(world, view);
+  path.push(0);
+  expect(previews.start(click(0, 0)!, 2)).toBe(false);
+  path.pop();
+  hero.PLAYER.quickItems[1] = { stackable: "apple", type: "drop" };
+  expect(previews.start(click(0, 0)!, 3)).toBe(false);
+  expect(popupInput(world, hero, { kind: "left" })).toBeUndefined();
+  expect(getTab(world, view)).toBe("chat");
+  expect(world.metadata.network!.action).not.toHaveBeenCalled();
+});
+
+it("closes a confirmed equipment choice immediately and restores the same row on rejection", () => {
+  const { host, world, hero, previews, replica } = setup();
+  const actor = host.world.assertByIdAndComponents(host.actorId("reader"), ["PLAYER", "INVENTORY", "POSITION"]);
+  giveItems(host.world, actor, [{ weapon: "sword", material: "wood", amount: 1 }]);
+  sendHostCommand(host, "reader", { kind: "equip" });
+  for (let frame = 0; frame < 20; frame++) host.step();
+  replica.receive(host.frame("reader"));
+  const popup = hero.PLAYER.popup;
+  const view = world.assertByIdAndComponents(popup, ["POPUP"]);
+  const selection = popupInput(world, hero, { kind: "right" })!;
+  expect(selection.target!.items[0]).toBeTruthy();
+  expect(previews.start(selection, 2)).toBe(true);
+  expect(hero.PLAYER.popup).toBeUndefined();
+  previews.outcome(2, null);
+  expect(hero.PLAYER.popup).toBe(popup);
+  expect(view.POPUP.active).toBe(true);
+  expect(getTab(world, view)).toBe("equip");
+  expect(popupInput(world, hero, { kind: "right" })).toEqual(selection);
 });
 
 it("switches personal tabs and opens a command draft without sending keys", () => {

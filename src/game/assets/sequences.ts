@@ -4087,7 +4087,7 @@ export const displaySell = displayPopupView((world, entity, state) => {
         const textColor = selected ? colors.white : colors.grey;
 
         const amountText = [
-          ...createText(`${displayedAmount(itemEntity)}`, textColor),
+          ...createText(`${displayedAmount(itemEntity, heroEntity)}`, textColor),
           recolorSprite(times, {
             [colors.white]: textColor,
             [colors.black]: selected && sellable ? colors.green : colors.black,
@@ -4204,7 +4204,7 @@ export const displayInspect = displayPopupView((world, entity, state) => {
         const textColor = selected ? colors.white : colors.grey;
 
         const amountText = [
-          ...createText(`${itemEntity[ITEM].amount}`, textColor),
+          ...createText(`${displayedAmount(itemEntity, heroEntity)}`, textColor),
           recolorSprite(times, {
             [colors.white]: textColor,
             [colors.black]:

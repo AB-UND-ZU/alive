@@ -10,7 +10,7 @@ import { isPlantable } from "./harvest";
 import { updateMovementInterval, getHasteInterval, popupHaste } from "./movement";
 import { rerenderEntity } from "./renderer";
 import {
-  clearChat, gearSlots, getPopupLength, getQuickOptions, getQuickSlot,
+  canOpenMap, clearChat, gearSlots, getPopupLength, getQuickOptions, getQuickSlot, quickMenuAction,
   getTab, isChatInput, getTabSelections, getVerticalIndex, navigatePopup, pickAppearance, updatePopupSelection,
 } from "./popup";
 import { presentationTabs } from "../presentation";
@@ -131,6 +131,13 @@ export const popupInput = (world: World, hero: TypedEntity, action: InputAction)
   if (action.kind === "interact")
     return { kind: "interact", focus: getInteraction(world, hero).active };
   const view = world.getEntityByIdAndComponents(hero.PLAYER?.popup, [POPUP]);
+  if (action.kind === "content" && view?.POPUP.active && getTab(world, view) === "use" &&
+      getTabSelections(world, view).length !== 2) {
+    const quick = quickMenuAction(world, hero, action.index, action.offset);
+    if (!quick) return;
+    action = quick;
+  }
+  if (action.kind === "map" && !canOpenMap(world, hero)) return;
   if (action.kind === "use" && action.index !== undefined) {
     return { ...action, item: quickItem(world, hero, action.index),
       target: view && popupTarget(world, hero, view) };
@@ -145,6 +152,8 @@ export const popupInput = (world: World, hero: TypedEntity, action: InputAction)
   // Personal shortcuts and tab clicks share a cursor. The host may still be
   // on the originally opened tab until the first transaction.
   if (getPlayerInterface(world, hero, "use", [POPUP]) === view && localTab(tab)) {
+    if (tab === "use" && action.kind === "left" && !getTabSelections(world, view).length)
+      action = { kind: "chat" };
     const next = tabs.findIndex(name => name === action.kind);
     if (next >= 0 && localTab(tabs[next])) {
       if (next === view.POPUP.horizontalIndex || action.kind === "use")

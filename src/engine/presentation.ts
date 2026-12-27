@@ -65,6 +65,12 @@ export const presentations = new WeakMap<
   World,
   Map<number, Record<string, SequenceState<any>>>
 >();
+export const getPresentations = (world: World) => {
+  let local = presentations.get(world);
+  if (!local) presentations.set(world, (local = new Map()));
+  return local;
+};
+
 export const getBrightness = (world: World | null, entity?: TypedEntity | null) =>
   (world && entity && entity.SEQUENCABLE?.states.vision &&
     presentations.get(world)?.get(world.getEntityId(entity))?.vision?.args.brightness as number | undefined)

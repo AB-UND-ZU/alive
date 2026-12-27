@@ -4,7 +4,7 @@ import { getLocalPlayer, getPlayerInterface, selectViewable } from "./players";
 import { pendingStrikes, presentations, presentationGenerations, presentationTabs } from "./presentation";
 import { frameHeight } from "../game/assets/utils";
 import { getMotion, getRenderedPosition, previewBump, sampleMotion, updateCameraMotion } from "./motion";
-import { getItemConsumption, pendingUses } from "./systems/consume";
+import { getItemConsumption, isFull, pendingUses } from "./systems/consume";
 import { moveEntity } from "./systems/map";
 import { popupArgs } from "./systems/popup";
 import type { PopupSequence, SequenceState } from "./components/sequencable";
@@ -127,7 +127,10 @@ export const createActionPreviews = (world: World) => {
       return true;
     },
     start(action: InputAction, seq: number, animation?: (rejected?: boolean) => void) {
-      if (action.kind === "close" && action.target && !closing) {
+      const popup = action.target && world.getEntityById(action.target.popup)?.POPUP;
+      const tab = action.target && popup?.tabs[action.target.tab];
+      const equip = action.kind === "right" && tab === "equip" && action.target?.items[0];
+      if ((action.kind === "close" || equip) && action.target && !closing) {
         const { popup: id, reference } = action.target;
         closing = { seq, id, reference, undo: previewClose(world, id, reference) };
         return true;
@@ -160,15 +163,18 @@ export const createActionPreviews = (world: World) => {
       const id = action.kind === "use" ? action.item :
         action.kind === "right" ? action.target?.items[0] : undefined;
       const item = world.getEntityByIdAndComponents(id, ["ITEM"]);
-      const hero = getLocalPlayer(world, ["PLAYER"]);
-      if (hero && item && (action.kind === "use" ? !hero.PLAYER.popup :
-          world.getEntityById(hero.PLAYER.popup)?.POPUP?.tabs[action.target!.tab] === "inspect") &&
-          getItemConsumption(item) && !pendingUses.has(item)) {
+      const hero = getLocalPlayer(world, ["STATS"]);
+      const consumption = item && getItemConsumption(item);
+      const quick = action.kind === "use" && action.index !== undefined &&
+        (!hero?.PLAYER.popup || (tab === "use" && !action.target?.path.length)) &&
+        hero?.PLAYER.quickItems[action.index]?.type !== "drop";
+      if (hero && consumption && (quick || (action.kind === "right" && tab === "inspect")) &&
+          !isFull(hero.STATS, consumption) && !pendingUses.has(hero)) {
         const refresh = () => presentationGenerations.set(hero, (presentationGenerations.get(hero) || 0) + 1);
-        pendingUses.add(item);
+        pendingUses.set(hero, consumption);
         refresh();
         const finish = previewBump(world, hero, hero.ORIENTABLE?.facing || "up");
-        effects.set(seq, { finish: rejected => { finish(rejected); pendingUses.delete(item); refresh(); } });
+        effects.set(seq, { finish: rejected => { finish(rejected); pendingUses.delete(hero); refresh(); } });
         return true;
       }
       return false;
