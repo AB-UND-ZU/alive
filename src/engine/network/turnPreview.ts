@@ -42,6 +42,8 @@ export const createTurnPreview = (world: World) => {
     const message = previous?.args.messages.length ? previous : start(target, "message", "transientMessage", {
       messages: [] as Message[], index: 0, lastMessage: 0, received: 0,
     });
+    // The host stacks simultaneous messages on the same side of the actor.
+    line.orientation = message.args.messages[0]?.orientation ?? line.orientation;
     line.delay += message.elapsed;
     message.args.messages.push(line);
     return (accepted: boolean) => {

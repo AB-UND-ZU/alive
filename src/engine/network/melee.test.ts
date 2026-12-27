@@ -153,6 +153,36 @@ it("keeps the second bump and predicted health through a late first hit", () => 
   expect(predictedHealth.has(target)).toBe(false);
 });
 
+it("previews the next adjacent chase turn and cancels it when the monster moves away", () => {
+  const host = createAreaWorld("|     |\n| ♀0  |\n|     |", { size: 32 });
+  const hero = assertHero(host);
+  hero.STATS.hp = hero.STATS.maxHp = 30;
+  host.metadata.headless = true;
+  step(host, 15);
+  const eye = host.getEntities(["NPC", "MELEE", "POSITION"]).find(e => e.NPC.type === "eye")!;
+  const id = host.getEntityId(hero);
+  const replica = createReplica();
+  const view = replica.world;
+  view.metadata.localPlayerId = id;
+  const send = (sequence: number) => replica.receive({
+    sequence, serverTime: host.metadata.elapsed,
+    snapshot: createSnapshot(host, selectNetworkView(host, id)),
+  });
+  send(1);
+  const player = view.assertByIdAndComponents(id, ["STATS"]);
+  const attacker = view.assertById(host.getEntityId(eye));
+  for (let frame = 0; frame < 8; frame++) replica.render(FRAME);
+  expect(getSequence(view, attacker, "melee")?.args.pose).toBe("left");
+  expect(predictedHealth.get(player)).toBeLessThan(player.STATS.hp);
+  expect(player.STATS.hp).toBe(30);
+  moveEntity(host, eye, { x: 4, y: 1 });
+  step(host, 8);
+  send(2);
+  expect(predictedHealth.has(player)).toBe(false);
+  expect(getSequence(view, attacker, "melee")).toBeUndefined();
+  expect(getBumpMotion(attacker)).toBeUndefined();
+});
+
 it("acknowledges local melee and draws one uninterrupted item from launch through landing", () => {
   const { host, hedge } = setup();
   const item = host.assertByIdAndComponents(hedge.INVENTORY.items[0], ["SPRITE"]);
