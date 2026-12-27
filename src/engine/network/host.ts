@@ -672,8 +672,12 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
         const position = world.getEntityById(slot.id)?.POSITION;
         if (position && cells.includes(position.x * world.metadata.gameEntity.LEVEL.size + position.y)) return true;
       }
-      const latest = effects.get(world)?.at(-1);
-      return !!latest && latest.tick > since && latest.cells.some(cell => cells.includes(cell));
+      const events = effects.get(world);
+      if (!events) return false;
+      for (let i = events.length - 1; i >= 0 && events[i].tick > since; i--) {
+        if (events[i].cells.some(cell => cells.includes(cell))) return true;
+      }
+      return false;
     },
     beginPublication(shareTurn = false) {
       if (!shareTurn || turn?.tick !== sequence) turn = { tick: sequence, frames: new Map() };

@@ -1,3 +1,4 @@
+import { noteEffect } from "../effectEvents";
 import { protocolVersion } from "../protocol";
 import { popupTarget } from "../systems/popupInput";
 import { sendHostCommand } from "../../testing/hostCommands";
@@ -793,4 +794,22 @@ it("reconnects after saving while several players read the same NPC without stal
   expect(
     restored.world.getEntities([POPUP]).some((entity) => entity[POPUP].source)
   ).toBe(false);
+});
+
+it("publishes nearby effects promptly even when distant activity finishes the tick", () => {
+  const host = createHost();
+  const id = host.join("watcher");
+  const { world } = host;
+  const before = host.tick;
+  world.addSystem(() => ({
+    onUpdate: () => {
+      noteEffect(world, "impact", id, { x: 0, y: 1 });
+      noteEffect(world, "terrain", null, { x: 0, y: 2 });
+    },
+  }));
+  host.step();
+  expect(host.nearbyActivity("watcher", before, [1])).toBe(true);
+  expect(host.nearbyActivity("watcher", before, [2])).toBe(true);
+  expect(host.nearbyActivity("watcher", before, [3])).toBe(false);
+  expect(host.nearbyActivity("watcher", host.tick, [1])).toBe(false);
 });
