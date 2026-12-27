@@ -9307,7 +9307,7 @@ export const discoveryIdle: Sequence<DiscoverySequence, "POSITION"> = (
 };
 
 const charDelay = 33;
-const tooltipDelay = 500;
+export const tooltipDelay = 500;
 const bubbleSprites = {
   up: bubbleUp,
   right: bubbleRight,
@@ -9335,7 +9335,7 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
     };
   const isAdjacent =
     !!delta && Math.abs(delta.x) <= 1 && Math.abs(delta.y) <= 1;
-  const changed = entity[TOOLTIP].changed;
+  const changed = !previewSequences.has(state) && entity[TOOLTIP].changed;
   const totalLength = state.args.text.length;
   const dead = isDead(world, entity) && !entity[TAMEABLE]?.ghost;
   const expired =

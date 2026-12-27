@@ -2,6 +2,7 @@ import type { World } from "../ecs";
 import type { StateFrame } from "./replica";
 import type { Orientation } from "../components/orientable";
 import { previewHarvest, previewTool } from "./harvest";
+import { previewTouch } from "./worldTurns";
 import { previewPickup } from "./pickup";
 import { previewMelee } from "./melee";
 import { notifyPresentations, predictedHealth } from "../presentation";
@@ -47,7 +48,7 @@ type Input = {
   seq: number;
   tick?: number;
   dirs: Orientation[];
-  preview?: ReturnType<typeof previewMelee> | ReturnType<typeof previewPickup> | ReturnType<typeof previewHarvest>;
+  preview?: ReturnType<typeof previewMelee> | ReturnType<typeof previewPickup> | ReturnType<typeof previewHarvest> | ReturnType<typeof previewTouch>;
 };
 const same = (a: Position, b: Position) => a.x === b.x && a.y === b.y;
 
@@ -229,7 +230,8 @@ export const createPrediction = (
           confirmed = { ...hero.POSITION };
           const origin = getRenderedPosition(hero);
           const preview = canPreviewStep(hero) && dirs.length
-            ? previewPickup(world, hero, origin, dirs[0]) ??
+            ? previewTouch(world, hero, origin, dirs[0]) ??
+              previewPickup(world, hero, origin, dirs[0]) ??
               previewHarvest(world, hero, origin, dirs[0]) ??
               previewMelee(world, hero, origin, dirs[0], delta)
             : undefined;

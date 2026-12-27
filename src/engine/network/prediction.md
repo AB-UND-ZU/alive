@@ -26,6 +26,6 @@ type Input = {
   seq: number;
   tick?: number;
   dirs: Orientation[];
-  preview?: ReturnType<typeof previewMelee> | ReturnType<typeof previewPickup> | ReturnType<typeof previewHarvest>;
+  preview?: ReturnType<typeof previewMelee> | ReturnType<typeof previewPickup> | ReturnType<typeof previewHarvest> | ReturnType<typeof previewTouch>;
 };
 ```

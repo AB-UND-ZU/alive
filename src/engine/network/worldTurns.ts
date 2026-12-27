@@ -4,24 +4,42 @@ import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
 import { Orientation, orientationPoints } from "../components/orientable";
 import type { Position } from "../components/position";
-import { golemPose } from "../systems/ai";
+import { golemPose, roseEscape } from "../systems/ai";
 import { getAbilityStats } from "../../game/balancing/abilities";
-import type { AuraSequence, SequenceState } from "../components/sequencable";
-import { getPresentations, notifyPresentations, predictedBarOffset, presentationSprites } from "../presentation";
+import { rage } from "../../game/assets/ui";
+import { tooltipDelay } from "../../game/assets/sequences";
+import { disposeParticles } from "../systems/map";
+import type { AuraSequence, DialogSequence, SequenceState } from "../components/sequencable";
+import { completedPresentations, getPresentations, notifyPresentations, predictedBarOffset, presentationSprites } from "../presentation";
 import { createTurnPreview, refresh } from "./turnPreview";
 import { getLocalPlayer } from "../players";
-import { getMotion, getRenderedPosition, moveMotion, retargetMotion, setPredictedPosition, updateCameraMotion } from "../motion";
+import { getMotion, getRenderedPosition, moveMotion, previewBump, retargetMotion, setPredictedPosition, updateCameraMotion } from "../motion";
 import { getClickable } from "../systems/click";
 import { isFriendlyFire } from "../systems/damage";
-import { isFlyable, isWalkable } from "../systems/movement";
+import { isFlyable, isWalkable, walkTarget } from "../systems/movement";
 import { getSpikable } from "../systems/spike";
 import { tornadoMoveTicks } from "../systems/tornado";
 
 type Actor = TypedEntity<"POSITION">;
 
+export const previewTouch = (world: World, hero: Actor, origin: Position, facing: Orientation) => {
+  const cell = combine(world.metadata.gameEntity.LEVEL.size, origin, orientationPoints[facing]);
+  const target = getClickable(world, cell);
+  if (!target || target.FOG?.visibility !== "visible" || target.BEHAVIOUR?.patterns[0]?.name !== "passive") return;
+  const finish = previewBump(world, hero, facing);
+  return {
+    target,
+    replay(from: Position) {
+      return from.x === origin.x && from.y === origin.y && getClickable(world, cell) === target;
+    },
+    settle(accepted: boolean) { finish(!accepted); },
+  };
+};
+
 // Preview fixed turns only. Keep the same spring through confirmation.
 export const createWorldTurns = (world: World) => {
   const pending = new Map<Actor, number>();
+  const waking = new Map<Actor, { at: number; state: SequenceState<DialogSequence> }>();
   const bolts = new Map<Actor, { at: number; facing: Orientation; state: SequenceState<AuraSequence> }>();
   let last = -Infinity;
   let pendingPush: { hero: Actor; origin: Position; target: Position; at: number } | undefined;
@@ -43,6 +61,14 @@ export const createWorldTurns = (world: World) => {
     receive(time: number, reset: boolean) {
       if (reset) last = -Infinity;
       if (reset || (pendingPush && time >= pendingPush.at - 0.001)) pendingPush = undefined;
+      for (const [plant, { at, state }] of waking) {
+        const active = plant.TOOLTIP?.idle?.id === rage.id ||
+          plant.SEQUENCABLE?.states.dialog?.args.text[0]?.id === rage.id;
+        if (!reset && (time < at || (active && plant.STATS?.hp &&
+            world.getEntityById(world.getEntityId(plant)) === plant))) continue;
+        waking.delete(plant);
+        if (!reset) createTurnPreview(world).settle(false)(plant, "dialog", state);
+      }
       for (const [caster, { at, facing, state }] of bolts) {
         if (!reset && time + 0.001 < at) continue;
         bolts.delete(caster);
@@ -88,6 +114,34 @@ export const createWorldTurns = (world: World) => {
       const size = game.LEVEL.size;
       let changed = false;
       for (const actor of world.getEntities(["BEHAVIOUR", "NPC", "POSITION", "STATS"])) {
+        const current = actor.BEHAVIOUR.patterns[0];
+        if (current?.name === "passive" && actor.CLICKABLE?.clicked && actor.TOOLTIP &&
+            !actor.BURNABLE?.combusted && !waking.has(actor)) {
+          const delay = actor.TOOLTIP.persistent ? tooltipDelay : 0;
+          const state = createTurnPreview(world).start<DialogSequence>(actor, "dialog", "dialogText", {
+            text: [rage], active: true, isIdle: true, isDialog: false, isEnemy: true,
+            timestamp: 0, lengthOffset: 0, overridden: true,
+          }, -delay - 2 * systemsFrame);
+          waking.set(actor, { at, state });
+          refresh(actor);
+          changed = true;
+        }
+        const warning = waking.get(actor);
+        if (warning && current?.name === "wait" && current.memory.ticks === 0 &&
+            actor.BEHAVIOUR.patterns[1]?.name === "dialog") {
+          disposeParticles(world, warning.state);
+          completedPresentations.add(warning.state);
+          refresh(actor);
+          changed = true;
+        }
+        if (actor.NPC.type === "rose" && !actor.ORIENTABLE?.facing && actor.STATS.hp > 0) {
+          const next = actor.BEHAVIOUR.patterns.find(p =>
+            p.name !== "vulnerable" && !(p.name === "wait" && p.memory.ticks === 0));
+          const escape = next?.name === "rose" && roseEscape(world, actor.POSITION);
+          // Leave random sidesteps at walls to the host.
+          const step = escape && walkTarget(world, actor, actor.POSITION, escape.slice(0, 1));
+          if (step) show(actor, step.target, at);
+        }
         if ((actor.NPC.type !== "golem" && actor.NPC.type !== "goldGolem") || actor.STATS.hp <= 0) continue;
         const pattern = actor.BEHAVIOUR.patterns.find(p =>
           p.name !== "dialog" && !(p.name === "wait" && p.memory.ticks === 0));

@@ -1,3 +1,4 @@
+import { orderNativeAttempts, reportNativeMotion } from "../nativeOrder";
 import { bumpEntity } from "../motion";
 import { requireComponent, hasComponent, TypedEntity } from "../entities";
 import { World } from "../ecs";
@@ -82,7 +83,8 @@ export default function setupClick(world: World) {
 
     referenceGenerations = generation;
 
-    for (const entity of world.getEntities([POSITION, MOVABLE, BUMPABLE])) {
+    const actors = world.getEntities([POSITION, MOVABLE, BUMPABLE]);
+    for (const entity of orderNativeAttempts(world, actors, "movement")) {
       const entityId = world.getEntityId(entity);
       const entityReference = world.assertByIdAndComponents(
         entity[MOVABLE].reference,
@@ -115,6 +117,7 @@ export default function setupClick(world: World) {
         if (!target || (requireComponent(target, CLICKABLE).player && !entity[PLAYER])) continue;
 
         clickEntity(world, limb, target, targetOrientation);
+        reportNativeMotion(world, entity, entityReference, "idle");
         entity[MOVABLE].lastInteraction = entityReference;
       }
     }

@@ -301,6 +301,12 @@ export const golemPose = (world: World, entity: TypedEntity<"POSITION">, phase: 
   });
 };
 
+export const roseEscape = (world: World, position: Position) => {
+  const hero = getClosestPlayer(world, position, [POSITION]);
+  if (hero && getDistance(position, hero.POSITION, world.metadata.gameEntity.LEVEL.size) < 4)
+    return relativeOrientations(world, hero.POSITION, position);
+};
+
 export const chickenEmote = (bird: TypedEntity, memory: Pattern["memory"], until: number, sprite: typeof heart) => {
   memory.noise = until;
   const tooltip = requireComponent(bird, TOOLTIP);
@@ -2243,20 +2249,8 @@ export default function setupAi(world: World) {
             continue;
           }
 
-          const heroEntity = getClosestPlayer(world, entity[POSITION], [
-            POSITION,
-          ]);
-          const flee =
-            heroEntity &&
-            getDistance(entity[POSITION], heroEntity[POSITION], size) < 4;
-
-          if (flee) {
-            const fleeingOrientations = relativeOrientations(
-              world,
-              heroEntity[POSITION],
-              entity[POSITION]
-            );
-
+          const fleeingOrientations = roseEscape(world, entity.POSITION);
+          if (fleeingOrientations) {
             // sidestep if against a wall
             if (fleeingOrientations.length === 1) {
               const linearOrientation = fleeingOrientations[0];
