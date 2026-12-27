@@ -8,6 +8,9 @@ import { PLAYER } from "../components/player";
 import type { Position } from "../components/position";
 import type { TypedEntity } from "../entities";
 
+// A local step is confirmed in the same render. Keep three cells beyond
+// the moving viewport even at the edge of a retained two-cell window.
+const localOverscan = { x: 5, y: 5 };
 const overscan = { x: 12, y: 8 };
 // Shared windows overlap by two cells on either side of the nearest grid line.
 // A reversal at that line can keep the current window.
@@ -22,6 +25,7 @@ export type NetworkRegion = {
   privateIds: Map<number, number[]>;
   sorted: number[];
   visible: number[];
+  distantPopups?: Set<number>;
 };
 
 /** Keep dependencies outside the view without streaming unrelated terrain. */
@@ -44,12 +48,12 @@ export const selectNetworkView = (
   // there so crossing the doorway never shifts both windows at once.
   const dungeon = level.name === "LEVEL_TUTORIAL";
   const sharedWindow = regions && !local && !dungeon;
-  const margin = sharedWindow ? sharedOverscan : overscan;
-  const radius = Math.min(margin.x, margin.y);
+  const margin = local ? localOverscan : sharedWindow ? sharedOverscan : overscan;
+  const radius = local ? 2 : Math.min(margin.x, margin.y);
   const previous = dungeon ? undefined : anchors.get(player);
-  const covers = (center: Position, position: Position) =>
-    Math.abs(signedDistance(center.x, position.x, size)) <= radius &&
-    Math.abs(signedDistance(center.y, position.y, size)) <= radius;
+  const covers = (center: Position, position: Position, x = radius, y = radius) =>
+    Math.abs(signedDistance(center.x, position.x, size)) <= x &&
+    Math.abs(signedDistance(center.y, position.y, size)) <= y;
   const centers = positions.map((position, i) => {
     const anchor = previous?.[i];
     if (anchor && covers(anchor, position)) return anchor;
@@ -60,9 +64,8 @@ export const selectNetworkView = (
     }
     return { x: Math.floor(position.x), y: Math.floor(position.y) };
   });
-  if (camera &&
-      Math.abs(signedDistance(centers[0].x, camera.POSITION.x, size)) <= margin.x &&
-      Math.abs(signedDistance(centers[0].y, camera.POSITION.y, size)) <= margin.y)
+  const cameraMargin = local ? { x: radius, y: radius } : margin;
+  if (camera && covers(centers[0], camera.POSITION, cameraMargin.x, cameraMargin.y))
     centers.length = 1;
   anchors.set(player, centers);
   const center = centers[0];
@@ -73,19 +76,35 @@ export const selectNetworkView = (
   const height = Math.ceil(world.metadata.dimensions.renderedRows / 2) + margin.y;
   const nearby = (position: Position) => {
     for (const center of centers)
-      if (Math.abs(signedDistance(center.x, position.x, size)) <= width &&
-          Math.abs(signedDistance(center.y, position.y, size)) <= height) return true;
+      if (covers(center, position, width, height)) return true;
     return false;
   };
   const selected = new Set<number>();
   const privateIds = new Map<number, number[]>();
+  const distantPopups = local ? new Set<number>() : undefined;
+  const coversSeen = local && dungeon ? new Set<string>() : undefined;
   const pending = world
     .getEntities([])
     .filter((entity) => {
       // An offset-only particle renders through its sequence owner. The
       // dependency walk below adds it when that owner is in this view.
-      if (!entity.POSITION) return !entity.PARTICLE;
+      if (!entity.POSITION) {
+        if (local && entity.ITEM?.carrier && !entity.IDENTIFIABLE) return false;
+        return !entity.PARTICLE;
+      }
       const weather = entity.SEQUENCABLE?.states.weather?.args;
+      const name = entity.IDENTIFIABLE?.name;
+      if (distantPopups && name && !entity.VIEWABLE && !nearby(entity.POSITION)) {
+        // Hundreds of dungeon cover tiles share each identifier. Keep a
+        // representative for command completion and every tile in view.
+        if (coversSeen && name.endsWith(":float")) {
+          if (coversSeen.has(name)) return false;
+          coversSeen.add(name);
+        }
+        // Keep the landmark and fog for quests, but leave closed shops
+        // and signs on the host until they approach either camera.
+        if (entity.POPUP && !entity.POPUP.active) distantPopups.add(world.getEntityId(entity));
+      }
       return (
         entity.IDENTIFIABLE ||
         entity.VIEWABLE ||
@@ -122,6 +141,12 @@ export const selectNetworkView = (
       ids.push(id);
       privateIds.set(owner, ids);
     }
+    if (local) {
+      // Carried items travel with their owner, even across a pickup or drop.
+      if (entity.INVENTORY) for (const id of entity.INVENTORY.items) add(id);
+      if (entity.EQUIPPABLE) for (const id of Object.values(entity.EQUIPPABLE)) add(id);
+      add(entity.SEQUENCABLE?.states.collect?.args.itemId);
+    }
     add(entity.FRAGMENT?.structure);
     add(entity.LAYER?.structure);
     add(entity.CASTABLE?.caster);
@@ -154,7 +179,7 @@ export const selectNetworkView = (
       }
   const sorted = [...cells].sort((a, b) => a - b);
   const visible = sorted.filter(cell => world.metadata.visibleCells.has(cell));
-  const region = { center, entities: selected, cells, privateIds, sorted, visible };
+  const region = { center, entities: selected, cells, privateIds, sorted, visible, distantPopups };
   if (centers.length === 1) regions?.push(region);
   return { viewer, ...region };
 };

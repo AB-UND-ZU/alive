@@ -1,4 +1,4 @@
-import { SEQUENCABLE_ACTIVE } from "./components/sequencable";
+import { hasStates, SEQUENCABLE_ACTIVE } from "./components/sequencable";
 import { BURNABLE_COMBUSTED } from "./components/burnable";
 import { DROPPABLE_PENDING } from "./components/droppable";
 import type {
@@ -289,7 +289,11 @@ export const createSnapshotCapture = (world: World, previous?: SnapshotRecords) 
 const matchesRow = (entity: TypedEntity, previous: Record<string, unknown>) => {
   let count = 0;
   for (const key in entity) {
-    if (!sameScalars(entity[key as keyof Entity], previous[key])) return false;
+    if (key === SEQUENCABLE) {
+      // Harvestable terrain usually has an empty sequence table.
+      const before = previous[key] as Sequencable | undefined;
+      if (!before || hasStates(before) || hasStates(entity[SEQUENCABLE]!)) return false;
+    } else if (!sameScalars(entity[key as keyof Entity], previous[key])) return false;
     count++;
   }
   return count === Object.keys(previous).length;
@@ -297,7 +301,7 @@ const matchesRow = (entity: TypedEntity, previous: Record<string, unknown>) => {
 
 export const createSnapshot = (
   world: World,
-  view?: { viewer?: number; entities: Set<number> },
+  view?: { viewer?: number; entities: Set<number>; distantPopups?: Set<number> },
   capture = view && createSnapshotCapture(world)
 ): WorldSnapshot => {
   const viewer = view?.viewer;
@@ -343,6 +347,7 @@ export const createSnapshot = (
       let same = !!previous;
       let count = 0;
       for (const componentName in entity) {
+        if (componentName === "POPUP" && view?.distantPopups?.has(id)) continue;
         if (componentName === SEQUENCABLE_ACTIVE || componentName === BURNABLE_COMBUSTED ||
             componentName === DROPPABLE_PENDING) continue;
         let value: unknown = entity[componentName as keyof Entity];

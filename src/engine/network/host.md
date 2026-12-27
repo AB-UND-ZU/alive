@@ -22,6 +22,8 @@ Public popups have per-reader views: selection, scroll, viewpoint and forging pr
 
 Each view covers nearby cells around the player and camera. It keeps named entities, points of interest, non-spatial state and referenced parents and particles. Opening the map requests explored rows separately. Saves retain the complete world.
 
+The local peer confirms movement in the same render, so it keeps a smaller margin around the player and camera. Carried items travel with their owners. Distant landmarks keep their names and fog for quests, while closed dialogs load on approach. The dungeon keeps every nearby cover tile and one distant tile per room name for chat completion.
+
 <!-- source-types -->
 
 ## Spawn

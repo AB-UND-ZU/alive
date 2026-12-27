@@ -9,6 +9,8 @@ import { NetworkRegion, selectNetworkView } from "./interest";
 import { encodeWireState } from "./codec";
 import { initializeArea } from "../systems/initialize";
 import { createReplica } from "./replica";
+import { createShop } from "../../features/workstations/helpers";
+import { setIdentifier } from "../utils";
 import { createHero } from "../systems/fate";
 import { moveEntity, registerEntity } from "../systems/map";
 import { openPopup } from "../systems/popup";
@@ -22,6 +24,7 @@ it("reuses static rows and detects in-place edits without a render revision", ()
   const world = createAreaWorld("|♀|"), viewer = world.getEntityId(assertHero(world));
   const entity = world.createEntity();
   const position = { x: 1, y: 1 };
+  world.addComponentToEntity(entity, "SEQUENCABLE", { states: {} });
   world.addComponentToEntity(entity, "POSITION", position);
   world.addComponentToEntity(entity, "RENDERABLE", { generation: 1 });
   const view = { viewer, entities: new Set([world.getEntityId(entity)]) };
@@ -31,9 +34,18 @@ it("reuses static rows and detects in-place edits without a render revision", ()
   const second = createSnapshotCapture(world, first);
   expect(read(second)).toBe(before);
   position.x++;
-  const changed = read(createSnapshotCapture(world, second));
+  const third = createSnapshotCapture(world, second);
+  const changed = read(third);
   expect(changed[1].POSITION).toEqual({ x: 2, y: 1 });
   expect(before[1].POSITION).toEqual({ x: 1, y: 1 });
+  createSequence<"discovery", DiscoverySequence>(
+    world, world.assertComponents(entity, ["SEQUENCABLE", "RENDERABLE"]),
+    "discovery", "discoveryIdle", { idle: fire, timestamp: 0, hidden: false, force: false }
+  );
+  expect(read(createSnapshotCapture(world, third))[1].SEQUENCABLE).toMatchObject({
+    states: { discovery: { name: "discoveryIdle" } },
+  });
+  expect(before[1].SEQUENCABLE).toEqual({ states: {} });
 });
 
 it("keeps unchanged nested records across scoped captures without sharing live mutations", () => {
@@ -194,6 +206,77 @@ it("streams nearby terrain and inventory while keeping distant initialized cells
     false
   );
   expect(world.metadata.gameEntity.LEVEL.initialized[60][60]).toBe(true);
+});
+
+it("keeps local landmarks and loads nearby dialogs and inventories on approach", () => {
+  const world = createAreaWorld("| ♀    |", { size: 128 });
+  const hero = assertHero(world), viewer = world.getEntityId(hero);
+  const shop = createShop(world, { x: 64, y: 64 }, { tabs: ["buy"] });
+  const other = world.createEntity();
+  world.addComponentToEntity(other, "POSITION", { x: 64, y: 65 });
+  world.addComponentToEntity(other, "LEVEL_TUTORIAL", {});
+  world.addComponentToEntity(other, "INVENTORY", { items: [] });
+  const owner = world.assertComponents(other, ["INVENTORY", "POSITION"]);
+  giveItems(world, owner, [{ stackable: "coin", amount: 3 }]);
+  const itemId = owner.INVENTORY.items.at(-1)!;
+  const shopId = world.getEntityId(shop);
+  world.cleanup();
+  const read = (local = true) => new Map(createSnapshot(
+    world, selectNetworkView(world, viewer, local)
+  ).entities);
+  const far = read();
+  expect(far.get(shopId)?.IDENTIFIABLE).toEqual({ name: "guide" });
+  expect(far.get(shopId)?.POPUP).toBeUndefined();
+  expect(far.has(itemId)).toBe(false);
+  expect(read(false).get(shopId)?.POPUP).toBeDefined();
+  moveEntity(world, hero, { x: 63, y: 64 });
+  const near = read();
+  expect(near.get(shopId)?.POPUP).toMatchObject({ tabs: ["buy"] });
+  expect(near.get(itemId)?.ITEM).toMatchObject({ amount: 3 });
+});
+
+it("keeps local dungeon covers in view and one distant tile for each room name", () => {
+  const world = createAreaWorld("| ♀    |", { size: 128 });
+  const hero = assertHero(world), viewer = world.getEntityId(hero);
+  const ids = [127, 62, 63, 64].map(x => {
+    const tile = world.createEntity();
+    world.addComponentToEntity(tile, "POSITION", { x, y: 0 });
+    world.addComponentToEntity(tile, "LEVEL_TUTORIAL", {});
+    setIdentifier(world, tile, "north1:float");
+    return world.getEntityId(tile);
+  });
+  world.cleanup();
+  const visible = () => {
+    const view = selectNetworkView(world, viewer, true);
+    return ids.filter(id => view.entities.has(id));
+  };
+  expect(visible()).toEqual(ids.slice(0, 2));
+  moveEntity(world, hero, { x: 64, y: 1 });
+  expect(visible()).toEqual(ids);
+});
+
+it("keeps the edges of a local island view covered as the player and camera move apart", () => {
+  const world = createAreaWorld("|♀|", { size: 128, level: "LEVEL_ISLAND" });
+  const hero = assertHero(world), viewer = world.getEntityId(hero);
+  const camera = entities.createViewpoint(world, {
+    POSITION: { x: 0, y: 0 },
+    RENDERABLE: { generation: 1 },
+    VIEWABLE: { active: true, priority: 90 },
+  });
+  registerEntity(world, camera);
+  const width = Math.ceil(world.metadata.dimensions.renderedColumns / 2);
+  const left = 128 - width - 5, right = width + 6;
+  const level = world.metadata.gameEntity.LEVEL;
+  level.initialized[left][0] = level.initialized[right][0] = true;
+  const view = () => selectNetworkView(world, viewer, true);
+  const start = view();
+  expect(start.cells.has(right * 128)).toBe(false);
+  moveEntity(world, hero, { x: 126, y: 0 });
+  moveEntity(world, camera, { x: 3, y: 0 });
+  const moved = view();
+  expect(moved.center).toBe(start.center);
+  expect(moved.cells.has(left * 128)).toBe(true);
+  expect(moved.cells.has(right * 128)).toBe(true);
 });
 
 it("shares an island window across a wrapped edge for just one publication", () => {
