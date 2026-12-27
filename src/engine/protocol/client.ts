@@ -11,9 +11,7 @@ import type { Claim, ClientMessage, CommandVerb } from ".";
 import { maxPendingVerbs, type CommandKey, type CommandOutcome } from "../network/commandLedger";
 import type { Channel } from ".";
 import type { ConnectionStatus } from "../network/client";
-import { createInputFeedback } from "../network/feedback";
 import { createMapReceiver } from "../network/mapReceiver";
-
 
 type Outgoing = ClientMessage extends infer M ? M extends ClientMessage ? Omit<M, "v"> : never : never;
 const bufferedMax = 16 * 1024;
@@ -34,7 +32,6 @@ export const createClient = (
   const { storage, key } = options;
   const replica = createReplica(() => performance.now(), dirs => command({ kind: "axes", dirs }));
   const previews = createActionPreviews(replica.world);
-  const feedback = createInputFeedback(replica.world);
   const map = createMapReceiver(replica.world);
   const sounds = createSoundPlayer();
   let claim: Claim | undefined;
@@ -91,7 +88,6 @@ export const createClient = (
   const detach = (discard = false) => {
     disarm();
     previews.clear();
-    feedback.clear();
     map.clear();
     replica.detach(discard);
     sounds.reset();
@@ -156,7 +152,6 @@ export const createClient = (
     rev = revision;
     tick = at;
     map.applied(revision);
-    feedback.applied(at);
     if (pending) for (const action of pending) connection.action(action);
     lastState = Date.now();
     if (!send({ type: "applied", view: reset.view, rev })) return cut();
@@ -265,11 +260,8 @@ export const createClient = (
           if (message.conn === conn && pauses.delete(message.seq) && !committed) return cut();
           if (message.conn === conn && message.scope === reset?.scope && !committed)
             replica.prediction.rejected(message.seq);
-          if (reliable.delete(keyOf({ conn: message.conn, seq: message.seq }))) {
-            if (message.conn === conn && message.scope === reset?.scope)
-              feedback.outcome(message as CommandOutcome, tick);
+          if (reliable.delete(keyOf({ conn: message.conn, seq: message.seq })))
             options.onOutcome?.(message as CommandOutcome);
-          }
         } else if (message.type === "receipt") {
           if (probe && message.conn === conn && message.seq === probe.seq) {
             roundTrip = performance.now() - probe.at;
@@ -304,10 +296,7 @@ export const createClient = (
       replica.prediction.move(popup.move(directions[0]) ? [] : directions);
     },
     action(action: InputAction) {
-      const notSent = () => {
-        if (!paused && status === "connected") feedback.start(action.kind);
-        options.onNotSent?.(action.kind);
-      };
+      const notSent = () => options.onNotSent?.(action.kind);
       if (paused || reliable.size + previews.pending >= maxPendingVerbs) return notSent();
       if (previews.defer(action)) return;
       const plain = Object.fromEntries(Object.entries(action).filter(([, value]) => value !== undefined));
@@ -316,7 +305,7 @@ export const createClient = (
       const sent = command(plain as CommandVerb, true);
       if (sent === undefined) return notSent();
       const animation = replica.prediction.action(action.kind, sent);
-      if (!previews.start(action, sent, animation)) feedback.start(action.kind, sent);
+      previews.start(action, sent, animation);
     },
     pause(next: boolean) {
       if (paused === next) return;
@@ -324,7 +313,6 @@ export const createClient = (
       pausePending = true;
       disarm();
       previews.clear();
-      feedback.clear();
       sounds.reset();
       if (status === "connected" && rev !== null && repairAt === undefined) pauseCommand();
     },
@@ -339,7 +327,6 @@ export const createClient = (
       stopped = true;
       disarm();
       previews.clear();
-      feedback.clear();
       map.clear();
       clearInterval(timer);
       clearTimeout(retry);

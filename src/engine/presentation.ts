@@ -70,8 +70,6 @@ export const getBrightness = (world: World | null, entity?: TypedEntity | null) 
     presentations.get(world)?.get(world.getEntityId(entity))?.vision?.args.brightness as number | undefined)
     ?? entity?.LIGHT?.brightness;
 
-export const inputFeedback = new WeakMap<World, { actor: number; particles: number[] }>();
-
 export const presentationTabs = [
   "info",
   "talk",

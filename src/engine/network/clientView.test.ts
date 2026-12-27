@@ -6,8 +6,6 @@ import { selectNetworkView } from "./interest";
 import { encodeWireState } from "./codec";
 import { getInteraction } from "../players";
 import { getRenderedPosition, getMotion, sampleMotion } from "../motion";
-import { getParticles } from "../systems/sequence";
-import { resolveSprite } from "../../game/assets/spriteIds";
 import { mapView } from "../mapPresentation";
 import { none } from "../../game/assets/sprites";
 import { getSceneFrame } from "../../renderers/interface/frame";
@@ -382,62 +380,26 @@ it("does not treat a receipt as a decision about a changed direction", () => {
   } finally { connection.close(); }
 });
 
-it("draws owner-only waiting feedback without creating a confirmed dialog", () => {
-  const { connection, socket, ready, body, actor } = setup();
-  try {
-    ready();
-    const hero = connection.world.assertByIdAndComponents(actor, ["PLAYER"]);
-    const text = () => getParticles(connection.world, hero)
-      .map((particle) => resolveSprite(particle.SPRITE).layers.at(-1)?.char).join("");
-    connection.action({ kind: "stats" });
-    expect(text()).toContain("Waiting...");
-    expect(hero.PLAYER.popup).toBeUndefined();
-    socket.receive({ type: "receipt", conn: 1, seq: 0, assignedTick: 21, ordinal: 1 });
-    expect(text()).toContain("Waiting...");
-    socket.receive({ type: "outcome", conn: 1, seq: 0, scope: 1, status: "applied",
-      reason: "ok", attemptTick: 21, commitTick: 21 });
-    expect(text()).toContain("Waiting...");
-    socket.receive({ type: "delta", view: 1, base: 0, rev: 1, tick: 21,
-      data: encodeWireState({ ...body, cells: null, visibleCells: null,
-        snapshot: { ...body.snapshot, entities: [] },
-      }),
-    });
-    expect(text()).not.toContain("Waiting...");
-    connection.action({ kind: "map" });
-    socket.receive({ type: "outcome", conn: 1, seq: 1, scope: 1, status: "rejected",
-      reason: "invalid-target", attemptTick: null, commitTick: null });
-    expect(text()).toContain("Not available");
-    expect(hero.PLAYER.popup).toBeUndefined();
-    connection.pause(true);
-    expect(text()).not.toContain("Not available");
-  } finally { connection.close(); }
-});
-
-it("renders waiting and denial in both animated and terminal frames without a confirmed dialog", () => {
+it("keeps transport status out of animated and terminal frames", () => {
   const { connection, socket, ready, actor } = setup(undefined, 48);
   try {
     ready();
     const world = connection.world;
     const hero = world.assertByIdAndComponents(actor, ["PLAYER"]);
-    const animated = () => getSceneFrame(world, 21, 13)
-      .filter(({ particle }) => particle?.PARTICLE?.owner === actor && world.getEntityId(particle) < 0)
-      .map(({ layers }) => layers.at(-1)?.char).join("");
-    const terminal = () => frameToText(getTerminalFrame(world, 21, 21));
-
+    const frame = () => ({
+      animated: getSceneFrame(world, 21, 13).map(({ layers }) => layers.at(-1)?.char),
+      terminal: frameToText(getTerminalFrame(world, 21, 21)),
+    });
+    const before = frame();
     connection.action({ kind: "map" });
-    expect(animated()).toContain("Waiting...");
-    expect(terminal()).toContain("Waiting...");
-    expect(hero.PLAYER.popup).toBeUndefined();
-
+    expect(socket.messages.at(-1)).toMatchObject({ type: "cmd", verb: { kind: "map" } });
+    expect(frame()).toEqual(before);
+    socket.receive({ type: "receipt", conn: 1, seq: 0, assignedTick: 21, ordinal: 1 });
+    expect(frame()).toEqual(before);
     socket.receive({ type: "outcome", conn: 1, seq: 0, scope: 1, status: "rejected",
       reason: "invalid-target", attemptTick: null, commitTick: null });
-    expect(animated()).toContain("Not available");
-    expect(terminal()).toContain("Not available");
+    expect(frame()).toEqual(before);
     expect(hero.PLAYER.popup).toBeUndefined();
-
-    jest.advanceTimersByTime(750);
-    expect(animated()).not.toContain("Not available");
-    expect(terminal()).not.toContain("Not available");
   } finally { connection.close(); }
 });
 
