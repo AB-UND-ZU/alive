@@ -13,6 +13,9 @@ import { castableSkill, castableSpell, getSkillSlot } from "./systems/action";
 import { canCast } from "./systems/magic";
 import { createTurnPreview, refresh as refreshPreview } from "./network/turnPreview";
 import { canTrade, getDeal, pendingTrades } from "./systems/popup";
+import { canBuild } from "./systems/build";
+import { buildConstructions } from "../game/balancing/building";
+import { opensBuildMenu } from "./network/harvest";
 import { canSeed, tradeMessage } from "./systems/trigger";
 import { systemsFrame } from "../renderers/interface/clock";
 import { getAbilityStats } from "../game/balancing/abilities";
@@ -74,10 +77,11 @@ const previewPopup = (world: World, action: InputAction) => {
   const soil = world.getEntityByIdAndComponents(hero?.ACTIONABLE?.plant, ["FARMABLE"]);
   const planting = action.kind === "interact" && hero && !hero.ACTIONABLE?.popup &&
     soil && canSeed(world, hero, soil);
+  const building = action.kind === "skill" && hero && opensBuildMenu(world, hero);
   const shared = action.kind === "interact" && !planting;
   if (!hero || (!hero.PLAYER.interface && !world.metadata.network?.local) || hero.PLAYER.popup || action.index !== undefined ||
       (action.kind === "map" && !hero.EQUIPPABLE?.map) ||
-      (!shared && !planting && !["stats", "gear", "equip", "inspect", "use", "chat", "map"].includes(action.kind))) return;
+      (!shared && !planting && !building && !["stats", "gear", "equip", "inspect", "use", "chat", "map"].includes(action.kind))) return;
   const view = shared
     ? world.getEntityByIdAndComponents(hero.ACTIONABLE?.popup, ["POPUP", "POSITION", "SEQUENCABLE"])
     : getPlayerInterface(world, hero, "use", ["POPUP", "POSITION", "SEQUENCABLE"]);
@@ -88,7 +92,7 @@ const previewPopup = (world: World, action: InputAction) => {
     entity.POPUP.source === id && entity.POPUP.owner === world.getEntityId(hero) &&
     entity.POPUP.sourceRevision === view.POPUP.revision);
   const cursor = previousReader ? previousReader.POPUP : view.POPUP;
-  const tab = shared ? cursor.horizontalIndex : view.POPUP.tabs.findIndex(name => name === (planting ? "plant" : action.kind));
+  const tab = shared ? cursor.horizontalIndex : view.POPUP.tabs.findIndex(name => name === (planting ? "plant" : building ? "build" : action.kind));
   if (!presentationTabs.some(name => name === view.POPUP.tabs[tab])) return;
   const popup = { ...view.POPUP, active: true, owner: world.getEntityId(hero), horizontalIndex: tab,
     verticalIndezes: [...cursor.verticalIndezes],
@@ -223,7 +227,12 @@ export const createActionPreviews = (world: World) => {
         });
         return true;
       }
-      const selected = action.kind === "right" && (tab === "equip" || tab === "plant") && action.target?.items[0];
+      const builder = tab === "build" && getLocalPlayer(world, ["EQUIPPABLE"]);
+      const plan = builder && action.target && buildConstructions[action.target.row - 1];
+      const selected = action.kind === "right" && action.target && (
+        ((tab === "equip" || tab === "plant") && action.target.items[0]) ||
+        (builder && (action.target.row === 0 || (plan && canBuild(world, builder, plan))))
+      );
       if ((action.kind === "close" || selected) && action.target && !closing) {
         const { popup: id, reference } = action.target;
         closing = { seq, id, reference, undo: previewClose(world, id, reference) };

@@ -17,7 +17,7 @@ import { bumpEntity, previewBump } from "../../engine/motion";
 import { carryPet, landPets } from "../../engine/systems/vessel";
 import { warnOn, warnOff } from "./sprites/particles";
 import { getMotion, getRenderedPosition, setParticleMotion } from "../../engine/motion";
-import { pendingStrikes, predictedHealth, previewSequences, toolSwings } from "../../engine/presentation";
+import { pendingPlots, pendingStrikes, predictedHealth, previewSequences, toolSwings } from "../../engine/presentation";
 import { displaySpriteBuilder } from "./spriteBuilder";
 import { getCheatCommands } from "./cheatCommands";
 import { NPC } from "../../engine/components/npc";
@@ -1029,7 +1029,7 @@ export const toolCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITIO
     facing = progress <= tick / 2 ? swing.facing : undefined;
     modifier = progress <= tick ? 1 : 0;
     scratches = undefined;
-    if (!facing && modifier && swing.target.HARVESTABLE) {
+    if (!facing && modifier && toolEntity.ITEM.tool !== "hammer" && swing.target.HARVESTABLE) {
       if (!swing.cancel) {
         const bumps = getLimbs(world, swing.target)
           .filter(limb => limb.BUMPABLE)
@@ -1200,8 +1200,10 @@ export const buildCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITI
     [PARTICLE]
   );
 
+  const placement = pendingPlots.get(entity);
+  const placed = placement?.x === target.x && placement.y === target.y;
   const plottable = canPlot(world, entity, target);
-  const targetAmount = showPreview
+  const targetAmount = placed ? 2 : showPreview
     ? plottable
       ? -condition.modifier
       : undefined
@@ -1209,7 +1211,7 @@ export const buildCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITI
 
   if (previewParticle[PARTICLE].amount !== targetAmount) {
     previewParticle[SPRITE] = spriteRef(
-      showPreview
+      placed ? plot : showPreview
         ? plottable
           ? getPlotPreview(world, construction, condition.modifier, target)
           : addBackground([blocked], colors.black)[0]

@@ -22,6 +22,7 @@ export const createSteering = (world: World) => {
     return {
       hero, movement: { orientations: [] as Orientation[], pendingOrientation: undefined },
       reference: { ...frame.REFERENCE },
+      popup: !!hero.PLAYER.popup,
       worldClock: { ...world.metadata.gameEntity.REFERENCE },
       elapsed: 0,
     };
@@ -63,8 +64,15 @@ export const createSteering = (world: World) => {
       while (clock.elapsed + 0.001 >= systemsFrame) {
         clock.elapsed -= systemsFrame;
         const turn = advanceReference(reference, systemsFrame);
-        if (advanceReference(worldClock, systemsFrame))
+        const worldTurn = advanceReference(worldClock, systemsFrame);
+        // Opening and closing a menu change haste on the actor's turn.
+        // The popup itself can be previewed between those turns.
+        if (turn && clock.popup !== !!hero.PLAYER.popup) {
+          clock.popup = !!hero.PLAYER.popup;
+          updateMovementInterval(world, hero, reference);
+        } else if (worldTurn && clock.popup === !!hero.PLAYER.popup) {
           updateMovementInterval(world, { ...hero, POSITION: getRenderedPosition(hero) }, reference);
+        }
         if (!turn) continue;
         const dirs = movement.orientations.length ? movement.orientations :
           movement.pendingOrientation ? [movement.pendingOrientation] : [];

@@ -3,18 +3,37 @@ import type { TypedEntity } from "../entities";
 import { Orientation, orientationPoints } from "../components/orientable";
 import type { Position } from "../components/position";
 import type { ConditionSequence } from "../components/sequencable";
-import { add } from "../../game/math/std";
+import { add, combine } from "../../game/math/std";
 import { spriteRef } from "../../game/assets/spriteIds";
-import { getHarvestTarget, saplings } from "../systems/harvest";
+import { canPlot, getBuildingDeal } from "../systems/build";
+import { missingFunds } from "../systems/popup";
+import { getSelectedConstruction } from "../systems/trigger";
+import { getBuildTarget, getHarvestTarget, saplings } from "../systems/harvest";
 import { isSnowy } from "../systems/freeze";
 import { castableSkill } from "../systems/action";
-import { getPresentations, notifyPresentations, presentationSprites, toolSwings } from "../presentation";
+import { getPresentations, notifyPresentations, pendingPlots, presentationSprites, toolSwings } from "../presentation";
 import { createTurnPreview, refresh } from "./turnPreview";
+
+export const opensBuildMenu = (world: World, hero: TypedEntity) =>
+  hero.ACTIONABLE?.toolEquipped && !hero.CONDITIONABLE?.build && !hero.CONDITIONABLE?.hammer &&
+  world.getEntityById(hero.EQUIPPABLE?.tool)?.ITEM?.tool === "hammer";
+
+export const previewPlot = (world: World, hero: TypedEntity<"POSITION">) => {
+  const construction = getSelectedConstruction(world, hero);
+  const target = combine(world.metadata.gameEntity.LEVEL.size, hero.POSITION,
+    orientationPoints[hero.ORIENTABLE?.facing || "up"]);
+  if (!construction || !canPlot(world, hero, target) ||
+      missingFunds(world, hero, getBuildingDeal(construction)).length) return;
+  pendingPlots.set(hero, target);
+  return () => {
+    if (pendingPlots.get(hero) === target) pendingPlots.delete(hero);
+  };
+};
 
 export const previewTool = (world: World, hero: TypedEntity<"POSITION">) => {
   const item = world.getEntityByIdAndComponents(hero.EQUIPPABLE?.tool, ["ITEM"]);
   const tool = item?.ITEM.tool;
-  if (!item || (tool !== "axe" && tool !== "pickaxe" && tool !== "shovel")) return;
+  if (!item || (tool !== "axe" && tool !== "pickaxe" && tool !== "shovel" && tool !== "hammer")) return;
   const { material } = item.ITEM;
   if (!material || !hero.CONDITIONABLE || hero.CONDITIONABLE[tool] ||
       !hero.INVENTORY || !castableSkill(world, world.assertComponents(hero, ["POSITION", "INVENTORY"]), item))
@@ -30,15 +49,21 @@ export const previewHarvest = (
 ) => {
   const item = world.getEntityByIdAndComponents(hero.EQUIPPABLE?.tool, ["ITEM"]);
   const tool = item?.ITEM.tool;
-  if (!item || (tool !== "axe" && tool !== "pickaxe") || !hero.ACTIONABLE?.toolEquipped) return;
+  if (!item || (tool !== "axe" && tool !== "pickaxe" && tool !== "hammer") || !hero.ACTIONABLE?.toolEquipped) return;
   const state = getPresentations(world).get(world.getEntityId(hero))?.condition;
   if (state?.name !== "toolCondition" || isSnowy(world, add(origin, orientationPoints[facing]))) return;
-  const target = getHarvestTarget(world, { ...hero, POSITION: origin }, item, facing);
-  if (!target?.HARVESTABLE || target.FOG?.visibility !== "visible") return;
+  const find = (from: Position) => tool === "hammer"
+    ? getBuildTarget(world, { ...hero, POSITION: from }, item, facing)
+    : getHarvestTarget(world, { ...hero, POSITION: from }, item, facing);
+  const target = find(origin);
+  if (!target || target.FOG?.visibility !== "visible") return;
+  const amount = tool === "hammer" && target.STATS
+    ? target.STATS.maxHp - target.STATS.hp : target.HARVESTABLE?.amount;
+  if (!amount) return;
   const previous = toolSwings.get(state);
   // A held direction can reach its next turn before the last impact arrives.
-  const available = previous?.target === target && previous.cancel
-    ? Math.min(target.HARVESTABLE.amount, previous.remaining) : target.HARVESTABLE.amount;
+  const available = previous?.target === target
+    ? Math.min(amount, previous.remaining) : amount;
   if (available <= 0) return;
   const remaining = available - (hero.CONDITIONABLE?.[tool]?.amount ?? 0);
   const swing = { target, facing, started: state.elapsed, remaining };
@@ -47,7 +72,7 @@ export const previewHarvest = (
     target,
     replay(from: Position) {
       return from.x === origin.x && from.y === origin.y &&
-        getHarvestTarget(world, { ...hero, POSITION: from }, item, facing) === target;
+        find(from) === target;
     },
     settle(confirmed: boolean) {
       const current = toolSwings.get(state);

@@ -1,7 +1,7 @@
 import type { World } from "../ecs";
 import type { StateFrame } from "./replica";
 import type { Orientation } from "../components/orientable";
-import { previewHarvest, previewTool } from "./harvest";
+import { opensBuildMenu, previewHarvest, previewPlot, previewTool } from "./harvest";
 import { previewTouch } from "./worldTurns";
 import { previewPickup } from "./pickup";
 import { previewMelee } from "./melee";
@@ -175,6 +175,8 @@ export const createPrediction = (
     action(kind: string, seq: number) {
       const hero = actor();
       if (hero && canPreviewStep(hero) && usesMovementTurn(kind)) steering.reserve(seq);
+      if (hero && kind === "interact" && hero.CONDITIONABLE?.build && !hero.PLAYER.popup)
+        return previewPlot(world, hero);
       if (
         hero &&
         !hero.PLAYER.popup &&
@@ -187,6 +189,7 @@ export const createPrediction = (
           world.metadata.renderTime +
           (world.getEntityById(hero.MOVABLE.reference)?.REFERENCE?.tick || worldTickMs);
         if (kind === "skill" && hero.ACTIONABLE?.toolEquipped) {
+          if (opensBuildMenu(world, hero)) return;
           const tool = previewTool(world, hero);
           if (tool) return tool;
         }

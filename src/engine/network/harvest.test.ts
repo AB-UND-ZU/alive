@@ -63,3 +63,32 @@ it("previews the scheduled sapling without advancing the farm", () => {
   predict(-1);
   expect(presentationSprites.has(sprout)).toBe(false);
 });
+
+it("resumes the hammer clock after selecting and placing a fence", () => {
+  const host = createAreaWorld("|       |\n| ♀     |\n|       |", { size: 32 });
+  const hero = assertHero(host);
+  giveItems(host, hero, [
+    { tool: "hammer", material: "iron", amount: 1 },
+    { stackable: "stick", amount: 3 },
+  ]);
+  hero.ORIENTABLE!.facing = "right";
+  step(host, 64);
+  const client = connectLocal(host);
+  client.render(0);
+  const actor = client.world.assertById(host.getEntityId(hero));
+  const swings = [];
+  let extended = false;
+  const actions = { 1: "skill", 38: "down", 54: "right", 92: "interact", 118: "skill" } as const;
+  for (let frame = 1; frame <= 200; frame++) {
+    const kind = actions[frame as keyof typeof actions];
+    if (kind) requestAction(client.world, actor, { kind });
+    if (frame === 138) client.move(["right"]);
+    client.render(FRAME);
+    const id = getSequence(client.world, actor, "condition")?.particles.tool;
+    const out = client.world.getEntityById(id)?.PARTICLE?.offsetX === 1;
+    if (out && !extended) swings.push(frame);
+    extended = out;
+  }
+  expect(swings).toEqual([146, 155, 164, 172, 181]);
+  expect(host.getEntities(["BUILDABLE"])).toHaveLength(0);
+});

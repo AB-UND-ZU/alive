@@ -42,6 +42,8 @@ import { FOG } from "../components/fog";
 import { LOCKABLE } from "../components/lockable";
 import { ENTERABLE } from "../components/enterable";
 import { updateShoreline } from "./water";
+import { orderNativeAttempts, reportNativeMotion } from "../nativeOrder";
+import { noteEffect } from "../effectEvents";
 import { play } from "../../game/sound";
 
 export const canPlot = (world: World, entity: TypedEntity, position: Position) => {
@@ -156,6 +158,7 @@ export default function setupBuild(world: World) {
       STATS,
     ])) {
       if (entity[STATS].hp < entity[STATS].maxHp) continue;
+      noteEffect(world, "terrain", world.getEntityId(entity), entity.POSITION);
 
       // replace plot with cell
       play(world, entity, "build", { intensity: 2, notes: 3, spacing: 45 });
@@ -178,13 +181,14 @@ export default function setupBuild(world: World) {
     }
 
     // handle player building or reparing
-    for (const entity of world.getEntities([
+    const builders = world.getEntities([
       POSITION,
       MOVABLE,
       EQUIPPABLE,
       CONDITIONABLE,
       ORIENTABLE,
-    ])) {
+    ]);
+    for (const entity of orderNativeAttempts(world, builders, "movement")) {
       const entityId = world.getEntityId(entity);
       const entityReference = world.assertByIdAndComponents(
         entity[MOVABLE].reference,
@@ -242,6 +246,7 @@ export default function setupBuild(world: World) {
             entity[MOVABLE].orientations = [];
             entity[MOVABLE].pendingOrientation = undefined;
             entity[MOVABLE].lastInteraction = entityReference;
+            reportNativeMotion(world, entity, entityReference, "idle");
             continue;
           }
           buildCondition.modifier = 0;
@@ -250,6 +255,7 @@ export default function setupBuild(world: World) {
             entity[MOVABLE].orientations = [];
             entity[MOVABLE].pendingOrientation = undefined;
             entity[MOVABLE].lastInteraction = entityReference;
+            reportNativeMotion(world, entity, entityReference, "idle");
             buildCondition.modifier -= 1;
             continue;
           }
@@ -260,6 +266,7 @@ export default function setupBuild(world: World) {
       const walkable = isLimbWalkable(world, entity, targetPosition);
       const lootable = getLootable(world, targetPosition);
 
+      let worked = !!buildCondition;
       if (buildCondition) {
         if (currentOrientation === targetOrientation && walkable) {
           continue;
@@ -273,6 +280,7 @@ export default function setupBuild(world: World) {
         );
 
         if (targetEntity) {
+          worked = true;
           triggerTool(world, entity, toolItem);
         } else if (walkable || lootable) {
           // prevent all actions except walking and looting
@@ -281,6 +289,7 @@ export default function setupBuild(world: World) {
       }
 
       entity[MOVABLE].lastInteraction = entityReference;
+      reportNativeMotion(world, entity, entityReference, worked ? "idle" : "blocked");
     }
   };
 

@@ -59,6 +59,7 @@ export const presentationNames = new Set([
 
 export const completedPresentations = new WeakSet<object>();
 export const previewSequences = new WeakSet<object>();
+export const pendingPlots = new WeakMap<TypedEntity, import("./components/position").Position>();
 export const toolSwings = new WeakMap<object, {
   target: TypedEntity;
   facing: import("./components/orientable").Orientation;
