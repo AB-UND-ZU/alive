@@ -150,7 +150,7 @@ export default function BrowserPreview({
           return;
         }
         if (session.paused) {
-          const actions = getPauseActions(world, session.saveStatus?.saving);
+          const actions = getPauseActions(world, session.saveStatus?.saving, session.serverStatus);
           if (["Escape", " ", "r", "R"].includes(event.key)) {
             session.setPaused(false);
           } else if (["ArrowUp", "w", "W"].includes(event.key)) {

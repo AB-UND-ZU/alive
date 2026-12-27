@@ -1,3 +1,4 @@
+import { getResumeError } from "../../engine/network/servers";
 import { customSprite } from "../../game/assets/spriteIds";
 import { maxWorldRows } from "../interface/dimensions";
 import { worldLoading } from "../../game/assets/loading";
@@ -80,8 +81,12 @@ export const getTerminalLayout = (columns: number, rows: number) => {
   };
 };
 
-export const getPauseActions = (world: World, saving = false) => [
-  { name: "RESUME", palette: "lime" as const, disabled: false },
+export const getPauseActions = (
+  world: World,
+  saving = false,
+  serverStatus?: TerminalSession["serverStatus"]
+) => [
+  { name: "RESUME", palette: "lime" as const, disabled: !!getResumeError(world, serverStatus) },
   ...(world.metadata.gameEntity[LEVEL].name === "LEVEL_MENU" &&
   !isRemote(world)
     ? []
@@ -389,7 +394,7 @@ export const getTerminalFrame = (
         left + 1,
         2000
       );
-    const actions = getPauseActions(world, session.saving);
+    const actions = getPauseActions(world, session.saving, session.serverStatus);
     const overlay: Sprite[][] = [
       createText("█▀▄ █▀▄ █ █ ▄▀▀ ▄▀▀"),
       createText("█▄█ █▄█ █ █ █▄▄ █▄▄"),
@@ -415,7 +420,9 @@ export const getTerminalFrame = (
     if (actions.length > 1)
       overlay.push(
         createText(
-          isRemote(world) ? (session.serverStatus === "connected" ? "Server autosaves" : "Reconnecting...") : session.saving ? "" : session.failed ? "Failed!" : session.saveName || "",
+          isRemote(world)
+            ? getResumeError(world, session.serverStatus) || "Server autosaves"
+            : session.saving ? "" : session.failed ? "Failed!" : session.saveName || "",
           session.failed ? colors.red : colors.grey
         )
       );

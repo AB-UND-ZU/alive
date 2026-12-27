@@ -1,3 +1,4 @@
+import { getResumeError } from "../../engine/network/servers";
 import { isRemote } from "../../engine/mode";
 import { backdrop } from "../../game/assets/sprites";
 import { isTouch, useDimensions } from "../Dimensions";
@@ -71,6 +72,7 @@ export default function Paused({ preparingMap = false }: { preparingMap?: boolea
   const dimensions = useDimensions();
   const remote = !!ecs && isRemote(ecs);
   const inGame = !!ecs && ecs.metadata.gameEntity[LEVEL]?.name !== "LEVEL_MENU";
+  const blocked = getResumeError(ecs, serverStatus);
   const canMenu = inGame || remote;
   const saveable = inGame && !remote && !saveStatus?.saving && canSave(ecs);
   const handleSave = useCallback(
@@ -91,14 +93,14 @@ export default function Paused({ preparingMap = false }: { preparingMap?: boolea
     (event: TouchEvent | React.MouseEvent<HTMLDivElement, MouseEvent>) => {
       event.preventDefault();
 
-      if (remote && serverStatus !== "connected") return;
+      if (blocked) return;
       setPaused(false);
 
       if (initial) {
         setInitial(false);
       }
     },
-    [initial, setPaused, setInitial, remote, serverStatus]
+    [initial, setPaused, setInitial, blocked]
   );
 
   const loading = suspended || preparingMap;
@@ -159,7 +161,7 @@ export default function Paused({ preparingMap = false }: { preparingMap?: boolea
               button={createButton(
                 "RESUME",
                 pauseButtonWidth,
-                remote && serverStatus !== "connected",
+                !!blocked,
                 false,
                 false,
                 "lime"
@@ -193,14 +195,7 @@ export default function Paused({ preparingMap = false }: { preparingMap?: boolea
                 <Row
                   cells={
                     remote
-                      ? createText(
-                          serverStatus === "reconnecting"
-                            ? "Reconnecting..."
-                            : serverStatus === "rejected"
-                            ? "Connection rejected"
-                            : "Server autosaves",
-                          colors.grey
-                        )
+                      ? createText(blocked || "Server autosaves", colors.grey)
                       : addBackground(
                           getSaveText(ecs!, saveStatus),
                           colors.black

@@ -381,9 +381,9 @@ export const runTerminal = async () => {
     const popup =
       hero && world.getEntityByIdAndComponents(hero[PLAYER].popup, [POPUP]);
     if (paused) {
-      const actions = getPauseActions(world, !!saveAt);
+      const actions = getPauseActions(world, !!saveAt, serverStatus);
       if (key.name === "escape" || key.name === "space" || key.name === "r") {
-        paused = false;
+        if (!actions[0].disabled) paused = false;
       } else if (key.name === "up" || key.name === "w") {
         pauseSelection = (pauseSelection + actions.length - 1) % actions.length;
       } else if (key.name === "down" || (key.name === "s" && !key.ctrl)) {

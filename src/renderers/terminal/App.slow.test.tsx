@@ -7,7 +7,6 @@ import * as audio from "../../game/sound/resumable";
 import type { WorldContext } from "../interface/hooks";
 import { assertHero } from "../../testing/harness";
 import { LEVEL } from "../../engine/components/level";
-import { MOVABLE } from "../../engine/components/movable";
 
 let mockContext: WorldContext;
 let mockPreviewProps: {
@@ -104,14 +103,21 @@ it("waits for sound loading, generates the standard menu and starts the terminal
   ).toBeInTheDocument();
 });
 
+const startMoving = (world: NonNullable<WorldContext["ecs"]>) => {
+  // Let the opening sequence finish before holding a direction.
+  act(() => jest.advanceTimersByTime(1500));
+  const start = assertHero(world).POSITION.y;
+  fireEvent.keyDown(window, { key: "ArrowDown" });
+  act(() => jest.advanceTimersByTime(150));
+  expect(assertHero(world).POSITION.y).toBe(start + 1);
+  return start + 1;
+};
+
 it("pauses and resumes the running menu with native terminal keys", async () => {
   const { world } = await boot();
-  const hero = assertHero(world);
-  fireEvent.keyDown(window, { key: "ArrowRight" });
-  expect(hero[MOVABLE].orientations).toEqual(["right"]);
+  const moved = startMoving(world);
   fireEvent.keyDown(window, { key: "Escape" });
   expect(mockContext.paused).toBe(true);
-  expect(hero[MOVABLE].orientations).toEqual([]);
   expect(
     screen.getByRole("group", { name: "Terminal renderer" })
   ).toHaveTextContent("RESUME");
@@ -122,6 +128,8 @@ it("pauses and resumes the running menu with native terminal keys", async () => 
   expect(mockContext.paused).toBe(false);
   act(() => jest.advanceTimersByTime(100));
   expect(world.metadata.elapsed).toBeGreaterThan(pausedAt);
+  act(() => jest.advanceTimersByTime(500));
+  expect(assertHero(world).POSITION.y).toBe(moved);
 });
 
 it("waits for parent visibility in preview mode and keeps unfocused autoplay muted", async () => {
@@ -144,10 +152,10 @@ it("waits for parent visibility in preview mode and keeps unfocused autoplay mut
   message("view");
   expect(mockContext.initial).toBe(false);
   expect(mockContext.paused).toBe(false);
-  fireEvent.keyDown(window, { key: "ArrowRight" });
-  expect(assertHero(world)[MOVABLE].orientations).toEqual(["right"]);
+  const moved = startMoving(world);
   fireEvent.blur(window);
-  expect(assertHero(world)[MOVABLE].orientations).toEqual([]);
+  act(() => jest.advanceTimersByTime(500));
+  expect(assertHero(world).POSITION.y).toBe(moved);
   expect(mockContext.paused).toBe(false);
   expect(activity).toHaveBeenLastCalledWith(false);
   jest.spyOn(document, "hidden", "get").mockReturnValue(true);

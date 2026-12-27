@@ -1,6 +1,14 @@
+import { isRemote } from "../mode";
 import type { World } from "../ecs";
 import type { connectServer, ConnectionStatus } from "./client";
 import { serverKey, serverUrl } from "./url";
+
+export const getResumeError = (world: World | null | undefined, status?: ConnectionStatus) => {
+  if (!isRemote(world) || status === "connected") return;
+  return status === "rejected" || status === "closed"
+    ? "Connection rejected"
+    : "Reconnecting...";
+};
 
 type ServerStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 

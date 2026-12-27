@@ -1,6 +1,6 @@
 import { connectLocal } from "../../engine/protocol/memory";
 import { createDialog } from "../../game/assets/ui";
-import { createServerSession } from "../../engine/network/servers";
+import { createServerSession, getResumeError } from "../../engine/network/servers";
 import { connectServer, ConnectionStatus } from "../../engine/network/client";
 import {
   Fragment,
@@ -85,6 +85,7 @@ export default function World({
   const [saveStatus, setSaveStatus] = useState<SaveStatus>();
   const [serverStatus, setServerStatus] = useState<ConnectionStatus>();
   const localRef = useRef<ReturnType<typeof connectLocal>>();
+  const serverStatusRef = useRef<ConnectionStatus>();
   const pauseRef = useRef(paused);
   const pendingSave = useRef<() => void>();
   const suspendedRef = useRef(suspended);
@@ -238,7 +239,10 @@ export default function World({
     };
 
     const servers = createServerSession(serverStorage || localStorage, connectServer, {
-      status: setServerStatus,
+      status(value) {
+        serverStatusRef.current = value;
+        setServerStatus(value);
+      },
       pause() {
         pauseRef.current = true;
         setPaused(true);
@@ -350,7 +354,9 @@ export default function World({
       const newPause =
         typeof action === "function" ? action(pauseRef.current) : action;
 
-      if (!newPause && suspendedRef.current) return;
+      if (!newPause && (
+        suspendedRef.current || getResumeError(activeWorld.current, serverStatusRef.current)
+      )) return;
       ecs.metadata.initial = false;
       view.metadata.network?.pause(newPause);
 

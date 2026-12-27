@@ -77,13 +77,21 @@ it("pauses only its own server connection, avoids local game saves and returns t
   expect(connection.pause).toHaveBeenLastCalledWith(true);
   act(() => context.saveGame());
   expect(storeGame).not.toHaveBeenCalled();
-  act(() => options.onStatus!("reconnecting"));
-  expect(context!.paused).toBe(true);
+  // Terminal startup runs when the world or its pause handler changes.
+  const resume = context!.setPaused;
+  for (const status of ["reconnecting", "rejected"] as const) {
+    act(() => options.onStatus!(status));
+    act(() => resume((paused) => !paused));
+    expect(context!.paused).toBe(true);
+    expect(connection.pause).toHaveBeenLastCalledWith(true);
+  }
   act(() => options.onStatus!("connected"));
   expect(context!.paused).toBe(true);
   act(() => context.setPaused(false));
   expect(connection.pause).toHaveBeenLastCalledWith(false);
+  act(() => options.onStatus!("reconnecting"));
   act(() => context.openMenu());
+  expect(context!.paused).toBe(false);
   expect(connection.close).toHaveBeenCalledTimes(1);
   const menu = context!.ecs;
   expect(menu).not.toBe(replica.world);

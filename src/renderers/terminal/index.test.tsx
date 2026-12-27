@@ -109,6 +109,18 @@ it("centers a bounded game viewport inside full-width terminal chrome", () => {
   expect(rows[14][55]).toBe("│");
 });
 
+it("keeps Resume disabled until the server connection is ready", () => {
+  const { world } = setup();
+  world.metadata.network = {
+    move: jest.fn(), action: jest.fn(), render: jest.fn(), pause: jest.fn(),
+  };
+  const screen = (serverStatus: "connected" | "reconnecting" | "rejected") =>
+    frameToText(getTerminalFrame(world, 80, 40, undefined, { paused: true, serverStatus }));
+  expect(screen("reconnecting")).not.toContain(">[RESUME]");
+  expect(screen("rejected")).toContain("Connection rejected");
+  expect(screen("connected")).toContain(">[RESUME]");
+});
+
 it("shows a disabled Saving button until the write finishes", () => {
   const { world } = setup();
   const frame = getTerminalFrame(world, 80, 40, undefined, {
