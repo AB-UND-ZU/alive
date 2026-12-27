@@ -48,6 +48,26 @@ it("reuses static rows and detects in-place edits without a render revision", ()
   expect(before[1].SEQUENCABLE).toEqual({ states: {} });
 });
 
+it("copies changes to inherited position fields when a row leaves the scalar fast path", () => {
+  const world = createAreaWorld("|♀|"), viewer = world.getEntityId(assertHero(world));
+  const entity = world.createEntity();
+  world.addComponentToEntity(entity, "POSITION", { x: 1, y: 1 });
+  const view = { viewer, entities: new Set([world.getEntityId(entity)]) };
+  const read = (capture: ReturnType<typeof createSnapshotCapture>) =>
+    createSnapshot(world, view, capture).entities[0][1].POSITION;
+  const first = createSnapshotCapture(world), before = read(first);
+  const prototype = Object.assign(Object.create(null), { y: 1 });
+  const position = world.assertComponents(entity, ["POSITION"]);
+  position.POSITION = Object.assign(Object.create(prototype), { x: 1 });
+  const second = createSnapshotCapture(world, first), same = read(second);
+  prototype.y = 2;
+  const changed = read(createSnapshotCapture(world, second));
+  expect(before).toEqual({ x: 1, y: 1 });
+  expect(same).toEqual(before);
+  expect(changed).toEqual({ x: 1, y: 2 });
+  expect(changed).not.toBe(position.POSITION);
+});
+
 it("keeps unchanged nested records across scoped captures without sharing live mutations", () => {
   const world = createAreaWorld("|      |\n| ♀    |\n|      |");
   const hero = assertHero(world), id = world.getEntityId(hero);

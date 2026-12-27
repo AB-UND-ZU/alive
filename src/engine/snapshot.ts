@@ -100,8 +100,13 @@ const findPresentationRecords = (world: World) => {
   return { omitted, cosmeticFrames, authoritativeFrames, playerClocks, petClocks };
 };
 
+// Only ordinary records need the fast path. The graph copy below also
+// handles arrays, other realms and records with inherited fields.
+const isLocalRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && Object.getPrototypeOf(value) === Object.prototype;
+
 const sameScalars = (value: unknown, previous: unknown): boolean => {
-  if (!isPlainObject(value) || !isPlainObject(previous) || Array.isArray(value) || Array.isArray(previous)) return false;
+  if (!isLocalRecord(value) || !isLocalRecord(previous)) return false;
   let count = 0;
   for (const key in value) {
     const member = value[key];
