@@ -101,13 +101,13 @@ export const createPrediction = (
     moveMotion(world, hero, hero.POSITION.x, hero.POSITION.y,
       world.metadata.gameEntity.LEVEL.size, false);
   };
-  const display = (hero: NonNullable<ReturnType<typeof actor>>, position: Position) => {
+  const display = (hero: NonNullable<ReturnType<typeof actor>>, position: Position, approach?: Position) => {
     const preview = !same(position, hero.POSITION);
     setPredictedPosition(hero, preview ? position : undefined);
     const before = trackMotion(getCameraMotion(world));
-    if (preview || getMotion(hero)) targetMotion(hero, position);
+    if (approach || preview || getMotion(hero)) targetMotion(hero, approach ?? position);
     const camera = getCameraMotion(world);
-    rollback = preview ? undefined : {
+    rollback = preview || approach ? undefined : {
       actor: hero, position: { ...position }, hero: trackMotion(getMotion(hero)),
       camera: camera && (before?.motion !== camera || before.x !== camera.x ||
         before.y !== camera.y) ? trackMotion(camera) : undefined,
@@ -131,6 +131,7 @@ export const createPrediction = (
   const replay = () => {
     if (!owner) return;
     let position = owner.POSITION;
+    let approach: Position | undefined;
     const allowed = canPreviewStep(owner) && !owner.MOVABLE.momentum;
     for (const step of steps) {
       if (!step.preview) continue;
@@ -149,11 +150,19 @@ export const createPrediction = (
         }
         const next = walkTarget(world, owner, position, step.dirs);
         if (!next) continue;
-        if (step.tick === undefined && isContested(world, owner, next.target)) break;
+        if (step.tick === undefined && isContested(world, owner, next.target)) {
+          // A monster acts first. Start the spring without entering a cell it may occupy.
+          const size = world.metadata.gameEntity.LEVEL.size;
+          approach = {
+            x: position.x + 0.2 * signedDistance(position.x, next.target.x, size),
+            y: position.y + 0.2 * signedDistance(position.y, next.target.y, size),
+          };
+          break;
+        }
         position = next.target;
       }
     }
-    display(owner, position);
+    display(owner, position, approach);
     if (!steps.length && !steering.direction) owner = undefined;
   };
   return {

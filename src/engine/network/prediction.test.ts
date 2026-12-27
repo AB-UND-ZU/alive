@@ -17,6 +17,7 @@ import { selectNetworkView } from "./interest";
 import { mountVessel } from "../systems/vessel";
 import { moveEntity, registerEntity } from "../systems/map";
 import { systemsFrame } from "../../renderers/interface/clock";
+import { createSteering } from "./axes";
 import { createReplica } from "./replica";
 import {
   getRenderedPosition,
@@ -57,6 +58,68 @@ const setup = (now?: () => number) => {
     ]),
   };
 };
+
+it("keeps the next turn on time when a paint spans the previous turn", () => {
+  const { replica } = setup();
+  const turns = (stall: boolean) => {
+    const steering = createSteering(replica.world);
+    steering.move(["right"]);
+    const frames: number[] = [];
+    let elapsed = 0;
+    for (let frame = 1; frame <= 65; frame++) {
+      elapsed += systemsFrame / 2;
+      if (stall && frame >= 15 && frame < 21) continue;
+      if (steering.sample(elapsed)) frames.push(frame);
+      elapsed = 0;
+    }
+    return frames;
+  };
+  const regular = turns(false);
+  expect(regular[1]).toBeLessThan(21);
+  expect(turns(true)).toEqual([regular[0], 21, ...regular.slice(2)]);
+});
+
+it("starts a contested step without committing the tile and reverses on rejection", () => {
+  const { server, replica, send, actor } = setup();
+  const mob = createCell(server, { x: 3, y: 1 }, "prism", "visible", false).cell!;
+  registerEntity(server, mob);
+  send(2);
+  replica.prediction.move(["right"]);
+  replica.render(FRAME);
+  replica.render(FRAME);
+  expect(getRenderedPosition(actor)).toEqual({ x: 1, y: 1 });
+  const point = sampleMotion(getMotion(actor)!, replica.world.metadata.renderTime);
+  expect(point.x).toBeGreaterThan(1);
+  expect(point.x).toBeLessThan(1.3);
+  replica.prediction.rejected(10);
+  replica.render(FRAME);
+  expect(getMotion(actor)?.x ?? actor.POSITION.x).toBeCloseTo(1);
+});
+
+it.each([true, false])("waits for the host to award a hit when a prism moves away (%s)", moves => {
+  const { server, replica, send, actor } = setup();
+  const hero = assertHero(server);
+  giveItems(server, hero, [{ weapon: "sword", material: "wood", amount: 1 }]);
+  const mob = createCell(server, { x: 2, y: 1 }, "prism", "visible", false).cell!;
+  registerEntity(server, mob);
+  send(2);
+  const target = replica.world.assertByIdAndComponents(server.getEntityId(mob), ["STATS"]);
+  const hp = target.STATS.hp;
+  replica.prediction.move(["right"]);
+  replica.render(FRAME);
+  expect(getSequence(replica.world, actor, "melee")).toBeDefined();
+  expect(predictedHealth.has(target)).toBe(false);
+  expect(getSequence(replica.world, target, "marker")).toBeUndefined();
+  if (moves) moveEntity(server, server.assertComponents(mob, ["POSITION"]), { x: 3, y: 1 });
+  holdMove(server, ["right"]);
+  step(server);
+  send(3, 10, moves ? "moved" : "blocked");
+  expect(getRenderedPosition(actor).x).toBe(moves ? 2 : 1);
+  expect(hero.MELEE?.hits).toBe(moves ? 0 : 1);
+  expect(target.STATS.hp).toBe(mob.STATS!.hp);
+  expect(target.STATS.hp < hp).toBe(!moves);
+  expect(!!getSequence(replica.world, target, "marker")).toBe(!moves);
+});
 
 const multiplayer = () => {
   const state = setup();

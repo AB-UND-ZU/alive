@@ -210,8 +210,9 @@ export const getSceneFrame = (
     let movingFacing: Orientation | undefined;
     if (motion) {
       const point = sampleMotion(motion, world.metadata.renderTime);
-      px += point.x - motion.x;
-      py += point.y - motion.y;
+      // A contested step moves the spring partway while the player keeps the same tile.
+      px += point.x - (entity.PLAYER ? Math.round(motion.x) : motion.x);
+      py += point.y - (entity.PLAYER ? Math.round(motion.y) : motion.y);
       if (entity[HOMING]) {
         const dx = motion.x - point.x;
         const dy = motion.y - point.y;

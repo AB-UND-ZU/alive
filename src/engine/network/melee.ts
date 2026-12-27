@@ -42,6 +42,8 @@ export const previewMelee = (
       root?.NPC?.type !== "ilexElite") return;
   const weapon = world.getEntityByIdAndComponents(hero.EQUIPPABLE?.weapon, ["ITEM"]);
   if (!weapon?.ITEM.weapon || (hero.NPC && weapon.ITEM.weapon !== "sword")) return;
+  // A roaming target may leave the cell before the host processes our step.
+  const uncertain = hero.PLAYER && target.NPC && target.MOVABLE && !world.metadata.network?.local;
   const confirmedHp = target.STATS.hp;
   const hp = predictedHealth.get(target) ?? confirmedHp;
   if (hp <= 0) return;
@@ -61,7 +63,7 @@ export const previewMelee = (
     replay(from: Position) {
       if (from.x !== origin.x || from.y !== origin.y || getContactTarget(world, hero, position) !== target ||
           (predictedHealth.get(target) ?? target.STATS?.hp) !== hp) return false;
-      predictedHealth.set(target, hit.hp);
+      if (!uncertain) predictedHealth.set(target, hit.hp);
       return true;
     },
   };
@@ -93,6 +95,17 @@ export const previewMelee = (
   const markerTarget = impact?.SEQUENCABLE ? impact : target;
   const type = weaponMarker(stats);
   const swing = start(hero, "melee", "swordAttack", { facing, rotate: false, tick: actorTick(world, world.getEntityId(hero)) });
+  if (uncertain) {
+    return {
+      ...prediction,
+      settle(confirmed: boolean) {
+        const accepted = confirmed && (hero.MELEE?.hits ?? 0) > hits;
+        bump(!accepted);
+        if (getPresentations(world) === local)
+          settle(accepted)(hero, "melee", swing, hero.SEQUENCABLE?.states.melee);
+      },
+    };
+  }
   // As on the host, simultaneous hits share the scratch but queue both amounts.
   const active = local.get(world.getEntityId(markerTarget))?.marker;
   const marker = (!active || completedPresentations.has(active)) &&

@@ -43,8 +43,8 @@ export const useMotionPosition = (
 
     if (motion) {
       sampleMotion(motion, time, sample.current);
-      nextX += (sample.current.x - motion.x) * aspectRatio;
-      nextY -= sample.current.y - motion.y;
+      nextX += (sample.current.x - (entity.PLAYER ? Math.round(motion.x) : motion.x)) * aspectRatio;
+      nextY -= sample.current.y - (entity.PLAYER ? Math.round(motion.y) : motion.y);
     }
     if (!particle) {
       const bump = getBumpMotion(entity);

@@ -60,7 +60,7 @@ export const createSteering = (world: World) => {
       const { hero, movement, reference, worldClock } = clock;
       if (!hero.MOVABLE) return;
       // A suspended tab cannot supply turns for the missed frames.
-      clock.elapsed += delta > 2 * reference.tick ? systemsFrame : delta;
+      clock.elapsed = delta > 2 * reference.tick ? systemsFrame : clock.elapsed + delta;
       while (clock.elapsed + 0.001 >= systemsFrame) {
         clock.elapsed -= systemsFrame;
         const turn = advanceReference(reference, systemsFrame);
@@ -79,7 +79,8 @@ export const createSteering = (world: World) => {
         movement.pendingOrientation = undefined;
         if (actions.shift() !== undefined) continue;
         if (dirs.length && !hero.MOVABLE.momentum) {
-          clock.elapsed %= systemsFrame;
+          // Keep the remaining fixed updates after a missed paint, but never bank a second turn.
+          clock.elapsed = Math.min(clock.elapsed, Math.max(0, reference.tick - systemsFrame));
           // A single press sets the vessel's course until the next turn or shore.
           if (hero.PLAYER.mount) movement.orientations = [];
           return dirs;

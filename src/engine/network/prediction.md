@@ -2,9 +2,11 @@
 
 The local player uses the same [steering rules](../systems/movement.md) and [reference clock](../systems/tick.md) as the host. A direction change updates held input. The next eligible turn chooses a walkable cell. A spring animates the result without deciding when to move.
 
-The client advances a private copy of the player and world clocks. Terrain and auras affect the step interval. A spell or other action can take the next turn. A short tap early in cooldown expires. A late tap counts even if the player releases before the turn.
+The client advances a private copy of the player and world clocks. Terrain and auras affect the step interval. A spell or other action can take the next turn. After a missed paint the client keeps the remaining time up to one turn and sends at most one step per paint. A short tap early in cooldown expires. A late tap counts even if the player releases before the turn.
 
 Each walking turn sends one numbered step and previews the same direction. A reply never restarts the local clock. The client keeps up to three unconfirmed steps. When a frame arrives, it removes the steps the host processed and replays the rest from the confirmed cell. This also works when two opposite steps return to the same cell.
+
+If a monster could step into the next cell, the player starts moving a fifth of a tile toward it. The displayed cell stays put until the step is resolved. The spring continues into a clear cell or returns to the starting point.
 
 A step toward a visible pickup hides the selected stack and animates it toward the player. A refused pickup reveals the stack again. The host chooses the item and updates the inventory.
 
@@ -16,7 +18,9 @@ The planting and building menus preview a valid selection. The host checks mater
 
 A numbered step toward a visible enemy can preview a sword swing, a spear thrust or a wand bolt and the expected health change. A spear or wand cast can be confirmed before it deals damage. The client transfers its animation to the matching effect and waits for the host to report the hit. When a wand cannot affect the target with a bolt, the client previews one point of true damage.
 
-Direct hits also preview damage text. A predicted killing blow also starts decay and the flight of known [drops](../systems/drop.md). When the host confirms the hit, the client keeps the animation clocks and attaches each flying item to its confirmed ground container. If the destination changed, the item travels there from its current position. A rejected hit clears the preview. Only the host changes health and inventory.
+In multiplayer a moving monster can leave the cell before the attack reaches the host. Against a mobile monster the client starts the swing or cast immediately and waits for confirmation before showing damage, death or loot.
+
+Other direct hits also preview damage text. A predicted killing blow also starts decay and the flight of known [drops](../systems/drop.md). When the host confirms the hit, the client keeps the animation clocks and attaches each flying item to its confirmed ground container. If the destination changed, the item travels there from its current position. A rejected hit clears the preview. Only the host changes health and inventory.
 
 A blocked step corrects from the displayed pose. Teleports, actor changes and repairs discard the old prediction. Water vessels use their own clock. Each steering command sets a course, and the passenger and boat share a predicted path until shore or a correction. Unknown terrain, forced motion and ghosts rely on confirmed movement. After a door or an ice slide, prediction resumes if the player still holds the direction.
 
