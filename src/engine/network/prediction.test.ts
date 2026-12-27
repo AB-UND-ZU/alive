@@ -279,6 +279,68 @@ it.each([
   expect(hero.STATS.mp).toBe(mana);
 });
 
+it.each(["sword", "spear", "wand"] as const)(
+  "keeps a pending %s attack when another hit changes the enemy player's health", weapon => {
+    const { server, replica, send, hero, addPlayer } = multiplayer();
+    giveItems(server, hero, [{ weapon, ...(weapon !== "sword" && { skill: weapon }), material: "iron", amount: 1 }]);
+    const enemy = addPlayer();
+    enemy.STATS.hp = enemy.STATS.maxHp = 20;
+    send(2);
+    const target = replica.world.assertById(server.getEntityId(enemy));
+    const key = weapon === "sword" ? "melee" : "previewWeapon";
+    const preview = () => getPresentations(replica.world).get(server.getEntityId(hero))?.[key];
+    replica.prediction.move(["right"]);
+    replica.render(FRAME);
+    const swing = preview();
+    const predicted = predictedHealth.get(target)!;
+    expect(swing).toBeDefined();
+    expect(predicted).toBeLessThan(20);
+    enemy.STATS.hp--;
+    send(3);
+    replica.render(FRAME);
+    expect(preview()).toBe(swing);
+    expect(target.STATS?.hp).toBe(19);
+    expect(predictedHealth.get(target)).toBe(predicted - 1);
+    moveEntity(server, enemy, { x: 4, y: 1 });
+    send(4);
+    expect(preview()).toBeUndefined();
+    expect(predictedHealth.has(target)).toBe(false);
+  }
+);
+
+it.each(["spear", "wand"] as const)(
+  "keeps the next %s cast when the previous PvP hit arrives after its cast", weapon => {
+    const { server, replica, send, hero, addPlayer } = multiplayer();
+    giveItems(server, hero, [{ weapon, skill: weapon, material: "iron", amount: 1 }]);
+    const enemy = addPlayer();
+    enemy.STATS.hp = enemy.STATS.maxHp = 20;
+    send(2);
+    const target = replica.world.assertById(server.getEntityId(enemy));
+    const preview = () => getPresentations(replica.world).get(server.getEntityId(hero))?.previewWeapon;
+    replica.prediction.move(["right"]);
+    replica.render(FRAME);
+    const first = preview();
+    holdMove(server, ["right"]);
+    step(server);
+    holdMove(server, []);
+    const tick = Math.round(server.metadata.elapsed / systemsFrame);
+    for (let i = 0; i < 12 && preview() === first; i++) replica.render(FRAME);
+    const next = preview();
+    expect(next).toBeDefined();
+    expect(next).not.toBe(first);
+    replica.prediction.applied(10, tick);
+    send(tick, 10, "blocked", tick);
+    replica.render(FRAME);
+    expect(target.STATS?.hp).toBe(20);
+    expect(preview()).toBe(next);
+    step(server, 4);
+    send(tick + 4);
+    expect(target.STATS?.hp).toBe(18);
+    expect(preview()).toBe(next);
+    expect(predictedHealth.get(target)).toBe(16);
+  }
+);
+
 it("ends a contact bolt at the adjacent target even while confirmation is late", () => {
   const { server, replica, send, hero, addPlayer } = multiplayer();
   const view = replica.world;

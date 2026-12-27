@@ -16,7 +16,7 @@ Equipping a tool starts its animation immediately. A numbered step toward a visi
 
 The planting and building menus preview a valid selection. The host checks materials and places the crop or construction. A planted crop can show its next growth stage on the scheduled world turn.
 
-A numbered step toward a visible enemy can preview a sword swing, a spear thrust or a wand bolt and the expected health change. A spear or wand cast can be confirmed before it deals damage. The client matches the animation to the turn when the host cast it. A late reply cannot replay a finished attack or replace a newer swing. The wand preview stops at the adjacent target. When a wand cannot affect the target with a bolt, the client previews one point of true damage.
+A numbered step toward a visible enemy can preview a sword swing, a spear thrust or a wand bolt and the expected health change. A spear or wand cast can be confirmed before it deals damage. The client matches the animation to the turn when the host cast it. A late reply cannot replay a finished attack or replace a newer swing. The wand preview stops at the adjacent target. If another hit changes a hostile player’s health, the client recalculates the pending hit while the player remains in reach. When a wand cannot affect the target with a bolt, the client previews one point of true damage.
 
 In multiplayer a moving monster can leave the cell before the attack reaches the host. Against a mobile monster the client starts the swing or cast immediately and waits for confirmation before showing damage, death or loot.
 

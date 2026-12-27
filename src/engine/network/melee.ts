@@ -51,7 +51,9 @@ export const previewMelee = (
   const stats = cast?.ITEM.weapon === "wand"
     ? getAbilityStats(cast.ITEM, hero.NPC?.type)
     : getEquipmentStats(weapon.ITEM, hero.NPC?.type);
-  const hit = calculateDamage(world, stats, hero, { ...target, STATS: { ...target.STATS, hp } });
+  const estimate = (health: number) =>
+    calculateDamage(world, stats, hero, { ...target, STATS: { ...target.STATS!, hp: health } });
+  const hit = estimate(hp);
   if (hero.NPC && target.PLAYER && !hit.hp) return;
   const { local, start, settle, settleCast, announce } = createTurnPreview(world);
   const targetId = world.getEntityId(target);
@@ -66,8 +68,14 @@ export const previewMelee = (
       // An earlier hit can change health while the next swing is in flight.
       // The swing alone depends on the target staying alive and in reach.
       if (uncertain) return (target.STATS?.hp ?? 0) > 0;
-      if ((predictedHealth.get(target) ?? target.STATS?.hp) !== hp) return false;
-      predictedHealth.set(target, hit.hp);
+      const current = predictedHealth.get(target) ?? target.STATS?.hp;
+      if (!current) return false;
+      // A cast can be confirmed before its damage, or another attacker can hit
+      // the same player. Recalculate health without restarting the animation.
+      if (current !== hp && !(hero.PLAYER && target.PLAYER)) return false;
+      const next = current === hp ? hit : estimate(current);
+      if (next.damage !== hit.damage) return false;
+      predictedHealth.set(target, next.hp);
       return true;
     },
   };
