@@ -661,11 +661,11 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
         ]) : cell,
       };
     },
-    nearbyActivity(accountId: string, since: number, cells: number[]) {
+    nearbyActivity(accountId: string, since: number, cells: number[], lethalOnly = false) {
       const current = inputs.get(accountId);
       if (!current) return false;
       const { world } = current;
-      for (const slot of inputs.values()) {
+      if (!lethalOnly) for (const slot of inputs.values()) {
         const motion = slot.input.motion;
         if (slot === current || slot.world !== world || !motion || motion.tick <= since || motion.result !== "moved")
           continue;
@@ -675,7 +675,10 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       const events = effects.get(world);
       if (!events) return false;
       for (let i = events.length - 1; i >= 0 && events[i].tick > since; i--) {
-        if (events[i].cells.some(cell => cells.includes(cell))) return true;
+        const event = events[i];
+        if (lethalOnly && (event.effect !== "impact" ||
+            !event.targets.some(id => world.getEntityById(id)?.STATS?.hp === 0))) continue;
+        if (event.cells.some(cell => cells.includes(cell))) return true;
       }
       return false;
     },

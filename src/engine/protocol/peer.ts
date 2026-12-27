@@ -412,7 +412,8 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
       const age = now - view.publishedAt;
       if (!ownerChanged && age < interval &&
           feedback.actor === view.feedback.actor && feedback.state === view.feedback.state &&
-          !((simulation.local || age >= 100) && simulation.nearbyActivity(id, view.previous.sequence, view.previous.cells))) {
+          // A killing blow can cancel another attack in the same publication window.
+          !simulation.nearbyActivity(id, view.previous.sequence, view.previous.cells, !simulation.local && age < 100)) {
         const motion = simulation.motion(id), previous = view.previous.motion;
         if (motion?.tick === previous?.tick ||
             (motion?.result === "blocked" && previous?.result === "blocked")) return;

@@ -886,3 +886,19 @@ it("publishes nearby effects promptly even when distant activity finishes the ti
   expect(host.nearbyActivity("watcher", before, [3])).toBe(false);
   expect(host.nearbyActivity("watcher", host.tick, [1])).toBe(false);
 });
+
+it("lets lethal hits bypass the nearby publication interval for observers of the hit cell", () => {
+  const host = createHost();
+  const id = host.join("watcher");
+  const { world } = host;
+  const before = host.tick;
+  world.addSystem(() => ({
+    onUpdate: () => noteEffect(world, "impact", null, { x: 0, y: 1 }, [id]),
+  }));
+  host.step();
+  expect(host.nearbyActivity("watcher", before, [1], true)).toBe(false);
+  world.assertByIdAndComponents(id, ["STATS"]).STATS.hp = 0;
+  expect(host.nearbyActivity("watcher", before, [1], true)).toBe(true);
+  expect(host.nearbyActivity("watcher", before, [2], true)).toBe(false);
+  expect(host.nearbyActivity("watcher", host.tick, [1], true)).toBe(false);
+});
