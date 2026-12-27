@@ -60,7 +60,7 @@ const liveFields: Record<string, string[]> = {
 };
 
 /** Run only audited presentation callbacks; gameplay sequences never execute here. */
-export const renderPresentations = (world: World, sequenceTime: number, delta: number) => {
+export const renderPresentations = (world: World, sequenceTime: number, delta: number, roundTrip: number) => {
   let local = presentations.get(world);
   if (!local) presentations.set(world, (local = new Map()));
   const remoteMenu = isRemote(world) && world.metadata.gameEntity.LEVEL.name === "LEVEL_MENU";
@@ -165,6 +165,13 @@ export const renderPresentations = (world: World, sequenceTime: number, delta: n
         state.elapsed = localClock
           ? state.elapsed + delta
           : Math.max(0, sequenceTime - playing.started!);
+        // A strike is judged on arrival. Account for the incoming snapshot
+        // and outgoing input, with at most one tick of anticipation.
+        if (state.name === "displayPopup" && playing.started !== undefined && entity.FORGABLE?.lastAction) {
+          const lead = entity.FORGABLE.lastAction === "swing"
+            ? Math.min(roundTrip, world.metadata.gameEntity.REFERENCE.tick) : 0;
+          state.elapsed = Math.max(0, sequenceTime - playing.started + lead);
+        }
         if (completed.has(state)) continue;
         let changed = false;
         if (state.name === "menuNpc") {

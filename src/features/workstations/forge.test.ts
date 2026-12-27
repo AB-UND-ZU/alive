@@ -1,3 +1,7 @@
+import { createActionPreviews } from "../../engine/actionPreviews";
+import { popupTarget } from "../../engine/systems/popupInput";
+import { createHost } from "../../engine/network/host";
+import { createReplica } from "../../engine/network/replica";
 import { resolveSprite } from "../../game/assets/spriteIds";
 import { POSITION } from "../../engine/components/position";
 import { SEQUENCABLE } from "../../engine/components/sequencable";
@@ -167,6 +171,44 @@ describe("forging at an anvil", () => {
       element: "fire",
     });
     advanceUntil(world, () => hero[STATS].xp === before + 3);
+  });
+
+  it("times the hammer from the confirmed swing even after a delayed opening", () => {
+    const { world, anvil } = setup([ironSword, materialUpgrade.add]);
+    openStation(world);
+    selectItems(world, anvil, [0, 1]);
+    act(world, "right");
+    const host = createHost(undefined, world);
+    const replica = createReplica();
+    replica.world.metadata.localPlayerId = host.join("local");
+    replica.receive(host.frame("local"));
+    replica.render(0);
+    const view = replica.world.assertByIdAndComponents(world.getEntityId(anvil), [SEQUENCABLE, POPUP, FORGABLE]);
+    const popup = getSequence(replica.world, view, "popup")!;
+    // Opening locally preceded the host by more than a full tick.
+    popup.elapsed += 500;
+    replica.render(200, 240);
+    const hammer = replica.world.assertById(popup.particles.hammer);
+    const position = sampleMotion(getMotion(hammer)!, replica.world.metadata.renderTime).x;
+    const elapsed = world.metadata.elapsed;
+    const nativeHammer = world.assertById(getSequence(world, anvil, "popup")!.particles.hammer);
+    const expected = sampleMotion(getMotion(nativeHammer)!, elapsed + 440).x;
+    expect(Math.abs(position - expected)).toBeLessThan(1);
+    const previews = createActionPreviews(replica.world);
+    const actor = replica.world.assertById(replica.world.metadata.localPlayerId!);
+    const target = popupTarget(replica.world, actor, view);
+    expect(previews.start({ kind: "right", target }, 1)).toBe(true);
+    for (const delta of [20, 200]) {
+      replica.render(delta, 240);
+      const held = sampleMotion(getMotion(hammer)!, replica.world.metadata.renderTime);
+      expect(held.x).toBeCloseTo(Math.round(position));
+    }
+    expect(view.FORGABLE.lastAction).toBe("swing");
+    previews.outcome(1, null);
+    replica.render(50, 240);
+    expect(getMotion(hammer)?.pingPong).toBe(true);
+    expect(world.metadata.elapsed).toBe(elapsed);
+    expect(anvil.FORGABLE.hitIndex).toBeUndefined();
   });
 
   it("shows strike feedback at impact until the hammer resets", () => {

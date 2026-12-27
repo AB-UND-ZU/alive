@@ -1,9 +1,9 @@
 import type { World } from "./ecs";
 import type { InputAction } from "./network/input";
 import { getLocalPlayer, getPlayerInterface, selectViewable } from "./players";
-import { presentations, presentationGenerations, presentationTabs } from "./presentation";
+import { pendingStrikes, presentations, presentationGenerations, presentationTabs } from "./presentation";
 import { frameHeight } from "../game/assets/utils";
-import { getRenderedPosition, previewBump, updateCameraMotion } from "./motion";
+import { getMotion, getRenderedPosition, previewBump, sampleMotion, updateCameraMotion } from "./motion";
 import { getItemConsumption, pendingUses } from "./systems/consume";
 import { moveEntity } from "./systems/map";
 import { popupArgs } from "./systems/popup";
@@ -142,6 +142,19 @@ export const createActionPreviews = (world: World) => {
           opening = { seq, view, pending: [] };
           view.show();
           return true;
+        }
+      }
+      if (action.kind === "right" && action.target) {
+        const { popup } = action.target;
+        const anvil = world.getEntityByIdAndComponents(popup, ["FORGABLE"]);
+        if (anvil?.FORGABLE.lastAction === "swing" && !pendingStrikes.has(anvil)) {
+          const hammer = world.getEntityById(presentations.get(world)?.get(popup)?.popup?.particles.hammer);
+          const motion = hammer && getMotion(hammer);
+          if (motion?.pingPong) {
+            pendingStrikes.set(anvil, Math.round(sampleMotion(motion, world.metadata.renderTime).x));
+            effects.set(seq, { finish: () => pendingStrikes.delete(anvil) });
+            return true;
+          }
         }
       }
       const id = action.kind === "use" ? action.item :

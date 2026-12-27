@@ -287,7 +287,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
         createLevel(world, "LEVEL_MENU", 1);
       }
     },
-    render(delta: number) {
+    render(delta: number, roundTrip = 0) {
       if (serverTime < 0) return;
       const step = Math.max(0, delta);
       if (!now) drawElapsed += step;
@@ -305,7 +305,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       prediction.render(world.metadata.renderTime === limit, step);
       retargetedAt = undefined;
       remote.render();
-      renderPresentations(world, sequenceTime, step);
+      renderPresentations(world, sequenceTime, step, roundTrip);
     },
     get sequence() {
       return sequence;

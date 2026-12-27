@@ -16,6 +16,7 @@ import { bumpEntity } from "../../engine/motion";
 import { carryPet, landPets } from "../../engine/systems/vessel";
 import { warnOn, warnOff } from "./sprites/particles";
 import { setParticleMotion } from "../../engine/motion";
+import { pendingStrikes } from "../../engine/presentation";
 import { displaySpriteBuilder } from "./spriteBuilder";
 import { getCheatCommands } from "./cheatCommands";
 import { NPC } from "../../engine/components/npc";
@@ -5894,6 +5895,9 @@ const updateForgeAnimation = (
   }
   if (world.metadata.headless) return { updated, isHitting };
 
+  const held = pendingStrikes.get(entity);
+  const swinging = forge.lastAction === "swing" && held === undefined;
+  if (held !== undefined) hammerGeneration = -1;
   const hammerLeft = (hittingWidth + 1) / -2;
   const hammerRight = (hittingWidth + 1) / 2 - 2;
   const hammerStart = {
@@ -5929,13 +5933,13 @@ const updateForgeAnimation = (
   const lastHammerGeneration = hammerParticle[PARTICLE].amount;
   const isAnimating = hammerParticle[PARTICLE].duration !== tick;
   const animateHammer =
-    isHitting && !hittingDone && entity[FORGABLE].lastAction;
+    isHitting && !hittingDone && forge.lastAction;
 
   // rerender content on blinking
   if (
     (animateHammer &&
       (lastHammerGeneration !== hammerGeneration ||
-        (entity[FORGABLE].lastAction === "swing") !==
+        swinging !==
           (hammerParticle[PARTICLE].duration === tick * forgeTicks))) ||
     (!animateHammer &&
       (isAnimating || (!isHitting && hammerParticle[SPRITE]?.id !== none.id)))
@@ -5943,7 +5947,7 @@ const updateForgeAnimation = (
     updated = true;
     hammerParticle[PARTICLE].amount = hammerGeneration;
 
-    if (animateHammer && entity[FORGABLE].lastAction === "swing") {
+    if (animateHammer && swinging) {
       particles.forEach(([particleEntity, sprite], index) => {
         particleEntity[SPRITE] = spriteRef(sprite);
         particleEntity[PARTICLE].offsetX =
@@ -5969,12 +5973,14 @@ const updateForgeAnimation = (
         );
         rerenderEntity(world, particleEntity);
       });
-    } else if (striking) {
+    } else if (striking || held !== undefined) {
       particles.forEach(([particleEntity], index) => {
         if (hammerGeneration < 2) {
           particleEntity[PARTICLE].offsetX =
-            hammerLeft + index + (entity[FORGABLE].hitIndex ?? 0);
+            (held ?? hammerLeft + (forge.hitIndex ?? 0)) + index;
           particleEntity[PARTICLE].duration = tick / 2;
+          if (held !== undefined)
+            setParticleMotion(particleEntity, held + index, hammerStart.y, world.metadata.renderTime, tick / 2);
         } else if (hammerGeneration < 3) {
           particleEntity[PARTICLE].offsetY = -6;
         } else if (hammerGeneration < 4) {

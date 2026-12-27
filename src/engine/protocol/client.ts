@@ -54,6 +54,8 @@ export const createClient = (
   let retry: ReturnType<typeof setTimeout> | undefined;
   let needsRelease = false;
   const reliable = new Map<string, CommandKey>();
+  let probe: { seq: number; at: number } | undefined;
+  let roundTrip = 0;
   const pauses = new Set<number>();
   const keyOf = ({ conn: id, seq: sequence }: CommandKey) => `${id}:${sequence}`;
 
@@ -76,6 +78,7 @@ export const createClient = (
     const message = { type: "cmd" as const, scope: reset.scope, seq, verb };
     if (!parseClientMessage({ v: protocolVersion, ...message }) || !send(message)) return;
     const sent = seq++;
+    if (remember && !options.local) probe = { seq: sent, at: performance.now() };
     if (remember) reliable.set(keyOf({ conn, seq: sent }), { conn, seq: sent });
     return sent;
   };
@@ -200,6 +203,8 @@ export const createClient = (
             reliable.clear();
           }
           conn = message.conn;
+          probe = undefined;
+          roundTrip = 0;
           lastState = Date.now();
           if (reliable.size) send({ type: "status", keys: [...reliable.values()] });
           return;
@@ -265,7 +270,12 @@ export const createClient = (
               feedback.outcome(message as CommandOutcome, tick);
             options.onOutcome?.(message as CommandOutcome);
           }
-        } else if (message.type !== "pong" && message.type !== "receipt") cut(1002);
+        } else if (message.type === "receipt") {
+          if (probe && message.conn === conn && message.seq === probe.seq) {
+            roundTrip = performance.now() - probe.at;
+            probe = undefined;
+          }
+        } else if (message.type !== "pong") cut(1002);
       } catch { cut(1002); }
     };
     current.listen({
@@ -318,7 +328,7 @@ export const createClient = (
       sounds.reset();
       if (status === "connected" && rev !== null && repairAt === undefined) pauseCommand();
     },
-    render(delta: number) { popup.render(delta); replica.render(delta); },
+    render(delta: number) { popup.render(delta); replica.render(delta, roundTrip); },
     reconnect() {
       if (stopped || status !== "connected") return;
       cut();

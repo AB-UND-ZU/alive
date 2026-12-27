@@ -1006,7 +1006,7 @@ These handlers draw through displayPopup. The sprite builder runs in the local w
 `displayForge`
 
 - Authority - Judge timed hit
-- View - Move hammer
+- View - Draw the swing from its confirmed start. Lead by the measured round trip, up to one world tick. Hold the hammer on input until the host judges the strike.
 - Data - Recipe, phase and strike
 
 `displayCraft`
