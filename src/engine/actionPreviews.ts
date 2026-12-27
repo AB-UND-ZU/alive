@@ -1,13 +1,69 @@
 import type { World } from "./ecs";
 import type { InputAction } from "./network/input";
 import { getLocalPlayer, getPlayerInterface, selectViewable } from "./players";
-import { pendingStrikes, presentations, presentationGenerations, presentationTabs } from "./presentation";
+import { getPresentations, previewCasts, pendingStrikes, presentations, presentationGenerations, presentationTabs } from "./presentation";
 import { frameHeight } from "../game/assets/utils";
 import { getMotion, getRenderedPosition, previewBump, sampleMotion, updateCameraMotion } from "./motion";
 import { getItemConsumption, isFull, pendingUses } from "./systems/consume";
-import { moveEntity } from "./systems/map";
+import { disposeParticles, moveEntity } from "./systems/map";
 import { getQuickItems, pendingQuickItems, popupArgs, setQuickItem } from "./systems/popup";
-import type { PopupSequence, SequenceState } from "./components/sequencable";
+import type { PopupSequence, SequenceState, SpellSequence, SlashSequence } from "./components/sequencable";
+import type { Orientation } from "./components/orientable";
+import { castableSkill, castableSpell, getSkillSlot } from "./systems/action";
+import { canCast } from "./systems/magic";
+import { getAbilityStats } from "../game/balancing/abilities";
+
+// Draw on the caster until the outcome identifies the effect entity. Never
+// create a spell, charge a resource or run collision on the replica.
+const previewCast = (world: World, kind: InputAction["kind"], direction?: Orientation) => {
+  if (kind !== "spell" && kind !== "skill") return;
+  const hero = getLocalPlayer(world, ["ACTIONABLE", "INVENTORY", "MOVABLE", "ORIENTABLE", "POSITION"]);
+  const item = world.getEntityByIdAndComponents(hero?.ACTIONABLE[kind], ["ITEM"]);
+  if (!hero || !item) return;
+  const caster = world.getEntityId(hero);
+  const local = getPresentations(world);
+  const states = local.get(caster) || {};
+  const key = kind === "spell" ? "previewSpell" : "previewSkill";
+  if (states[key]) return;
+  const type = kind === "spell" ? "spell" : "slash";
+  const orientation = direction || hero.ORIENTABLE.facing || "up";
+  const { material, element } = item.ITEM;
+  const base = { reference: caster, elapsed: 0, particles: {} };
+  let state: SequenceState<SpellSequence | SlashSequence>;
+  if (kind === "spell" && item.ITEM.spell === "beam" &&
+      castableSpell(world, hero, item) && canCast(world, hero, item)) {
+    const { range, duration } = getAbilityStats(item.ITEM, hero.NPC?.type);
+    state = { ...base, name: "castBeam1", args: {
+      material, element, range, duration, progress: 0, areas: [], memory: { orientation },
+    } };
+  } else if (kind === "skill" && item.ITEM.skill === "slash" &&
+      getSkillSlot(hero) === "skill" && castableSkill(world, hero, item)) {
+    const tick = world.getEntityById(hero.MOVABLE.reference)?.REFERENCE?.tick;
+    if (!tick) return;
+    state = { ...base, name: "chargeSlash", args: { material, tick, castable: caster, exertables: [] } };
+  } else return;
+  states[key] = state;
+  local.set(caster, states);
+  previewCasts.add(state);
+  return (effectId?: number) => {
+    if (states[key] !== state || presentations.get(world) !== local) return;
+    delete states[key];
+    const effect = world.getEntityByIdAndComponents(effectId, ["CASTABLE", "SEQUENCABLE"]);
+    const playing = effect?.SEQUENCABLE.states[type];
+    if (!effect || !effectId || !playing || effect.CASTABLE.caster !== caster ||
+        playing.name !== state.name || playing.args.material !== material ||
+        (type === "spell" && (effect.ORIENTABLE?.facing !== orientation || playing.args.element !== element)) ||
+        local.get(effectId)?.[type]) {
+      disposeParticles(world, state);
+    } else {
+      state.reference = playing.reference;
+      state.started = playing.started;
+      if ("castable" in state.args) state.args.castable = effectId;
+      local.set(effectId, { ...local.get(effectId), [type]: state });
+    }
+    presentationGenerations.set(hero, (presentationGenerations.get(hero) || 0) + 1);
+  };
+};
 
 const previewPopup = (world: World, action: InputAction) => {
   const hero = getLocalPlayer(world, ["MOVABLE", "POSITION"]);
@@ -111,7 +167,11 @@ const previewClose = (world: World, id: number, reference: number) => {
 // A preview is owned by a command until rejection or the frame containing
 // its commit. Remove temporary view data before applying any server delta.
 export const createActionPreviews = (world: World) => {
-  const effects = new Map<number, { tick?: number; finish: (rejected?: boolean) => void }>();
+  const effects = new Map<number, {
+    tick?: number;
+    effectId?: number;
+    finish: (rejected?: boolean, effectId?: number) => void;
+  }>();
   let closing: { seq: number; tick?: number; id: number; reference: number; undo?: () => void } | undefined;
   let opening: { seq: number; tick?: number; view: NonNullable<ReturnType<typeof previewPopup>>;
     pending: InputAction[] } | undefined;
@@ -126,7 +186,7 @@ export const createActionPreviews = (world: World) => {
       }
       return true;
     },
-    start(action: InputAction, seq: number, animation?: (rejected?: boolean) => void) {
+    start(action: InputAction, seq: number, animation?: (rejected?: boolean) => void, direction?: Orientation) {
       const popup = action.target && world.getEntityById(action.target.popup)?.POPUP;
       const tab = action.target && popup?.tabs[action.target.tab];
       const equip = action.kind === "right" && tab === "equip" && action.target?.items[0];
@@ -136,7 +196,8 @@ export const createActionPreviews = (world: World) => {
         return true;
       }
       if (animation) {
-        effects.set(seq, { finish: animation });
+        const cast = previewCast(world, action.kind, direction);
+        effects.set(seq, { finish: (rejected, id) => { animation(rejected); cast?.(id); } });
         return true;
       }
       if (!opening && !closing) {
@@ -208,7 +269,7 @@ export const createActionPreviews = (world: World) => {
       opening?.view.hide();
       closing?.undo?.();
     },
-    outcome(seq: number, tick: number | null) {
+    outcome(seq: number, tick: number | null, effectId?: number) {
       if (closing?.seq === seq) {
         if (tick === null) {
           closing.undo?.();
@@ -226,11 +287,11 @@ export const createActionPreviews = (world: World) => {
       }
       const use = effects.get(seq);
       if (use && tick === null) { use.finish(true); effects.delete(seq); }
-      else if (use && tick !== null) use.tick = tick;
+      else if (use && tick !== null) { use.tick = tick; use.effectId = effectId; }
     },
     applied(tick: number) {
       for (const [seq, use] of effects) if (use.tick !== undefined && tick >= use.tick) {
-        use.finish();
+        use.finish(false, use.effectId);
         effects.delete(seq);
       }
       if (closing) {

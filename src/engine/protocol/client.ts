@@ -256,7 +256,8 @@ export const createClient = (
           if (message.conn === conn && committed && uint(message.commitTick))
             replica.prediction.applied(message.seq, message.commitTick);
           if (message.conn === conn && message.scope === reset?.scope)
-            previews.outcome(message.seq, committed && uint(message.commitTick) ? message.commitTick : null);
+            previews.outcome(message.seq, committed && uint(message.commitTick) ? message.commitTick : null,
+              uint(message.effectId) ? message.effectId : undefined);
           if (message.conn === conn && pauses.delete(message.seq) && !committed) return cut();
           if (message.conn === conn && message.scope === reset?.scope && !committed)
             replica.prediction.rejected(message.seq);
@@ -305,7 +306,7 @@ export const createClient = (
       const sent = command(plain as CommandVerb, true);
       if (sent === undefined) return notSent();
       const animation = replica.prediction.action(action.kind, sent);
-      previews.start(action, sent, animation);
+      previews.start(action, sent, animation, direction);
     },
     pause(next: boolean) {
       if (paused === next) return;

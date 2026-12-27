@@ -6,7 +6,7 @@ import { openPopup, getQuickSlot, getTab, getTabSelections, getVerticalIndex } f
 import { connectServer } from "../network/client";
 import { buildMapView } from "../../game/assets/sequences";
 import { mapView } from "../mapPresentation";
-import { advance, giveItems, createTestWorld, assertHero } from "../../testing/harness";
+import { advance, countItems, giveItems, createTestWorld, assertHero } from "../../testing/harness";
 import { connectLocal } from "./memory";
 import { systemsFrame } from "../../renderers/interface/clock";
 import { setMovementOrientations } from "../systems/movement";
@@ -49,6 +49,77 @@ it("installs an isolated view and sends commands, decisions and acknowledged del
     expect(hero.PLAYER.popup).toBe(actor.PLAYER.popup);
     expect(getLocalPlayer(world, ["PLAYER"])).toBe(hero);
     expect(messages).not.toContain("client resync");
+  } finally { connection.close(); }
+});
+
+it.each([
+  ["spell", "previewSpell", "spell"],
+  ["skill", "previewSkill", "slash"],
+] as const)("hands the local %s particles to the committed effect without replaying them", (kind, key, type) => {
+  const local = createTestWorld();
+  const actor = assertHero(local);
+  giveItems(local, actor, [
+    { weapon: "sword", material: "iron", amount: 1 },
+    { skill: "slash", material: "iron", amount: 1 },
+    { stackable: "charge", amount: 2 },
+    { spell: "beam", material: "wood", amount: 1 },
+  ]);
+  actor.STATS.mp = actor.STATS.maxMp = 10;
+  advance(local, 2500);
+  let effect: number | undefined;
+  const connection = connectLocal(local, (_, json) => {
+    const message = JSON.parse(json);
+    if (message.type === "outcome") effect = message.effectId;
+  });
+  const { world } = connection;
+  const hero = assertHero(world);
+  const remaining = () => kind === "spell" ? actor.STATS.mp :
+    countItems(local, actor, { stackable: "charge" });
+  try {
+    connection.render(0);
+    const before = remaining();
+    const areas = world.getEntities(["EXERTABLE"]).length;
+    requestAction(world, hero, { kind });
+    connection.render(10);
+    const states = presentations.get(world)!;
+    const pending = states.get(world.getEntityId(hero))![key];
+    const particles = Object.values(pending.particles);
+    expect(particles.length).toBeGreaterThan(0);
+    expect(particles.every(id => id < 0)).toBe(true);
+    expect(remaining()).toBe(before);
+    expect(world.getEntities(["EXERTABLE"])).toHaveLength(areas);
+    for (let frame = 0; frame < 12 && !effect; frame++) connection.render(systemsFrame);
+    expect(effect).toBeDefined();
+    expect(states.get(effect!)?.[type]).toBe(pending);
+    expect(states.get(world.getEntityId(hero))?.[key]).toBeUndefined();
+    expect(remaining()).toBe(before - 1);
+    for (let frame = 0; frame < 120; frame++) connection.render(systemsFrame);
+    expect(particles.every(id => !world.getEntityById(id))).toBe(true);
+    expect(remaining()).toBe(before - 1);
+  } finally { connection.close(); }
+});
+
+it("removes a predicted beam when the host runs out of mana before the cast", () => {
+  const local = createTestWorld();
+  const actor = assertHero(local);
+  giveItems(local, actor, [{ spell: "beam", material: "wood", amount: 1 }]);
+  actor.STATS.mp = actor.STATS.maxMp = 1;
+  advance(local, 2500);
+  const connection = connectLocal(local);
+  const { world } = connection;
+  const hero = assertHero(world);
+  try {
+    connection.render(0);
+    requestAction(world, hero, { kind: "spell" });
+    connection.render(10);
+    const states = presentations.get(world)!.get(world.getEntityId(hero))!;
+    const particles = Object.values(states.previewSpell.particles);
+    expect(particles.length).toBeGreaterThan(0);
+    actor.STATS.mp = 0;
+    for (let frame = 0; frame < 12; frame++) connection.render(systemsFrame);
+    expect(states.previewSpell).toBeUndefined();
+    expect(particles.every(id => !world.getEntityById(id))).toBe(true);
+    expect(world.getEntities(["CASTABLE"]).some(e => e.CASTABLE.caster === world.getEntityId(hero))).toBe(false);
   } finally { connection.close(); }
 });
 

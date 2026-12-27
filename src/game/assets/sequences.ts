@@ -2065,11 +2065,11 @@ export const chargeSpear: Sequence<SlashSequence, "CASTABLE"> = (world, entity, 
   return { finished, updated };
 };
 
-export const castBeam1: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POSITION"> = (world, entity, state) => {
+export const castBeam1: Sequence<SpellSequence, "ORIENTABLE" | "POSITION"> = (world, entity, state) => {
   const entityId = world.getEntityId(entity);
   const size = world.metadata.gameEntity[LEVEL].size;
   const progress = Math.ceil(state.elapsed / beamSpeed);
-  const orientation = (entity[ORIENTABLE].facing || "up") as Orientation;
+  const orientation = (state.args.memory?.orientation || entity[ORIENTABLE].facing || "up") as Orientation;
   const delta = orientationPoints[orientation];
   const material = state.args.material || "default";
   const element = state.args.element || "default";
@@ -2079,7 +2079,7 @@ export const castBeam1: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POS
   };
 
   // stop casting if caster is dead
-  const casterEntity = world.getEntityById(entity[CASTABLE].caster);
+  const casterEntity = world.getEntityById(entity[CASTABLE]?.caster);
   const abort = !world.metadata.presentation && (!casterEntity || isDead(world, casterEntity));
 
   if (abort && state.args.duration > progress + state.args.range) {

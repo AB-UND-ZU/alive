@@ -57,6 +57,7 @@ export const presentationNames = new Set([
   "dialogText",
 ]);
 
+export const previewCasts = new WeakSet<object>();
 export const pendingStrikes = new WeakMap<TypedEntity, number>();
 export const presentationSprites = new WeakMap<TypedEntity, SpriteRef>();
 export const presentationGenerations = new WeakMap<object, number>();

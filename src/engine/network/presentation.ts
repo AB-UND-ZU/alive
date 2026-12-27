@@ -15,6 +15,7 @@ import { SEQUENCABLE } from "../components/sequencable";
 import {
   isPresentationSequence,
   getPresentations,
+  previewCasts,
   presentations,
   presentationGenerations,
 } from "../presentation";
@@ -70,14 +71,27 @@ export const renderPresentations = (world: World, sequenceTime: number, delta: n
     for (const [id, states] of local) {
       const entity = world.getEntityById(id);
       for (const [type, state] of Object.entries(states)) {
-        if (type === "notice" && entity?.SEQUENCABLE && entity.RENDERABLE) {
+        if ((type === "notice" || (previewCasts.has(state) && state.started === undefined)) &&
+            entity?.SEQUENCABLE && entity.RENDERABLE &&
+            (state.name !== "castBeam1" || (entity.ORIENTABLE && entity.POSITION))) {
+          if (completed.has(state)) continue;
           state.elapsed += delta;
-          const result = sequences.transientMessage(world, world.assertComponents(entity, [SEQUENCABLE, RENDERABLE]), state);
+          const actor = world.assertComponents(entity, [SEQUENCABLE, RENDERABLE]);
+          const result = state.name === "castBeam1"
+            ? sequences.castBeam1(world, world.assertComponents(actor, ["ORIENTABLE", "POSITION"]), state)
+            : state.name === "chargeSlash" ? sequences.chargeSlash(world, actor, state)
+            : sequences.transientMessage(world, actor, state);
           if (result.updated) {
             rerenderEntity(world, entity);
             updated = true;
           }
-          if (result.finished) delete states[type];
+          if (result.finished) {
+            if (type === "notice") delete states[type];
+            else {
+              completed.add(state);
+              state.particles = {};
+            }
+          }
           continue;
         }
         const playing =
@@ -169,7 +183,7 @@ export const renderPresentations = (world: World, sequenceTime: number, delta: n
           state.args.force = (playing.args as DiscoverySequence).force;
         // A preview starts on the input frame. Keep its unfolding and typing
         // clock through confirmation, tab changes and irregular snapshots.
-        const localClock = state.name === "popupInteract" ||
+        const localClock = previewCasts.has(state) || state.name === "popupInteract" ||
           (state.name === "dialogText" && !state.args.overridden && !state.args.isIdle) ||
           (state.name === "displayPopup" && (!initial || playing.started === undefined));
         state.elapsed = localClock
