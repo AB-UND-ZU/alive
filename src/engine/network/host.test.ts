@@ -1,3 +1,4 @@
+import * as music from "../../game/music/player";
 import { noteEffect } from "../effectEvents";
 import { CommandVerb, protocolVersion } from "../protocol";
 import { popupTarget } from "../systems/popupInput";
@@ -22,6 +23,18 @@ import { POSITION } from "../components/position";
 import { placeDrop } from "../../features/items/helpers";
 import { getSequence } from "../systems/sequence";
 import { createCommandLedger, CommandOutcome, CommandReceipt } from "./commandLedger";
+
+it("keeps device settings out of the first hosted menu update", () => {
+  const preference = jest.spyOn(music, "isMusicEnabled");
+  try {
+    const host = createHost();
+    host.join("first");
+    host.step();
+    expect(preference).not.toHaveBeenCalled();
+  } finally {
+    preference.mockRestore();
+  }
+});
 
 it("preserves the owner's reference phase without leaking it to other viewers", () => {
   const host = createHost();

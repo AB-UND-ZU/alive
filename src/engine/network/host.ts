@@ -207,7 +207,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       if (player) return { world: realm.world, player };
     }
   };
-  const bindRealm = (realm: Realm) => {
+  const startRealm = (realm: Realm) => {
     const { world } = realm;
     world.metadata.serverCommand = (...args) => serverCommand?.(...args);
     world.metadata.chooseUsername = (...args) => chooseUsername?.(...args);
@@ -237,6 +237,8 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
         });
     };
     realms.set(world.metadata.gameEntity[LEVEL].name, realm);
+    preloadLevel(world);
+    return realm;
   };
   for (const data of saved?.realms || []) {
     const world = restoreSnapshot(data.snapshot);
@@ -262,8 +264,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       }
     createSystems(world);
     world.metadata.initial = false;
-    bindRealm({ world, spawn: data.spawn });
-    preloadLevel(world);
+    startRealm({ world, spawn: data.spawn });
   }
   const getRealm = (name: LevelName) => {
     const existing = realms.get(name);
@@ -297,10 +298,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     }
     disposeEntity(world, template);
     world.cleanup();
-    preloadLevel(world);
-    const realm = { world, spawn };
-    bindRealm(realm);
-    return realm;
+    return startRealm({ world, spawn });
   };
   const menu = getRealm(local?.metadata.gameEntity.LEVEL.name ?? "LEVEL_MENU");
   const getInput = (accountId: string, current = actor(accountId)) => {

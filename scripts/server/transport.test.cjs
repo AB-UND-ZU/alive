@@ -21,6 +21,8 @@ before(async () => {
     outfile,
   });
   engine = require(outfile);
+  // The terminal launcher normally supplies --localstorage-file.
+  globalThis.localStorage = engine.createServerStorage(path.join(directory, "terminal.storage"));
 });
 after(async () => {
   await rm(directory, { recursive: true, force: true });
