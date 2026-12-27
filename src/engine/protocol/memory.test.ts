@@ -9,7 +9,7 @@ import { connectServer } from "../network/client";
 import { buildMapView } from "../../game/assets/sequences";
 import { mapView } from "../mapPresentation";
 import { getUnit, setupHero } from "../../features/skills/helpers";
-import { advance, face, step, countItems, giveItems, createTestWorld, assertHero } from "../../testing/harness";
+import { advance, createAreaWorld, face, step, countItems, giveItems, createTestWorld, assertHero } from "../../testing/harness";
 import * as codec from "../network/codec";
 import { connectLocal } from "./memory";
 import { systemsFrame } from "../../renderers/interface/clock";
@@ -80,6 +80,29 @@ it("passes detached local state without encoding the initial view or deltas", ()
     encode.mockRestore();
     decode.mockRestore();
   }
+});
+
+it.each([[16, 2], [39, 4]])("stops after releasing a door crossing at frame %i", (held, distance) => {
+  const local = createAreaWorld("|         |\n|  ♀D     |\n|         |", {
+    size: 36, legend: { D: "wood_door" },
+  });
+  const actor = assertHero(local);
+  const start = actor.POSITION.x;
+  step(local, 64);
+  const connection = connectLocal(local);
+  const { world } = connection;
+  try {
+    connection.render(0);
+    requestAction(world, assertHero(world), { kind: "interact" });
+    for (let frame = 0; frame < 48; frame++) connection.render(systemsFrame);
+    connection.move(["right"]);
+    for (let frame = 0; frame < held; frame++) connection.render(systemsFrame);
+    expect(actor.POSITION.x).toBe(start + distance);
+    connection.move([]);
+    for (let frame = 0; frame < 20; frame++) connection.render(systemsFrame);
+    expect(actor.POSITION.x).toBe(start + distance);
+    expect(assertHero(world).POSITION).toEqual(actor.POSITION);
+  } finally { connection.close(); }
 });
 
 it("shows an arrow hit before the short damage marker expires between updates", () => {

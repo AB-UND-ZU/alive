@@ -1,4 +1,5 @@
 import { navigatePopup } from "./systems/popup";
+import { isMultiplayer } from "./mode";
 import { popupInput } from "./systems/popupInput";
 import type { World } from "./ecs";
 import type { TypedEntity } from "./entities";
@@ -43,7 +44,11 @@ export const requestAction = (
     player.tabTriggered = tab;
   }
   const reference = frame[REFERENCE];
-  if (!movement.orientations.length && !movement.momentum) reference.suspensionCounter = 1;
+  // Local steering keeps a running clock through an action. Suspending only
+  // the actor can put an automatic step through a door one turn ahead.
+  if (!movement.orientations.length && !movement.momentum &&
+      (reference.suspensionCounter !== -1 || isMultiplayer(world)))
+    reference.suspensionCounter = 1;
   reference.suspended = false;
   return true;
 };
