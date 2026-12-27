@@ -17,7 +17,8 @@ before(async () => {
       contents: `export { popupTarget } from "./src/engine/systems/popupInput";
         export { submitChat } from "./src/engine/systems/popup";
         export * from "./src/engine/protocol/server";
-        export { decodeWireState } from "./src/engine/network/codec";
+        export { envelopeBytes } from "./src/engine/protocol/parts";
+        export { decodeFrame } from "./src/engine/network/networkState";
         export { placeDrop } from "./src/features/items/helpers";
         export { moveEntity } from "./src/engine/systems/map";
         export { createCell } from "./src/bindings/creation";
@@ -76,7 +77,7 @@ async function loadView(peer) {
   while (parts.length < first.parts) parts.push(await takePart());
   const json = parts.map(({ data }) => data).join("");
   assert.equal(Buffer.byteLength(json), first.bytes);
-  const state = engine.decodeWireState(JSON.parse(json));
+  const state = engine.decodeFrame(JSON.parse(json));
   assert.ok(state.snapshot.entities.some(([id]) => id === reset.actor));
   peer.send({ type: "applied", view: reset.view, rev: 0 });
   await peer.delivered();
@@ -110,24 +111,24 @@ test("publishes quiet world state once per 350 ms but does not wait on a native 
     const peer = await attach(server, "WorldCadence");
     const { simulation } = server;
     simulation.step(now = 349);
-    server.publish(0);
+    server.publish(350);
     await peer.delivered();
     assert.ok(!peer.inbox.some(({ type }) => type === "delta"), "early idle publication");
     simulation.step(now = 350);
-    server.publish(0);
+    server.publish(350);
     const idle = await peer.take("delta");
     assert.equal(idle.tick, simulation.tick);
     const { actor, x, y } = stageLane(server, peer);
     // A push or a teleport moves the actor without an input sequence.
     simulation.step(now += 34);
-    server.publish(0);
-    const displaced = engine.decodeWireState((await peer.take("delta")).data);
+    server.publish(350);
+    const displaced = engine.decodeFrame((await peer.take("delta")).data);
     assert.deepEqual(displaced.snapshot.entities.find(([id]) => id === peer.reset.actor)[1].POSITION, { x, y });
     axes(peer, 0);
     await peer.take("receipt");
     simulation.step(now += 34);
     assert.deepEqual(actor.POSITION, { x: x + 1, y });
-    server.publish(0);
+    server.publish(350);
     const moved = await peer.take("delta");
     assert.equal(moved.tick, simulation.tick);
   } finally { await server.close(); }
@@ -153,7 +154,7 @@ test("keeps repeated blocked steps on the world clock without delaying a new pos
       simulation.step(now = at);
       const { motion } = simulation.frame(peer.welcome.id);
       assert.deepEqual([motion.tick, motion.axisSeq, motion.result], [simulation.tick, seq, "blocked"]);
-      server.publish(0);
+      server.publish(350);
     };
     const edge = async (seq) => {
       axes(peer, seq);
@@ -161,7 +162,7 @@ test("keeps repeated blocked steps on the world clock without delaying a new pos
     };
     const delta = async (seq) => {
       const message = await peer.take("delta");
-      const state = engine.decodeWireState(message.data);
+      const state = engine.decodeFrame(message.data);
       assert.equal(message.tick, simulation.tick);
       assert.equal(state.motion.axisSeq, seq);
       assert.equal(state.motion.result, "blocked");
@@ -226,7 +227,7 @@ test("observers agree on targeted rain and wet soil through repair", async () =>
       const message = await peer.take("delta", (frame) => frame.tick === tick);
       peer.send({ type: "applied", view: peer.reset.view, rev: message.rev });
       await peer.delivered();
-      return engine.decodeWireState(message.data);
+      return engine.decodeFrame(message.data);
     };
     server.publish();
     const [startedA, startedB] = await Promise.all([sample(a, simulation.tick), sample(b, simulation.tick)]);
@@ -293,7 +294,7 @@ test("peers see the same spell start, mana cost and native hit", async () => {
     assert.ok(actor.STATS.mp < 20 && dummy.STATS.hp < health);
     const impactTick = simulation.tick;
     server.publish();
-    const [a, b] = await Promise.all(peers.map(async (peer, i) => engine.decodeWireState((await peer.take("delta",
+    const [a, b] = await Promise.all(peers.map(async (peer, i) => engine.decodeFrame((await peer.take("delta",
       (frame) => frame.tick === impactTick && frame.view === views[i].reset.view)).data)));
     const start = (body) => body.events.find(({ effect, source }) => effect === "launch" && source === result.effectId);
     const hit = (body) => body.events.find((event) => event.effect === "impact" && event.targets.includes(target));
@@ -324,11 +325,11 @@ test("packs normal full views into fewer envelopes without splitting Unicode or 
     // body per envelope, reducing the number of tasks the browser must handle.
     assert.ok(first.parts <= Math.ceil(first.bytes / (40 * 1024)),
       `${first.bytes} raw bytes required ${first.parts} envelopes`);
-    assert.ok(parts.every((part) => Buffer.byteLength(JSON.stringify(part)) <= 65536));
+    assert.ok(parts.every((part) => Buffer.byteLength(JSON.stringify(part)) <= engine.envelopeBytes));
     const json = parts.map(({ data }) => data).join("");
     assert.equal(Buffer.byteLength(json), first.bytes);
     assert.ok(!json.includes("\uFFFD"));
-    assert.ok(engine.decodeWireState(JSON.parse(json)).snapshot.entities.some(([id]) => id === reset.actor));
+    assert.ok(engine.decodeFrame(JSON.parse(json)).snapshot.entities.some(([id]) => id === reset.actor));
   } finally { await server.close(); }
 });
 
@@ -348,7 +349,7 @@ test("uses the negotiated compression context and sends a small unchanged delta"
     assert.ok(!peer.extensions.includes("server_no_context_takeover"));
     server.step();
     const delta = await peer.take("delta");
-    assert.deepEqual(engine.decodeWireState(delta.data).snapshot.entities, []);
+    assert.deepEqual(engine.decodeFrame(delta.data).snapshot.entities, []);
     assert.ok(Buffer.byteLength(JSON.stringify(delta)) < 1024);
   } finally { await server.close(); }
 });
@@ -516,6 +517,40 @@ test("full state never includes another seat's private chat, popup or account bi
   } finally { await server.close(); }
 });
 
+test("a shared view keeps movement clocks and private replies with their owner", async () => {
+  const server = await createGameServer({ engine, manual: true, transient: true });
+  try {
+    const owner = await attach(server, "Owner");
+    const reader = await attach(server, "Reader");
+    const { simulation } = server;
+    const peers = [owner, reader];
+    for (const peer of peers) peer.send({ type: "resync", view: peer.reset.view, rev: 0 });
+    await Promise.all(peers.map(peer => peer.delivered()));
+    server.publish();
+    const views = await Promise.all(peers.map(loadView));
+    simulation.step();
+    const actor = simulation.world.getEntityById(owner.reset.actor);
+    simulation.reply(owner.welcome.id, ["Private output"]);
+    actor.MOVABLE.lastInteraction = 1234;
+    actor.MOVABLE.orientations = ["up"];
+    const clock = actor.MOVABLE.reference;
+    simulation.world.getEntityById(clock).REFERENCE.delta = 17;
+    server.publish();
+    const deltas = await Promise.all(peers.map((peer, i) =>
+      peer.take("delta", message => message.view === views[i].reset.view)));
+    assert.ok(Array.isArray(deltas[0].data));
+    assert.equal(deltas[0].data[0], deltas[1].data[0]);
+    const [mine, theirs] = deltas.map(delta => new Map(engine.decodeFrame(delta.data).snapshot.entities));
+    assert.deepEqual(mine.get(owner.reset.actor).MOVABLE.orientations, ["up"]);
+    assert.equal(mine.get(clock).REFERENCE.delta, 17);
+    assert.ok(mine.has(actor.PLAYER.popup));
+    assert.equal(theirs.get(owner.reset.actor)?.MOVABLE, undefined);
+    const publicClock = theirs.get(clock)?.REFERENCE ?? new Map(views[1].state.snapshot.entities).get(clock).REFERENCE;
+    assert.equal(publicClock.delta, 0);
+    assert.ok(!theirs.has(actor.PLAYER.popup));
+  } finally { await server.close(); }
+});
+
 test("Map sends explored terrain once to the owner after opening the reader", async () => {
   let now = 0;
   const limits = [];
@@ -543,14 +578,13 @@ test("Map sends explored terrain once to the owner after opening the reader", as
     const popup = world.getEntityById(hero.PLAYER.popup);
     assert.equal(popup.POPUP.tabs[popup.POPUP.horizontalIndex], "map");
     now = 50;
-    server.publish(0);
+    server.publish(350);
     await owner.delivered();
     const messages = owner.inbox.map(({ type }) => type);
     assert.ok(messages.includes("delta"));
     assert.ok(!messages.includes("mapPart") || messages.indexOf("delta") < messages.indexOf("mapPart"));
     now = 350;
-    server.publish(0);
-    server.publish(1);
+    server.publish(350);
     assert.deepEqual(limits, [], "Map must not exceed the gameplay state envelope");
     const [delta, side] = await Promise.all([
       owner.take("delta", (frame) => frame.view === main),
@@ -559,7 +593,7 @@ test("Map sends explored terrain once to the owner after opening the reader", as
     assert.equal(delta.view, main);
     assert.equal(side.view, other);
     assert.equal(delta.base, 0);
-    assert.equal(engine.decodeWireState(delta.data).snapshot.entities.some(([, parts]) => parts.LEVEL?.cells?.length), false);
+    assert.equal(engine.decodeFrame(delta.data).snapshot.entities.some(([, parts]) => parts.LEVEL?.cells?.length), false);
     const first = await owner.take("mapPart");
     assert.equal(first.view, main);
     assert.equal(first.atRev, delta.rev);
@@ -656,11 +690,11 @@ test("transfer waits for already queued chunks instead of closing a responsive r
 });
 
 test("only the owner can reclaim a full server seat", async () => {
-  const server = await createGameServer({ engine, manual: true, transient: true });
+  const server = await createGameServer({ engine, manual: true, transient: true, maxPlayers: 2 });
   try {
     const owner = await attach(server, "Owner");
     const { id, token } = owner.welcome;
-    for (let i = 0; i < 9; i++) await attach(server, `Player${i}`);
+    await attach(server, "Other");
     const denied = async (message, code) => {
       const peer = await open(server);
       const closed = once(peer.socket, "close", { signal: AbortSignal.timeout(3000) });
@@ -759,7 +793,7 @@ test("sends small sight changes relative to the installed view", async () => {
     world.metadata.visibleCells = new Set([...before.filter(cell => cell !== removed), added]);
     server.publish();
     const delta = await peer.take("delta", frame => frame.view === reset.view);
-    const body = engine.decodeWireState(delta.data);
+    const body = engine.decodeFrame(delta.data);
     assert.deepEqual(body.sight, [[removed], [added]]);
     assert.equal(body.visibleCells, null);
     assert.equal(delta.base, middle.rev);
@@ -781,7 +815,7 @@ test("advances an unchanged sequence with its exact clock rather than its entire
     dispose.elapsed = 99.25;
     server.step();
     const delta = await peer.take("delta");
-    const body = engine.decodeWireState(delta.data);
+    const body = engine.decodeFrame(delta.data);
     assert.deepEqual(body.clocks.find(([owner]) => owner === id), [id, "dispose", 99.25]);
     assert.equal(new Map(body.snapshot.entities).get(id)?.SEQUENCABLE, undefined);
 
@@ -789,7 +823,7 @@ test("advances an unchanged sequence with its exact clock rather than its entire
     dispose.args = { delay: 200 };
     dispose.elapsed = 107.75;
     server.step();
-    const changed = engine.decodeWireState((await peer.take("delta")).data);
+    const changed = engine.decodeFrame((await peer.take("delta")).data);
     assert.equal(changed.clocks?.some(([owner]) => owner === id) || false, false);
     assert.deepEqual(new Map(changed.snapshot.entities).get(id).SEQUENCABLE.states.dispose, dispose);
   } finally { await server.close(); }
@@ -813,14 +847,14 @@ test("updates retained dialog timing without resending its unchanged text", asyn
     dialog.args.active = false;
     dialog.elapsed = 101.25;
     server.step();
-    const body = engine.decodeWireState((await peer.take("delta")).data);
+    const body = engine.decodeFrame((await peer.take("delta")).data);
     assert.deepEqual(body.clocks?.find(([owner]) => owner === id),
       [id, "dialog", 101.25, { timestamp: 99.25, active: false }]);
     assert.equal(new Map(body.snapshot.entities).get(id)?.SEQUENCABLE, undefined);
 
     dialog.args.text = [engine.none, engine.none];
     server.step();
-    const changed = engine.decodeWireState((await peer.take("delta")).data);
+    const changed = engine.decodeFrame((await peer.take("delta")).data);
     assert.equal(changed.clocks?.some(([owner]) => owner === id) || false, false);
     assert.deepEqual(new Map(changed.snapshot.entities).get(id).SEQUENCABLE.states.dialog, dialog);
   } finally { await server.close(); }
@@ -905,7 +939,7 @@ test("keeps the native Dungeon room crossing in the current view", async () => {
       assert.deepEqual([delta.view, delta.base, delta.rev], [reset.view, rev, rev + 1]);
       peer.send({ type: "applied", view: reset.view, rev: ++rev });
       await peer.delivered();
-      return engine.decodeWireState(delta.data);
+      return engine.decodeFrame(delta.data);
     };
     for (let y = wrap(hero.POSITION.y - 1);; y = wrap(y - 1)) {
       await step({ x: door.POSITION.x, y });
@@ -933,15 +967,15 @@ test("splits a large delta without resetting the view or dropping its base", asy
   try {
     const peer = await attach(server, "LargeDelta");
     const level = server.simulation.world.metadata.gameEntity.LEVEL;
-    level.cooperativeRewards = Array.from({ length: 2400 }, () => [{ stackable: "coin", amount: 1 }]);
+    level.cooperativeRewards = Array.from({ length: 4800 }, () => [{ stackable: "coin", amount: 1 }]);
     now += 100;
     server.step();
     assert.equal(limited[0]?.type, "delta");
-    assert.ok(limited[0].bytes > 65536);
+    assert.ok(limited[0].bytes > engine.envelopeBytes);
     const parts = [await peer.take("deltaPart")];
     while (parts.length < parts[0].parts) parts.push(await peer.take("deltaPart"));
-    const data = engine.decodeWireState(JSON.parse(parts.map(part => part.data).join("")));
-    assert.equal(data.snapshot.entities.find(([, row]) => row.LEVEL)[1].LEVEL.cooperativeRewards.length, 2400);
+    const data = engine.decodeFrame(JSON.parse(parts.map(part => part.data).join("")));
+    assert.equal(data.snapshot.entities.find(([, row]) => row.LEVEL)[1].LEVEL.cooperativeRewards.length, 4800);
     peer.send({ type: "applied", view: peer.reset.view, rev: parts[0].rev });
     await peer.delivered();
     now += 100;

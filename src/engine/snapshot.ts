@@ -79,6 +79,9 @@ const copyValue = (
 };
 
 const findPresentationRecords = (world: World) => {
+  const playerClocks = new Set(
+    world.getEntities(["PLAYER", "MOVABLE"]).map(player => player.MOVABLE.reference)
+  );
   const omitted = new Set<number>();
   const cosmeticFrames = new Set<number>();
   const authoritativeFrames = new Set<number>();
@@ -91,7 +94,7 @@ const findPresentationRecords = (world: World) => {
       } else authoritativeFrames.add(state!.reference);
     }
   }
-  return { omitted, cosmeticFrames, authoritativeFrames };
+  return { omitted, cosmeticFrames, authoritativeFrames, playerClocks };
 };
 
 const sameScalars = (value: unknown, previous: unknown): boolean => {
@@ -288,7 +291,7 @@ const matchesRow = (entity: TypedEntity, previous: Record<string, unknown>) => {
 
 export const createSnapshot = (
   world: World,
-  view?: { viewer: number; entities: Set<number> },
+  view?: { viewer?: number; entities: Set<number> },
   capture = view && createSnapshotCapture(world)
 ): WorldSnapshot => {
   const viewer = view?.viewer;
@@ -341,6 +344,9 @@ export const createSnapshot = (
         if (!capture && componentName === LEVEL && world.metadata.warpPlayer)
           value = { ...data.LEVEL, map: {}, walkable: [] };
         if (capture) {
+          // Other players animate from positions, without the owner's input queue or tick progress.
+          if (componentName === "MOVABLE" && data.PLAYER && data.MOVABLE)
+            value = { ...data.MOVABLE, orientations: [], pendingOrientation: undefined, lastInteraction: 0 };
           if (componentName === "PLAYER" && data.PLAYER) {
             const { accountId, ...player } = data.PLAYER;
             value = {
@@ -382,7 +388,9 @@ export const createSnapshot = (
           if (componentName === LIQUID && data.SEQUENCABLE?.states.splash?.name === "bubbleSplash")
             value = { ...(value as object), amount: 0 };
           if (componentName === RENDERABLE && cosmetic) value = { generation: 0 };
-          if (componentName === REFERENCE && (entity !== world.metadata.gameEntity || cosmetic))
+          if (componentName === REFERENCE && presentation?.playerClocks.has(id))
+            value = { ...(value as object), delta: 0, suspended: true, suspensionCounter: 0 };
+          else if (componentName === REFERENCE && (entity !== world.metadata.gameEntity || cosmetic))
             value = { ...(value as object), delta: 0 };
         }
         const old = previous?.[componentName];
@@ -401,9 +409,9 @@ export const createSnapshot = (
     // controlling player's exact progress through the current stride.
     if (id === ownerClock && data.REFERENCE)
       components = { ...components, REFERENCE: { ...data.REFERENCE } };
-    // A turn's shared capture can outlive the live queue between publications.
+    // Filter the captured messages even if the live queue changed between viewers.
     const sequences = components[SEQUENCABLE] as Sequencable | undefined;
-    if (viewer !== undefined && viewer !== id && data.PLAYER && sequences?.states.message) {
+    if (view && viewer !== id && data.PLAYER && sequences?.states.message) {
       const { message, ...others } = sequences.states;
       const messages = message.args.messages.filter(line => line.shared);
       const states = messages.length
@@ -413,6 +421,7 @@ export const createSnapshot = (
     }
     if (capture && viewer === id && data.PLAYER) {
       const { accountId, ...player } = data.PLAYER;
+      if (data.MOVABLE) components = { ...components, MOVABLE: copyComponent(data.MOVABLE) };
       components = { ...components, PLAYER: copyComponent({
         ...player, interact: player.interact ?? (accountId ? undefined : world.metadata.interact),
       }) };

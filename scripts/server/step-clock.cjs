@@ -15,7 +15,7 @@ exports.createStepClock = ({ now, interval, step, schedule = scheduleStep }) => 
       scheduled = false;
       if (!active) return;
       pending = Math.max(0, pending - interval);
-      step();
+      step(pending + epsilon >= interval);
       pump();
     });
   };
@@ -23,7 +23,8 @@ exports.createStepClock = ({ now, interval, step, schedule = scheduleStep }) => 
     observe(at) {
       const total = pending + Math.max(0, at - previous);
       previous = at;
-      pending = Math.min(total, 5 * interval);
+      // Retain up to a world tick of work across a save or a large broadcast.
+      pending = Math.min(total, 10 * interval);
       pump();
     },
     stop() { active = false; },

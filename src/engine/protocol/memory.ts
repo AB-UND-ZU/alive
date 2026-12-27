@@ -125,7 +125,6 @@ export const connectLocal = (authority: World, observe?: Observe) => {
     metadata: authority.metadata,
     update() {
       simulation.step(clock());
-      peer?.afterStep();
     },
   });
   const connection = {
@@ -134,7 +133,6 @@ export const connectLocal = (authority: World, observe?: Observe) => {
     pause(paused: boolean) {
       client.pause(paused);
       simulation.drainControls(id, clock());
-      peer?.afterStep();
       channel.flush();
       frames.reset();
     },

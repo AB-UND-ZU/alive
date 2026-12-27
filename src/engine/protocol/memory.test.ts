@@ -358,11 +358,11 @@ it("applies a multipart delta once and keeps the same actor and view", () => {
     const hero = assertHero(connection.world);
     messages.length = 0;
     local.metadata.gameEntity.LEVEL.cooperativeRewards =
-      Array.from({ length: 2400 }, () => [{ stackable: "coin", amount: 1 }]);
+      Array.from({ length: 4800 }, () => [{ stackable: "coin", amount: 1 }]);
     connection.render(systemsFrame);
     expect(messages.filter(type => type === "deltaPart").length).toBeGreaterThan(1);
     expect(messages.filter(type => type === "applied")).toHaveLength(1);
-    expect(connection.world.metadata.gameEntity.LEVEL.cooperativeRewards).toHaveLength(2400);
+    expect(connection.world.metadata.gameEntity.LEVEL.cooperativeRewards).toHaveLength(4800);
     connection.render(systemsFrame);
     expect(messages.at(-2)).toBe("delta");
     expect(messages).not.toContain("reset");

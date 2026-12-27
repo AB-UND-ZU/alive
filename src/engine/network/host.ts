@@ -1,6 +1,6 @@
 import { systemsFrame } from "../../renderers/interface/clock";
 import { checkUnlocks } from "../../game/unlocks";
-import { selectNetworkView } from "./interest";
+import { NetworkRegion, selectNetworkView } from "./interest";
 import { MOUNTABLE } from "../components/mountable";
 import { MOVABLE } from "../components/movable";
 import { POPUP } from "../components/popup";
@@ -171,8 +171,11 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
   const mapPackets = new WeakMap<TypedEntity, {
     item: number; reference?: number; data: ReturnType<typeof mapData>;
   }>();
-  let publication: Map<World, ReturnType<typeof createSnapshotCapture>> | undefined;
-  let turn: { tick: number; frames: NonNullable<typeof publication> } | undefined;
+  type Publication = ReturnType<typeof createSnapshotCapture> & {
+    windows: NetworkRegion[];
+    shared: Map<Set<number>, WorldSnapshot>;
+  };
+  let publication: Map<World, Publication> | undefined;
   const previousPublication = new WeakMap<World, Pick<ReturnType<typeof createSnapshotCapture>, "common" | "copies">>();
   const sounds = new WeakMap<
     World,
@@ -676,34 +679,45 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       }
       return false;
     },
-    beginPublication(shareTurn = false) {
-      if (!shareTurn || turn?.tick !== sequence) turn = { tick: sequence, frames: new Map() };
-      const current = publication = turn.frames;
+    beginPublication() {
+      const current = publication = new Map<World, Publication>();
       return () => {
         for (const [world, { common, copies }] of current) previousPublication.set(world, { common, copies });
         publication = undefined;
       };
     },
-    frame(accountId: string, since = -1) {
+    frame(accountId: string, since = -1, split = false) {
       const current = actor(accountId);
       if (!current) throw Error("Missing player for network view");
       const { world, player } = current;
-      const view = selectNetworkView(world, world.getEntityId(player), !!local);
       let capture = publication?.get(world);
       if (publication && !capture) {
-        capture = createSnapshotCapture(world, previousPublication.get(world));
+        capture = { ...createSnapshotCapture(world, previousPublication.get(world)), windows: [], shared: new Map() };
         publication.set(world, capture);
       }
-      const snapshot = createSnapshot(world, view, capture);
-      const cells = [...view.cells].sort((a, b) => a - b);
+      const view = selectNetworkView(world, world.getEntityId(player), !!local, capture?.windows);
+      const clock = player.MOVABLE?.reference;
+      let shared, personal;
+      if (split && capture && !local && clock !== undefined) {
+        shared = capture.shared.get(view.entities);
+        if (!shared) {
+          shared = createSnapshot(world, { entities: view.entities }, capture);
+          capture.shared.set(view.entities, shared);
+        }
+        const ids = new Set([view.viewer, clock, ...(view.privateIds.get(view.viewer) || [])]);
+        personal = createSnapshot(world, { viewer: view.viewer, entities: ids }, capture);
+      }
+      const parts = personal && { personal, viewer: view.viewer, clock };
+      const snapshot = shared || createSnapshot(world, view, capture);
       return {
         sequence,
         serverTime: elapsed,
         motion: inputs.get(accountId)?.input.motion ?? null,
         realm: world.metadata.gameEntity[LEVEL].name,
         snapshot,
-        cells,
-        visibleCells: cells.filter((cell) => world.metadata.visibleCells.has(cell)),
+        parts,
+        cells: view.sorted,
+        visibleCells: view.visible,
         effects: (effects.get(world) || []).flatMap((event) => {
           if (event.tick <= since || sequence - event.tick > 150) return [];
           const cells = event.cells.filter((cell) => view.cells.has(cell));

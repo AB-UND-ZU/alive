@@ -1,3 +1,4 @@
+import { isPrivatePopup } from "../components/popup";
 import type { World } from "../ecs";
 import { selectViewable } from "../players";
 import { normalize, signedDistance } from "../../game/math/std";
@@ -7,12 +8,26 @@ import { PLAYER } from "../components/player";
 import type { Position } from "../components/position";
 import type { TypedEntity } from "../entities";
 
-const interestMargin = 8;
 const overscan = { x: 12, y: 8 };
+// Shared windows overlap by two cells on either side of the nearest grid line.
+// A reversal at that line can keep the current window.
+const regionSpan = 20;
+const sharedOverscan = { x: 12, y: 12 };
 const anchors = new WeakMap<TypedEntity, Position[]>();
 
+export type NetworkRegion = {
+  center: Position;
+  entities: Set<number>;
+  cells: Set<number>;
+  privateIds: Map<number, number[]>;
+  sorted: number[];
+  visible: number[];
+};
+
 /** Keep dependencies outside the view without streaming unrelated terrain. */
-export const selectNetworkView = (world: World, viewer: number, local = false) => {
+export const selectNetworkView = (
+  world: World, viewer: number, local = false, regions?: NetworkRegion[]
+) => {
   const player = world.assertByIdAndComponents(viewer, [PLAYER, POSITION]);
   const camera = selectViewable(
     world.getEntities(["VIEWABLE", POSITION]),
@@ -27,20 +42,35 @@ export const selectNetworkView = (world: World, viewer: number, local = false) =
   // camera inside that margin needs no second copy of the surroundings.
   // Dungeon cameras jump a room at a time. Follow the hero cell by cell
   // there so crossing the doorway never shifts both windows at once.
-  const previous = level.name === "LEVEL_TUTORIAL" ? undefined : anchors.get(player);
+  const dungeon = level.name === "LEVEL_TUTORIAL";
+  const sharedWindow = regions && !local && !dungeon;
+  const margin = sharedWindow ? sharedOverscan : overscan;
+  const radius = Math.min(margin.x, margin.y);
+  const previous = dungeon ? undefined : anchors.get(player);
+  const covers = (center: Position, position: Position) =>
+    Math.abs(signedDistance(center.x, position.x, size)) <= radius &&
+    Math.abs(signedDistance(center.y, position.y, size)) <= radius;
   const centers = positions.map((position, i) => {
     const anchor = previous?.[i];
-    return anchor && Math.abs(signedDistance(anchor.x, position.x, size)) <= interestMargin &&
-      Math.abs(signedDistance(anchor.y, position.y, size)) <= interestMargin
-      ? anchor : { x: Math.floor(position.x), y: Math.floor(position.y) };
+    if (anchor && covers(anchor, position)) return anchor;
+    if (sharedWindow && i === 0) {
+      const align = (n: number) =>
+        n >= size - regionSpan / 2 ? 0 : Math.round(n / regionSpan) * regionSpan;
+      return { x: align(position.x), y: align(position.y) };
+    }
+    return { x: Math.floor(position.x), y: Math.floor(position.y) };
   });
   if (camera &&
-      Math.abs(signedDistance(centers[0].x, camera.POSITION.x, size)) <= overscan.x &&
-      Math.abs(signedDistance(centers[0].y, camera.POSITION.y, size)) <= overscan.y)
+      Math.abs(signedDistance(centers[0].x, camera.POSITION.x, size)) <= margin.x &&
+      Math.abs(signedDistance(centers[0].y, camera.POSITION.y, size)) <= margin.y)
     centers.length = 1;
   anchors.set(player, centers);
-  const width = Math.ceil(world.metadata.dimensions.renderedColumns / 2) + overscan.x;
-  const height = Math.ceil(world.metadata.dimensions.renderedRows / 2) + overscan.y;
+  const center = centers[0];
+  const shared = centers.length === 1 && regions?.find(region =>
+    region.center.x === center.x && region.center.y === center.y);
+  if (shared) return { viewer, ...shared };
+  const width = Math.ceil(world.metadata.dimensions.renderedColumns / 2) + margin.x;
+  const height = Math.ceil(world.metadata.dimensions.renderedRows / 2) + margin.y;
   const nearby = (position: Position) => {
     for (const center of centers)
       if (Math.abs(signedDistance(center.x, position.x, size)) <= width &&
@@ -48,6 +78,7 @@ export const selectNetworkView = (world: World, viewer: number, local = false) =
     return false;
   };
   const selected = new Set<number>();
+  const privateIds = new Map<number, number[]>();
   const pending = world
     .getEntities([])
     .filter((entity) => {
@@ -85,6 +116,12 @@ export const selectNetworkView = (world: World, viewer: number, local = false) =
       id = world.getEntityId(entity);
     if (selected.has(id)) continue;
     selected.add(id);
+    const owner = entity.POPUP?.owner;
+    if (owner !== undefined && isPrivatePopup(entity)) {
+      const ids = privateIds.get(owner) || [];
+      ids.push(id);
+      privateIds.set(owner, ids);
+    }
     add(entity.FRAGMENT?.structure);
     add(entity.LAYER?.structure);
     add(entity.CASTABLE?.caster);
@@ -115,5 +152,9 @@ export const selectNetworkView = (world: World, viewer: number, local = false) =
           y = normalize(center.y + dy, size);
         if (initialized[x]?.[y]) cells.add(x * size + y);
       }
-  return { viewer, entities: selected, cells };
+  const sorted = [...cells].sort((a, b) => a - b);
+  const visible = sorted.filter(cell => world.metadata.visibleCells.has(cell));
+  const region = { center, entities: selected, cells, privateIds, sorted, visible };
+  if (centers.length === 1) regions?.push(region);
+  return { viewer, ...region };
 };

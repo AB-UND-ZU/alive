@@ -51,8 +51,8 @@ const equal = (a: unknown, b: unknown, seen = new WeakMap<object, object>()): bo
 };
 
 const hardBytes = 256 * 1024;
-const beforeStateBytes = 128 * 1024;
 const controlBytesMax = 64 * 1024;
+const beforeStateBytes = hardBytes - envelopeBytes - controlBytesMax;
 const windowSize = 4;
 export const stateCompressionBytes = 1024;
 
@@ -196,6 +196,46 @@ const deltaFrame = (before: Frame, frame: Frame, compared: Compared): Update => 
   };
 };
 
+// If ownership or the player's clock changes, compare complete views across the transition.
+const combined = (frame: Frame): Frame => {
+  const { parts, snapshot } = frame;
+  if (!parts) return frame;
+  const entities = snapshot.entities.filter(([id]) => id !== parts.viewer && id !== parts.clock);
+  return { ...frame, snapshot: { ...snapshot, entities: entities.concat(parts.personal.entities) } };
+};
+
+// Only viewers with the same region and last sent snapshot share an encoded delta.
+const broadcasts = new WeakMap<Frame["snapshot"], WeakMap<Frame["snapshot"], string>>();
+const encodeFrame = (frame: Frame, compared: Compared, previous?: Frame) => {
+  const parts = frame.parts;
+  const before = previous?.parts;
+  if (!parts || frame.snapshot === previous?.snapshot ||
+      (previous && (!before || before.viewer !== parts.viewer || before.clock !== parts.clock))) {
+    const current = combined(frame);
+    const update = previous ? deltaFrame(combined(previous), current, compared) : current;
+    return encodeWireState(stateBody(update));
+  }
+
+  let deltas = broadcasts.get(frame.snapshot);
+  if (!deltas) broadcasts.set(frame.snapshot, deltas = new WeakMap());
+  const key = previous?.snapshot || frame.snapshot;
+  let shared = deltas.get(key);
+  if (!shared) {
+    const current = { ...frame, motion: null, sounds: frame.sounds.filter(event => event.source?.owner === undefined) };
+    const update = previous && before
+      ? deltaFrame(previous, current, compared)
+      : current;
+    shared = JSON.stringify(encodeWireState(stateBody(update)));
+    deltas.set(key, shared);
+  }
+  const personal = { ...frame, snapshot: parts.personal, cells: [], visibleCells: [],
+    sounds: frame.sounds.filter(event => event.source?.owner !== undefined), effects: [] };
+  const update = previous && before
+    ? deltaFrame({ ...previous, snapshot: before.personal, cells: [], visibleCells: [] }, personal, compared)
+    : personal;
+  return [shared, encodeWireState(stateBody(update)), parts.viewer, parts.clock];
+};
+
 export const createMessageReader = () => {
   const budget = createBudget(120, 40);
   return (data: string, arrival: number) => {
@@ -337,9 +377,6 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
         reset("repair");
       } else fail("protocol");
     },
-    afterStep() {
-      if (!view || view.scope !== commands.scope) return;
-    },
     publish(compared: Compared = new WeakMap(), interval = 0) {
       if (!channel.open) return;
       const feedback = simulation.feedback(id);
@@ -351,9 +388,9 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
         // An obsolete full may still have queued parts. Let those writes
         // drain within the same deadline; don't queue another full over them.
         if (channel.bufferedAmount >= beforeStateBytes) return;
-        const frame = simulation.frame(id);
+        const frame = simulation.frame(id, -1, true);
         const number = nextView();
-        const full = splitBody(encodeWireState(stateBody(frame)), {
+        const full = splitBody(encodeFrame(frame, compared), {
           type: "fullPart", view: number, rev: 0, tick: frame.sequence,
         });
         if (!full) return fail("full");
@@ -380,9 +417,8 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
         if (motion?.tick === previous?.tick ||
             (motion?.result === "blocked" && previous?.result === "blocked")) return;
       }
-      const frame = simulation.frame(id, view.previous.sequence);
-      const body = stateBody(deltaFrame(view.previous, frame, compared));
-      const data = encodeWireState(body);
+      const frame = simulation.frame(id, view.previous.sequence, true);
+      const data = encodeFrame(frame, compared, view.previous);
       const base = view.sent, rev = base + 1;
       const current = view;
       current.writingDelta = true;

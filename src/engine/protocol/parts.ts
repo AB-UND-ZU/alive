@@ -1,6 +1,6 @@
 import { isWireInteger as uint, protocolVersion, wireFields } from ".";
 
-export const envelopeBytes = 64 * 1024;
+export const envelopeBytes = 128 * 1024;
 export const commandBytes = 4096;
 const limits = {
   fullPart: { parts: 64, bytes: 2 * 1024 * 1024 },
@@ -11,6 +11,7 @@ const limits = {
 const width = (code: number) => code < 128 ? 1 : code < 2048 ? 2 : code < 65536 ? 3 : 4;
 
 export const utf8Bytes = (text: string) => {
+  if (typeof Buffer !== "undefined") return Buffer.byteLength(text);
   let bytes = 0;
   for (let i = 0; i < text.length; i++) {
     const code = text.codePointAt(i)!;

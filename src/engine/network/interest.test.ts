@@ -5,7 +5,7 @@ import {
   giveItems,
 } from "../../testing/harness";
 import { createSnapshot, createSnapshotCapture } from "../snapshot";
-import { selectNetworkView } from "./interest";
+import { NetworkRegion, selectNetworkView } from "./interest";
 import { encodeWireState } from "./codec";
 import { initializeArea } from "../systems/initialize";
 import { createReplica } from "./replica";
@@ -194,6 +194,29 @@ it("streams nearby terrain and inventory while keeping distant initialized cells
     false
   );
   expect(world.metadata.gameEntity.LEVEL.initialized[60][60]).toBe(true);
+});
+
+it("shares an island window across a wrapped edge for just one publication", () => {
+  const world = createAreaWorld("|♀|", { size: 128, level: "LEVEL_ISLAND" });
+  const first = assertHero(world), second = createHero(world, first);
+  registerEntity(world, second);
+  moveEntity(world, second, { x: 127, y: 1 });
+  const regions: NetworkRegion[] = [];
+  const view = (player: typeof first) =>
+    selectNetworkView(world, world.getEntityId(player), false, regions);
+  const a = view(first), b = view(second);
+  expect(a.viewer).not.toBe(b.viewer);
+  expect(a.entities).toBe(b.entities);
+  expect(a.sorted).toBe(b.sorted);
+  moveEntity(world, second, { x: 11, y: 1 });
+  expect(view(second).center).toEqual(a.center);
+  moveEntity(world, second, { x: 13, y: 1 });
+  expect(view(second).center).toEqual({ x: 20, y: 0 });
+  moveEntity(world, second, { x: 9, y: 1 });
+  expect(view(second).center).toEqual({ x: 20, y: 0 });
+  moveEntity(world, second, { x: 64, y: 64 });
+  expect(view(second).entities).not.toBe(a.entities);
+  expect(selectNetworkView(world, a.viewer, false, []).entities).not.toBe(a.entities);
 });
 
 it("selects independent views for distant players and includes their camera and wrapped edges", () => {

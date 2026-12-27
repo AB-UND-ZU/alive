@@ -124,7 +124,7 @@ test("a duplicate username shows a wrapped error and keeps the native prompt usa
       .getTerminalFrame(world, 80, 30)
       .map((row) => row.map((cell) => cell.char).join(""))
       .join("\n");
-    assert.match(text, /Name already used/);
+    assert.match(text, /Name in use!/);
   } finally {
     existing?.close();
     connection?.close();

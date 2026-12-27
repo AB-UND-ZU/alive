@@ -12,6 +12,7 @@ exports.createGameServer = async ({
   file,
   host = "127.0.0.1",
   port = 0,
+  maxPlayers = 125,
   manual = false,
   adminIds = [],
   onPlayer,
@@ -40,8 +41,8 @@ exports.createGameServer = async ({
     host,
     port,
     maxPayload: engine.commandBytes,
-    perMessageDeflate: { threshold: engine.stateCompressionBytes, clientNoContextTakeover: true, concurrencyLimit: 2,
-      zlibDeflateOptions: { level: 6 } },
+    perMessageDeflate: { threshold: engine.stateCompressionBytes, clientNoContextTakeover: true, concurrencyLimit: maxPlayers,
+      zlibDeflateOptions: { level: 1 } },
   });
   await new Promise((resolve, reject) => {
     server.once("listening", resolve);
@@ -148,8 +149,6 @@ exports.createGameServer = async ({
     joins.clear();
     if (joining) administration.sync();
     simulation.step(clock());
-    for (const client of clients.values())
-      if (client.account) client.wire?.afterStep();
     void administration.flush();
     flushSave();
   };
@@ -160,29 +159,24 @@ exports.createGameServer = async ({
     )
       socket.send(JSON.stringify(message));
   };
-  const publishGroups = 5;
   const worldTick = simulation.world.metadata.gameEntity.REFERENCE.tick;
-  let nextPublishSlot = 0;
-  let publishGroup = 0;
-  const publish = (group) => {
+  const publish = (interval = 0) => {
     if (closing || restarting || !clients.size) return;
-    const done = simulation.beginPublication(group !== undefined);
+    const done = simulation.beginPublication();
     const compared = new WeakMap();
     try {
       for (const client of clients.values())
-        if (client.account && (group === undefined || client.publishSlot === group))
-          client.wire?.publish(compared, group === undefined ? 0 : worldTick);
+        if (client.account) client.wire?.publish(compared, interval);
     } finally { done(); }
   };
   const reject = (socket) =>
     socket.close(1008, "Invalid or unavailable session");
   server.on("connection", (socket) => {
-    if (restarting || clients.size >= 16) {
+    if (restarting || clients.size >= maxPlayers + 6) {
       socket.close(1013, "Server full");
       return;
     }
     const client = {
-      publishSlot: nextPublishSlot++ % publishGroups,
       connectedAt: Date.now(),
       account: undefined,
       alive: Date.now(),
@@ -219,10 +213,10 @@ exports.createGameServer = async ({
             }
           }
         }
-        if ([...clients.values()].filter((other) => other !== client && other.account).length >= 10)
+        if ([...clients.values()].filter((other) => other !== client && other.account).length >= maxPlayers)
           return socket.close(1008, "Server full");
         if (!account) {
-          if (accounts.size >= 64) return reject(socket);
+          if (accounts.size >= 256) return reject(socket);
           const credential = createCredential();
           token = credential.token;
           account = { id: credential.id, hash: credential.hash };
@@ -283,12 +277,24 @@ exports.createGameServer = async ({
   const timers = [];
   let stepClock;
   if (!manual) {
-    stepClock = createStepClock({ now: clock(), interval: 1000 / 30, step });
+    const interval = 1000 / 30;
+    let nextPublish = 0;
+    stepClock = createStepClock({
+      now: clock(),
+      interval,
+      step(behind) {
+        const start = clock();
+        step();
+        const ready = clock();
+        if (ready < nextPublish) return;
+        // Let simulation catch up after a save, but keep publishing during a sustained stall.
+        if ((behind || ready - start >= interval) && ready < nextPublish + worldTick / 2) return;
+        publish(worldTick);
+        // Budget a third of the loop for snapshots, keeping the usual 50 ms minimum.
+        nextPublish = ready + Math.min(worldTick / 2, Math.max(50, (clock() - ready) * 3));
+      },
+    });
     timers.push(setInterval(() => stepClock.observe(clock()), 10));
-    timers.push(setInterval(() => {
-      publish(publishGroup);
-      publishGroup = (publishGroup + 1) % publishGroups;
-    }, 50 / publishGroups));
     let saving = false;
     if (persistence)
       timers.push(

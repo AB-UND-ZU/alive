@@ -55,9 +55,26 @@ const isDialogTiming = (value: unknown) => record(value) && Object.keys(value).l
 const position = (value: unknown) => record(value) && finite(value.x) && finite(value.y) &&
   Math.abs(value.x) < 1_000_000 && Math.abs(value.y) < 1_000_000;
 
+export const decodeFrame = (data: unknown): unknown => {
+  if (!Array.isArray(data)) return decodeWireState(data);
+  const [common, personal, actor, clock] = data;
+  if (data.length !== 4 || typeof common !== "string" || !uint(actor) || !uint(clock)) throw Error("Invalid view");
+  const shared = decodeWireState(JSON.parse(common)) as StateBody;
+  const own = decodeWireState(personal) as StateBody;
+  const other = ([id]: [number, ...unknown[]]) => id !== actor && id !== clock;
+  shared.snapshot.entities = shared.snapshot.entities.filter(other).concat(own.snapshot.entities);
+  shared.removed.push(...own.removed);
+  shared.removedComponents = shared.removedComponents.filter(other).concat(own.removedComponents);
+  shared.clocks = [...(shared.clocks || []).filter(other), ...(own.clocks || [])];
+  if (!shared.clocks.length) delete shared.clocks;
+  if (own.events.length) shared.events = shared.events.concat(own.events).sort((a, b) => a.id - b.id).slice(-256);
+  shared.motion = own.motion;
+  return shared;
+};
+
 /** Validate the projection and lineage anchors before mutating the live replica. */
 export const readNetworkFrame = (data: unknown, world: World, reset: Reset, tick: number, full: boolean): StateFrame => {
-  const body = decodeWireState(data);
+  const body = decodeFrame(data);
   if (!record(body) || !wireFields(body, "snapshot", "removed", "removedComponents", "cells", "visibleCells", "sight", "clocks", "motion", "events")) throw Error("Invalid state body");
   const { snapshot, removed, removedComponents, cells, visibleCells, sight, clocks, motion, events } = body;
   if (!record(snapshot) || !wireFields(snapshot, "nextId", "playtime", "game", "sequence", "render", "entities") ||
