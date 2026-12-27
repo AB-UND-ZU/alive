@@ -1,3 +1,4 @@
+import { orderNativeAttempts, reportNativeMotion } from "../nativeOrder";
 import { syncMovementSpring } from "../motion";
 import { requireComponent, hasComponent, TypedEntity } from "../entities";
 import { World } from "../ecs";
@@ -231,12 +232,8 @@ export default function setupVessel(world: World) {
     }
 
     // handle entities inside a vessel
-    for (const entity of world.getEntities([
-      PLAYER,
-      POSITION,
-      MOVABLE,
-      RENDERABLE,
-    ])) {
+    const passengers = world.getEntities([PLAYER, POSITION, MOVABLE, RENDERABLE]);
+    for (const entity of orderNativeAttempts(world, passengers, "movement")) {
       const entityId = world.getEntityId(entity);
       const entityReference = world.assertByIdAndComponents(
         entity[MOVABLE].reference,
@@ -286,12 +283,16 @@ export default function setupVessel(world: World) {
           stopVessel(world, mount);
         } else {
           unmountVessel(world, entity, mount);
+          // Movement still owns the step ashore. The boat's generation
+          // can coincide with the passenger's independent turn counter.
+          entity.MOVABLE.lastInteraction = entityReference - 1;
           continue;
         }
       }
 
       // mark as interacted and remove pending movements
       entity[MOVABLE].lastInteraction = entityReference;
+      reportNativeMotion(world, entity, entityReference, "idle");
       entity[MOVABLE].pendingOrientation = undefined;
       entity[MOVABLE].orientations = [];
 

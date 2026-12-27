@@ -13,7 +13,7 @@ import type { AuraSequence, DialogSequence, SequenceState } from "../components/
 import { completedPresentations, getPresentations, notifyPresentations, predictedBarOffset, presentationSprites } from "../presentation";
 import { createTurnPreview, refresh } from "./turnPreview";
 import { getLocalPlayer } from "../players";
-import { getMotion, getRenderedPosition, moveMotion, previewBump, retargetMotion, setPredictedPosition, updateCameraMotion } from "../motion";
+import { aim, getRenderedPosition, previewBump, setPredictedPosition, updateCameraMotion } from "../motion";
 import { getClickable } from "../systems/click";
 import { isFriendlyFire } from "../systems/damage";
 import { isFlyable, isWalkable, walkTarget } from "../systems/movement";
@@ -43,17 +43,10 @@ export const createWorldTurns = (world: World) => {
   const bolts = new Map<Actor, { at: number; facing: Orientation; state: SequenceState<AuraSequence> }>();
   let last = -Infinity;
   let pendingPush: { hero: Actor; origin: Position; target: Position; at: number } | undefined;
-  const aim = (actor: Actor, target: Position) => {
-    const size = world.metadata.gameEntity.LEVEL.size;
-    if (!getMotion(actor)) moveMotion(world, actor, actor.POSITION.x, actor.POSITION.y, size, true);
-    const motion = getMotion(actor);
-    if (motion) retargetMotion(motion, motion.x + signedDistance(motion.x, target.x, size),
-      motion.y + signedDistance(motion.y, target.y, size), world.metadata.renderTime);
-  };
   const show = (actor: Actor, target: Position, time: number) => {
     pending.set(actor, time);
     setPredictedPosition(actor, target);
-    aim(actor, target);
+    aim(world, actor, target);
     if (actor.PLAYER) updateCameraMotion(world, true, world.metadata.renderTime);
   };
   return {
@@ -95,7 +88,7 @@ export const createWorldTurns = (world: World) => {
         const posed = presentationSprites.delete(actor);
         if (predictedBarOffset.delete(actor) || posed) refresh(actor);
         setPredictedPosition(actor);
-        if (!reset && actor.POSITION) aim(actor, actor.POSITION);
+        if (!reset && actor.POSITION) aim(world, actor, actor.POSITION);
       }
     },
     render(through: number, generation: number, moving: boolean) {

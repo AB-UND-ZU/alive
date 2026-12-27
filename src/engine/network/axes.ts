@@ -80,6 +80,8 @@ export const createSteering = (world: World) => {
         if (actions.shift() !== undefined) continue;
         if (dirs.length && !hero.MOVABLE.momentum) {
           clock.elapsed %= systemsFrame;
+          // A single press sets the vessel's course until the next turn or shore.
+          if (hero.PLAYER.mount) movement.orientations = [];
           return dirs;
         }
       }

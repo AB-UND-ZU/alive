@@ -623,6 +623,21 @@ it("does not predict into unknown cells or through known walls", () => {
   expect(getRenderedPosition(actor)).toEqual(actor.POSITION);
 });
 
+it("previews boarding and restores the rider when another passenger wins", () => {
+  const { server, replica, send, actor } = setup();
+  const boat = createCell(server, { x: 2, y: 1 }, "boat", "visible").cell!;
+  registerEntity(server, boat);
+  const id = server.getEntityId(boat);
+  assertHero(server).ACTIONABLE!.mount = id;
+  send(2);
+  const reject = replica.prediction.action("interact", 8);
+  expect(getRenderedPosition(actor)).toEqual(boat.POSITION);
+  expect(actor.POSITION).toEqual({ x: 1, y: 1 });
+  expect(actor.PLAYER?.mount).toBeUndefined();
+  reject?.(true);
+  expect(getRenderedPosition(actor)).toEqual(actor.POSITION);
+});
+
 it("retires an outstanding footstep when the server confirms boarding in place", () => {
   const { server, replica, send, actor } = setup();
   const hero = assertHero(server);

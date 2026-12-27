@@ -4,7 +4,7 @@ import { POSITION } from "../../engine/components/position";
 import { Layer, Sprite, SPRITE } from "../../engine/components/sprite";
 import { World } from "../../engine";
 import { requireComponent, TypedEntity } from "../../engine/entities";
-import { presentationSprites } from "../../engine/presentation";
+import { presentationSprites, riding } from "../../engine/presentation";
 import { getSequence } from "../../engine/systems/sequence";
 import { SEQUENCABLE } from "../../engine/components/sequencable";
 import { EQUIPPABLE } from "../../engine/components/equippable";
@@ -183,7 +183,7 @@ export const getSegments = <Props extends RenderLayerProps>(
 
   // Stow hand gear while sailing, wielding a tool or placing a building.
   const particles = entity[EQUIPPABLE] && getSequence(world, entity, "condition")?.particles;
-  const hands = entity[PLAYER]?.mount || particles?.tool || particles?.preview
+  const hands = (riding.get(entity) ?? entity[PLAYER]?.mount) || particles?.tool || particles?.preview
     ? undefined
     : entity[EQUIPPABLE];
 

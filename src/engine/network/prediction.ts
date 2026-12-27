@@ -2,6 +2,7 @@ import type { World } from "../ecs";
 import type { StateFrame } from "./replica";
 import type { Orientation } from "../components/orientable";
 import { opensBuildMenu, previewHarvest, previewPlot, previewTool } from "./harvest";
+import { createSailing } from "./sailing";
 import { previewTouch } from "./worldTurns";
 import { previewPickup } from "./pickup";
 import { previewMelee } from "./melee";
@@ -61,6 +62,7 @@ export const createPrediction = (
 ) => {
   let nextActionAt = 0;
   const steering = createSteering(world);
+  const sailing = createSailing(world);
   let rollback: {
     actor: NonNullable<ReturnType<typeof actor>>;
     position: Position;
@@ -113,6 +115,7 @@ export const createPrediction = (
   };
   const clear = (snap = false) => {
     steering.clear();
+    sailing.clear(snap);
     for (const step of steps) step.preview?.settle(false);
     steps.length = 0;
     const hero = owner;
@@ -162,6 +165,7 @@ export const createPrediction = (
       else steering.retire(seq);
     },
     rejected(seq: number) {
+      sailing.rejected(seq);
       steering.retire(seq);
       const index = steps.findIndex(entry => entry.seq === seq);
       if (index >= 0) {
@@ -175,6 +179,8 @@ export const createPrediction = (
     action(kind: string, seq: number) {
       const hero = actor();
       if (hero && canPreviewStep(hero) && usesMovementTurn(kind)) steering.reserve(seq);
+      if (hero && kind === "interact" && hero.ACTIONABLE?.mount && canPreviewStep(hero))
+        return sailing.board(hero, hero.ACTIONABLE.mount, seq);
       if (hero && kind === "interact" && hero.CONDITIONABLE?.build && !hero.PLAYER.popup)
         return previewPlot(world, hero);
       if (
@@ -198,6 +204,7 @@ export const createPrediction = (
     },
     receive(frame: StateFrame, reset: boolean) {
       const hero = actor();
+      sailing.receive(frame.motion?.axisSeq ?? -1, reset);
       if (reset || (owner && owner !== hero)) return clear(true);
       if (!owner || !hero) return;
       const size = world.metadata.gameEntity.LEVEL.size;
@@ -220,15 +227,17 @@ export const createPrediction = (
       return steps.some(step => step.seq > seq && step.preview);
     },
     owns(id: number) {
-      return !!owner && world.getEntityId(owner) === id;
+      return sailing.owns(id) || (!!owner && world.getEntityId(owner) === id);
     },
     render(stalled: boolean, delta: number) {
       if (steps.length && now() >= deadline) clear();
+      sailing.render(delta);
       const dirs = steering.sample(delta);
       const hero = dirs && actor();
       if (hero && dirs && !stalled && steps.length < maxPendingAxes) {
         const seq = sendStep?.(dirs);
         if (seq !== undefined) {
+          if (dirs.length && hero.PLAYER.mount && sailing.steer(hero, dirs[0], seq)) return;
           owner = hero;
           confirmed = { ...hero.POSITION };
           const origin = getRenderedPosition(hero);

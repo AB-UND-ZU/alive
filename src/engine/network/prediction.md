@@ -12,7 +12,7 @@ Equipping a tool starts its animation immediately. A numbered step toward a visi
 
 A numbered step toward a visible enemy can preview a sword swing, damage text and the health bar. A predicted killing blow also starts decay and the flight of known [drops](../systems/drop.md). When the host confirms the hit, the client keeps the animation clocks and attaches each flying item to its confirmed ground container. If the destination changed, the item travels there from its current position. A rejected hit clears the preview. Only the host changes health and inventory.
 
-A blocked step corrects from the displayed pose. Teleports, actor changes and repairs discard the old prediction. Unknown terrain, forced motion, mounts and ghosts rely on confirmed movement. After a door or an ice slide, prediction resumes if the player still holds the direction.
+A blocked step corrects from the displayed pose. Teleports, actor changes and repairs discard the old prediction. Water vessels use their own clock. Each steering command sets a course, and the passenger and boat share a predicted path until shore or a correction. Unknown terrain, forced motion and ghosts rely on confirmed movement. After a door or an ice slide, prediction resumes if the player still holds the direction.
 
 Cached dialogs, food counts and the first motion of a spell or skill can appear before confirmation. The matching result adopts or removes the preview. Only the host spends resources and applies hits. See [player input](input.md) and [client replica](replica.md).
 
