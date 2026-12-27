@@ -5,7 +5,7 @@ import type { TypedEntity } from "../entities";
 import { Orientation, orientationPoints, orientations } from "../components/orientable";
 import type { Position } from "../components/position";
 import { getRenderedPosition, previewBump } from "../motion";
-import { getPresentations, predictedHealth } from "../presentation";
+import { completedPresentations, getPresentations, predictedHealth } from "../presentation";
 import { amountMessage, calculateDamage, getAttackable, getRoot, isFriendlyFire, weaponMarker } from "../systems/damage";
 import { deathDropDelay } from "../../game/assets/utils";
 import { planDrops } from "../systems/drop";
@@ -39,7 +39,8 @@ export const previewMelee = (
   const markerTarget = impact?.SEQUENCABLE ? impact : target;
   const weapon = world.getEntityByIdAndComponents(hero.EQUIPPABLE?.weapon, ["ITEM"]);
   if (weapon?.ITEM.weapon !== "sword") return;
-  const hp = predictedHealth.get(target) ?? target.STATS.hp;
+  const confirmedHp = target.STATS.hp;
+  const hp = predictedHealth.get(target) ?? confirmedHp;
   if (hp <= 0) return;
   const stats = getEquipmentStats(weapon.ITEM, hero.NPC?.type);
   const hit = calculateDamage(world, stats, hero, { ...target, STATS: { ...target.STATS, hp } });
@@ -51,7 +52,10 @@ export const previewMelee = (
   const bump = previewBump(world, hero, facing);
 
   const swing = start(hero, "melee", "swordAttack", { facing, rotate: false, tick: actorTick(world, world.getEntityId(hero)) });
-  const marker = start(markerTarget, "marker", "amountMarker", { amount: -hit.damage, orientation: facing, type });
+  // As on the host, simultaneous hits share the scratch but queue both amounts.
+  const active = local.get(world.getEntityId(markerTarget))?.marker;
+  const marker = (!active || completedPresentations.has(active)) &&
+    start(markerTarget, "marker", "amountMarker", { amount: -hit.damage, orientation: facing, type });
   const finishMessage = announce(markerTarget, amountMessage(-hit.damage, facing, type));
 
   // Drop runs after Sequence on the host, so decay starts on the following frame.
@@ -76,14 +80,16 @@ export const previewMelee = (
     },
     settle(confirmed: boolean) {
       const accepted = confirmed && (hero.MELEE?.hits ?? 0) > hits &&
-        world.getEntityById(targetId) === target && (target.STATS?.hp ?? Infinity) < hp;
+        world.getEntityById(targetId) === target && (target.STATS?.hp ?? Infinity) < confirmedHp;
       bump(!accepted);
       predictedHealth.delete(target);
       if (getPresentations(world) !== local) return;
       const adopt = settle(accepted);
       const current = target.SEQUENCABLE?.states;
       adopt(hero, "melee", swing, hero.SEQUENCABLE?.states.melee);
-      adopt(markerTarget, "marker", marker, markerTarget.SEQUENCABLE?.states.marker);
+      const shared = marker || (accepted && active);
+      if (shared && (accepted || shared.started === undefined))
+        adopt(markerTarget, "marker", shared, markerTarget.SEQUENCABLE?.states.marker);
       if (decay) adopt(target, "decay", decay, current?.decay);
       finishMessage(accepted);
       for (const drop of drops) drop(accepted);

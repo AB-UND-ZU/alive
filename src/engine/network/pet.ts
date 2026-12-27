@@ -1,3 +1,4 @@
+import { getDistance } from "../../game/math/std";
 import { relativeOrientations } from "../../game/math/path";
 import { systemsFrame } from "../../renderers/interface/clock";
 import type { DialogSequence } from "../components/sequencable";
@@ -11,9 +12,11 @@ import { getBurning } from "../systems/burn";
 import { amountMessage } from "../systems/damage";
 import { isControllable } from "../systems/freeze";
 import { walkTarget } from "../systems/movement";
+import { petTargets } from "../systems/petAI";
 import { fedStat, getPetConsumption, petFavourite, petHeart } from "../systems/petCare";
 import { followFetchRoute, petFood, petLoot, petMemory, planDelivery, planPetHarvest } from "../systems/petSkills";
 import { advanceReference } from "../systems/tick";
+import { previewMelee } from "./melee";
 import { previewDrop, previewPickup } from "./pickup";
 import { createTurnPreview, refresh } from "./turnPreview";
 
@@ -21,9 +24,41 @@ type Pet = TypedEntity<"POSITION" | "TAMEABLE" | "INVENTORY" | "STATS" | "MOVABL
 type Hero = TypedEntity<"POSITION" | "STATS">;
 type Finish = (accepted: boolean) => void | Finish;
 
-const forage = (world: World, pet: Pet, hero: Hero, generation: number): Finish | undefined => {
+const previewPetTurn = (world: World, pet: Pet, hero: Hero, generation: number, delta: number): Finish | undefined => {
   const memory = petMemory(pet);
   const tame = pet.TAMEABLE;
+  let move: Finish | undefined;
+  const moveTo = (position: Position) => {
+    const directions = relativeOrientations(world, pet.POSITION, position, 1);
+    const step = walkTarget(world, pet, pet.POSITION, directions);
+    if (!step || getBurning(world, step.target)) return false;
+    setPredictedPosition(pet, step.target);
+    aim(world, pet, step.target);
+    move = () => {
+      setPredictedPosition(pet);
+      if (pet.POSITION) aim(world, pet, pet.POSITION);
+    };
+    return true;
+  };
+  if (tame.skills.includes("attack")) {
+    const { target, retreatAt } = petTargets(world, pet, hero, memory);
+    if (target) {
+      if (target.FOG?.visibility !== "visible" || pet.STATS.hp <= pet.STATS.maxHp * retreatAt ||
+          generation < (memory.refuseUntil ?? 0) || memory.attacker || memory.heal) return;
+      if (getDistance(pet.POSITION, target.POSITION, world.metadata.gameEntity.LEVEL.size, 1) !== 1) {
+        moveTo(target.POSITION);
+        return move;
+      }
+      const facing = relativeOrientations(world, pet.POSITION, target.POSITION, 1)[0];
+      const strike = previewMelee(world, pet, pet.POSITION, facing, delta);
+      if (strike?.target === target) {
+        strike.replay(pet.POSITION);
+        return strike.settle;
+      }
+      strike?.settle(false);
+      return;
+    }
+  }
   if (memory.target || memory.opponent) return;
   const food = petFood(world, pet);
   const meal = food.carried.find(item => world.getEntityId(item) === memory.offering) || food.ownFood;
@@ -66,19 +101,6 @@ const forage = (world: World, pet: Pet, hero: Hero, generation: number): Finish 
     .filter(entity => entity.FOG.visibility === "visible")
     .map(entity => entity.POSITION);
   const { candidates, cargo } = petLoot(world, pet, hero, sight, food);
-  let move: Finish | undefined;
-  const moveTo = (position: Position) => {
-    const directions = relativeOrientations(world, pet.POSITION, position, 1);
-    const step = walkTarget(world, pet, pet.POSITION, directions);
-    if (!step || getBurning(world, step.target)) return false;
-    setPredictedPosition(pet, step.target);
-    aim(world, pet, step.target);
-    move = () => {
-      setPredictedPosition(pet);
-      if (pet.POSITION) aim(world, pet, pet.POSITION);
-    };
-    return true;
-  };
   const stick = memory.fetch && cargo.find(item => item.ITEM.stackable === "stick");
   if (stick && followFetchRoute(world, pet, hero, moveTo, { ...memory.fetch }, generation))
     return move;
@@ -132,7 +154,7 @@ export const createPetTurns = (world: World) => {
         if (heart) hearts.set(pet, heart);
       }
     },
-    render(time: number, through: number) {
+    render(time: number, through: number, delta: number) {
       const hero = getLocalPlayer(world, ["POSITION", "STATS"]);
       if (!hero || hero.STATS.hp <= 0 || through <= time) return;
       for (const pet of world.getEntities(["TAMEABLE", "MOVABLE", "POSITION", "INVENTORY", "STATS", "SEQUENCABLE"])) {
@@ -150,7 +172,7 @@ export const createPetTurns = (world: World) => {
         for (let at = time + systemsFrame; at <= through + 0.001; at += systemsFrame) {
           if (advanceReference(worldClock, systemsFrame)) generation++;
           if (!advanceReference(reference, systemsFrame)) continue;
-          const finish = forage(world, pet, hero, generation);
+          const finish = previewPetTurn(world, pet, hero, generation, delta);
           pending.set(pet, { at, finish });
           break;
         }

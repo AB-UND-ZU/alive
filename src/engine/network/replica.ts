@@ -267,9 +267,10 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
     const camera = getCameraMotion(world);
     const oldX = camera?.x, oldY = camera?.y;
     turns.receive(frame.serverTime, reset);
+    // Adopt a pet's hit before replaying a simultaneous player attack.
+    pets.receive(frame.serverTime, reset);
     prediction.receive(frame, reset);
     incoming.receive(frame.serverTime, reset);
-    pets.receive(frame.serverTime, reset);
     xp.receive(frame.serverTime, reset);
     growth(reset ? -1 : world.metadata.gameEntity.RENDERABLE.generation, true);
     displayXp(world);
@@ -338,7 +339,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       let generation = RENDERABLE.generation;
       for (let time = systemsFrame; time <= ahead + 0.001; time += systemsFrame)
         if (advanceReference(projected, systemsFrame)) generation++;
-      pets.render(serverTime, serverTime + ahead);
+      pets.render(serverTime, serverTime + ahead, step);
       growth(generation);
       turns.render(serverTime + ahead, generation, prediction.owns(world.metadata.localPlayerId ?? -1));
       renderPresentations(world, limit, step, roundTrip);

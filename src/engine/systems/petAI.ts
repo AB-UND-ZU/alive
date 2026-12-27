@@ -109,6 +109,57 @@ const plantResources = new Set([
   "hedge",
 ]);
 
+export function petTargets(
+  world: World, pet: TypedEntity<"POSITION" | "TAMEABLE">,
+  hero: TypedEntity<"POSITION"> | undefined, memory: Memory
+) {
+  const size = world.metadata.gameEntity[LEVEL].size;
+  const tame = pet[TAMEABLE];
+  const position = pet[POSITION];
+  const distance = (a: Position, b: Position) => getDistance(a, b, size, 1, false);
+  const vision = getEntityVision(world, pet).visibility;
+  const visible = traceCircularVisiblity(world, position, vision);
+  const inSight = visible.flatMap((cell) => getCellEntities(world, cell));
+  const enemies = inSight
+    .filter(
+      (unit) =>
+        unit[NPC] &&
+        unit !== pet &&
+        isEnemy(world, unit) &&
+        !isNeutral(world, unit) &&
+        unit[LAYER]?.structure === pet[LAYER]?.structure &&
+        isFightable(world, unit)
+    )
+    .sort(
+      (a, b) =>
+        distance(position, a[POSITION]) - distance(position, b[POSITION])
+    );
+  const nearest = enemies[0];
+  const canFocus = (unit: TypedEntity<"POSITION">) =>
+    isAffectable(world, unit) && (!hero || distance(hero[POSITION], unit[POSITION]) <= 5);
+  const fairy = enemies.find(unit => unit[NPC]?.type === "fairy" && canFocus(unit));
+  const disc = tame.skills.includes("disc");
+  let target = fairy;
+  if (hero && (tame.skills.includes("attack") || disc)) {
+    const opponent = (id?: number) => {
+      const unit = world.getEntityByIdAndComponents(id, [POSITION]);
+      return unit && canFocus(unit) && unit[LAYER]?.structure === pet[LAYER]?.structure &&
+        isFightable(world, unit) && !isFriendlyFire(world, hero, unit) &&
+        (disc || inSight.includes(unit) || getSightCells(hero).some(({ x, y }) =>
+          x === unit[POSITION].x && y === unit[POSITION].y))
+        ? unit : undefined;
+    };
+    target = opponent(memory.opponent) ?? opponent(memory.target) ?? fairy ??
+      (tame.attributes.aggression === true ? enemies.find(canFocus) : undefined);
+  }
+  const retreatAt = tame.attributes.survival === true
+    ? 0
+    : tame.attributes.survival === false
+    ? 0.5
+    : 0.25;
+  return { target, nearest, fairy, canFocus, inSight, visible, disc, retreatAt };
+}
+
 export function updatePet(
   world: World,
   pet: Pet,
@@ -537,42 +588,8 @@ export function updatePet(
   const napAfter =
     (tame.attributes.movement === false ? 12 : 36) *
     (tame.attributes.moody === false ? 2 : 1);
-  const vision = getEntityVision(world, pet).visibility;
-  const visible = traceCircularVisiblity(world, position, vision);
-  const inSight = visible.flatMap((cell) => getCellEntities(world, cell));
-  const enemies = inSight
-    .filter(
-      (unit) =>
-        unit[NPC] &&
-        unit !== pet &&
-        isEnemy(world, unit) &&
-        !isNeutral(world, unit) &&
-        unit[LAYER]?.structure === pet[LAYER]?.structure &&
-        isFightable(world, unit)
-    )
-    .sort(
-      (a, b) =>
-        distance(position, a[POSITION]) - distance(position, b[POSITION])
-    );
-  const nearest = enemies[0];
-  const canFocus = (unit: TypedEntity<"POSITION">) =>
-    isAffectable(world, unit) && (!hero || distance(hero[POSITION], unit[POSITION]) <= 5);
-  const fairy = enemies.find(unit => unit[NPC]?.type === "fairy" && canFocus(unit));
-  const disc = tame.skills.includes("disc");
-  let target = fairy;
-  if (hero && (tame.skills.includes("attack") || disc)) {
-    const opponent = (id?: number) => {
-      const unit = world.getEntityByIdAndComponents(id, [POSITION]);
-      return unit && canFocus(unit) && unit[LAYER]?.structure === pet[LAYER]?.structure &&
-        isFightable(world, unit) && !isFriendlyFire(world, hero, unit) &&
-        (disc || inSight.includes(unit) || getSightCells(hero).some(({ x, y }) =>
-          x === unit[POSITION].x && y === unit[POSITION].y))
-        ? unit : undefined;
-    };
-    target = opponent(memory.opponent) ?? opponent(memory.target) ?? fairy ??
-      (tame.attributes.aggression === true ? enemies.find(canFocus) : undefined);
-    delete memory.opponent;
-  }
+  const { target, nearest, fairy, canFocus, inSight, visible, disc, retreatAt } = petTargets(world, pet, hero, memory);
+  if (hero && (tame.skills.includes("attack") || disc)) delete memory.opponent;
   memory.target = target && world.getEntityId(target);
   const hit = stats.hp < (memory.hp ?? stats.hp);
   memory.hp = stats.hp;
@@ -580,11 +597,6 @@ export function updatePet(
   const attacker = world.getEntityByIdAndComponents(memory.attacker, [POSITION]);
   if (tame.owner !== undefined) delete memory.attacker;
   const threat = attacker ?? target ?? nearest;
-  const retreatAt = tame.attributes.survival === true
-    ? 0
-    : tame.attributes.survival === false
-    ? 0.5
-    : 0.25;
   const burning = !!getBurning(world, position);
   const dodge = riskHere || burning || hit;
   const danger =
@@ -623,6 +635,9 @@ export function updatePet(
     const sight = stats.hp <= stats.maxHp * retreatAt ? [position, ...near] : getSightCells(hero);
     if (runPetForaging(world, pet, hero, moveTo, "combat", sight)) return;
   }
+  // Attack pets wait for the first world turn to engage. Give the owner
+  // that same window to name an opponent before retreating at level entry.
+  if (tick < 0 && hero && nearest && !target && !attacker && tame.skills.includes("attack")) return;
   if (threat && threat !== fairy && (!target || stats.hp <= stats.maxHp * retreatAt)) {
     if (distance(position, threat[POSITION]) <= 3 || (attacker && tick < (memory.fleeUntil ?? 0))) {
       const steps = orientations.filter(openStep);

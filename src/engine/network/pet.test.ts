@@ -93,3 +93,41 @@ it("waits for the first pet turn after the fetch timeout before tossing the stic
   send(6);
   expect(actor.INVENTORY.items).toHaveLength(0);
 });
+
+it("holds an attack pet at level entry and predicts the next strike on a named opponent", () => {
+  const { world, hero } = createCreatureWorld("| ♀PE |", { P: "pet", E: "prism" });
+  const pet = world.assertComponents(getCreature(world, "pet"), [
+    "TAMEABLE", "STATS", "BEHAVIOUR", "POSITION", "INVENTORY", "BELONGABLE",
+  ]);
+  const enemy = world.assertComponents(getCreature(world, "prism"), ["STATS", "BEHAVIOUR"]);
+  enemy.BEHAVIOUR.patterns = [];
+  enemy.STATS.hp = 25;
+  enemy.STATS.armor = 0;
+  const owner = world.getEntityId(hero);
+  pet.TAMEABLE.owner = owner;
+  pet.BELONGABLE.faction = hero.BELONGABLE!.faction;
+  pet.TAMEABLE.attributes = {};
+  pet.TAMEABLE.skills = ["attack"];
+  giveItems(world, pet, [{ weapon: "sword", material: "iron", amount: 0, bound: true }]);
+  pet.STATS.haste = 1;
+  refreshPetClock(world, pet, pet.STATS, pet.TAMEABLE);
+  const position = { ...pet.POSITION };
+  step(world, 10);
+  expect(pet.POSITION).toEqual(position);
+  pet.BEHAVIOUR.patterns.find(p => p.name === "pet")!.memory.opponent = world.getEntityId(enemy);
+  step(world, 7);
+  const replica = createReplica();
+  const view = replica.world;
+  view.metadata.localPlayerId = owner;
+  const selection = selectNetworkView(world, owner);
+  replica.receive({ sequence: 1, serverTime: world.metadata.elapsed,
+    cells: selection.sorted, snapshot: createSnapshot(world, selection) });
+  const actor = view.assertById(world.getEntityId(pet));
+  const target = view.assertById(world.getEntityId(enemy));
+  for (let i = 0; i < 3; i++) replica.render(FRAME);
+  expect(getSequence(view, actor, "melee")?.args.pose).toBe("right");
+  expect(predictedHealth.get(target)).toBeLessThan(25);
+  expect(target.STATS?.hp).toBe(25);
+  step(world, 3);
+  expect(enemy.STATS.hp).toBe(predictedHealth.get(target));
+});
