@@ -1,0 +1,182 @@
+import { advance, assertHero, createAreaWorld, FRAME, giveItems, holdMove, step } from "../../testing/harness";
+import { getSceneFrame } from "../../renderers/interface/frame";
+import { amountMessage } from "../systems/damage";
+import { moveEntity } from "../systems/map";
+import { queueMessage } from "../../game/assets/utils";
+import { getBumpMotion, getMotion, sampleMotion } from "../motion";
+import { predictedHealth } from "../presentation";
+import { connectLocal } from "../protocol/memory";
+import { createSnapshot } from "../snapshot";
+import { getParticles, getSequence, getSequences } from "../systems/sequence";
+import { selectNetworkView } from "./interest";
+import { createReplica } from "./replica";
+
+const setup = (hp = 1) => {
+  const host = createAreaWorld("|     |\n|  █  |\n| ♀ß  |\n|  █  |", { size: 32 });
+  const hero = assertHero(host);
+  giveItems(host, hero, [{ weapon: "sword", material: "wood", amount: 1 }]);
+  advance(host, 1000);
+  const hedge = host.getEntities(["ATTACKABLE", "HARVESTABLE", "STATS", "INVENTORY"])[0];
+  hedge.STATS.armor = 0;
+  hedge.STATS.hp = hp;
+  const id = host.getEntityId(hero);
+  const targetId = host.getEntityId(hedge);
+  return { host, hero, hedge, id, targetId };
+};
+
+const remote = (hp?: number) => {
+  const { host, hedge, id, targetId } = setup(hp);
+  host.metadata.headless = true;
+  let next = 1, sequence = 0;
+  const replica = createReplica(undefined, () => next++);
+  const view = replica.world;
+  view.metadata.localPlayerId = id;
+  const send = (axisSeq?: number) => {
+    const selection = selectNetworkView(host, id);
+    replica.receive({
+      sequence: ++sequence, serverTime: host.metadata.elapsed, cells: selection.sorted,
+      snapshot: createSnapshot(host, selection),
+      motion: axisSeq === undefined ? null : { axisSeq, nativeRef: sequence, tick: sequence, result: "idle" },
+    });
+  };
+  send();
+  const actor = view.assertById(id);
+  const target = view.assertByIdAndComponents(targetId, ["STATS", "INVENTORY"]);
+  replica.prediction.move(["right"]);
+  replica.render(FRAME);
+  return { host, hedge, replica, view, actor, target, send };
+};
+
+it("adopts a predicted killing blow and a moving drop without spending the inventory or restarting the flight", () => {
+  const { host, hedge, replica, view, actor, target, send } = remote();
+  replica.prediction.move([]);
+  expect(getSequence(view, actor, "melee")?.args.pose).toBe("right");
+  expect(getSequence(view, target, "marker")?.particles.scratch).toBeLessThan(0);
+  expect(predictedHealth.get(target)).toBe(0);
+  expect(target.STATS.hp).toBe(1);
+  send();
+  replica.render(370);
+  const drop = getSequences(view, target).find(state => state.name === "itemCollect")!;
+  const fibre = view.assertById(drop.particles.loot);
+  const start = getMotion(fibre)!.startedAt;
+  expect(view.getEntityId(fibre)).toBeLessThan(0);
+  expect(view.getEntities(["LOOTABLE"])).toHaveLength(0);
+  expect(target.INVENTORY.items).toEqual(hedge.INVENTORY.items);
+  expect(getSequence(view, target, "decay")?.particles.decay).toBeLessThan(0);
+
+  holdMove(host, ["right"]);
+  step(host);
+  send(1);
+  replica.render(FRAME);
+  const ground = view.getEntities(["LOOTABLE", "INVENTORY"])[0];
+  expect(getSequence(view, ground, "collect")?.particles.loot).toBe(view.getEntityId(fibre));
+  expect(getMotion(fibre)?.startedAt).toBe(start);
+  expect(getSequence(view, target, "marker")?.particles).toEqual({});
+  expect(getSequence(view, target, "message")?.args.messages).toHaveLength(1);
+  expect(predictedHealth.has(target)).toBe(false);
+  expect(target.STATS.hp).toBe(0);
+});
+
+it("lands on the scheduled frame even when the launch fell between paints", () => {
+  const { replica, view, target } = remote();
+  replica.prediction.move([]);
+  replica.render(370);
+  const drop = getSequences(view, target).find(state => state.name === "itemCollect")!;
+  const fibre = view.assertById(drop.particles.loot);
+  replica.render(100);
+  const motion = getMotion(fibre)!;
+  expect(sampleMotion(motion, view.metadata.renderTime).x).toBe(1);
+});
+
+it("retargets a contested landing from the displayed position and keeps other damage lines", () => {
+  const { host, hedge, replica, view, target, send } = remote();
+  replica.prediction.move([]);
+  replica.render(370);
+  replica.render(FRAME);
+  const drop = getSequences(view, target).find(state => state.name === "itemCollect")!;
+  const fibre = view.assertById(drop.particles.loot);
+  const { renderTime: time } = view.metadata;
+  const before = sampleMotion(getMotion(fibre)!, time);
+  queueMessage(host, hedge, amountMessage(-5, "down", "magic"));
+  holdMove(host, ["right"]);
+  step(host);
+  const ground = host.getEntities(["LOOTABLE", "POSITION"])[0];
+  const origin = hedge.POSITION!;
+  moveEntity(host, ground, origin);
+  send(1);
+  const confirmed = view.assertById(host.getEntityId(ground));
+  expect(getSequence(view, confirmed, "collect")?.particles.loot).toBe(view.getEntityId(fibre));
+  const motion = getMotion(fibre)!;
+  expect(sampleMotion(motion, time).x).toBeCloseTo(before.x);
+  expect(sampleMotion(motion, time + 300).x).toBe(0);
+  replica.render(FRAME);
+  const lines = getSequence(view, target, "message")!.args.messages;
+  expect(lines.map(line => line.line.map(s => s.layers[0].char).join("")).sort()).toEqual(["-2", "-5"]);
+});
+
+it("discards a refused kill including its damage text, decay and speculative drop", () => {
+  const { replica, view, actor, target } = remote();
+  replica.prediction.move([]);
+  replica.render(370);
+  const particles = getParticles(view, target).map(p => view.getEntityId(p));
+  expect(particles.length).toBeGreaterThan(2);
+  const paint = jest.fn();
+  view.metadata.listeners[1] = paint;
+  replica.prediction.rejected(1);
+  expect(paint).toHaveBeenCalled();
+  replica.render(FRAME);
+  expect(getBumpMotion(actor)).toBeUndefined();
+  expect(predictedHealth.has(target)).toBe(false);
+  expect(particles.every(id => !view.getEntityById(id))).toBe(true);
+  expect(getParticles(view, target)).toEqual([]);
+  expect(target.STATS.hp).toBe(1);
+  expect(target.INVENTORY.items).toHaveLength(1);
+});
+
+it("keeps the second bump and predicted health through a late first hit", () => {
+  const { replica, view, actor, target, send, host } = remote(4);
+  holdMove(host, ["right"]);
+  step(host);
+  const first = getBumpMotion(actor);
+  for (let frame = 0; frame < 10; frame++) replica.render(FRAME);
+  replica.prediction.move([]);
+  const second = getBumpMotion(actor);
+  expect(second).not.toBe(first);
+  send(1);
+  expect(target.STATS.hp).toBe(2);
+  expect(predictedHealth.get(target)).toBe(0);
+  step(host, 10);
+  send(2);
+  replica.render(FRAME);
+  expect(getBumpMotion(actor)).toBe(second);
+  expect(getSequence(view, target, "message")?.args.messages).toHaveLength(2);
+  expect(predictedHealth.has(target)).toBe(false);
+});
+
+it("acknowledges local melee and draws one uninterrupted item from launch through landing", () => {
+  const { host, hedge } = setup();
+  const item = host.assertByIdAndComponents(hedge.INVENTORY.items[0], ["SPRITE"]);
+  const outcomes: string[] = [];
+  const connection = connectLocal(host, (_, json) => {
+    const message = JSON.parse(json);
+    if (message.type === "outcome") outcomes.push(message.status);
+  });
+  try {
+    connection.render(0);
+    connection.move(["right"]);
+    let visible = false;
+    for (let frame = 0; frame < 36; frame++) {
+      connection.render(FRAME);
+      connection.move([]);
+      const items = getSceneFrame(connection.world, 11, 11).filter(
+        s => !s.hidden && s.sprite.id === item.SPRITE.id
+      );
+      if (items.length) visible = true;
+      expect(items).toHaveLength(visible ? 1 : 0);
+    }
+    expect(visible).toBe(true);
+    expect(outcomes).toEqual(["applied"]);
+  } finally {
+    connection.close();
+  }
+});

@@ -15,9 +15,10 @@ import { SEQUENCABLE, hasStates } from "../components/sequencable";
 import {
   isPresentationSequence,
   getPresentations,
-  previewCasts,
+  previewSequences,
+  completedPresentations as completed,
   presentations,
-  presentationGenerations,
+  notifyPresentations,
 } from "../presentation";
 import { updateParticleMotions } from "../motion";
 import { disposeParticles } from "../systems/map";
@@ -28,7 +29,6 @@ import type { Sequence } from "../components/sequencable";
 import * as sequences from "../../game/assets/sequences";
 
 const localSounds = new Set(["popupInteract", "chargeSlash", "artilleryWarning", "doorUnlock", "trapAura", "lightningFlash", "blockCondition", "zapCondition"]);
-const completed = new WeakSet<object>();
 
 /** Preserve world-space drops when a snapshot moves their confirmed anchor. */
 export const rebaseAmbientWeather = (world: World, id: number, from: Position, to: Position, size: number) => {
@@ -71,16 +71,13 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
     for (const [id, states] of local) {
       const entity = world.getEntityById(id);
       for (const [type, state] of Object.entries(states)) {
-        if ((type === "notice" || (previewCasts.has(state) && state.started === undefined)) &&
+        if ((type === "notice" || (previewSequences.has(state) && state.started === undefined)) &&
             entity?.SEQUENCABLE && entity.RENDERABLE &&
             (state.name !== "castBeam1" || (entity.ORIENTABLE && entity.POSITION))) {
           if (completed.has(state)) continue;
           state.elapsed += delta;
           const actor = world.assertComponents(entity, [SEQUENCABLE, RENDERABLE]);
-          const result = state.name === "castBeam1"
-            ? sequences.castBeam1(world, world.assertComponents(actor, ["ORIENTABLE", "POSITION"]), state)
-            : state.name === "chargeSlash" ? sequences.chargeSlash(world, actor, state)
-            : sequences.transientMessage(world, actor, state);
+          const result = (sequences[state.name] as Sequence<unknown>)(world, actor, state);
           if (result.updated) {
             rerenderEntity(world, entity);
             updated = true;
@@ -89,7 +86,7 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
             if (type === "notice") delete states[type];
             else {
               completed.add(state);
-              state.particles = {};
+              disposeParticles(world, state);
             }
           }
           continue;
@@ -132,6 +129,8 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
         let states = local.get(id);
         if (!states) local.set(id, (states = {}));
         let state = states[type];
+        // An older snapshot can still contain the previous swing.
+        if (state && previewSequences.has(state) && state.started === undefined) continue;
         const initial = !state;
         if (!state)
           states[type] = state = {
@@ -183,7 +182,7 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
           state.args.force = (playing.args as DiscoverySequence).force;
         // A preview starts on the input frame. Keep its unfolding and typing
         // clock through confirmation, tab changes and irregular snapshots.
-        const localClock = previewCasts.has(state) || state.name === "popupInteract" ||
+        const localClock = previewSequences.has(state) || state.name === "popupInteract" ||
           state.name === "transientMessage" || state.name === "amountMarker" ||
           (state.name === "dialogText" && !state.args.overridden && !state.args.isIdle) ||
           (state.name === "displayPopup" && (!initial || playing.started === undefined));
@@ -239,12 +238,5 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
   } finally {
     world.metadata.presentation = false;
   }
-  if (updated) {
-    const render = world.metadata.renderEntity;
-    presentationGenerations.set(
-      render,
-      (presentationGenerations.get(render) || 0) + 1
-    );
-    for (const listener of Object.values(world.metadata.listeners)) listener();
-  }
+  if (updated) notifyPresentations(world);
 };

@@ -10,7 +10,7 @@ import { FOG } from "../../engine/components/fog";
 import { LEVEL } from "../../engine/components/level";
 import { VIEWABLE } from "../../engine/components/viewable";
 import { LAYER } from "../../engine/components/layer";
-import { getBrightness } from "../../engine/presentation";
+import { getBrightness, predictedHealth } from "../../engine/presentation";
 import { LIGHT } from "../../engine/components/light";
 import { LIQUID } from "../../engine/components/liquid";
 import { PROJECTILE } from "../../engine/components/projectile";
@@ -266,16 +266,17 @@ export const getSceneFrame = (
     };
     if ((visible || includeHidden || health) && hasHealthBar(entity)) {
       const stats = entity[STATS];
+      const hp = predictedHealth.get(entity) ?? stats.hp;
       const neutral = entity[BUILDABLE] || isNeutral(world, entity);
       if (
         stats.scale !== 0 &&
         stats.maxHp > 0 &&
-        (!neutral || entity[TAMEABLE] || stats.hp < stats.maxHp)
+        (!neutral || entity[TAMEABLE] || hp < stats.maxHp)
       ) {
         const entry = add(healthSprite, "hp", particleHeight + 0.01);
         entry.hidden = !visible && !health;
         entry.hp = {
-          value: Math.max(0, Math.floor(stats.hp)),
+          value: Math.max(0, Math.floor(hp)),
           maximum: stats.maxHp,
           color: neutral
             ? colors.silver

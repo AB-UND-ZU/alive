@@ -21,6 +21,7 @@ import { normalize, signedDistance } from "../../game/math/std";
 import { getClosestQuadrant } from "../../game/math/path";
 import { SEQUENCABLE } from "../../engine/components/sequencable";
 import { PARTICLE } from "../../engine/components/particle";
+import { completedPresentations } from "../../engine/presentation";
 import { getSequence } from "../../engine/systems/sequence";
 
 export type SceneEntity = [
@@ -95,6 +96,10 @@ export const collectScene = (
 
         // A companion under a closed facade is hidden along with its bar and particles.
         if (entity[TAMEABLE] && entity[LAYER]?.structure && !inside) continue;
+
+        // The next snapshot may still contain the corpse after its last frame.
+        if (entity.DROPPABLE && entity.STATS?.hp === 0 && entity.SEQUENCABLE?.states.decay &&
+            completedPresentations.has(getSequence(world, entity, "decay")!)) continue;
 
         // render anchored spells separately
         if (

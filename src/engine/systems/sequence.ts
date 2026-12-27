@@ -11,6 +11,7 @@ import {
   SEQUENCABLE,
   SEQUENCABLE_ACTIVE,
   SequenceState,
+  CollectSequence,
   WeatherSequence,
   SpellSequence,
   SlashSequence,
@@ -21,12 +22,14 @@ import { rerenderEntity } from "./renderer";
 import { hasComponent, requireComponent, TypedEntity } from "../entities";
 import { disposeEntity, disposeFrame, disposeParticles, disposeSequence, removeSequenceState } from "./map";
 import { entities } from "..";
+import { LOOTABLE } from "../components/lootable";
 import { PARTICLE } from "../components/particle";
 import { lootHeight, particleHeight } from "../../renderers/interface/segments";
 import { SPRITE } from "../components/sprite";
 import { shotHit } from "../../game/assets/sprites";
 import { colors } from "../../game/assets/colors";
 import { createText } from "../../game/assets/ui";
+import { createRng } from "../../game/math/rng";
 import { add, choice } from "../../game/math/std";
 import { Position } from "../components/position";
 import { Orientation, orientationPoints } from "../components/orientable";
@@ -36,16 +39,18 @@ export const hitScratchDuration = 150;
 const scratchChars = [..."',.`·∙"];
 
 export function createScratchParticle(
-  world: World, origin: Position, delta: Position, color: string, duration: number
+  world: World, origin: Position, delta: Position, color: string, duration: number, seed?: number
 ) {
   const position = add(origin, delta);
+  const char = seed === undefined ? choice(...scratchChars) :
+    scratchChars[Math.floor(createRng(seed)() * scratchChars.length)];
   return entities.createParticle(world, {
     [PARTICLE]: {
       offsetX: position.x, offsetY: position.y, offsetZ: particleHeight,
       animatedOrigin: origin, duration,
     },
     [RENDERABLE]: { generation: 1 },
-    [SPRITE]: createText(choice(...scratchChars), color)[0],
+    [SPRITE]: createText(char, color)[0],
   });
 }
 
@@ -126,6 +131,11 @@ const shotParticle: ReturnType<typeof entities.createParticle> = {
 export const getParticles = (world: World, entity: TypedEntity) => {
   const particles: (typeof shotParticle)[] = [];
   for (const sequence of getSequences(world, entity)) {
+    // A local snapshot can land the item between presentation and paint.
+    if (sequence.name === "itemCollect" && entity[LOOTABLE]) {
+      const { drop, itemId } = sequence.args as CollectSequence;
+      if (drop && entity.INVENTORY?.items.includes(itemId)) continue;
+    }
     for (const id of Object.values(sequence.particles)) {
       const particle = world.getEntityByIdAndComponents(id, [PARTICLE, RENDERABLE, SPRITE]);
       const owner = particle?.[PARTICLE]?.owner;

@@ -187,6 +187,9 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       }
     }
     for (const [id, bump] of bumps) {
+      // A late acknowledgment must not adopt a newer swing's bump.
+      if (id === world.metadata.localPlayerId && frame.motion?.axisSeq != null &&
+          prediction.hasLaterSwing(frame.motion.axisSeq)) continue;
       const entity = world.getEntityById(id);
       if (entity) bumpEntity(world, entity, bump.orientation, bump.generation);
     }

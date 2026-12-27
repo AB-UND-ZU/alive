@@ -1,4 +1,5 @@
 import { resolveSprite } from "../../game/assets/spriteIds";
+import { orderNativeAttempts, reportNativeMotion } from "../nativeOrder";
 import { noteEffect } from "../effectEvents";
 import { bumpEntity } from "../motion";
 import { World } from "../ecs";
@@ -812,6 +813,30 @@ export const knockEntity = (
   }
 };
 
+export const weaponMarker = (stats: Pick<ItemStats, "true" | "magic">) =>
+  stats.true > 0 ? "true" : stats.magic > 0 ? "magic" : "melee";
+
+export const amountMessage = (
+  amount: number, orientation: Orientation, type: MarkerType, delay = 0
+) => ({
+  line: createText(
+    `${amount > 0 ? "+" : amount < 0 ? "-" : ""}${Math.abs(amount)}`,
+    amount === 0
+      ? colors.white
+      : amount > 0
+      ? colors.lime
+      : type === "magic"
+      ? colors.fuchsia
+      : type === "true"
+      ? colors.white
+      : colors.red
+  ),
+  orientation,
+  fast: amount <= 0,
+  shared: true,
+  delay,
+});
+
 export const createAmountMarker = (
   world: World,
   entity: TypedEntity,
@@ -845,24 +870,7 @@ export const createAmountMarker = (
     );
   }
 
-  queueMessage(world, entity, {
-    line: createText(
-      `${amount > 0 ? "+" : amount < 0 ? "-" : ""}${Math.abs(amount)}`,
-      amount === 0
-        ? colors.white
-        : amount > 0
-        ? colors.lime
-        : type === "magic"
-        ? colors.fuchsia
-        : type === "true"
-        ? colors.white
-        : colors.red
-    ),
-    orientation,
-    fast: amount <= 0,
-    shared: true,
-    delay,
-  });
+  queueMessage(world, entity, amountMessage(amount, orientation, type, delay));
 
   // increase total damage counter
   if (entity[PLAYER] && amount < 0) {
@@ -884,14 +892,15 @@ export default function setupDamage(world: World) {
     referenceGenerations = generation;
 
     // handle melee attacks
-    for (const entity of world.getEntities([
+    const attackers = world.getEntities([
       POSITION,
       MOVABLE,
       MELEE,
       EQUIPPABLE,
       RENDERABLE,
       STATS,
-    ])) {
+    ]);
+    for (const entity of orderNativeAttempts(world, attackers, "movement")) {
       const entityId = world.getEntityId(entity);
       const entityReference = world.assertByIdAndComponents(
         entity[MOVABLE].reference,
@@ -1059,13 +1068,7 @@ export default function setupDamage(world: World) {
             fragmentEntity,
             -displayedDamage,
             targetOrientation,
-            healing
-              ? "heal"
-              : weaponStats.true > 0
-              ? "true"
-              : weaponStats.magic > 0
-              ? "magic"
-              : "melee"
+            healing ? "heal" : weaponMarker(weaponStats)
           );
         }
         rerenderEntity(world, targetEntity);
@@ -1079,6 +1082,7 @@ export default function setupDamage(world: World) {
       }
 
       if (attacked) {
+        reportNativeMotion(world, entity, entityGeneration, "idle");
         // perform bump
         entity[MELEE].facing = targetOrientation;
         entity[MELEE].hits += 1;

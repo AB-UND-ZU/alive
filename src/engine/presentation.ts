@@ -57,10 +57,18 @@ export const presentationNames = new Set([
   "dialogText",
 ]);
 
-export const previewCasts = new WeakSet<object>();
+export const completedPresentations = new WeakSet<object>();
+export const previewSequences = new WeakSet<object>();
+export const predictedHealth = new WeakMap<TypedEntity, number>();
 export const pendingStrikes = new WeakMap<TypedEntity, number>();
 export const presentationSprites = new WeakMap<TypedEntity, SpriteRef>();
 export const presentationGenerations = new WeakMap<object, number>();
+
+export const notifyPresentations = (world: World) => {
+  const render = world.metadata.renderEntity;
+  presentationGenerations.set(render, (presentationGenerations.get(render) || 0) + 1);
+  for (const listener of Object.values(world.metadata.listeners)) listener();
+};
 
 export const presentations = new WeakMap<
   World,

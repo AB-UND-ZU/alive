@@ -8,6 +8,7 @@ import {
   GivenItem,
   countItems,
 } from "../../testing/harness";
+import { getSceneFrame } from "../../renderers/interface/frame";
 import { getMotion, sampleMotion } from "../motion";
 import { createCell } from "../../bindings/creation";
 import { getBrightness } from "../presentation";
@@ -52,7 +53,7 @@ it("plans the same spread from a replica's collision grid before the host drops 
   }))).toEqual(plan);
 });
 
-it("keeps decay and the landed item visible between the kill and cleanup snapshots", () => {
+it("hides the expired corpse and keeps landed loot visible until the cleanup snapshot", () => {
   const world = createAreaWorld("|     |\n| ♀ß  |\n|     |", { size: 32 });
   const hero = assertHero(world);
   giveItems(world, world.assertComponents(hero, ["INVENTORY", "POSITION"]), [
@@ -82,7 +83,8 @@ it("keeps decay and the landed item visible between the kill and cleanup snapsho
   expect(decay).toBeLessThan(0);
   expect(loot).toBeLessThan(0);
   replica.render(400);
-  expect(view.getEntityById(decay)).toBeDefined();
+  expect(view.getEntityById(decay)).toBeUndefined();
+  expect(getSceneFrame(view, 11, 11).some(sprite => sprite.entity === target)).toBe(false);
   expect(view.getEntityById(loot)).toBeDefined();
   expect(drop.INVENTORY.items).toHaveLength(0);
 

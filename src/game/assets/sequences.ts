@@ -15,8 +15,8 @@ import { RESTORABLE } from "../../engine/components/restorable";
 import { bumpEntity } from "../../engine/motion";
 import { carryPet, landPets } from "../../engine/systems/vessel";
 import { warnOn, warnOff } from "./sprites/particles";
-import { setParticleMotion } from "../../engine/motion";
-import { pendingStrikes } from "../../engine/presentation";
+import { getMotion, setParticleMotion } from "../../engine/motion";
+import { pendingStrikes, predictedHealth } from "../../engine/presentation";
 import { displaySpriteBuilder } from "./spriteBuilder";
 import { getCheatCommands } from "./cheatCommands";
 import { NPC } from "../../engine/components/npc";
@@ -338,6 +338,7 @@ import {
   getQuickItemSprite,
   getItemBaseSprite,
   getLootDelay,
+  lootSpeed,
   scrolledVerticalIndex,
   createUnitName,
   createItemName,
@@ -3025,7 +3026,11 @@ export const amountMarker: Sequence<MarkerSequence> = (
     state.args.type !== "heal"
   ) {
     const delta = orientationPoints[orientation];
-    const scratchParticle = createScratchParticle(world, { x: 0, y: 0 }, delta, scratchColor, markerTime);
+    const hp = predictedHealth.get(rootEntity) ?? rootEntity[STATS]?.hp;
+    const scratchParticle = createScratchParticle(
+      world, { x: 0, y: 0 }, delta, scratchColor, markerTime,
+      world.metadata.presentation && hp !== undefined ? Math.floor(hp) : undefined
+    );
     state.particles.scratch = world.getEntityId(scratchParticle);
 
     updated = true;
@@ -3135,8 +3140,9 @@ export const creatureDecay: Sequence<DecaySequence> = (
 ) => {
   let updated = false;
   const decayDelay = state.args.fast ? 0 : haltTime;
-  // The host removes the corpse. Keep its final frame until that snapshot.
-  const finished = !world.metadata.presentation && state.elapsed > decayDelay + decayTime;
+  // An unconfirmed victim still anchors its predicted loot particles.
+  const finished = state.elapsed > decayDelay + decayTime &&
+    (!world.metadata.presentation || state.started !== undefined);
 
   // create decay particle
   if (!world.metadata.headless && !state.particles.decay && state.elapsed > decayDelay && !finished) {
@@ -3159,7 +3165,7 @@ export const creatureDecay: Sequence<DecaySequence> = (
   }
 
   // Loot becomes available even when a long frame skips the whole effect.
-  if (finished) {
+  if (finished && !world.metadata.presentation) {
     disposeParticles(world, state);
 
     if (entity[DROPPABLE]) {
@@ -8479,7 +8485,7 @@ export const entityDispose: Sequence<DisposeSequence> = (
   return { finished, updated };
 };
 
-export const itemCollect: Sequence<CollectSequence, "INVENTORY" | "LOOTABLE" | "POSITION"> = (
+export const itemCollect: Sequence<CollectSequence & { destination?: Position }, "INVENTORY" | "LOOTABLE" | "POSITION"> = (
   world,
   entity,
   state
@@ -8506,9 +8512,11 @@ export const itemCollect: Sequence<CollectSequence, "INVENTORY" | "LOOTABLE" | "
     return { updated, finished: true };
   }
 
-  const distance = getDistance(entity[POSITION], state.args.origin, size);
+  // Before confirmation the victim anchors the fibre instead of the new container.
+  const destination = state.args.destination;
+  const distance = getDistance(destination ?? entity[POSITION], state.args.origin, size);
   const delay = state.args.delay || 0;
-  const lootDelay = getLootDelay(world, entity, distance);
+  const lootDelay = destination ? lootSpeed * distance : getLootDelay(world, entity, distance);
 
   // A replica keeps the landed fibre until the host supplies the ground item.
   const landing = world.metadata.presentation && state.args.drop;
@@ -8546,8 +8554,8 @@ export const itemCollect: Sequence<CollectSequence, "INVENTORY" | "LOOTABLE" | "
     const lootParticle = entities.createFibre(world, {
       [ORIENTABLE]: { facing: itemEntity[ORIENTABLE]?.facing },
       [PARTICLE]: {
-        offsetX: 0,
-        offsetY: 0,
+        offsetX: destination ? signedDistance(entity[POSITION].x, destination.x, size) : 0,
+        offsetY: destination ? signedDistance(entity[POSITION].y, destination.y, size) : 0,
         offsetZ: tooltipHeight,
         duration: lootDelay,
         animatedOrigin: delta,
@@ -8558,6 +8566,14 @@ export const itemCollect: Sequence<CollectSequence, "INVENTORY" | "LOOTABLE" | "
     });
     state.particles.loot = world.getEntityId(lootParticle);
     updated = true;
+  }
+
+  // The host lands on the sequence clock even if the first paint was late.
+  if (landing && state.particles.loot && state.elapsed >= delay + lootDelay) {
+    const fibre = world.assertById(state.particles.loot);
+    const motion = getMotion(fibre);
+    if (motion && motion.config.duration === lootDelay)
+      motion.startedAt = Math.min(motion.startedAt, world.metadata.renderTime - lootDelay);
   }
 
   return { finished, updated };

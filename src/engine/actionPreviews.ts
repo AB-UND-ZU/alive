@@ -1,7 +1,7 @@
 import type { World } from "./ecs";
 import type { InputAction } from "./network/input";
 import { getLocalPlayer, getPlayerInterface, selectViewable } from "./players";
-import { getPresentations, previewCasts, pendingStrikes, presentations, presentationGenerations, presentationTabs } from "./presentation";
+import { getPresentations, previewSequences, pendingStrikes, presentations, presentationGenerations, presentationTabs } from "./presentation";
 import { frameHeight } from "../game/assets/utils";
 import { getMotion, getRenderedPosition, previewBump, sampleMotion, updateCameraMotion } from "./motion";
 import { getItemConsumption, isFull, pendingUses } from "./systems/consume";
@@ -44,7 +44,7 @@ const previewCast = (world: World, kind: InputAction["kind"], direction?: Orient
   } else return;
   states[key] = state;
   local.set(caster, states);
-  previewCasts.add(state);
+  previewSequences.add(state);
   return (effectId?: number) => {
     if (states[key] !== state || presentations.get(world) !== local) return;
     delete states[key];

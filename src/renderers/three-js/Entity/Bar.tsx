@@ -5,6 +5,7 @@ import { colors } from "../../../game/assets/colors";
 import { particleHeight, stack, stackHeight } from "../../interface/segments";
 import { useDimensions } from "../../../components/Dimensions";
 import { pixels } from "../../../components/Dimensions/sizing";
+import { predictedHealth } from "../../../engine/presentation";
 import { Countable, STATS } from "../../../engine/components/stats";
 import { isEnemy, isNeutral } from "../../../engine/systems/damage";
 import { World } from "../../../engine";
@@ -36,7 +37,7 @@ export default function Bar({
 
   const maxCounter = getMaxCounter(counter);
   const stats = requireComponent(entity, STATS);
-  const actualValue = stats[counter];
+  const actualValue = counter === "hp" ? predictedHealth.get(entity) ?? stats.hp : stats[counter];
   const max = maxCounter ? stats[maxCounter] : actualValue;
   const value = actualValue <= 0 ? 0 : clamp(Math.floor(actualValue), 1, max);
   const enemy = isEnemy(world, entity);

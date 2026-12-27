@@ -1,6 +1,8 @@
 import type { World } from "../ecs";
 import type { StateFrame } from "./replica";
 import type { Orientation } from "../components/orientable";
+import { previewMelee } from "./melee";
+import { notifyPresentations, predictedHealth } from "../presentation";
 import { usesMovementTurn } from "../systems/trigger";
 import { Position } from "../components/position";
 import { maxPendingAxes } from "../protocol";
@@ -39,10 +41,15 @@ const activeCorrection = (
     !sample.velocityX && !sample.velocityY ? undefined : tracked;
 };
 
-type Input = { seq: number; tick?: number; dirs: Orientation[] };
+type Input = {
+  seq: number;
+  tick?: number;
+  dirs: Orientation[];
+  melee?: ReturnType<typeof previewMelee>;
+};
 const same = (a: Position, b: Position) => a.x === b.x && a.y === b.y;
 
-/** Only the local actor's movement and clock are replayed. Never run side effects. */
+/** Replay local turns without applying gameplay side effects. */
 export const createPrediction = (
   world: World,
   onCameraRetarget: () => void,
@@ -103,6 +110,7 @@ export const createPrediction = (
   };
   const clear = (snap = false) => {
     steering.clear();
+    for (const step of steps) step.melee?.settle(false);
     steps.length = 0;
     const hero = owner;
     owner = undefined;
@@ -117,8 +125,22 @@ export const createPrediction = (
   const replay = () => {
     if (!owner) return;
     let position = owner.POSITION;
-    if (canPreviewStep(owner) && !owner.MOVABLE.momentum) {
+    const allowed = canPreviewStep(owner) && !owner.MOVABLE.momentum;
+    for (const step of steps) {
+      if (!step.melee) continue;
+      predictedHealth.delete(step.melee.target);
+      if (!allowed) {
+        step.melee.settle(false);
+        step.melee = undefined;
+      }
+    }
+    if (allowed) {
       for (const step of steps) {
+        if (step.melee) {
+          if (step.melee.replay(position)) continue;
+          step.melee.settle(false);
+          step.melee = undefined;
+        }
         const next = walkTarget(world, owner, position, step.dirs);
         if (!next) continue;
         if (step.tick === undefined && isContested(world, owner, next.target)) break;
@@ -140,8 +162,11 @@ export const createPrediction = (
       steering.retire(seq);
       const index = steps.findIndex(entry => entry.seq === seq);
       if (index >= 0) {
-        steps.splice(index, 1);
+        const [step] = steps.splice(index, 1);
+        step.melee?.settle(false);
         replay();
+        // A refusal can arrive without a world update to redraw the target.
+        if (step.melee) notifyPresentations(world);
       }
     },
     action(kind: string, seq: number) {
@@ -174,12 +199,15 @@ export const createPrediction = (
       // A frame can settle several turns, including a return to the same cell.
       const last = frame.motion?.axisSeq ?? -1;
       while (steps.length && (steps[0].seq <= last || (steps[0].tick ?? Infinity) <= frame.sequence))
-        steps.shift();
+        steps.shift()!.melee?.settle(true);
       if (hero.MOVABLE.momentum) {
         const next = walkTarget(world, hero, hero.POSITION, [hero.MOVABLE.momentum]);
         if (next && same(next.target, getRenderedPosition(hero))) return;
       }
       replay();
+    },
+    hasLaterSwing(seq: number) {
+      return steps.some(step => step.seq > seq && step.melee);
     },
     owns(id: number) {
       return !!owner && world.getEntityId(owner) === id;
@@ -193,7 +221,10 @@ export const createPrediction = (
         if (seq !== undefined) {
           owner = hero;
           confirmed = { ...hero.POSITION };
-          steps.push({ seq, dirs });
+          const melee = canPreviewStep(hero) && dirs.length
+            ? previewMelee(world, hero, getRenderedPosition(hero), dirs[0], delta)
+            : undefined;
+          steps.push({ seq, dirs, melee });
           deadline = now() + Math.max(1000, maxPendingAxes * actorTick(world));
           replay();
         }
