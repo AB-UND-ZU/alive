@@ -266,8 +266,15 @@ export function revivePet(world: World, pet: TypedEntity) {
   rerenderEntity(world, pet);
 }
 
-function petFavourite(world: World, state: Tameable, food: PetFood) {
+export function petFavourite(world: World, state: Tameable, food: PetFood) {
   return state.favourites.find(({ item }) => matchesItem(world, item, food));
+}
+
+export function fedStat(value: number, max: number, consumption: StackableConsumption, favourite: boolean) {
+  const amount = consumption.percentage
+    ? Math.round((max * consumption.amount) / 100)
+    : consumption.amount;
+  return Math.min(max, value + amount * (favourite ? 2 : 1));
 }
 
 export function getPetConsumption(
@@ -401,10 +408,7 @@ export function feedPet(
   } else if (consumption) {
     const max =
       stat === "hp" ? stats.maxHp : stats.maxXp;
-    const amount = consumption.percentage
-      ? Math.round((max * consumption.amount) / 100)
-      : consumption.amount;
-    stats[stat] = Math.min(max, stats[stat] + amount * (favourite ? 2 : 1));
+    stats[stat] = fedStat(stats[stat], max, consumption, !!favourite);
     const xp = item.consume === "potion" && item.material === "gold"
       ? 1 : (favourite?.xp ?? 0) + Number(!!requested);
     if (xp && (!self || state.owner !== undefined))
@@ -415,11 +419,13 @@ export function feedPet(
   return true;
 }
 
+export const petHeart = (state: Tameable) => recolorSprite(heart, state.heartColor ?? colors.red);
+
 export function showPetHeart(world: World, pet: TypedEntity) {
   const state = requireComponent(pet, TAMEABLE);
   setPetDialog(world, pet);
   const tooltip = requireComponent(pet, TOOLTIP);
-  tooltip.idle = recolorSprite(heart, state.heartColor ?? colors.red);
+  tooltip.idle = petHeart(state);
   tooltip.override = "idle";
   tooltip.changed = true;
   state.expressionUntil = world.metadata.gameEntity[RENDERABLE].generation + 6;

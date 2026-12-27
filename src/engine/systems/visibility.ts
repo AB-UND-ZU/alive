@@ -1,3 +1,4 @@
+import { noteEffect } from "../effectEvents";
 import { World } from "../ecs";
 import { Position, POSITION } from "../components/position";
 import { LEVEL } from "../components/level";
@@ -152,6 +153,9 @@ const commitVisibility = (world: World, changes: Change[]) => {
 
     // reveal entity itself
     entityFog.visibility = change.to;
+    // A pet can turn toward newly revealed loot before the next world tick.
+    if (change.to === "visible" && entity.LOOTABLE?.disposable)
+      noteEffect(world, "terrain", change.entityId, change);
     rerenderEntity(world, entity);
   }
 };

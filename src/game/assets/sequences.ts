@@ -9330,10 +9330,11 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
 
   // display if located in any adjacent cell
   const size = world.metadata.gameEntity[LEVEL].size;
+  const position = world.metadata.presentation ? getRenderedPosition(entity) : entity[POSITION];
   const delta = heroEntity &&
     !isDead(world, heroEntity) && {
-      x: signedDistance(heroEntity[POSITION].x, entity[POSITION].x, size),
-      y: signedDistance(heroEntity[POSITION].y, entity[POSITION].y, size),
+      x: signedDistance(heroEntity[POSITION].x, position.x, size),
+      y: signedDistance(heroEntity[POSITION].y, position.y, size),
     };
   const isAdjacent =
     !!delta && Math.abs(delta.x) <= 1 && Math.abs(delta.y) <= 1;

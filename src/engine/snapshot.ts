@@ -82,6 +82,9 @@ const findPresentationRecords = (world: World) => {
   const playerClocks = new Set(
     world.getEntities(["PLAYER", "MOVABLE"]).map(player => player.MOVABLE.reference)
   );
+  const petClocks = new Set<number>();
+  for (const pet of world.getEntities(["TAMEABLE", "MOVABLE"]))
+    if (pet.TAMEABLE.owner !== undefined) petClocks.add(pet.MOVABLE.reference);
   const omitted = new Set<number>();
   const cosmeticFrames = new Set<number>();
   const authoritativeFrames = new Set<number>();
@@ -94,7 +97,7 @@ const findPresentationRecords = (world: World) => {
       } else authoritativeFrames.add(state!.reference);
     }
   }
-  return { omitted, cosmeticFrames, authoritativeFrames, playerClocks };
+  return { omitted, cosmeticFrames, authoritativeFrames, playerClocks, petClocks };
 };
 
 const sameScalars = (value: unknown, previous: unknown): boolean => {
@@ -409,8 +412,8 @@ export const createSnapshot = (
     }
     let components = row[1];
     // Replay needs both the shared world clock for speed changes and the
-    // controlling player's exact progress through the current stride.
-    if (id === ownerClock && data.REFERENCE)
+    // exact progress of the player and their pets through the current stride.
+    if (data.REFERENCE && (id === ownerClock || presentation?.petClocks.has(id)))
       components = { ...components, REFERENCE: { ...data.REFERENCE } };
     // Filter the captured messages even if the live queue changed between viewers.
     const sequences = components[SEQUENCABLE] as Sequencable | undefined;

@@ -73,7 +73,8 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
       for (const [type, state] of Object.entries(states)) {
         if ((type === "notice" || (previewSequences.has(state) && state.started === undefined)) &&
             entity?.SEQUENCABLE && entity.RENDERABLE &&
-            (state.name !== "castBeam1" || (entity.ORIENTABLE && entity.POSITION))) {
+            (state.name !== "castBeam1" || (entity.ORIENTABLE && entity.POSITION)) &&
+            (state.name !== "dialogText" || (entity.TOOLTIP && entity.POSITION && entity.SPRITE))) {
           if (completed.has(state)) continue;
           state.elapsed += delta;
           if (state.name === "acquireXp" && state.elapsed < 0.001) continue;

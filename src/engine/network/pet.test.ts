@@ -1,0 +1,78 @@
+import { createCreatureWorld, getCreature } from "../../features/creatures/helpers";
+import { getItemSprite } from "../../game/assets/utils";
+import { FRAME, step } from "../../testing/harness";
+import { entities } from "..";
+import { getRenderedPosition } from "../motion";
+import { pendingPickups, predictedHealth } from "../presentation";
+import { createSnapshot } from "../snapshot";
+import { createItemAsDrop } from "../systems/drop";
+import { refreshPetClock } from "../systems/petCare";
+import { getSequence, getSequences } from "../systems/sequence";
+import { selectNetworkView } from "./interest";
+import { createReplica } from "./replica";
+
+const setup = (stackable: "stick" | "apple") => {
+  const { world, hero } = createCreatureWorld("| ♀P    |", { P: "pet" });
+  const pet = world.assertComponents(getCreature(world, "pet"), ["TAMEABLE", "STATS", "BELONGABLE"]);
+  const owner = world.getEntityId(hero);
+  pet.TAMEABLE.owner = owner;
+  pet.BELONGABLE.faction = hero.BELONGABLE!.faction;
+  pet.TAMEABLE.attributes = {};
+  pet.TAMEABLE.skills = [];
+  pet.STATS.haste = 1;
+  refreshPetClock(world, pet, pet.STATS, pet.TAMEABLE);
+  if (stackable === "apple") pet.STATS.hp = 3;
+  const item = { stackable, amount: 1, bound: false };
+  createItemAsDrop(world, { x: hero.POSITION.x + 3, y: hero.POSITION.y }, entities.createItem, {
+    ITEM: item, SPRITE: getItemSprite(item),
+  });
+  const replica = createReplica();
+  const view = replica.world;
+  view.metadata.localPlayerId = owner;
+  let sequence = 0;
+  const send = (frames: number) => {
+    step(world, frames);
+    const selection = selectNetworkView(world, owner);
+    replica.receive({ sequence: sequence++, serverTime: world.metadata.elapsed,
+      cells: selection.sorted, visibleCells: selection.visible, snapshot: createSnapshot(world, selection) });
+  };
+  send(7);
+  const actor = view.assertByIdAndComponents(world.getEntityId(pet), ["POSITION", "STATS", "INVENTORY"]);
+  const draw = (frames: number) => {
+    for (let i = 0; i < frames; i++) replica.render(FRAME);
+  };
+  return { world, view, pet, actor, draw, send };
+};
+
+it.each(["apple", "stick"] as const)("previews fetching %s without moving the pet or spending its cargo", stackable => {
+  const { view, actor, draw, send } = setup(stackable);
+  draw(3);
+  expect(getRenderedPosition(actor).x).toBe(actor.POSITION.x + 1);
+  send(3);
+  expect(getRenderedPosition(actor)).toEqual(actor.POSITION);
+  draw(10);
+  expect(getSequence(view, actor, "collect")?.particles.loot).toBeLessThan(0);
+  expect(actor.INVENTORY.items).toHaveLength(0);
+  send(10);
+  draw(9);
+  expect(actor.INVENTORY.items).toHaveLength(1);
+  expect(predictedHealth.get(actor)).toBe(stackable === "apple" ? 5 : undefined);
+  const flights = getSequences(view, actor).filter(s => s.name === "itemCollect" && s.particles.loot < 0);
+  expect(flights).toHaveLength(stackable === "apple" ? 0 : 1);
+  send(9);
+  expect(predictedHealth.has(actor)).toBe(false);
+  expect(actor.INVENTORY.items).toHaveLength(0);
+});
+
+it("restores the ground item when the pet stops foraging before collecting", () => {
+  const { view, pet, actor, draw, send } = setup("stick");
+  draw(3);
+  send(3);
+  draw(10);
+  const ground = view.getEntities(["LOOTABLE"]).find(entity => pendingPickups.has(entity))!;
+  expect(ground).toBeDefined();
+  pet.BEHAVIOUR!.patterns = [];
+  send(10);
+  expect(pendingPickups.has(ground)).toBe(false);
+  expect(getSequence(view, actor, "collect")).toBeUndefined();
+});

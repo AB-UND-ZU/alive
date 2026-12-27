@@ -1,28 +1,29 @@
-import { combine } from "../../game/math/std";
+import { lootSpeed } from "../../game/assets/utils";
+import { combine, signedDistance } from "../../game/math/std";
 import { Orientation, orientationPoints } from "../components/orientable";
 import type { Position } from "../components/position";
 import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
-import { previewBump } from "../motion";
-import { pendingPickups, presentations } from "../presentation";
+import { getMotion, previewBump, sampleMotion, setParticleMotion } from "../motion";
+import { pendingPickups, presentations, previewSequences } from "../presentation";
 import { findPickup, getLootable, pickupMessage } from "../systems/collect";
 import { createTurnPreview, refresh } from "./turnPreview";
 
 export const previewPickup = (
-  world: World, hero: TypedEntity<"POSITION">, origin: Position, facing: Orientation
+  world: World, hero: TypedEntity<"POSITION">, origin: Position, facing: Orientation, selected?: number
 ) => {
-  if (!hero.COLLECTABLE || !hero.SEQUENCABLE || hero.SEQUENCABLE.states.collect) return;
+  if ((!hero.COLLECTABLE && !hero.TAMEABLE) || !hero.SEQUENCABLE || hero.SEQUENCABLE.states.collect) return;
   const position = combine(world.metadata.gameEntity.LEVEL.size, origin, orientationPoints[facing]);
   const target = getLootable(world, position);
   if (!target || target.FOG?.visibility !== "visible" || pendingPickups.has(target)) return;
-  const item = findPickup(world, target);
+  const item = findPickup(world, target, selected);
   if (!item || !Number.isFinite(item.ITEM.amount)) return;
   const itemId = world.getEntityId(item);
   const amount = item.ITEM.amount;
   const { local, start, settle, announce } = createTurnPreview(world);
-  const bump = previewBump(world, hero, facing);
+  const bump = !hero.TAMEABLE && previewBump(world, hero, facing);
   const collect = start(hero, "collect", "itemCollect", { origin: position, itemId, amount, drop: false });
-  const line = pickupMessage(world, hero, item.ITEM, amount);
+  const line = !hero.TAMEABLE && pickupMessage(world, hero, item.ITEM, amount);
   const finishMessage = line && announce(hero, line);
   pendingPickups.set(target, itemId);
   refresh(target);
@@ -38,10 +39,50 @@ export const previewPickup = (
       const accepted = confirmed && (!current || current.args.itemId === itemId);
       pendingPickups.delete(target);
       refresh(target);
-      bump(!accepted);
+      if (bump) bump(!accepted);
       if (presentations.get(world) !== local) return;
       settle(accepted)(hero, "collect", collect, current);
-      finishMessage?.(accepted);
+      if (finishMessage) finishMessage(accepted);
     },
+  };
+};
+
+export const previewDrop = (
+  world: World, target: TypedEntity, position: Position, destination: Position, itemId: number, delay = 0, elapsed = 0
+) => {
+  const size = world.metadata.gameEntity.LEVEL.size;
+  const { local, start, settle } = createTurnPreview(world);
+  const targetId = world.getEntityId(target);
+  const key = `drop-${itemId}`;
+  const state = start(target, key, "itemCollect", {
+    origin: position, destination, itemId, drop: true, delay,
+    amount: world.assertByIdAndComponents(itemId, ["ITEM"]).ITEM.amount,
+  }, elapsed);
+  return (accepted: boolean) => {
+    if (presentations.get(world) !== local || local.get(targetId)?.[key] !== state) return;
+    const id = world.getEntityById(itemId)?.ITEM?.carrier;
+    const ground = world.getEntityByIdAndComponents(id, ["POSITION", "SEQUENCABLE"]);
+    const playing = ground?.SEQUENCABLE.states.collect;
+    if (!accepted || !ground || !id || !playing?.args.drop || playing.args.itemId !== itemId) {
+      return settle(false)(target, key, state);
+    }
+    // Move the existing fibre to the real anchor without restarting its flight.
+    delete local.get(targetId)![key];
+    const fibre = world.getEntityByIdAndComponents(state.particles.loot, ["PARTICLE"]);
+    const motion = fibre && getMotion(fibre);
+    if (fibre && motion) {
+      const corrected = ground.POSITION.x !== destination.x || ground.POSITION.y !== destination.y;
+      const time = corrected ? world.metadata.renderTime : motion.startedAt;
+      const offset = sampleMotion(motion, time);
+      const x = signedDistance(ground.POSITION.x, position.x, size) + offset.x;
+      const y = signedDistance(ground.POSITION.y, position.y, size) + offset.y;
+      const duration = corrected ? lootSpeed : fibre.PARTICLE.duration!;
+      Object.assign(fibre.PARTICLE, { offsetX: 0, offsetY: 0, animatedOrigin: { x, y }, duration });
+      setParticleMotion(fibre, x, y, time, duration);
+    }
+    const collect = { ...playing, elapsed: state.elapsed, particles: state.particles };
+    previewSequences.add(collect);
+    local.set(id, { ...local.get(id), collect });
+    refresh(ground);
   };
 };

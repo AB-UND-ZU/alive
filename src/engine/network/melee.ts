@@ -1,16 +1,17 @@
 import { getEquipmentStats } from "../../game/balancing/equipment";
-import { combine, signedDistance } from "../../game/math/std";
+import { combine } from "../../game/math/std";
 import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
 import { Orientation, orientationPoints, orientations } from "../components/orientable";
 import type { Position } from "../components/position";
-import { getRenderedPosition, getMotion, previewBump, sampleMotion, setParticleMotion } from "../motion";
-import { getPresentations, predictedHealth, previewSequences } from "../presentation";
+import { getRenderedPosition, previewBump } from "../motion";
+import { getPresentations, predictedHealth } from "../presentation";
 import { amountMessage, calculateDamage, getAttackable, getRoot, isFriendlyFire, weaponMarker } from "../systems/damage";
-import { deathDropDelay, lootSpeed } from "../../game/assets/utils";
+import { deathDropDelay } from "../../game/assets/utils";
 import { planDrops } from "../systems/drop";
 import { getLootable } from "../systems/collect";
-import { createTurnPreview, refresh } from "./turnPreview";
+import { previewDrop } from "./pickup";
+import { createTurnPreview } from "./turnPreview";
 import { actorTick } from "./axes";
 import { advanceReference } from "../systems/tick";
 import { isControllable } from "../systems/freeze";
@@ -61,14 +62,9 @@ export const previewMelee = (
     const item = world.getEntityById(id)?.ITEM;
     return item && !item.bound && !(item.weapon === "sword" && item.material === "wood");
   }) : undefined;
-  const drops = items?.length ? planDrops(world, position, items).map(({ itemId, position: destination }) => {
-    const key = `drop-${itemId}`;
-    const state = start(target, key, "itemCollect", {
-      origin: position, destination, itemId, drop: true, delay: deathDropDelay,
-      amount: world.assertByIdAndComponents(itemId, ["ITEM"]).ITEM.amount,
-    }, -delta);
-    return { key, state };
-  }) : [];
+  const drops = items?.length ? planDrops(world, position, items).map(({ itemId, position: destination }) =>
+    previewDrop(world, target, position, destination, itemId, deathDropDelay, -delta)
+  ) : [];
 
   return {
     target,
@@ -90,34 +86,7 @@ export const previewMelee = (
       adopt(markerTarget, "marker", marker, markerTarget.SEQUENCABLE?.states.marker);
       if (decay) adopt(target, "decay", decay, current?.decay);
       finishMessage(accepted);
-      for (const { key, state } of drops) {
-        const { itemId, destination } = state.args;
-        const id = world.getEntityById(itemId)?.ITEM?.carrier;
-        const ground = world.getEntityByIdAndComponents(id, ["POSITION", "SEQUENCABLE"]);
-        const playing = ground?.SEQUENCABLE.states.collect;
-        if (!accepted || !ground || !id || !playing?.args.drop || playing.args.itemId !== itemId) {
-          adopt(target, key, state);
-          continue;
-        }
-        // Move the existing fibre to the real anchor without restarting its flight.
-        delete local.get(targetId)![key];
-        const fibre = world.getEntityByIdAndComponents(state.particles.loot, ["PARTICLE"]);
-        const motion = fibre && getMotion(fibre);
-        if (fibre && motion) {
-          const corrected = ground.POSITION.x !== destination.x || ground.POSITION.y !== destination.y;
-          const time = corrected ? world.metadata.renderTime : motion.startedAt;
-          const offset = sampleMotion(motion, time);
-          const x = signedDistance(ground.POSITION.x, position.x, size) + offset.x;
-          const y = signedDistance(ground.POSITION.y, position.y, size) + offset.y;
-          const duration = corrected ? lootSpeed : fibre.PARTICLE.duration!;
-          Object.assign(fibre.PARTICLE, { offsetX: 0, offsetY: 0, animatedOrigin: { x, y }, duration });
-          setParticleMotion(fibre, x, y, time, duration);
-        }
-        const collect = { ...playing, elapsed: state.elapsed, particles: state.particles };
-        previewSequences.add(collect);
-        local.set(id, { ...local.get(id), collect });
-        refresh(ground);
-      }
+      for (const drop of drops) drop(accepted);
     },
   };
 };
