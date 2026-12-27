@@ -1,3 +1,4 @@
+import { isRemote } from "../../engine/mode";
 import { WorldProvider, useWorld } from "../interface/hooks";
 import { DimensionsContext } from "../../components/Dimensions/sizing";
 import { pixels } from "../interface/dimensions";
@@ -19,16 +20,18 @@ export default function ThreeJsRenderer({
   rows,
   cellWidth,
   cellHeight,
-  paused,
+  paused: pause,
   shadows = true,
   onReady,
 }: RendererProps) {
   const context = useWorld();
   const network = !!world.metadata.network;
-  const [foreground, setForeground] = useState(() => !document.hidden && document.hasFocus());
+  const remote = isRemote(world);
+  const paused = pause && !remote;
+  const [foreground, setForeground] = useState(() => !document.hidden && (remote || document.hasFocus()));
   useEffect(() => {
     if (!network) return;
-    const update = () => setForeground(!document.hidden && document.hasFocus());
+    const update = () => setForeground(!document.hidden && (remote || document.hasFocus()));
     update();
     window.addEventListener("focus", update);
     window.addEventListener("blur", update);
@@ -38,7 +41,7 @@ export default function ThreeJsRenderer({
       window.removeEventListener("blur", update);
       document.removeEventListener("visibilitychange", update);
     };
-  }, [network]);
+  }, [network, remote]);
   const aspectRatio = cellWidth / cellHeight;
   const dimensions = {
     ...world.metadata.dimensions,
@@ -58,7 +61,7 @@ export default function ThreeJsRenderer({
         <Canvas
           shadows={shadows ? "basic" : false}
           flat
-          frameloop={network && (paused || !foreground) ? "demand" : "always"}
+          frameloop={network && (paused || context.suspended || !foreground) ? "demand" : "always"}
         >
           <LightingContext.Provider value={shadows}>
             <InstanceRoot />

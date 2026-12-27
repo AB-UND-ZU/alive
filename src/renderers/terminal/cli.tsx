@@ -435,7 +435,7 @@ export const runTerminal = async () => {
     }
     clock.advance(
       now - previous,
-      paused ||
+      (paused && !isRemote(world)) ||
         suspended ||
         (process.stdout.columns || 80) < 33 ||
         (process.stdout.rows || 30) < 24

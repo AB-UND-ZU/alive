@@ -1,3 +1,4 @@
+import { isRemote } from "../../engine/mode";
 import { getLocalPlayer } from "../../engine/players";
 import {
   CSSProperties,
@@ -114,7 +115,7 @@ export default function BrowserPreview({
     let previous = performance.now();
     const update = (time: number) => {
       world.metadata.dimensions = dimensionsRef.current;
-      if (!pausedRef.current) {
+      if (!suspended && (!pausedRef.current || isRemote(world))) {
         const elapsed = world.metadata.elapsed;
         clock.advance(time - previous);
         if (world.metadata.network || world.metadata.elapsed !== elapsed)
@@ -128,7 +129,7 @@ export default function BrowserPreview({
       cancelAnimationFrame(frame);
       input.stop();
     };
-  }, [world, clock, input]);
+  }, [world, clock, input, suspended]);
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
       if (
@@ -143,7 +144,6 @@ export default function BrowserPreview({
       const session = contextRef.current;
       if (interactiveSession) {
         if (session.suspended) return;
-        void ensureAudio();
         if (session.initial) {
           session.setInitial(false);
           session.setPaused(false);
@@ -174,6 +174,7 @@ export default function BrowserPreview({
           }
           return;
         }
+        void ensureAudio();
         const hero = getLocalPlayer(world, []);
         const popup =
           hero && world.getEntityByIdAndComponents(hero[PLAYER].popup, [POPUP]);

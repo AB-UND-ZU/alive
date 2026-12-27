@@ -1,3 +1,4 @@
+import { isRemote } from "../../engine/mode";
 import { getLocalPlayer } from "../../engine/players";
 import { CSSProperties, useEffect, useReducer, useMemo, useRef } from "react";
 import { RendererProps } from "../interface/types";
@@ -31,9 +32,10 @@ export default function HtmlRenderer({
   rows,
   cellWidth,
   cellHeight,
-  paused,
+  paused: pause,
   onReady,
 }: RendererProps) {
+  const paused = pause && !isRemote(world);
   const { suspended } = useWorld();
   useEffect(() => {
     if (!suspended) onReady?.();

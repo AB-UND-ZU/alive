@@ -55,10 +55,10 @@ it("supplies the requested world and viewport to the Three.js scene without an o
   await renderer.unmount();
 });
 
-it("draws unfocused network views on demand and restores continuous drawing on focus", async () => {
+it("keeps visible multiplayer views drawing behind pause and stops when hidden", async () => {
   const socket = { close: jest.fn() } as unknown as WebSocket;
   const connection = connectServer("127.0.0.1:3001", { socket: () => socket });
-  const hasFocus = jest.spyOn(document, "hasFocus").mockReturnValue(false);
+  const hidden = jest.spyOn(document, "hidden", "get").mockReturnValue(false);
   const renderer = await create(
     <ThreeJsRenderer
       world={connection.world}
@@ -66,18 +66,21 @@ it("draws unfocused network views on demand and restores continuous drawing on f
       rows={13}
       cellWidth={18}
       cellHeight={32}
-      paused={false}
+      paused
     />
   );
   const mode = () => renderer.scene.findAll((node) => node.instance.userData?.testCanvas)[0]
     .instance.userData.frameloop;
   try {
-    expect(mode()).toBe("demand");
-    hasFocus.mockReturnValue(true);
-    await act(async () => { window.dispatchEvent(new Event("focus")); });
     expect(mode()).toBe("always");
+    const { context } = renderer.scene.findAll((node) => !!node.instance.userData?.context)[0]
+      .instance.userData;
+    expect(context.paused).toBe(false);
+    hidden.mockReturnValue(true);
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(mode()).toBe("demand");
   } finally {
-    hasFocus.mockRestore();
+    hidden.mockRestore();
     connection.close();
     await renderer.unmount();
   }

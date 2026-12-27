@@ -93,11 +93,11 @@ it("advances the supplied world, pauses without catchup, and releases its animat
   expect(frames.size).toBe(0);
 });
 
-it("draws paused network state on application rather than every animation frame", () => {
+it("draws paused local state on application rather than every animation frame", () => {
   const world = createWorld();
   const scene = jest.spyOn(sceneFrame, "getSceneFrame");
   const present = jest.fn();
-  world.metadata.network = { render: present, move: jest.fn(), action: jest.fn(), pause: jest.fn() };
+  world.metadata.network = { local: true, render: present, move: jest.fn(), action: jest.fn(), pause: jest.fn() };
   const { rerender, unmount } = render(<HtmlRenderer world={world} {...dimensions} paused />);
 
   scene.mockClear();
@@ -113,6 +113,17 @@ it("draws paused network state on application rather than every animation frame"
   unmount();
   expect(frames.size).toBe(0);
   expect(Object.values(world.metadata.listeners)).toHaveLength(0);
+});
+
+it("continues drawing remote motion behind pause", () => {
+  const world = createWorld();
+  const present = jest.fn();
+  world.metadata.network = { render: present, move: jest.fn(), action: jest.fn(), pause: jest.fn() };
+  const { unmount } = render(<HtmlRenderer world={world} {...dimensions} paused />);
+  advanceFrame(systemsFrame);
+  expect(present).toHaveBeenCalledTimes(1);
+  unmount();
+  expect(frames.size).toBe(0);
 });
 
 it("keeps a single glyph as text and resolves stacked layers into one SVG", () => {

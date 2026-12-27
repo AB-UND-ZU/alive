@@ -1,3 +1,4 @@
+import * as audio from "../../game/sound/resumable";
 import { useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import BrowserPreview from "./BrowserPreview";
@@ -170,6 +171,23 @@ it("prevents game keys from scrolling while retaining browser shortcuts", () => 
   });
   fireEvent(window, copy);
   expect(copy.defaultPrevented).toBe(false);
+});
+
+it("keeps drawing multiplayer behind pause without resuming audio on menu input", () => {
+  const { world } = setup();
+  const present = jest.fn();
+  const resume = jest.spyOn(audio, "ensureAudio");
+  world.metadata.network = { render: present, move: jest.fn(), action: jest.fn(), pause: jest.fn() };
+  render(
+    <WorldProvider value={createWorldContext(world, { paused: true, serverStatus: "connected" })}>
+      <BrowserPreview world={world} {...dimensions} paused interactiveSession />
+    </WorldProvider>
+  );
+  act(() => update(performance.now() + 40));
+  expect(present).toHaveBeenCalledTimes(1);
+  fireEvent.keyDown(window, { key: "ArrowDown" });
+  expect(resume).not.toHaveBeenCalled();
+  expect(world.metadata.network.move).not.toHaveBeenCalledWith(["down"]);
 });
 
 it("pauses, saves, returns to menu and resumes through native session controls", () => {
