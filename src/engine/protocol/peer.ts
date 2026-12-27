@@ -279,7 +279,7 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
     }
     if (channel.bufferedAmount < beforeStateBytes)
       channel.send(JSON.stringify({ v: protocolVersion, type: "error", code }), false, () => {});
-    channel.close(code === "slow" || code === "full" ? 1013 : 1008, code);
+    channel.close(code === "slow" || code === "full" || code === "sequence" ? 1013 : 1008, code);
   };
   const send = (message: Fields, state = false, callback?: (error?: Error) => void) => {
     if (!channel.open) return false;
@@ -355,8 +355,10 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
     },
     receive(message: ClientMessage, now: number) {
       if (message.type === "cmd") {
-        if (!commands.receive(message, now)) fail("protocol");
-      } else if (message.type === "ping") send({ type: "pong", tick: simulation.tick });
+        // Do not apply a later command across a gap. A fresh connection
+        // starts a new sequence and can still query earlier decisions.
+        if (!commands.receive(message, now)) fail("sequence");
+      } else if (message.type === "ping") send({ type: "pong", tick: simulation.tick, mapOnly: true });
       else if (message.type === "status") {
         if (!statusBudget(now)) return;
         for (const key of message.keys) send(ledger.lookup(key, now));
@@ -375,7 +377,9 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
       } else if (message.type === "resync") {
         if (!view || pendingReset || message.view !== view.number || !repairBudget(now)) return;
         if (message.rev !== null && message.rev > view.sent) return fail("protocol");
-        reset("repair");
+        if (message.mapOnly) {
+          if (!view.map) view.mapSource = undefined;
+        } else reset("repair");
       } else fail("protocol");
     },
     publish(compared: Compared = new WeakMap(), interval = 0) {

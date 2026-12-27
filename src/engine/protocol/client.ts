@@ -14,6 +14,7 @@ import type { ConnectionStatus } from "../network/client";
 import { createMapReceiver } from "../network/mapReceiver";
 
 type Outgoing = ClientMessage extends infer M ? M extends ClientMessage ? Omit<M, "v"> : never : never;
+const retryMs = 2000;
 const bufferedMax = 16 * 1024;
 
 export const createClient = (
@@ -43,6 +44,8 @@ export const createClient = (
   let socket: Channel | undefined;
   let stopped = false, paused = false, readyOnce = false;
   let pausePending = false;
+  let nextStatus = 0, nextAck = 0;
+  let supportsMapRepair = false;
   let status: ConnectionStatus = "connecting";
   let conn: number | undefined, seq = 0, reset: Reset | undefined;
   let rev: number | null = null, tick = 0, repairAt: number | undefined;
@@ -75,9 +78,18 @@ export const createClient = (
     const message = { type: "cmd" as const, scope: reset.scope, seq, verb };
     if (!parseClientMessage({ v: protocolVersion, ...message }) || !send(message)) return;
     const sent = seq++;
+    if ((remember || verb.kind === "pause") && !reliable.size && !pauses.size)
+      nextStatus = Date.now() + retryMs;
     if (remember && !options.local) probe = { seq: sent, at: performance.now() };
     if (remember) reliable.set(keyOf({ conn, seq: sent }), { conn, seq: sent });
     return sent;
+  };
+  const queryPending = () => {
+    if (conn === undefined) return;
+    const keys = [...reliable.values()];
+    for (const seq of pauses) keys.push({ conn, seq });
+    if (keys.length) send({ type: "status", keys: keys.slice(0, maxPendingVerbs) });
+    nextStatus = Date.now() + retryMs;
   };
   const popup = createPopupControl(replica.world);
   const disarm = () => {
@@ -160,6 +172,7 @@ export const createClient = (
     if (pending) for (const action of pending) connection.action(action);
     lastState = Date.now();
     if (!send({ type: "applied", view: reset.view, rev })) return cut();
+    nextAck = lastState + retryMs;
     if (status !== "connected") {
       attempts = 0;
       notify("connected");
@@ -181,6 +194,7 @@ export const createClient = (
       return;
     }
     socket = current;
+    supportsMapRepair = false;
     lastState = Date.now();
     lastSent = -Infinity;
     seq = 0;
@@ -212,7 +226,7 @@ export const createClient = (
           probe = undefined;
           roundTrip = 0;
           lastState = Date.now();
-          if (reliable.size) send({ type: "status", keys: [...reliable.values()] });
+          if (reliable.size) queryPending();
           return;
         }
         if (message.type === "error") {
@@ -220,6 +234,10 @@ export const createClient = (
           else cut();
           return;
         }
+        // A resumed stream can lose the welcome before its first snapshot.
+        // Never install that view without the connection binding.
+        if (conn === undefined && claim && (message.type === "reset" || message.type === "fullPart"))
+          return cut();
         if (conn === undefined) return cut(1002);
         if (message.type === "reset") {
           if (!wireFields(message, "v", "type", "view", "scope", "actor", "realm", "tick", "reason") ||
@@ -272,14 +290,20 @@ export const createClient = (
           if (message.conn === conn && pauses.delete(message.seq) && !committed) return cut();
           if (message.conn === conn && message.scope === reset?.scope && !committed)
             replica.prediction.rejected(message.seq);
-          if (reliable.delete(keyOf({ conn: message.conn, seq: message.seq })))
+          if (reliable.delete(keyOf({ conn: message.conn, seq: message.seq }))) {
             options.onOutcome?.(message as CommandOutcome);
+            // An unknown command on this connection may never have reached
+            // the host. Resume with a fresh sequence instead of replaying it.
+            if (message.conn === conn && message.status === "unknown") return cut();
+          }
         } else if (message.type === "receipt") {
           if (probe && message.conn === conn && message.seq === probe.seq) {
             roundTrip = performance.now() - probe.at;
             probe = undefined;
           }
-        } else if (message.type !== "pong") cut(1002);
+        } else if (message.type === "pong") {
+          supportsMapRepair = message.mapOnly === true;
+        } else cut(1002);
       } catch { cut(1002); }
     };
     current.listen({
@@ -296,12 +320,26 @@ export const createClient = (
   }
   const timer = options.local ? undefined : setInterval(() => {
     if (!socket) return;
-    map.expire();
     const now = Date.now();
     if (conn === undefined && now - lastState >= 5000) return cut();
     if (repairAt !== undefined && now - repairAt >= 3000) return cut();
-    if (conn !== undefined && rev === null && now - lastState >= 3000) return cut();
+    if (reset && rev !== null && repairAt === undefined && map.retry(now)) {
+      // Older peers strictly validate resync fields. Probe support before
+      // asking for terrain alone so normal world updates can continue.
+      if (supportsMapRepair) send({ type: "resync", view: reset.view, rev, mapOnly: true });
+      else send({ type: "ping" });
+    }
     if (conn !== undefined && now - lastSent >= 2000) send({ type: "ping" });
+    if ((reliable.size || pauses.size) && now >= nextStatus) queryPending();
+    if (reset && repairAt === undefined) {
+      // A multipart sender waits for the final ACK before sending more.
+      if ((rev === null || parts) && now - lastState >= 2500) return repair(false);
+      if (rev !== null && !parts && now >= nextAck) {
+        send({ type: "applied", view: reset.view, rev });
+        nextAck = now + retryMs;
+      }
+    }
+    if (conn !== undefined && !reset && now - lastState >= 3000) return cut();
     if (conn !== undefined && !paused && now - lastState >= 15000) cut();
   }, 250);
 

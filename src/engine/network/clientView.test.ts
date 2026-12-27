@@ -521,6 +521,20 @@ it("holds the last complete player view until the transfer snapshot is ready", (
   } finally { connection.close(); }
 });
 
+it("requests a fresh view when the last part of a delta never arrives", () => {
+  const { connection, socket, ready, actor } = setup();
+  try {
+    ready();
+    const before = connection.world.assertById(actor);
+    socket.receive({ type: "deltaPart", view: 1, rev: 1, tick: 21,
+      part: 0, parts: 2, bytes: 2, data: "{" });
+    jest.advanceTimersByTime(2700);
+    expect(socket.messages.at(-1)).toEqual({ v: protocolVersion, type: "resync", view: 1, rev: 0 });
+    expect(connection.world.assertById(actor)).toBe(before);
+    expect(socket.readyState).toBe(1);
+  } finally { connection.close(); }
+});
+
 it("does not expose a partial full or acknowledge a corrupt transfer", () => {
   const { connection, socket, full, reset, welcome, onReady } = setup();
   try {

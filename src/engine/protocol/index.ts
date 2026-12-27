@@ -18,7 +18,7 @@ export type ClientMessage = { v: typeof protocolVersion } & (
   | { type: "join"; claim?: Claim; username?: string }
   | { type: "cmd"; scope: number; seq: number; verb: CommandVerb }
   | { type: "applied"; view: number; rev: number }
-  | { type: "resync"; view: number; rev: number | null }
+  | { type: "resync"; view: number; rev: number | null; mapOnly?: true }
   | { type: "status"; keys: Key[] }
   | { type: "ping" }
 );
@@ -63,8 +63,11 @@ export const parseClientMessage = (message: unknown): ClientMessage | undefined 
       valid = shape("scope", "seq", "verb") && integer(scope) && integer(seq) && isVerb(verb);
       break;
     case "applied":
+      valid = shape("view", "rev") && integer(view) && integer(rev);
+      break;
     case "resync":
-      valid = shape("view", "rev") && integer(view) && (integer(rev) || (type === "resync" && rev === null));
+      valid = shape("view", "rev", "mapOnly") && integer(view) &&
+        (message.mapOnly === undefined ? integer(rev) || rev === null : message.mapOnly === true && integer(rev));
       break;
     case "status":
       valid = shape("keys") && Array.isArray(message.keys) && message.keys.length <= 16 &&

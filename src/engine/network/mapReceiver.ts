@@ -5,6 +5,8 @@ import { activeMap, mapCellBase, mapView } from "../mapPresentation";
 import { appendPart, Incoming } from "../protocol/parts";
 import { isWireInteger as uint, isWireRecord as record, wireFields } from "../protocol";
 
+const transferMs = 3000;
+
 const readMap = (json: string, size: number) => {
   const map: unknown = JSON.parse(json);
   if (!record(map) || !wireFields(map, "popup", "terrain", "points") ||
@@ -24,6 +26,7 @@ const readMap = (json: string, size: number) => {
 
 export const createMapReceiver = (world: World) => {
   let staged: { rev: number; atRev: number; body: Incoming; deadline: number } | undefined;
+  let retryAt = Infinity;
   let seen = -1;
   let since = 0;
   let active: ReturnType<typeof activeMap>;
@@ -36,13 +39,16 @@ export const createMapReceiver = (world: World) => {
     if (!active || next.atRev < since) return;
     try {
       const map = readMap(next.body.chunks.join(""), world.metadata.gameEntity.LEVEL.size);
-      if (map && map.popup === active.id)
+      if (map && map.popup === active.id) {
         mapView.set(world, { ...map, revision: next.rev });
+        retryAt = Infinity;
+      }
     } catch { /* A corrupt presentation payload cannot change gameplay state. */ }
   };
   return {
     clear() {
       staged = undefined;
+      retryAt = Infinity;
       seen = -1;
       since = 0;
       active = undefined;
@@ -50,12 +56,15 @@ export const createMapReceiver = (world: World) => {
     },
     applied(revision: number) {
       const map = activeMap(world, world.metadata.localPlayerId);
-      if (map?.id !== active?.id || map?.item !== active?.item) {
+      const changed = map?.id !== active?.id || map?.item !== active?.item;
+      // The host refreshes terrain on equip and on each new opening.
+      if (changed || (map?.reference && map.reference !== active?.reference)) {
         since = revision;
-        active = map;
-        mapView.delete(world);
+        retryAt = map ? Date.now() + transferMs : Infinity;
+        if (changed) mapView.delete(world);
         if (staged && staged.atRev < since) staged = undefined;
       }
+      active = map;
       install(revision);
     },
     receive(frame: Record<string, unknown>, revision: number | null) {
@@ -66,13 +75,18 @@ export const createMapReceiver = (world: World) => {
         const body = appendPart(frame);
         if (!body) return;
         seen = mapRev;
-        staged = { rev: mapRev, atRev, body, deadline: Date.now() + 3000 };
+        staged = { rev: mapRev, atRev, body, deadline: Date.now() + transferMs };
       } else if (!staged || staged.atRev !== atRev || !appendPart(frame, staged.body)) {
         staged = undefined;
         return;
       }
       install(revision);
     },
-    expire,
+    retry(now: number) {
+      expire();
+      if (now < retryAt) return false;
+      retryAt = now + transferMs;
+      return true;
+    },
   };
 };

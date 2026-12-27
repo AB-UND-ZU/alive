@@ -445,8 +445,10 @@ test("sequences deduplicate and stale scopes cannot change a seat", async () => 
     assert.equal(denial.reason, "stale-scope");
     axes(peer, 0);
     assert.deepEqual(await peer.take("outcome"), denial);
+    const closed = once(peer.socket, "close", { signal: AbortSignal.timeout(3000) });
     axes(peer, 2);
-    assert.equal((await peer.take("error")).code, "protocol");
+    assert.equal((await peer.take("error")).code, "sequence");
+    assert.equal((await closed)[0], 1013);
   } finally { await server.close(); }
 });
 
