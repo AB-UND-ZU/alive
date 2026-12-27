@@ -48,7 +48,7 @@ it("keeps a draft while opening and binds early confirmation to the real dialog"
   previews.outcome(1, host.tick);
   previews.beforeFrame();
   replica.receive(host.frame("reader"));
-  const action = previews.applied(host.tick);
+  const [action] = previews.applied(host.tick)!;
   expect(action).toMatchObject({
     kind: "right", indices: [2, 3], target: { reference: view.SEQUENCABLE.states.popup!.reference },
   });
@@ -120,19 +120,25 @@ it("adopts a cached shop only for the matching private view and keeps its select
   const drawn = getSequence(world, source, "popup");
   expect(drawn?.elapsed).toBe(150);
   const control = createPopupControl(world);
+  expect(previews.defer(popupInput(world, hero, { kind: "right" })!)).toBe(true);
   control.move("down");
   control.render(34);
   expect(previews.defer(popupInput(world, hero, { kind: "right" })!)).toBe(true);
+  expect(previews.pending).toBe(2);
   openPopup(server, actor, shop);
   host.step();
   previews.outcome(2, host.tick);
   previews.beforeFrame();
   replica.receive(host.frame("reader"));
-  const command = previews.applied(host.tick);
+  const commands = previews.applied(host.tick)!;
+  expect(previews.pending).toBe(0);
   replica.render(34);
   const reader = world.assertByIdAndComponents(hero.PLAYER.popup, ["POPUP"]);
   expect(reader).not.toBe(source);
-  expect(command?.target).toMatchObject({ popup: actor.PLAYER.popup, row: 1 });
+  expect(commands.map(command => command.target)).toMatchObject([
+    { popup: actor.PLAYER.popup, row: 0 },
+    { popup: actor.PLAYER.popup, row: 1 },
+  ]);
   expect(reader.POPUP.verticalIndezes[0]).toBe(1);
   expect(getSequence(world, reader, "popup")).toBe(drawn);
   expect(drawn?.elapsed).toBe(184);

@@ -4,11 +4,11 @@ Browser, touch and terminal controls use `requestAction` and `setMovementOrienta
 
 A command carries a server-issued scope, a sequence number and a verb. The host checks ownership and limits intake. A receipt acknowledges queuing. The outcome records the decision when the actor can act. Eligible attempts on the same target follow receipt order. The server keeps recent outcomes for reconnects and never replays old actions.
 
-The client samples held directions and swipes on the local player clock. Only the step chosen for a turn crosses the connection. A spell or skill can include its aim. Releasing a direction stops repeats on the client. See [visual prediction](prediction.md).
+The client samples held directions and swipes on the local player clock. Only the step chosen for a turn crosses the connection. A spell or skill can include its aim. An interaction names the visible prompt so a late input cannot activate a different one. Releasing a direction stops repeats on the client. See [visual prediction](prediction.md).
 
 The host accepts up to three outstanding steps per player. Each step needs its own turn. An unused step expires after 750 ms. Pause, disconnect and transfer clear the queue.
 
-The client keeps the cursor and chat draft for each open popup. A confirmation identifies the view, tab, row, transaction step and selected items. The host checks these against the current view and inventory before running the action. Closing applies only to that opening of the dialog. Chat submits one complete line. Equipping a map brings in explored terrain and visible landmarks. Opening the personal menu refreshes them. Tabs, scrolling and zoom stay local.
+The client keeps the cursor and chat draft for each open popup. While a dialog opens, the client holds submissions in order until the host confirms the same dialog. Each confirmation identifies the view, tab, row, transaction step and selected items. The host checks these against the current view and inventory before running the action. Closing applies only to that opening of the dialog. Chat submits one complete line. Equipping a map brings in explored terrain and visible landmarks. Opening the personal menu refreshes them. Tabs, scrolling and zoom stay local.
 
 <!-- source-types -->
 
@@ -32,6 +32,7 @@ export type PopupTarget = {
 export type InputAction = {
   target?: PopupTarget;
   item?: number;
+  focus?: number;
   kind: (typeof inputActions)[number];
   index?: number;
   indices?: number[];
@@ -45,13 +46,14 @@ export type InputAction = {
 ```ts src/engine/network/input.ts
 export type NativeVerb =
   | { kind: "spell" | "skill"; direction?: Orientation }
+  | { kind: "interact"; focus?: number }
   | { kind: "close"; target: PopupTarget }
   | { kind: "right" | "left"; target: PopupTarget; indices?: number[] }
   | { kind: "use"; index?: number; item?: number; target?: PopupTarget }
   | {
       kind: Exclude<
         InputAction["kind"],
-        "spell" | "skill" | "close" | "right" | "left" | "scroll" | "content" | "type" | "use" | "tab" | "backtab" | "up" | "down"
+        "spell" | "skill" | "interact" | "close" | "right" | "left" | "scroll" | "content" | "type" | "use" | "tab" | "backtab" | "up" | "down"
       >;
     };
 ```

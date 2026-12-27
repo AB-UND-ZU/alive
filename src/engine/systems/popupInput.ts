@@ -3,7 +3,7 @@ import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
 import type { InputAction, PopupTarget } from "../network/input";
 import { POPUP } from "../components/popup";
-import { getLocalPlayer, getPlayerInterface } from "../players";
+import { getInteraction, getLocalPlayer, getPlayerInterface } from "../players";
 import { slots } from "../components/equippable";
 import { updateActions } from "./action";
 import { isPlantable } from "./harvest";
@@ -71,6 +71,8 @@ const same = (a: number[], b: number[]) =>
 // conflicts. Only a cursor and a complete chat line can come from the client.
 export const applyPopupTarget = (world: World, hero: TypedEntity<"PLAYER">, action: InputAction) => {
   const { target, indices } = action;
+  if (action.kind === "interact" && action.focus !== undefined)
+    return action.focus === getInteraction(world, hero).active;
   if (action.kind === "use" && action.index !== undefined) {
     if (action.item !== quickItem(world, hero, action.index)) return false;
     if (!target) return !hero.PLAYER.popup;
@@ -126,6 +128,8 @@ const localTab = (name: string) =>
   presentationTabs.some(tab => tab === name);
 
 export const popupInput = (world: World, hero: TypedEntity, action: InputAction): InputAction | undefined => {
+  if (action.kind === "interact")
+    return { kind: "interact", focus: getInteraction(world, hero).active };
   const view = world.getEntityByIdAndComponents(hero.PLAYER?.popup, [POPUP]);
   if (action.kind === "use" && action.index !== undefined) {
     return { ...action, item: quickItem(world, hero, action.index),

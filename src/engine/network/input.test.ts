@@ -1,3 +1,5 @@
+import { getInteraction } from "../players";
+import { isNativeVerb } from "./input";
 import { applyPopupTarget, popupInput, popupTarget } from "../systems/popupInput";
 import {
   getIndexFromKey,
@@ -43,6 +45,18 @@ const setup = () => {
   world.addSystem(() => input);
   return { world, hero, input };
 };
+
+it("rejects a late interaction when the player has moved to another prompt", () => {
+  const { world, hero } = setup();
+  const prompt = getInteraction(world, hero);
+  prompt.active = 10;
+  const action = popupInput(world, hero, { kind: "interact" })!;
+  expect(isNativeVerb(action)).toBe(true);
+  expect(isNativeVerb({ ...action, focus: -1 })).toBe(false);
+  expect(applyPopupTarget(world, hero, action)).toBe(true);
+  prompt.active = 11;
+  expect(applyPopupTarget(world, hero, action)).toBe(false);
+});
 
 it("binds inputs to the authenticated actor, never the first player", () => {
     const world = createAreaWorld("| ♀       |");

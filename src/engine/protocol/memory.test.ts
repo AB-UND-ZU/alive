@@ -1,5 +1,5 @@
 import { moveEntity } from "../systems/map";
-import { getTabSelections, getVerticalIndex } from "../systems/popup";
+import { getQuickSlot, getTabSelections, getVerticalIndex } from "../systems/popup";
 import { connectServer } from "../network/client";
 import { buildMapView } from "../../game/assets/sequences";
 import { mapView } from "../mapPresentation";
@@ -46,6 +46,61 @@ it("installs an isolated view and sends commands, decisions and acknowledged del
     expect(hero.PLAYER.popup).toBe(actor.PLAYER.popup);
     expect(getLocalPlayer(world, ["PLAYER"])).toBe(hero);
     expect(messages).not.toContain("client resync");
+  } finally { connection.close(); }
+});
+
+it("sends a submission and close in order even before the opening frame arrives", () => {
+  const local = createTestWorld();
+  advance(local, 2500);
+  const commands: string[] = [];
+  const outcomes: number[] = [];
+  const connection = connectLocal(local, (_, json) => {
+    const message = JSON.parse(json);
+    if (message.type === "cmd") commands.push(message.verb.kind);
+    if (message.type === "outcome") outcomes.push(message.seq);
+  });
+  const { world } = connection;
+  try {
+    const hero = assertHero(world);
+    requestAction(world, hero, { kind: "chat", index: 2, tab: 0, offset: 0 });
+    expect(hero.PLAYER.popup).toBeDefined();
+    requestAction(world, hero, { kind: "right" });
+    requestAction(world, hero, { kind: "close" });
+    expect(hero.PLAYER.popup).toBeUndefined();
+    expect(commands).toEqual(["chat"]);
+    for (let frame = 0; frame < 36; frame++) connection.render(systemsFrame);
+    expect(commands).toEqual(["chat", "right", "close"]);
+    expect(new Set(outcomes).size).toBe(3);
+    expect(hero.PLAYER.popup).toBeUndefined();
+    expect(assertHero(local).PLAYER.popup).toBeUndefined();
+  } finally { connection.close(); }
+});
+
+it("rolls back a predicted quick use when the host changes the quick slot", () => {
+  const local = createTestWorld();
+  advance(local, 2500);
+  const actor = assertHero(local);
+  giveItems(local, actor, [{ stackable: "apple", amount: 3 }]);
+  actor.PLAYER.quickItems[1] = { stackable: "apple" };
+  const reasons: string[] = [];
+  const connection = connectLocal(local, (_, json) => {
+    const message = JSON.parse(json);
+    if (message.type === "outcome") reasons.push(message.reason);
+  });
+  const { world } = connection;
+  try {
+    const hero = assertHero(world);
+    const slot = () => getQuickSlot(world, hero, 1);
+    const amount = slot().amount;
+    requestAction(world, hero, { kind: "use", index: 1 });
+    expect(slot().amount).toBe(amount - 1);
+    actor.PLAYER.quickItems[1] = { stackable: "banana" };
+    for (let frame = 0; frame < 12; frame++) connection.render(systemsFrame);
+    expect(reasons).toEqual(["invalid-target"]);
+    actor.PLAYER.quickItems[1] = { stackable: "apple" };
+    connection.render(systemsFrame);
+    expect(slot().amount).toBe(amount);
+    expect(getQuickSlot(local, actor, 1).amount).toBe(amount);
   } finally { connection.close(); }
 });
 

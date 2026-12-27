@@ -8,7 +8,7 @@ import { appendPart, commandBytes, envelopeBytes, Incoming, utf8Bytes } from "./
 import { isRealm, readNetworkFrame, Reset } from "../network/networkState";
 import { isClaim, isWireInteger as uint, isWireRecord as record, parseClientMessage, protocolVersion, wireFields } from ".";
 import type { Claim, ClientMessage, CommandVerb } from ".";
-import type { CommandKey, CommandOutcome } from "../network/commandLedger";
+import { maxPendingVerbs, type CommandKey, type CommandOutcome } from "../network/commandLedger";
 import type { Channel } from ".";
 import type { ConnectionStatus } from "../network/client";
 import { createInputFeedback } from "../network/feedback";
@@ -17,7 +17,6 @@ import { createMapReceiver } from "../network/mapReceiver";
 
 type Outgoing = ClientMessage extends infer M ? M extends ClientMessage ? Omit<M, "v"> : never : never;
 const bufferedMax = 16 * 1024;
-const keysMax = 16;
 
 export const createClient = (
   transport: () => Channel,
@@ -137,7 +136,7 @@ export const createClient = (
   const apply = (data: unknown, revision: number, at: number) => {
     if (!reset) return;
     let changed = false;
-    let confirm: InputAction | undefined;
+    let pending: InputAction[] | undefined;
     try {
       previews.beforeFrame();
       const frame = readNetworkFrame(data, replica.world, reset, at, revision === 0);
@@ -147,7 +146,7 @@ export const createClient = (
       replica.world.metadata.localPlayerId = reset.actor;
       changed = true;
       // Restore the pending reader before the camera and listeners sample it.
-      if (!replica.receive(frame, () => { confirm = previews.applied(at); }))
+      if (!replica.receive(frame, () => { pending = previews.applied(at); }))
         throw Error("Stale authoritative frame");
       sounds.receive(replica.world, frame, paused);
     } catch { repair(changed); return; }
@@ -155,7 +154,7 @@ export const createClient = (
     tick = at;
     map.applied(revision);
     feedback.applied(at);
-    if (confirm) connection.action(confirm);
+    if (pending) for (const action of pending) connection.action(action);
     lastState = Date.now();
     if (!send({ type: "applied", view: reset.view, rev })) return cut();
     if (status !== "connected") {
@@ -299,7 +298,7 @@ export const createClient = (
         if (!paused && status === "connected") feedback.start(action.kind);
         options.onNotSent?.(action.kind);
       };
-      if (paused || reliable.size >= keysMax) return notSent();
+      if (paused || reliable.size + previews.pending >= maxPendingVerbs) return notSent();
       if (previews.defer(action)) return;
       const plain = Object.fromEntries(Object.entries(action).filter(([, value]) => value !== undefined));
       const direction = replica.prediction.direction;

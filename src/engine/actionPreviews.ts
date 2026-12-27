@@ -20,6 +20,7 @@ const previewPopup = (world: World, action: InputAction) => {
     : getPlayerInterface(world, hero, "use", ["POPUP", "POSITION", "SEQUENCABLE"]);
   if (!view || view.SEQUENCABLE.states.popup || view.POPUP.sprite) return;
   const id = world.getEntityId(view);
+  if (shared && action.focus !== undefined && action.focus !== id) return;
   const previousReader = shared && world.getEntities(["POPUP"]).find(entity =>
     entity.POPUP.source === id && entity.POPUP.owner === world.getEntityId(hero) &&
     entity.POPUP.sourceRevision === view.POPUP.revision);
@@ -113,12 +114,13 @@ export const createActionPreviews = (world: World) => {
   const effects = new Map<number, { tick?: number; finish: (rejected?: boolean) => void }>();
   let closing: { seq: number; tick?: number; id: number; reference: number; undo?: () => void } | undefined;
   let opening: { seq: number; tick?: number; view: NonNullable<ReturnType<typeof previewPopup>>;
-    confirm?: InputAction } | undefined;
+    pending: InputAction[] } | undefined;
   return {
+    get pending() { return opening?.pending.length ?? 0; },
     defer(action: InputAction) {
       if (!opening || action.target?.popup !== opening.view.id) return false;
-      opening.confirm ??= action;
-      if (opening.confirm.kind === "close") {
+      opening.pending.push(action);
+      if (action.kind === "close") {
         opening.view.hide();
         updateCameraMotion(world, true, world.metadata.renderTime);
       }
@@ -137,7 +139,7 @@ export const createActionPreviews = (world: World) => {
       if (!opening && !closing) {
         const view = previewPopup(world, action);
         if (view) {
-          opening = { seq, view };
+          opening = { seq, view, pending: [] };
           view.show();
           return true;
         }
@@ -193,14 +195,14 @@ export const createActionPreviews = (world: World) => {
       }
       if (!opening) return;
       if (opening.tick === undefined || tick < opening.tick) {
-        if (opening.confirm?.kind !== "close") opening.view.show();
+        if (opening.pending.at(-1)?.kind !== "close") opening.view.show();
         return;
       }
-      const { view, confirm } = opening;
+      const { view, pending } = opening;
       opening = undefined;
       const target = view.adopt();
-      if (target && confirm?.target)
-        return { ...confirm, target: { ...confirm.target, ...target } };
+      if (target && pending.length)
+        return pending.map(action => ({ ...action, target: { ...action.target!, ...target } }));
     },
     clear() {
       closing?.undo?.();

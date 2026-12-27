@@ -36,6 +36,7 @@ export type PopupTarget = {
 export type InputAction = {
   target?: PopupTarget;
   item?: number;
+  focus?: number;
   kind: (typeof inputActions)[number];
   index?: number;
   indices?: number[];
@@ -45,13 +46,14 @@ export type InputAction = {
 
 export type NativeVerb =
   | { kind: "spell" | "skill"; direction?: Orientation }
+  | { kind: "interact"; focus?: number }
   | { kind: "close"; target: PopupTarget }
   | { kind: "right" | "left"; target: PopupTarget; indices?: number[] }
   | { kind: "use"; index?: number; item?: number; target?: PopupTarget }
   | {
       kind: Exclude<
         InputAction["kind"],
-        "spell" | "skill" | "close" | "right" | "left" | "scroll" | "content" | "type" | "use" | "tab" | "backtab" | "up" | "down"
+        "spell" | "skill" | "interact" | "close" | "right" | "left" | "scroll" | "content" | "type" | "use" | "tab" | "backtab" | "up" | "down"
       >;
     };
 export const keys = (value: Record<string, unknown>, ...allowed: string[]) =>
@@ -76,6 +78,8 @@ export const isNativeVerb = (value: Record<string, unknown>): value is NativeVer
     case "skill":
       return keys(value, "kind", "direction") &&
         (value.direction === undefined || orientations.includes(value.direction as Orientation));
+    case "interact":
+      return keys(value, "kind", "focus") && (value.focus === undefined || integer(value.focus));
     case "close":
       return keys(value, "kind", "target") && validTarget(value.target);
     case "right":
