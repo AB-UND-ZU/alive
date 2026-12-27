@@ -12,6 +12,7 @@ import { getMotion, sampleMotion } from "../motion";
 import { createCell } from "../../bindings/creation";
 import { getBrightness } from "../presentation";
 import { createSequence, getSequence } from "../systems/sequence";
+import { dropEntity, planDrops } from "../systems/drop";
 import { createHero } from "../systems/fate";
 import { registerEntity, moveEntity } from "../systems/map";
 import { ensurePlayerInterface } from "../../bindings/interface";
@@ -24,6 +25,32 @@ import { POSITION } from "../components/position";
 import { STATS } from "../components/stats";
 import { NPC } from "../components/npc";
 import { ORIENTABLE } from "../components/orientable";
+
+it("plans the same spread from a replica's collision grid before the host drops inventory", () => {
+  const world = createAreaWorld("|     |\n| ♀ß  |\n|     |", { size: 32 });
+  advance(world, 1000);
+  const target = world.getEntities(["ATTACKABLE", "STATS", "HARVESTABLE", "INVENTORY", "POSITION"])[0];
+  giveItems(world, target, [
+    { stackable: "ore", amount: 1 },
+    { stackable: "stick", amount: 1 },
+  ]);
+  const view = selectNetworkView(world, world.getEntityId(assertHero(world)));
+  const replica = createReplica();
+  replica.world.metadata.localPlayerId = view.viewer;
+  replica.receive({
+    sequence: 1, serverTime: world.metadata.elapsed, cells: view.sorted,
+    snapshot: createSnapshot(world, view),
+  });
+  const copy = replica.world.assertByIdAndComponents(world.getEntityId(target), ["INVENTORY", "POSITION"]);
+  const plan = planDrops(replica.world, copy.POSITION, copy.INVENTORY.items);
+  expect(new Set(plan.map(({ position }) => JSON.stringify(position))).size).toBe(3);
+  target.STATS.hp = 0;
+  const drops = dropEntity(world, target, target.POSITION);
+  expect(drops.map(drop => ({
+    itemId: drop.SEQUENCABLE.states.collect?.args.itemId,
+    position: drop.POSITION,
+  }))).toEqual(plan);
+});
 
 it("keeps decay and the landed item visible between the kill and cleanup snapshots", () => {
   const world = createAreaWorld("|     |\n| ♀ß  |\n|     |", { size: 32 });

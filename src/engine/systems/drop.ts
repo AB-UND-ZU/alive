@@ -1,3 +1,4 @@
+import { createRng } from "../../game/math/rng";
 import { getClosestPlayer, getScriptPlayer } from "../players";
 import { PLAYER } from "../components/player";
 import { recordDefeat } from "./cooperation";
@@ -157,12 +158,16 @@ export const MAX_DROP_RADIUS = 5;
 
 const dropSteps = Object.values(orientationPoints);
 
-function createDropSearch(world: World, center: Position, radius: number) {
+function createDropSearch(
+  world: World, center: Position, radius: number, rng = Math.random
+) {
   const level = world.metadata.gameEntity[LEVEL];
   const size = level.size;
   const key = ({ x, y }: Position) => x * size + y;
   let hero: TypedEntity<"PLAYER" | "POSITION"> | undefined;
   let source: Position | undefined;
+  const reserved = new Set<number>();
+  const available = (point: Position) => !reserved.has(key(point)) && isDroppable(world, point);
   let checkedSource = false;
   let flood: { queue: Position[]; head: number; visited: Map<number, boolean> } | undefined;
 
@@ -216,30 +221,30 @@ function createDropSearch(world: World, center: Position, radius: number) {
 
   const search = (origin: Position, limit: number, reaches: typeof hasShortPath) =>
     iterateMatrixFromCenter(
-      level.cells,
+      level.initialized,
       center,
       (x, y) => {
         if (x === center.x && y === center.y) return false;
         const position = { x, y };
-        return isDroppable(world, position) && reaches(position, origin);
+        return available(position) && reaches(position, origin);
       },
       limit,
-      true
+      rng
     );
 
-  return (overrideCenterWalkable?: boolean) => {
+  const find = (overrideCenterWalkable?: boolean) => {
     // Generation supplies the drop position before walkability exists.
     if (level.walkable.length === 0 || radius < 1) return center;
-    if (overrideCenterWalkable && !getLootable(world, center) && !getCollecting(world, center))
+    if (overrideCenterWalkable && !reserved.has(key(center)) && !getLootable(world, center) && !getCollecting(world, center))
       return center;
 
-    if (overrideCenterWalkable !== false && isDroppable(world, center) &&
+    if (overrideCenterWalkable !== false && available(center) &&
         !getCellEntities(world, center).some(entity => entity.LIGHT?.darkness))
       return center;
 
     if (!checkedSource) {
       checkedSource = true;
-      hero = world.metadata.warpPlayer
+      hero = world.metadata.warpPlayer || world.metadata.localPlayerId !== undefined
         ? getClosestPlayer(world, center, [])
         : world.getEntity([PLAYER, POSITION]);
       if (canCross(center)) source = center;
@@ -251,7 +256,31 @@ function createDropSearch(world: World, center: Position, radius: number) {
     if (!source) return center;
     return search(source, 1, hasShortPath) ?? search(source, radius, canReach) ?? center;
   };
+  return (override?: boolean) => {
+    const position = find(override);
+    reserved.add(key(position));
+    return position;
+  };
 }
+
+export const deathDropDelay = lootSpeed + decayTime / 2;
+
+// A replica knows the inventory IDs and collision grid before the killing blow.
+// Keep placement independent of cosmetic randomness and of other players' turns.
+export const planDrops = (
+  world: World, origin: Position, items: number[], overrideCenterWalkable?: boolean,
+  radius = MAX_DROP_RADIUS, orientation?: Orientation, rng?: () => number
+) => {
+  const size = world.metadata.gameEntity.LEVEL.size;
+  const random = rng ?? createRng(items[0] ^ (origin.x * size + origin.y));
+  const find = createDropSearch(world, origin, radius, random);
+  return shuffle(items, random).map((itemId, index) => ({
+    itemId,
+    position: orientation
+      ? combine(size, origin, orientationPoints[orientation])
+      : find(overrideCenterWalkable && index > 0 ? undefined : overrideCenterWalkable),
+  }));
+};
 
 export const findAdjacentDroppable = (
   world: World,
@@ -416,7 +445,6 @@ export const dropEntity = (
   orientation?: Orientation,
   delay?: number
 ) => {
-  const size = world.metadata.gameEntity[LEVEL].size;
   const inventory = entity[INVENTORY]?.items || [];
 
   placeRemains(world, entity, position);
@@ -493,11 +521,11 @@ export const dropEntity = (
   ];
 
   if (!items.length) return [];
-  const findDrop = createDropSearch(world, position, maxRadius);
-  return shuffle(items).map((itemId, index) => {
-    const dropPosition = orientation
-      ? combine(size, position, orientationPoints[orientation])
-      : findDrop(overrideCenterWalkable && index > 0 ? undefined : overrideCenterWalkable);
+  const drops = planDrops(
+    world, position, items, overrideCenterWalkable, maxRadius, orientation,
+    entity[DROPPABLE] && isDead(world, entity) ? undefined : Math.random
+  );
+  return drops.map(({ itemId, position: dropPosition }) => {
     const isCentered =
       dropPosition.x === position.x &&
       dropPosition.y === position.y &&
@@ -625,7 +653,7 @@ export default function setupDrop(world: World) {
             undefined,
             MAX_DROP_RADIUS,
             undefined,
-            lootSpeed + decayTime / 2
+            deathDropDelay
           );
       }
     }

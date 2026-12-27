@@ -144,9 +144,9 @@ export const sorted = <T>(unsorted: T[]) => {
   return copy;
 };
 
-export const shuffle = <T>(unshuffled: T[]) =>
+export const shuffle = <T>(unshuffled: T[], rng = Math.random) =>
   unshuffled
-    .map((value) => ({ value, sort: Math.random() }))
+    .map((value) => ({ value, sort: rng() }))
     .sort((a, b) => a.sort - b.sort)
     .map(({ value }) => value);
 
