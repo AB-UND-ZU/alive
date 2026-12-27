@@ -153,8 +153,8 @@ const commitVisibility = (world: World, changes: Change[]) => {
 
     // reveal entity itself
     entityFog.visibility = change.to;
-    // A pet can turn toward newly revealed loot before the next world tick.
-    if (change.to === "visible" && entity.LOOTABLE?.disposable)
+    // Pets and homing previews can react to a reveal before the next world tick.
+    if (change.to === "visible" && (entity.LOOTABLE?.disposable || entity.NPC?.type === "ilexTulip"))
       noteEffect(world, "terrain", change.entityId, change);
     rerenderEntity(world, entity);
   }

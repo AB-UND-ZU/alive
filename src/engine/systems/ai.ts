@@ -284,6 +284,12 @@ const goldGolemParts = new Map([
 
 // Only the unfolding poses are fixed. Later turns depend on the target
 // and on which limbs are still alive.
+export const ilexTurn = (world: World, center: Position, limb: Position) => {
+  const facing = relativeOrientations(world, center, limb)[0];
+  const index = reversedIterations.findIndex(iteration => iteration.orientation === facing);
+  return { index, iteration: reversedIterations[index] || reversedIterations[0] };
+};
+
 export const golemPose = (world: World, entity: TypedEntity<"POSITION">, phase: number) => {
   const stone = (sprite: Sprite) => spriteRef(
     entity.NPC?.type === "goldGolem" ? goldGolemParts.get(sprite)! : sprite
@@ -2930,16 +2936,7 @@ export default function setupAi(world: World) {
             ];
             triggeredLimbs.forEach((limb) => {
               const limbPosition = requireComponent(limb, POSITION);
-              const limbOrientation = relativeOrientations(
-                world,
-                center,
-                limbPosition
-              )[0];
-              const iterationIndex = reversedIterations.findIndex(
-                (iteration) => iteration.orientation === limbOrientation
-              );
-              const iteration =
-                reversedIterations[iterationIndex] || reversedIterations[0];
+              const { index: iterationIndex, iteration } = ilexTurn(world, center, limbPosition);
               const rotatedCircle =
                 iterationIndex === -1
                   ? ilexCircle

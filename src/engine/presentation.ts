@@ -73,6 +73,7 @@ export const pendingPickups = new WeakMap<TypedEntity, number>();
 export const predictedBarOffset = new WeakMap<TypedEntity, number>();
 export const predictedHealth = new WeakMap<TypedEntity, number>();
 export const pendingStrikes = new WeakMap<TypedEntity, number>();
+export const presentationFacings = new WeakMap<TypedEntity, import("./components/orientable").Orientation>();
 export const presentationSprites = new WeakMap<TypedEntity, SpriteRef>();
 export const presentationGenerations = new WeakMap<object, number>();
 

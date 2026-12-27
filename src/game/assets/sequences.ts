@@ -8545,7 +8545,7 @@ export const entityDispose: Sequence<DisposeSequence> = (
 };
 
 export const discLaunch: Sequence<{
-  origins: Position[]; type: "goldDisc" | "ironDisc" | "ilexTulip"; targeted: boolean;
+  origins: (Position & { facing?: Orientation })[]; type: "goldDisc" | "ironDisc" | "ilexTulip" | "ironOrbit"; targeted: boolean;
 }, "POSITION"> = (world, entity, state) => {
   const { origins, type, targeted } = state.args;
   const size = world.metadata.gameEntity[LEVEL].size;
@@ -8553,15 +8553,17 @@ export const discLaunch: Sequence<{
   let updated = false;
   origins.forEach((origin, i) => {
     const old = world.getEntityById(state.particles[i]);
-    if (old?.SPRITE) {
-      if (old.SPRITE.id !== sprite.id) {
+    if (old?.SPRITE && old.ORIENTABLE) {
+      if (old.SPRITE.id !== sprite.id || old.ORIENTABLE.facing !== origin.facing) {
         old.SPRITE = sprite;
+        old.ORIENTABLE.facing = origin.facing;
         rerenderEntity(world, old);
         updated = true;
       }
       return;
     }
-    const particle = entities.createParticle(world, {
+    const particle = entities.createFibre(world, {
+      [ORIENTABLE]: {},
       [PARTICLE]: {
         offsetX: signedDistance(entity.POSITION.x, origin.x, size),
         offsetY: signedDistance(entity.POSITION.y, origin.y, size),

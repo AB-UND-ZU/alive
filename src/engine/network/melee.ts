@@ -1,3 +1,5 @@
+import { none } from "../../game/assets/sprites";
+import { spriteRef } from "../../game/assets/spriteIds";
 import { getEquipmentStats } from "../../game/balancing/equipment";
 import { combine } from "../../game/math/std";
 import type { World } from "../ecs";
@@ -5,13 +7,13 @@ import type { TypedEntity } from "../entities";
 import { Orientation, orientationPoints, orientations } from "../components/orientable";
 import type { Position } from "../components/position";
 import { getRenderedPosition, previewBump } from "../motion";
-import { completedPresentations, getPresentations, predictedHealth } from "../presentation";
+import { completedPresentations, getPresentations, predictedHealth, presentationSprites } from "../presentation";
 import { amountMessage, calculateDamage, getAttackable, getRoot, isFriendlyFire, weaponMarker } from "../systems/damage";
 import { deathDropDelay } from "../../game/assets/utils";
 import { planDrops } from "../systems/drop";
 import { getLootable } from "../systems/collect";
 import { previewDrop } from "./pickup";
-import { createTurnPreview } from "./turnPreview";
+import { createTurnPreview, refresh } from "./turnPreview";
 import { actorTick } from "./axes";
 import { advanceReference } from "../systems/tick";
 import { isControllable } from "../systems/freeze";
@@ -34,7 +36,8 @@ export const previewMelee = (
     return;
   const root = getRoot(world, target);
   const multipart = target.FRAGMENT || target.STRUCTURABLE;
-  if (multipart && root?.NPC?.type !== "golem" && root?.NPC?.type !== "goldGolem") return;
+  if (multipart && root?.NPC?.type !== "golem" && root?.NPC?.type !== "goldGolem" &&
+      root?.NPC?.type !== "ilexElite") return;
   const impact = getAttackable(world, position, true);
   const markerTarget = impact?.SEQUENCABLE ? impact : target;
   const weapon = world.getEntityByIdAndComponents(hero.EQUIPPABLE?.weapon, ["ITEM"]);
@@ -61,6 +64,13 @@ export const previewMelee = (
   // Drop runs after Sequence on the host, so decay starts on the following frame.
   const dying = !multipart && hit.hp === 0 && target.DROPPABLE && !target.PLAYER && !target.TAMEABLE &&
     !target.BURNABLE?.burning && !target.BURNABLE?.combusted;
+  // Ilex removes its tulips as soon as the killing blow lands.
+  const tulips = hit.hp === 0 && target.NPC?.type === "ilexElite"
+    ? world.getEntities(["NPC"]).filter(unit => unit.NPC.type === "ilexTulip") : [];
+  for (const tulip of tulips) {
+    presentationSprites.set(tulip, spriteRef(none));
+    refresh(tulip);
+  }
   const decay = dying && start(target, "decay", "creatureDecay", { fast: false }, -delta);
   const items = dying ? target.INVENTORY?.items.filter(id => {
     const item = world.getEntityById(id)?.ITEM;
@@ -82,6 +92,10 @@ export const previewMelee = (
       const accepted = confirmed && (hero.MELEE?.hits ?? 0) > hits &&
         world.getEntityById(targetId) === target && (target.STATS?.hp ?? Infinity) < confirmedHp;
       bump(!accepted);
+      for (const tulip of tulips) {
+        presentationSprites.delete(tulip);
+        refresh(tulip);
+      }
       predictedHealth.delete(target);
       if (getPresentations(world) !== local) return;
       const adopt = settle(accepted);

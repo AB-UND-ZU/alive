@@ -442,7 +442,7 @@ export default function setupHoming(world: World) {
         continue;
       }
       // A local publication interval can straddle two world turns.
-      if (entity[HOMING].type === "goldDisc" || entity[HOMING].type === "ironDisc")
+      if (entity[HOMING].type === "goldDisc" || entity[HOMING].type === "ironDisc" || entity[HOMING].type === "ironOrbit")
         noteEffect(world, "launch", entityId, target);
     }
 
