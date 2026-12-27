@@ -8,6 +8,7 @@ import {
   GivenItem,
   countItems,
 } from "../../testing/harness";
+import { getMotion, sampleMotion } from "../motion";
 import { getSequence } from "../systems/sequence";
 import { createHero } from "../systems/fate";
 import { registerEntity, moveEntity } from "../systems/map";
@@ -85,6 +86,7 @@ it.each(attacks)(
       const input = createPlayerInput(world, world.getEntityId(hero));
       if (count) input.enqueueCommand({ kind }, 0, Infinity, () => {});
       else trigger(world, kind);
+      world.metadata.headless = count > 0;
       const replica = createReplica();
       replica.world.metadata.localPlayerId = world.getEntityId(hero);
       for (let frame = 0; frame < 150; frame++) {
@@ -127,12 +129,13 @@ it.each(attacks)(
   }
 );
 
-it.each(["slash", "spear", "beam"] as const)(
+it.each(["slash", "spear", "beam", "wave", "wand", "blast"] as const)(
   "animates %s between packets without creating or removing hit areas on the client",
   attack => {
     const world = createAreaWorld("| ♀          |", { size: 40 });
     const hero = world.assertComponents(assertHero(world), [PLAYER, STATS, ORIENTABLE]);
-    const item = attacks.find(item => item.spell === attack || item.skill === attack)!;
+    world.metadata.headless = true;
+    const item: GivenItem = attack === "blast" ? { spell: "blast", material: "iron", amount: 1 } : attacks.find(item => item.spell === attack || item.skill === attack)!;
     giveItems(world, hero, [
       ...(attack === "slash" ? [{ weapon: "sword", material: "iron", amount: 1 } as const] : []),
       item,
@@ -142,11 +145,13 @@ it.each(["slash", "spear", "beam"] as const)(
     hero.STATS.mp = hero.STATS.maxMp = 20;
     hero.ORIENTABLE.facing = "right";
     trigger(world, item.spell ? "spell" : "skill");
-    const slot = item.spell ? "spell" : "slash";
+    const slot = attack === "wand" ? "aura" : item.spell ? "spell" : "slash";
     const casting = () => world.getEntities(["SEQUENCABLE"])
       .find(entity => entity.SEQUENCABLE.states[slot]);
     for (let frame = 0; frame < 15 && !casting(); frame++) step(world);
     const spell = casting()!;
+    step(world);
+    expect(spell.SEQUENCABLE.states[slot]?.particles).toEqual({});
     const replica = createReplica();
     const view = replica.world;
     const id = world.getEntityId(hero);
@@ -160,12 +165,17 @@ it.each(["slash", "spear", "beam"] as const)(
     expect(local.SEQUENCABLE.states[slot]?.particles).toEqual({});
     const areas = () => view.getEntities(["EXERTABLE"]).map(e => view.getEntityId(e));
     const before = areas();
+    const confirmed = JSON.stringify(local.SEQUENCABLE);
     const poses = new Set<string>();
     for (let frame = 0; frame < 24; frame++) {
       replica.render(33);
       const particles = Object.values(getSequence(view, local, slot)!.particles);
       expect(particles.every(key => key < 0)).toBe(true);
-      poses.add(particles.join());
+      poses.add(particles.map(key => {
+        const motion = getMotion(view.assertById(key));
+        return motion ? sampleMotion(motion, view.metadata.renderTime).x : key;
+      }).join());
+      expect(JSON.stringify(local.SEQUENCABLE)).toBe(confirmed);
       expect(areas()).toEqual(before);
     }
     expect(poses.size).toBeGreaterThanOrEqual(attack === "slash" ? 8 : 2);

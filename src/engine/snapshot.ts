@@ -4,6 +4,7 @@ import { DROPPABLE_PENDING } from "./components/droppable";
 import type {
   DialogSequence,
   SpellSequence,
+  TornadoSequence,
   WeatherSequence,
   DiscoverySequence,
   InteractSequence,
@@ -203,9 +204,16 @@ const projectPresentation = (
   if (!slots) cache.presentations.set(entity, slots = new Map());
   const previous = slots.get(key);
   const weather = state.name === "weatherStorm" && state.args as WeatherSequence;
+  const spell = state.args as SpellSequence;
+  const tornado = state.name === "tornadoSpin" && state.args as TornadoSequence;
   const args: Record<string, unknown> = {
     ...(state.initialArgs as object),
-    ...(state.name === "castBeam1" && { duration: (state.args as SpellSequence).duration }),
+    ...((key === "spell" || key === "aura") && {
+      duration: spell.duration,
+      range: state.name === "castDash" ? spell.memory?.target : spell.range,
+    }),
+    ...(state.name === "trapAura" && { armed: !!spell.areas.length, memory: spell.memory }),
+    ...(tornado && { radius: tornado.radius, amount: tornado.amount, inward: tornado.inward }),
     ...(weather && { position: weather.position, end: weather.end }),
     ...(weather && weather.local && { drops: weather.drops }),
     ...(state.name === "dialogText" && { text: (state.args as DialogSequence).text }),

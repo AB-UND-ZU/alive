@@ -136,7 +136,7 @@ export const collectScene = (
   for (const entity of castableEntities) {
     const entityId = world.getEntityId(entity);
 
-    const tornado = entity.SEQUENCABLE?.states.tornado;
+    const tornado = getSequence(world, entity, "tornado");
     if (tornado) {
       // Gusts keep their original radius while the eye shrinks or moves.
       const reach = 1 + tornado.args.gusts.reduce(

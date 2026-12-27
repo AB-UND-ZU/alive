@@ -12,6 +12,7 @@ import {
   SEQUENCABLE_ACTIVE,
   SequenceState,
   WeatherSequence,
+  SpellSequence,
 } from "../components/sequencable";
 import { REFERENCE } from "../components/reference";
 import * as sequences from "../../game/assets/sequences";
@@ -165,7 +166,8 @@ export const createSequence = <T extends keyof Sequencable["states"], A>(
           initialArgs: {
             ...(args as object),
             ...(name === "menuNpc" ? { memory: {} } : {}),
-            ...(name === "castBeam1" ? { areas: [], memory: undefined } : {}),
+            ...((args as SpellSequence)?.areas && { areas: [] }),
+            ...(name === "tornadoSpin" ? { gusts: [], exertables: [] } : {}),
             ...(name === "chargeSlash" || name === "chargeSpear" ? { exertables: [] } : {}),
             ...(name === "weatherStorm" ? {
               drops: [],

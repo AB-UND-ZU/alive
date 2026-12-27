@@ -16,7 +16,7 @@ import { ensurePlayerInterface } from "../../bindings/interface";
 import { entities } from "..";
 import { fire } from "../../game/assets/sprites";
 import { createSequence, getSequence } from "../systems/sequence";
-import type { DiscoverySequence, PointerSequence, Sequencable, WeatherSequence } from "../components/sequencable";
+import type { DiscoverySequence, DisposeSequence, Sequencable, WeatherSequence } from "../components/sequencable";
 
 it("keeps unchanged nested records across scoped captures without sharing live mutations", () => {
   const world = createAreaWorld("|      |\n| ♀    |\n|      |");
@@ -95,12 +95,12 @@ it("keeps live cycles and detached prior records across repeated captures", () =
   const shared: Record<string, unknown> = { value: 1, old: true };
   shared.self = shared;
   const args = { first: shared, second: shared, entity };
-  createSequence(world, entity, "pointer", "pointerArrow", args as unknown as PointerSequence);
+  createSequence(world, entity, "dispose", "entityDispose", args as unknown as DisposeSequence);
   const selected = new Set([id]);
   let capture = createSnapshotCapture(world);
   const read = () => {
     const components = createSnapshot(world, { viewer, entities: selected }, capture).entities[0][1];
-    return (components.SEQUENCABLE as { states: { pointer: { args: typeof args } } }).states.pointer.args;
+    return (components.SEQUENCABLE as { states: { dispose: { args: typeof args } } }).states.dispose.args;
   };
   const initial = read();
   for (let index = 0; index < 70; index++) {
@@ -128,10 +128,10 @@ it("keeps enumerable field order when a retained sequence member is reinserted",
     Object.create(Object.assign(Object.create(null), { inherited: true })),
     { first: 1, second: 2 },
   );
-  createSequence(world, entity, "pointer", "pointerArrow", source as unknown as PointerSequence);
+  createSequence(world, entity, "dispose", "entityDispose", source as unknown as DisposeSequence);
   const selected = new Set([world.getEntityId(entity)]), first = createSnapshotCapture(world);
   const read = (capture: typeof first) =>
-    (createSnapshot(world, { viewer, entities: selected }, capture).entities[0][1].SEQUENCABLE as Sequencable).states.pointer!.args;
+    (createSnapshot(world, { viewer, entities: selected }, capture).entities[0][1].SEQUENCABLE as Sequencable).states.dispose!.args;
   const before = read(first);
   delete source.first;
   source.first = 1;

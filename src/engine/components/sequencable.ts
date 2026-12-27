@@ -155,7 +155,7 @@ export type SpellSequence = {
   range: number;
   areas: number[];
 };
-export type AuraSequence = SpellSequence & { delay: number };
+export type AuraSequence = SpellSequence & { delay: number; armed?: boolean };
 export type ArrowSequence = { origin: Position; range: number; caster: number };
 export type SlashSweep = {
   offset: Position;

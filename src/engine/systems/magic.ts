@@ -584,6 +584,7 @@ export default function setupMagic(world: World) {
                 ).healing > 0))
           ) {
             trap.args.memory = { triggered: true };
+            trap.started = world.metadata.elapsed;
             trap.elapsed = -delta; // The sequence starts its warning at zero this update.
             // Wake magic at detonation even when nothing else is moving.
             const clock = world.assertByIdAndComponents(trap.reference, [

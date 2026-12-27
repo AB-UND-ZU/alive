@@ -4,6 +4,9 @@ import type {
   InteractSequence,
   MessageSequence,
   SpellSequence,
+  TornadoSequence,
+  AuraSequence,
+  FlashSequence,
   WeatherSequence,
 } from "../components/sequencable";
 import type { Position } from "../components/position";
@@ -25,6 +28,7 @@ import { PARTICLE } from "../components/particle";
 import type { Sequence } from "../components/sequencable";
 import * as sequences from "../../game/assets/sequences";
 
+const localSounds = new Set(["popupInteract", "doorUnlock", "trapAura", "lightningFlash", "blockCondition", "zapCondition"]);
 const completed = new WeakSet<object>();
 
 /** Preserve world-space drops when a snapshot moves their confirmed anchor. */
@@ -95,6 +99,10 @@ export const renderPresentations = (world: World, sequenceTime: number, delta: n
             ...playing,
             args: {
               ...playing.args,
+              ...(playing.name === "castWave1" ? { memory: { ...(playing.args as SpellSequence).memory } } : {}),
+              ...(playing.name === "lightningFlash" && (playing.args as FlashSequence).blink
+                ? { blink: { ...(playing.args as FlashSequence).blink } } : {}),
+              ...(playing.name === "tornadoSpin" ? { gusts: [] } : {}),
               ...(playing.name === "menuNpc" ? { memory: {} } : {}),
               ...(playing.name === "transientMessage" ? { messages: [], index: 0, received: 0 } : {}),
               ...(playing.name === "weatherStorm" ? { drops: [] } : {}),
@@ -118,6 +126,11 @@ export const renderPresentations = (world: World, sequenceTime: number, delta: n
           state.args.end = weather.end;
           if (weather.local) state.args.drops = weather.drops;
         }
+        if (playing.name === "tornadoSpin") {
+          const { radius, amount, inward } = playing.args as TornadoSequence;
+          Object.assign(state.args, { radius, amount, inward });
+        }
+        if (playing.name === "trapAura") state.args.armed = (playing.args as AuraSequence).armed;
         if (playing.name === "castBeam1") state.args.duration = (playing.args as SpellSequence).duration;
         if (playing.name === "dialogText") {
           const text = remoteMenu && entity.IDENTIFIABLE?.name.startsWith("settings_")
@@ -154,7 +167,7 @@ export const renderPresentations = (world: World, sequenceTime: number, delta: n
           }
         } else {
           const draw = () => (sequences[state.name] as Sequence<unknown>)(world, entity, state);
-          const result = state.name === "popupInteract" ? draw() : captureSounds(() => {}, draw);
+          const result = localSounds.has(state.name) ? draw() : captureSounds(() => {}, draw);
           if (state.name === "popupInteract")
             for (const id of Object.values(state.particles)) {
               const particle = world.getEntityByIdAndComponents(id, [PARTICLE]);
