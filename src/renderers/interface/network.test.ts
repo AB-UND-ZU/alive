@@ -158,15 +158,22 @@ it("draws the same falling drop for both replicas even with its storm anchor off
     generation: -1, intensity: 1, drops: [], type: "rain", start: 0, end: Infinity,
   });
   for (let i = 0; i < 12; i++) host.step();
-  const [drop] = Object.values(storm.SEQUENCABLE.states.weather!.particles);
-  expect(drop).toBeGreaterThan(0);
+  const stormId = world.getEntityId(storm);
+  const [falling] = storm.SEQUENCABLE.states.weather!.args.drops;
+  expect(falling.position).toEqual(target);
+  expect(storm.SEQUENCABLE.states.weather!.particles).toEqual({});
   const soilId = world.getEntityId(soil);
   const views = ([["first", first], ["second", second]] as const).map(([account, id]) => {
     const replica = createReplica();
     replica.world.metadata.localPlayerId = id;
-    const receive = () => expect(replica.receive(host.frame(account))).toBe(true);
+    const receive = () => {
+      expect(replica.receive(host.frame(account))).toBe(true);
+      replica.render(0);
+    };
     receive();
-    expect(replica.world.getEntityById(drop)).toBeDefined();
+    const weather = getSequence(replica.world, replica.world.assertById(stormId), "weather")!;
+    const drop = weather.particles[falling.particle];
+    expect(drop).toBeLessThan(0);
     const glyphs = (instant: boolean) => getSceneFrame(replica.world, 15, 13, undefined, { instant })
       .filter(({ particle }) => particle && replica.world.getEntityId(particle) === drop);
     return { replica, receive, glyphs };
@@ -179,10 +186,12 @@ it("draws the same falling drop for both replicas even with its storm anchor off
     expect(positions[1]).toEqual(positions[0]);
   }
   for (const { replica, glyphs } of views) {
-    // A renderer clock alone cannot advance the drop or wet the soil.
+    // The local animation can finish, but only the host can water the soil.
     const before = glyphs(false)[0].y;
+    replica.render(100);
+    expect(glyphs(false)[0].y).toBeGreaterThan(before);
     replica.render(5000);
-    expect(glyphs(false)[0].y).toBe(before);
+    expect(glyphs(false)).toEqual([]);
     expect(replica.world.assertById(soilId).FARMABLE?.watered).toBe(false);
   }
   for (let i = 0; i < 250 && !soil.FARMABLE?.watered; i++) host.step();

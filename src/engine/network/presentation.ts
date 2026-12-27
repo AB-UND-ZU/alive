@@ -134,7 +134,6 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
         let state = states[type];
         // An older snapshot can still contain the previous swing.
         if (state && previewSequences.has(state) && state.started === undefined) continue;
-        const initial = !state;
         if (!state)
           states[type] = state = {
             ...playing,
@@ -187,13 +186,14 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
         // clock through confirmation, tab changes and irregular snapshots.
         const localClock = previewSequences.has(state) || state.name === "popupInteract" ||
           state.name === "transientMessage" || state.name === "amountMarker" ||
-          (state.name === "dialogText" && !state.args.overridden && !state.args.isIdle) ||
-          (state.name === "displayPopup" && (!initial || playing.started === undefined));
+          (state.name === "dialogText" && !state.args.overridden && !state.args.isIdle);
         // Time drawn ahead for an earlier effect must not age a fresh one.
         // Each effect advances locally between confirmed server times.
         const strike = state.name === "displayPopup" && entity.FORGABLE?.lastAction;
         if (playing.started === undefined || (localClock && !strike)) {
           state.elapsed += delta;
+        } else if (state.name === "displayPopup" && !strike) {
+          state.elapsed = Math.max(state.elapsed + delta, world.metadata.elapsed - playing.started);
         } else if (strike) {
           // A locally opened popup can be ahead of the confirmed swing.
           const lead = strike === "swing"
