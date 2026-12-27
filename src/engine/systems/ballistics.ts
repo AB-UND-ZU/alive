@@ -2,6 +2,7 @@ import { recordPetOpponent } from "./petSkills";
 import { groundShadow, SHADOWABLE } from "../components/shadowable";
 import { PLAYER } from "../components/player";
 import { World } from "../ecs";
+import { noteEffect } from "../effectEvents";
 import { Position, POSITION } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
 import { add, copy } from "../../game/math/std";
@@ -263,6 +264,9 @@ export default function setupBallistics(world: World) {
             requireComponent(fragmentEntity, SHOOTABLE).shots += 1;
           }
           hit = true;
+          noteEffect(world, "impact", world.getEntityId(entity), hitBox, [
+            world.getEntityId(targetEntity),
+          ]);
           play(world, fragmentEntity, "arrow", {
             actor: world.getEntityById(isFlying?.args.caster),
             variant: 3,

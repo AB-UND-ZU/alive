@@ -8,7 +8,8 @@ import { openPopup, typeChat, getQuickSlot, getTab, getTabSelections, getVertica
 import { connectServer } from "../network/client";
 import { buildMapView } from "../../game/assets/sequences";
 import { mapView } from "../mapPresentation";
-import { advance, countItems, giveItems, createTestWorld, assertHero } from "../../testing/harness";
+import { getUnit, setupHero } from "../../features/skills/helpers";
+import { advance, face, step, countItems, giveItems, createTestWorld, assertHero } from "../../testing/harness";
 import * as codec from "../network/codec";
 import { connectLocal } from "./memory";
 import { systemsFrame } from "../../renderers/interface/clock";
@@ -79,6 +80,30 @@ it("passes detached local state without encoding the initial view or deltas", ()
     encode.mockRestore();
     decode.mockRestore();
   }
+});
+
+it("shows an arrow hit before the short damage marker expires between updates", () => {
+  const area = "|    ♀  A   |";
+  const { world: local } = setupHero(area, [
+    { skill: "bow", material: "wood", amount: 1 },
+    { stackable: "arrow", amount: 4 },
+  ], { size: 72, legend: { A: "dummy" } });
+  step(local, 64);
+  face(local, "right");
+  const target = getUnit(local, area, "A");
+  const id = local.getEntityId(target);
+  const connection = connectLocal(local);
+  const { world } = connection;
+  try {
+    connection.render(0);
+    requestAction(world, assertHero(world), { kind: "skill" });
+    for (let frame = 0; frame < 30 && !target.SHOOTABLE.shots; frame++)
+      connection.render(systemsFrame);
+    expect(target.SHOOTABLE.shots).toBe(1);
+    expect(world.assertById(id).STATS?.hp).toBe(target.STATS.hp);
+    connection.render(systemsFrame);
+    expect(presentations.get(world)?.get(id)?.marker?.particles.marker).toBeDefined();
+  } finally { connection.close(); }
 });
 
 it.each([
