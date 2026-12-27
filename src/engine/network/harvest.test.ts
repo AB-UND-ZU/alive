@@ -1,6 +1,10 @@
 import { assertHero, createAreaWorld, FRAME, giveItems, step } from "../../testing/harness";
 import { connectLocal } from "../protocol/memory";
+import { createGrowthPrediction } from "./harvest";
+import { presentationSprites } from "../presentation";
 import { requestAction } from "../playerInput";
+import { plantSeed } from "../systems/harvest";
+import { moveEntity } from "../systems/map";
 import { getSequence } from "../systems/sequence";
 
 it.each([["axe", "#"], ["pickaxe", "█"]] as const)(
@@ -38,3 +42,24 @@ it.each([["axe", "#"], ["pickaxe", "█"]] as const)(
     expect(outcomes.slice(0, 4)).toEqual(Array(4).fill("applied"));
   }
 );
+
+it("previews the scheduled sapling without advancing the farm", () => {
+  const host = createAreaWorld("|       |\n| ♀☼    |\n|       |", { size: 32 });
+  const soil = host.getEntities(["FARMABLE", "POSITION"])[0];
+  const hero = assertHero(host);
+  moveEntity(host, hero, soil.POSITION);
+  giveItems(host, hero, [{ stackable: "berry", amount: 1 }]);
+  const seed = host.getEntities(["ITEM"]).find(item => item.ITEM.stackable === "berry")!;
+  plantSeed(host, hero, seed);
+  step(host, 15);
+  const sprout = host.assertById(soil.FARMABLE.sapling!);
+  const next = soil.FARMABLE.nextGeneration!;
+  const predict = createGrowthPrediction(host);
+  predict(next - 1);
+  expect(presentationSprites.has(sprout)).toBe(false);
+  predict(next);
+  expect(presentationSprites.get(sprout)?.id).toBe("sapling2");
+  expect(soil.FARMABLE.progress).toBe(0);
+  predict(-1);
+  expect(presentationSprites.has(sprout)).toBe(false);
+});

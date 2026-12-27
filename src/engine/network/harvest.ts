@@ -4,11 +4,12 @@ import { Orientation, orientationPoints } from "../components/orientable";
 import type { Position } from "../components/position";
 import type { ConditionSequence } from "../components/sequencable";
 import { add } from "../../game/math/std";
-import { getHarvestTarget } from "../systems/harvest";
+import { spriteRef } from "../../game/assets/spriteIds";
+import { getHarvestTarget, saplings } from "../systems/harvest";
 import { isSnowy } from "../systems/freeze";
 import { castableSkill } from "../systems/action";
-import { getPresentations, toolSwings } from "../presentation";
-import { createTurnPreview } from "./turnPreview";
+import { getPresentations, presentationSprites, toolSwings } from "../presentation";
+import { createTurnPreview, refresh } from "./turnPreview";
 
 export const previewTool = (world: World, hero: TypedEntity<"POSITION">) => {
   const item = world.getEntityByIdAndComponents(hero.EQUIPPABLE?.tool, ["ITEM"]);
@@ -55,5 +56,33 @@ export const previewHarvest = (
         toolSwings.delete(state);
       }
     },
+  };
+};
+
+// Only draw a scheduled stage while its confirmation is in flight. Harvest,
+// snow and replacement by a mature crop stay under the host's control.
+export const createGrowthPrediction = (world: World) => {
+  const growing = new Set<TypedEntity>();
+  let generation = -1;
+  return (through: number, confirmed = false) => {
+    if (confirmed && through >= 0 && through < generation) return;
+    if (!confirmed && through === generation) return;
+    generation = through;
+    for (const entity of growing) {
+      presentationSprites.delete(entity);
+      refresh(entity);
+    }
+    growing.clear();
+    if (generation <= world.metadata.gameEntity.RENDERABLE.generation) return;
+    for (const soil of world.getEntities(["FARMABLE", "POSITION"])) {
+      const { progress, nextGeneration, sapling } = soil.FARMABLE;
+      if (progress === undefined || nextGeneration === undefined || nextGeneration > generation ||
+          !saplings[progress + 1] || isSnowy(world, soil.POSITION)) continue;
+      const entity = world.getEntityByIdAndComponents(sapling, ["SPRITE", "FOG"]);
+      if (entity?.FOG.visibility !== "visible") continue;
+      presentationSprites.set(entity, spriteRef(saplings[progress + 1]));
+      growing.add(entity);
+      refresh(entity);
+    }
   };
 };

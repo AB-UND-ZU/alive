@@ -5,7 +5,9 @@ import { LIQUID } from "../components/liquid";
 import { World } from "../ecs";
 import { Position, POSITION } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
-import { add, combine, copy, random } from "../../game/math/std";
+import { noteEffect } from "../effectEvents";
+import { createRng } from "../../game/math/rng";
+import { add, combine, copy } from "../../game/math/std";
 import { REFERENCE } from "../components/reference";
 import { MOVABLE } from "../components/movable";
 import { disposeEntity, getCellEntities, registerEntity } from "./map";
@@ -657,7 +659,7 @@ export const queueBrew = (
   });
 };
 
-const saplings = [sapling1, sapling2, sapling3, sapling4, sapling5];
+export const saplings = [sapling1, sapling2, sapling3, sapling4, sapling5];
 
 export default function setupHarvest(world: World) {
   let referenceGenerations = -1;
@@ -715,6 +717,7 @@ export default function setupHarvest(world: World) {
         // prevent growth if covered by snow
         if (!isSnowy(world, entity[POSITION])) {
           entity[FARMABLE].progress += 1;
+          noteEffect(world, "terrain", world.getEntityId(entity), entity.POSITION);
         }
 
         if (entity[FARMABLE].progress >= saplings.length) {
@@ -744,13 +747,12 @@ export default function setupHarvest(world: World) {
         }
       }
 
+      // The same crop planted on the same turn grows at the same rate,
+      // independent of random draws made by other players and particles.
+      const rng = createRng(worldGeneration * 31 + plantConfig.duration);
+      const duration = plantConfig.duration * harvestDurationFactor / saplings.length;
       entity[FARMABLE].nextGeneration =
-        worldGeneration +
-        Math.floor(
-          (((plantConfig.duration * harvestDurationFactor) / saplings.length) *
-            random(7, 13)) /
-            10
-        );
+        worldGeneration + Math.floor(duration * (7 + Math.floor(rng() * 7)) / 10);
     }
 
     // handle kettle brewing

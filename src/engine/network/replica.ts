@@ -2,6 +2,7 @@ import { createRemoteMotion } from "./remoteMotion";
 import { preservePopup } from "../systems/popupInput";
 import { createXpPrediction, displayXp } from "./xp";
 import { createIncomingMelee } from "./melee";
+import { createGrowthPrediction } from "./harvest";
 import { createPrediction } from "./prediction";
 import { actorTick } from "./axes";
 import { systemsFrame } from "../../renderers/interface/clock";
@@ -49,6 +50,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
   const remote = createRemoteMotion(world);
   const incoming = createIncomingMelee(world);
   const xp = createXpPrediction(world);
+  const growth = createGrowthPrediction(world);
   let retargetedAt: number | undefined;
   let drawElapsed = 0;
   const prediction = createPrediction(world, () => { retargetedAt = now?.(); }, now ?? (() => drawElapsed), sendStep);
@@ -262,6 +264,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
     prediction.receive(frame, reset);
     incoming.receive(frame.serverTime, reset);
     xp.receive(frame.serverTime, reset);
+    growth(reset ? -1 : world.metadata.gameEntity.RENDERABLE.generation, true);
     displayXp(world);
     const target = updateCameraMotion(world, true);
     if (reset || target !== camera) retargetedAt = undefined;
@@ -286,6 +289,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       world.metadata.initial = true;
       incoming.receive(0, true);
       xp.receive(0, true);
+      growth(-1);
       prediction.clear();
       sequence = -1;
       serverTime = -1;
@@ -319,6 +323,9 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       remote.render();
       incoming.render(serverTime, step);
       xp.render(serverTime, step);
+      const { REFERENCE: clock, RENDERABLE } = world.metadata.gameEntity;
+      const ahead = world.metadata.renderTime - serverTime + (world.metadata.network?.local ? systemsFrame : 0);
+      growth(RENDERABLE.generation + Math.floor((clock.delta + ahead + 0.001) / clock.tick));
       renderPresentations(world, limit, step, roundTrip);
     },
     get sequence() {
