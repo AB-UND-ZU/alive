@@ -144,6 +144,9 @@ const diffRecord = (saved: Fields, components: Fields, compared: Compared) => {
   return diff;
 };
 
+const sameCells = (a: number[], b: number[]) =>
+  a.length === b.length && a.every((cell, index) => cell === b[index]);
+
 const deltaFrame = (before: Frame, frame: Frame, compared: Compared): Update => {
   // ECS order is stable until a removal or a change of view. Index only
   // the remaining rows when the two snapshots first diverge.
@@ -170,7 +173,7 @@ const deltaFrame = (before: Frame, frame: Frame, compared: Compared): Update => 
     if (Object.keys(changed).length) entities.push([id, changed]);
   }
   let visibleCells, sight: Update["sight"];
-  if (!equal(before.visibleCells, frame.visibleCells)) {
+  if (!sameCells(before.visibleCells, frame.visibleCells)) {
     const previousSight = new Set(before.visibleCells);
     const currentSight = new Set(frame.visibleCells);
     const hidden = before.visibleCells.filter(cell => !currentSight.has(cell));
@@ -186,7 +189,7 @@ const deltaFrame = (before: Frame, frame: Frame, compared: Compared): Update => 
     removed: remaining ? [...remaining.keys()] : previous.slice(index).map(([id]) => id),
     removedComponents,
     clocks,
-    cells: equal(before.cells, frame.cells) ? undefined : frame.cells,
+    cells: sameCells(before.cells, frame.cells) ? undefined : frame.cells,
     visibleCells,
     sight,
   };
@@ -321,6 +324,8 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
         if (view.parts && message.rev === view.sent) {
           if (view.parts.next !== view.parts.chunks.length) return fail("protocol");
           view.parts = undefined;
+          // Flush the local view immediately after a multipart transfer.
+          if (simulation.local) ownerChanged = true;
         }
         view.applied = message.rev;
         view.unapplied = view.unapplied.filter(({ rev }) => rev > message.rev);
@@ -370,7 +375,7 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
       // The terrain snapshot must follow the state that equips the map.
       const age = now - view.publishedAt;
       if (!ownerChanged && age < interval &&
-          !(age >= 100 && simulation.nearbyActivity(id, view.previous.sequence, view.previous.cells))) {
+          !((simulation.local || age >= 100) && simulation.nearbyActivity(id, view.previous.sequence, view.previous.cells))) {
         const motion = simulation.motion(id), previous = view.previous.motion;
         if (motion?.tick === previous?.tick) return;
         if (motion?.result === "blocked" && previous?.result === "blocked") {

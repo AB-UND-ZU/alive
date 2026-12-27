@@ -117,7 +117,7 @@ export const connectLocal = (authority: World, observe?: Observe) => {
     if (!peer && channel.client.open) channel.start();
     if (!peer) return;
     const finish = simulation.beginPublication();
-    try { peer.publish(); } finally { finish(); }
+    try { peer.publish(undefined, source.gameEntity.REFERENCE.tick); } finally { finish(); }
     channel.flush();
   };
   const frames = createFrameClock({

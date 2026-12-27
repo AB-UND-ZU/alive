@@ -190,6 +190,13 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       events.push({ ...event, id: ++eventId, time: elapsed, tick: sequence + 1 });
       if (events.length > 512) events.shift();
     }, run);
+  let localState: string | undefined;
+  // A local turn can change the HUD or start a sequence without a command.
+  const ownerState = (player: TypedEntity<"PLAYER">) => JSON.stringify([
+    player.MOVABLE?.reference, player.PLAYER.quickItems, player.PLAYER.popup, player.STATS,
+    local?.metadata.interact.active, player.SEQUENCABLE?.states.message?.args.index,
+    Object.values(player.SEQUENCABLE?.states ?? {}).map(state => state.reference),
+  ]);
   const inputs = new Map<
     string,
     { world: World; id: number; seat: number; input: ReturnType<typeof createPlayerInput> }
@@ -617,6 +624,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       });
       openPopup(world, player, output, true);
     },
+    local: !!local,
     world: menu.world,
     get serverTime() {
       return elapsed;
@@ -666,6 +674,10 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     },
     worldFor: (accountId: string) => actor(accountId)?.world,
     nearbyActivity(accountId: string, since: number, cells: number[]) {
+      if (local) {
+        const owner = actor(accountId);
+        if (owner && localState !== ownerState(owner.player)) return true;
+      }
       const current = inputs.get(accountId);
       if (!current) return false;
       const { world } = current;
@@ -695,6 +707,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       const current = actor(accountId);
       if (!current) throw Error("Missing player for network view");
       const { world, player } = current;
+      if (local) localState = ownerState(player);
       const view = selectNetworkView(world, world.getEntityId(player), !!local);
       let capture = publication?.get(world);
       if (publication && !capture) {

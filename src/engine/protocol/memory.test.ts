@@ -1,3 +1,5 @@
+import { queueMessage } from "../../game/assets/utils";
+import { createText } from "../../game/assets/ui";
 import { displayedStats } from "../systems/consume";
 import { presentations } from "../presentation";
 import { moveEntity } from "../systems/map";
@@ -271,6 +273,32 @@ it("rolls back a predicted quick use when the host changes the quick slot", () =
     connection.render(systemsFrame);
     expect(slot().amount).toBe(amount);
     expect(getQuickSlot(local, actor, 1).amount).toBe(amount);
+  } finally { connection.close(); }
+});
+
+it("coalesces quiet steps but publishes new feedback before the next world tick", () => {
+  const local = createTestWorld();
+  advance(local, 2500);
+  const actor = assertHero(local);
+  let deltas = 0;
+  const connection = connectLocal(local, (_, data) => {
+    if (JSON.parse(data).type === "delta") deltas++;
+  });
+  try {
+    connection.render(systemsFrame);
+    const before = deltas;
+    for (let i = 0; i < 5; i++) connection.render(systemsFrame);
+    expect(deltas - before).toBeLessThan(5);
+    const hero = assertHero(connection.world);
+    for (const text of ["First", "Second"]) {
+      queueMessage(local, actor, {
+        line: createText(text), orientation: "up", fast: true, delay: 0,
+      });
+      connection.render(systemsFrame);
+      expect(hero.SEQUENCABLE?.states.message?.args.index)
+        .toBe(actor.SEQUENCABLE?.states.message?.args.index);
+    }
+    expect(hero.SEQUENCABLE?.states.message?.args.index).toBeGreaterThanOrEqual(2);
   } finally { connection.close(); }
 });
 
