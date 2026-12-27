@@ -3135,7 +3135,8 @@ export const creatureDecay: Sequence<DecaySequence> = (
 ) => {
   let updated = false;
   const decayDelay = state.args.fast ? 0 : haltTime;
-  const finished = state.elapsed > decayDelay + decayTime;
+  // The host removes the corpse. Keep its final frame until that snapshot.
+  const finished = !world.metadata.presentation && state.elapsed > decayDelay + decayTime;
 
   // create decay particle
   if (!world.metadata.headless && !state.particles.decay && state.elapsed > decayDelay && !finished) {
@@ -3158,7 +3159,7 @@ export const creatureDecay: Sequence<DecaySequence> = (
   }
 
   // Loot becomes available even when a long frame skips the whole effect.
-  if (finished && !world.metadata.presentation) {
+  if (finished) {
     disposeParticles(world, state);
 
     if (entity[DROPPABLE]) {
@@ -8509,8 +8510,11 @@ export const itemCollect: Sequence<CollectSequence, "INVENTORY" | "LOOTABLE" | "
   const delay = state.args.delay || 0;
   const lootDelay = getLootDelay(world, entity, distance);
 
+  // A replica keeps the landed fibre until the host supplies the ground item.
+  const landing = world.metadata.presentation && state.args.drop;
+
   // add item to player's inventory
-  if (state.elapsed >= lootDelay + delay) {
+  if (!landing && state.elapsed >= lootDelay + delay) {
     if (world.metadata.presentation) return { finished: true, updated: true };
     if (lootId) {
       const lootParticle = world.assertById(lootId);
@@ -8534,7 +8538,7 @@ export const itemCollect: Sequence<CollectSequence, "INVENTORY" | "LOOTABLE" | "
   }
 
   // create loot particle
-  if (!world.metadata.headless && !lootId && state.elapsed >= delay && state.elapsed < lootDelay + delay) {
+  if (!world.metadata.headless && !lootId && state.elapsed >= delay && !finished) {
     const delta = {
       x: signedDistance(entity[POSITION].x, state.args.origin.x, size),
       y: signedDistance(entity[POSITION].y, state.args.origin.y, size),

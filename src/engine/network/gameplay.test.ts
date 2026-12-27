@@ -25,6 +25,48 @@ import { STATS } from "../components/stats";
 import { NPC } from "../components/npc";
 import { ORIENTABLE } from "../components/orientable";
 
+it("keeps decay and the landed item visible between the kill and cleanup snapshots", () => {
+  const world = createAreaWorld("|     |\n| ♀ß  |\n|     |", { size: 32 });
+  const hero = assertHero(world);
+  giveItems(world, world.assertComponents(hero, ["INVENTORY", "POSITION"]), [
+    { weapon: "sword", material: "wood", amount: 1 },
+  ]);
+  advance(world, 1000);
+  const hedge = world.getEntities(["ATTACKABLE", "STATS", "HARVESTABLE"])[0];
+  hedge.STATS.hp = 0;
+  world.metadata.headless = true;
+  step(world, 2);
+
+  const id = world.getEntityId(hero);
+  const replica = createReplica();
+  replica.world.metadata.localPlayerId = id;
+  const send = (sequence: number) => replica.receive({
+    sequence, serverTime: world.metadata.elapsed,
+    snapshot: createSnapshot(world, selectNetworkView(world, id)),
+  });
+  send(1);
+  const view = replica.world;
+  const target = view.assertById(world.getEntityId(hedge));
+  const drop = view.getEntities(["LOOTABLE", "INVENTORY", "SEQUENCABLE"])
+    .find(entity => entity.SEQUENCABLE.states.collect?.args.drop)!;
+  replica.render(370);
+  const decay = getSequence(view, target, "decay")!.particles.decay;
+  const loot = getSequence(view, drop, "collect")!.particles.loot;
+  expect(decay).toBeLessThan(0);
+  expect(loot).toBeLessThan(0);
+  replica.render(400);
+  expect(view.getEntityById(decay)).toBeDefined();
+  expect(view.getEntityById(loot)).toBeDefined();
+  expect(drop.INVENTORY.items).toHaveLength(0);
+
+  advance(world, 800);
+  send(2);
+  replica.render(16);
+  expect(view.getEntityById(decay)).toBeUndefined();
+  expect(view.getEntityById(loot)).toBeUndefined();
+  expect(drop.INVENTORY.items).toHaveLength(1);
+});
+
 const attacks: GivenItem[] = [
   { spell: "beam", material: "wood", amount: 1 },
   { spell: "wave", material: "wood", amount: 1 },
