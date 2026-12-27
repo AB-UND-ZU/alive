@@ -1,3 +1,4 @@
+import { getQuickKey } from "../../renderers/interface/actions";
 import { getInteraction } from "../players";
 import { isNativeVerb } from "./input";
 import { applyPopupTarget, popupInput, popupTarget } from "../systems/popupInput";
@@ -64,6 +65,10 @@ it("binds inputs to the authenticated actor, never the first player", () => {
     createHero(world, assertHero(world));
     const players = world.getEntities([PLAYER, POSITION, ACTIONABLE]);
     expect(players).toHaveLength(2);
+    world.metadata.localPlayerId = world.getEntityId(players[1]);
+    players[0].PLAYER.quickItems = {};
+    players[1].PLAYER.quickItems = { 1: { stackable: "apple" } };
+    expect(getQuickKey(world, 10, 0, 9)).toBe(1);
     const input = createPlayerInput(world, world.getEntityId(players[1]));
     input.enqueueCommand({ kind: "skill" }, 0, Infinity, () => {});
     input.onUpdate();
@@ -183,6 +188,28 @@ it("rejects a stale item row and a quick slot that changed during cooldown", () 
   hero.INVENTORY.items.splice(hero.INVENTORY.items.indexOf(target.items[0]), 1);
   expect(applyPopupTarget(world, hero, { kind: "left", target })).toBe(false);
   expect(applyPopupTarget(world, hero, { kind: "use", index: 1, item: target.items[0], target })).toBe(false);
+});
+
+it("only accepts a quick assignment for the original item and an empty slot", () => {
+  const { world, hero } = setup();
+  giveItems(world, hero, [{ stackable: "apple", amount: 3 }]);
+  const view = assertIdentifierAndComponents(world, "use", [POPUP]);
+  view.POPUP.horizontalIndex = view.POPUP.tabs.indexOf("use");
+  openPopup(world, hero, view, true);
+  const path = getTabSelections(world, view);
+  path.push(0, 4);
+  const target = popupTarget(world, hero, view);
+  path.length = 0;
+  const assign = () => applyPopupTarget(world, hero, { kind: "right", target });
+  hero.PLAYER.quickItems[4] = { stackable: "banana" };
+  expect(assign()).toBe(false);
+  delete hero.PLAYER.quickItems[4];
+  target.items[1] = 1;
+  expect(assign()).toBe(false);
+  expect(path).toEqual([]);
+  target.items[1] = 0;
+  expect(assign()).toBe(true);
+  expect(getTabSelections(world, view)).toEqual([0, 4]);
 });
 
 it("picks class and style locally on every visit and validates both when entering", () => {

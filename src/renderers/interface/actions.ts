@@ -2,10 +2,11 @@ import { customSprite, resolveSprite } from "../../game/assets/spriteIds";
 import { World } from "../../engine";
 import { TypedEntity } from "../../engine/entities";
 import { ORIENTABLE } from "../../engine/components/orientable";
-import { PLAYER } from "../../engine/components/player";
+import { getLocalPlayer } from "../../engine/players";
 import { isActionable } from "../../engine/systems/freeze";
 import {
   getQuickSlot,
+  getQuickItems,
   getActivePopup,
   getTab,
   getTabSelections,
@@ -70,11 +71,11 @@ export const getQuickKey = (world: World, x: number, left: number, width: number
   else if (x < start + Math.round(5 * pixel)) return;
   if (index < 0 || index >= 10) return;
 
-  const hero = world.getEntities([PLAYER])[0];
+  const hero = getLocalPlayer(world, []);
   if (!hero || !isActionable(world, hero) || isInTab(world, hero, "chat"))
     return;
   const key = (index + 1) % 10;
-  if (hero[PLAYER].quickItems[key] || isInTab(world, hero, "use")) return key;
+  if (getQuickItems(hero)?.[key] || isInTab(world, hero, "use")) return key;
 };
 
 const numberColors: Record<string, string> = {
@@ -154,7 +155,7 @@ export const getQuickBar = (
   for (let index = 1; index <= 10; index++) {
     const key = index % 10;
     const column = index * 2 - 1;
-    const item = hero[PLAYER].quickItems[key];
+    const item = getQuickItems(hero)?.[key];
     let background;
     const selected = selections?.[1] === key;
     if (paused || selected || (!item && (editing || selections?.length === 0))) {

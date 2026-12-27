@@ -128,6 +128,52 @@ it("routes quick grid clicks through the same item command and local tabs as sho
   } finally { connection.close(); }
 });
 
+it("keeps quick edits local until assigning or clearing a key", () => {
+  const local = createTestWorld();
+  advance(local, 2500);
+  const actor = assertHero(local);
+  giveItems(local, actor, [{ stackable: "apple", amount: 3 }]);
+  const verbs: string[] = [];
+  const connection = connectLocal(local, (_, json) => {
+    const message = JSON.parse(json);
+    if (message.type === "cmd") verbs.push(message.verb.kind);
+  });
+  const { world } = connection;
+  const hero = assertHero(world);
+  const render = () => {
+    for (let frame = 0; frame < 18; frame++) connection.render(systemsFrame);
+  };
+  try {
+    requestAction(world, hero, { kind: "use" });
+    requestAction(world, hero, { kind: "right" });
+    requestAction(world, hero, { kind: "content", index: 2, offset: 6 });
+    const view = world.assertByIdAndComponents(hero.PLAYER.popup, ["POPUP"]);
+    const path = () => getTabSelections(world, view);
+    expect(path()).toEqual([0, 4]);
+    render();
+    expect(path()).toEqual([0, 4]);
+    requestAction(world, hero, { kind: "left" });
+    expect(path()).toEqual([0]);
+    requestAction(world, hero, { kind: "use", index: 4 });
+    expect(verbs).toEqual(["use"]);
+    requestAction(world, hero, { kind: "right" });
+    expect(actor.PLAYER.quickItems[4]).toBeUndefined();
+    expect(getQuickSlot(world, hero, 4).item).toMatchObject({ stackable: "apple" });
+    expect(path()).toEqual([]);
+    render();
+    expect(actor.PLAYER.quickItems[4]).toMatchObject({ stackable: "apple" });
+    expect(path()).toEqual([]);
+    requestAction(world, hero, { kind: "right" });
+    requestAction(world, hero, { kind: "use", index: 4 });
+    render();
+    expect(actor.PLAYER.quickItems[4]).toBeUndefined();
+    expect(path()).toEqual([0]);
+    requestAction(world, hero, { kind: "left" });
+    expect(path()).toEqual([]);
+    expect(verbs).toEqual(["use", "right", "use"]);
+  } finally { connection.close(); }
+});
+
 it("rolls back a predicted quick use when the host changes the quick slot", () => {
   const local = createTestWorld();
   advance(local, 2500);

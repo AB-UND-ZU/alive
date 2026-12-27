@@ -6,7 +6,7 @@ import { frameHeight } from "../game/assets/utils";
 import { getMotion, getRenderedPosition, previewBump, sampleMotion, updateCameraMotion } from "./motion";
 import { getItemConsumption, isFull, pendingUses } from "./systems/consume";
 import { moveEntity } from "./systems/map";
-import { popupArgs } from "./systems/popup";
+import { getQuickItems, pendingQuickItems, popupArgs, setQuickItem } from "./systems/popup";
 import type { PopupSequence, SequenceState } from "./components/sequencable";
 
 const previewPopup = (world: World, action: InputAction) => {
@@ -73,7 +73,7 @@ const previewPopup = (world: World, action: InputAction) => {
       reader.POPUP.horizontalIndex = popup.horizontalIndex;
       reader.POPUP.verticalIndezes = popup.verticalIndezes;
       if (popup.tabs.includes("class")) reader.POPUP.selections = popup.selections;
-      if (["chat", "dialog"].includes(popup.tabs[popup.horizontalIndex]))
+      if (["chat", "dialog", "use"].includes(popup.tabs[popup.horizontalIndex]))
         reader.POPUP.selections[popup.horizontalIndex] = popup.selections[popup.horizontalIndex];
       const local = presentations.get(world);
       const states = local?.get(id);
@@ -165,12 +165,37 @@ export const createActionPreviews = (world: World) => {
       const item = world.getEntityByIdAndComponents(id, ["ITEM"]);
       const hero = getLocalPlayer(world, ["STATS"]);
       const consumption = item && getItemConsumption(item);
+      if (!hero) return false;
+      const refresh = () => presentationGenerations.set(hero, (presentationGenerations.get(hero) || 0) + 1);
+      if (popup && tab === "use" && action.target?.path.length && !pendingQuickItems.has(hero)) {
+        const { path, tab: index, row, items, reference } = action.target;
+        const slots = { ...hero.PLAYER.quickItems };
+        if (action.kind === "use" && action.index !== undefined && path.length === 1) {
+          delete slots[action.index];
+        } else if (action.kind === "right" && path.length === 2 && item) {
+          setQuickItem(world, slots, items[1] ? { ...item.ITEM, type: "drop" } : item.ITEM, path[1]);
+          popup.selections[index] = [];
+          popup.verticalIndezes[index] = 0;
+        } else return false;
+        pendingQuickItems.set(hero, slots);
+        refresh();
+        effects.set(seq, { finish: rejected => {
+          pendingQuickItems.delete(hero);
+          const view = world.getEntityById(hero.PLAYER.popup);
+          if (rejected && path.length === 2 && view?.SEQUENCABLE?.states.popup?.reference === reference &&
+              view.POPUP?.horizontalIndex === index && !view.POPUP.selections[index].length) {
+            view.POPUP.selections[index] = [...path];
+            view.POPUP.verticalIndezes[index] = row;
+          }
+          refresh();
+        } });
+        return true;
+      }
       const quick = action.kind === "use" && action.index !== undefined &&
-        (!hero?.PLAYER.popup || (tab === "use" && !action.target?.path.length)) &&
-        hero?.PLAYER.quickItems[action.index]?.type !== "drop";
-      if (hero && consumption && (quick || (action.kind === "right" && tab === "inspect")) &&
+        (!hero.PLAYER.popup || (tab === "use" && !action.target?.path.length)) &&
+        getQuickItems(hero)?.[action.index]?.type !== "drop";
+      if (consumption && (quick || (action.kind === "right" && tab === "inspect")) &&
           !isFull(hero.STATS, consumption) && !pendingUses.has(hero)) {
-        const refresh = () => presentationGenerations.set(hero, (presentationGenerations.get(hero) || 0) + 1);
         pendingUses.set(hero, consumption);
         refresh();
         const finish = previewBump(world, hero, hero.ORIENTABLE?.facing || "up");

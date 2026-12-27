@@ -14,7 +14,7 @@ import { World } from "../ecs";
 import { RENDERABLE } from "../components/renderable";
 import { MOVABLE } from "../components/movable";
 import { Orientation } from "../components/orientable";
-import { PLAYER } from "../components/player";
+import { Player, PLAYER } from "../components/player";
 import { IDENTIFIABLE } from "../components/identifiable";
 import addPopup, { Deal, Popup, POPUP, Target } from "../components/popup";
 import { TOOLTIP } from "../components/tooltip";
@@ -1244,8 +1244,31 @@ export const quickMenuAction = (
   return { kind: "use" as const, index: (row + Math.floor(column / 5) + 1) % 10 };
 };
 
+export const navigateQuickMenu = (
+  world: World, hero: TypedEntity, view: TypedEntity<"POPUP">, action: InputAction
+) => {
+  const path = getTabSelections(world, view);
+  if (action.kind === "right" && !path.length) {
+    pushTabSelection(world, view, 0);
+  } else if (action.kind === "left" && path.length) {
+    popTabSelection(world, view);
+    setVerticalIndex(world, view, 0);
+    play(world, undefined, "back", { actor: hero });
+    return true;
+  } else if (action.kind === "use" && action.index !== undefined && path.length === 1 &&
+      !getQuickItems(hero)?.[action.index]) {
+    pushTabSelection(world, view, action.index);
+  } else return false;
+  play(world, undefined, "confirm", { actor: hero });
+  return true;
+};
+
+export const pendingQuickItems = new WeakMap<TypedEntity, Player["quickItems"]>();
+export const getQuickItems = (hero: TypedEntity) =>
+  pendingQuickItems.get(hero) ?? hero[PLAYER]?.quickItems;
+
 export const getQuickSlot = (world: World, hero: TypedEntity, key: number) => {
-  const item = hero[PLAYER]?.quickItems[key];
+  const item = getQuickItems(hero)?.[key];
   // Shortcuts identify a kind of item, so prefer the worn copy over a spare.
   const worn = item && world.getEntityByIdAndComponents(equippedId(hero, item), [ITEM]);
   const matches = !!worn && matchesItem(world, worn[ITEM], item);
@@ -1273,9 +1296,9 @@ export const getQuickOptions = (world: World, hero: TypedEntity) => {
   return [...use, ...drops];
 };
 
-export const assignQuickItem = (
+export const setQuickItem = (
   world: World,
-  entity: TypedEntity,
+  items: Player["quickItems"],
   item: Partial<Item> & { type?: "drop" },
   hotKey?: number
 ) => {
@@ -1286,7 +1309,7 @@ export const assignQuickItem = (
 
   for (let slotIndex = 1; slotIndex <= 10; slotIndex += 1) {
     const slotNumber = slotIndex % 10;
-    const slotItem = requireComponent(entity, PLAYER).quickItems[slotNumber];
+    const slotItem = items[slotNumber];
     if (!slotItem) {
       if (assignedSlot === undefined) {
         assignedSlot = slotNumber;
@@ -1306,13 +1329,23 @@ export const assignQuickItem = (
     return;
 
   const { amount, carrier, bound, ...quickItem } = item;
-  requireComponent(entity, PLAYER).quickItems[assignedSlot] = quickItem;
+  items[assignedSlot] = quickItem;
 
   // clear existing slot to prevent duplicates
   if (existingSlot !== undefined && existingSlot !== assignedSlot) {
-    requireComponent(entity, PLAYER).quickItems[existingSlot] = undefined;
+    items[existingSlot] = undefined;
   }
-  rerenderEntity(world, entity);
+  return true;
+};
+
+export const assignQuickItem = (
+  world: World,
+  entity: TypedEntity,
+  item: Partial<Item> & { type?: "drop" },
+  hotKey?: number
+) => {
+  if (setQuickItem(world, requireComponent(entity, PLAYER).quickItems, item, hotKey))
+    rerenderEntity(world, entity);
 };
 
 export const updateInventorySelections = (
@@ -1488,6 +1521,7 @@ export const navigatePopup = (
   const popup = view[POPUP];
   const sequence = getSequence(world, view, "popup");
   const { kind, index, offset, tab } = action;
+  if (getTab(world, view) === "use" && navigateQuickMenu(world, hero, view, action)) return "handled";
   if (kind === "tab" || kind === "backtab") {
     const previous = popup.horizontalIndex;
     popup.horizontalIndex = normalize(tab ?? previous + (kind === "backtab" ? -1 : 1), popup.tabs.length);
@@ -2186,11 +2220,7 @@ export default function setupPopup(world: World) {
       } else if (tab === "chat" || tab === "server") {
         if (!submitChat(world, heroEntity, selections.map(getKeyFromIndex))) committed();
       } else if (tab === "use") {
-        if (addEntity && selections.length === 0) {
-          pushTabSelection(world, addEntity);
-          play(world, undefined, "confirm");
-          committed();
-        } else if (addEntity && selections.length === 2 && lines > 0) {
+        if (addEntity && selections.length === 2 && lines > 0) {
           const { item, drop } = getQuickOptions(world, heroEntity)[boundIndex];
           assignQuickItem(
             world,
@@ -2275,9 +2305,7 @@ export default function setupPopup(world: World) {
         if (tab === "load")
           world.assertComponents(popupEntity, [RESTORABLE])[RESTORABLE].saveId =
             undefined;
-        const previousIndex =
-          verticalIndex === undefined || tab === "use" ? 0 : verticalIndex;
-        setVerticalIndex(world, popupEntity, previousIndex);
+        setVerticalIndex(world, popupEntity, verticalIndex ?? 0);
         play(world, undefined, "back");
         committed();
       } else if (questCompleted || forgeCompleted) {

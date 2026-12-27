@@ -104,7 +104,7 @@ import {
   matchesItem,
   missingFunds,
   openPopup,
-  pushTabSelection,
+  navigateQuickMenu,
   setVerticalIndex,
   updateInventorySelections,
 } from "./popup";
@@ -1233,14 +1233,11 @@ export default function setupTrigger(world: World) {
 
           // handle edit selections
           if (selections.length === 1) {
-            if (entity[PLAYER].quickItems[hotKey]) {
+            if (!navigateQuickMenu(world, entity, useEntity, { kind: "use", index: hotKey })) {
               // clear previous selection
               delete entity[PLAYER].quickItems[hotKey];
               rerenderEntity(world, useEntity);
               play(world, undefined, "back", { actor: entity });
-            } else {
-              pushTabSelection(world, useEntity, hotKey);
-              play(world, undefined, "confirm", { actor: entity });
             }
             reportNativeVerb(world, entity);
             continue;

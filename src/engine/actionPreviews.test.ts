@@ -92,13 +92,35 @@ it("keeps the quick grid local without predicting consumption for edits or drops
   expect(click(10, 0)).toBeUndefined();
   const path = getTabSelections(world, view);
   path.push(0);
-  expect(previews.start(click(0, 0)!, 2)).toBe(false);
+  expect(previews.start(click(0, 0)!, 2)).toBe(true);
+  expect(getQuickSlot(world, hero, 1).item).toBeUndefined();
+  expect(hero.PLAYER.quickItems[1]).toBeDefined();
+  expect(displayedStats(hero, hero.STATS).hp).toBe(hero.STATS.hp);
+  previews.outcome(2, null);
+  expect(getQuickSlot(world, hero, 1).item).toBeDefined();
   path.pop();
   hero.PLAYER.quickItems[1] = { stackable: "apple", type: "drop" };
   expect(previews.start(click(0, 0)!, 3)).toBe(false);
   expect(popupInput(world, hero, { kind: "left" })).toBeUndefined();
   expect(getTab(world, view)).toBe("chat");
   expect(world.metadata.network!.action).not.toHaveBeenCalled();
+});
+
+it("restores the shortcut picker and its original binding if assignment fails", () => {
+  const { world, hero, previews } = setup();
+  previews.start({ kind: "use" }, 1);
+  const view = world.assertByIdAndComponents(hero.PLAYER.popup, ["POPUP"]);
+  popupInput(world, hero, { kind: "right" });
+  popupInput(world, hero, { kind: "use", index: 4 });
+  const pick = popupInput(world, hero, { kind: "right" })!;
+  expect(previews.start(pick, 2)).toBe(true);
+  expect(getTabSelections(world, view)).toEqual([]);
+  expect(getQuickSlot(world, hero, 4).item).toMatchObject({ stackable: "apple" });
+  expect(getQuickSlot(world, hero, 1).item).toBeUndefined();
+  previews.outcome(2, null);
+  expect(getTabSelections(world, view)).toEqual([0, 4]);
+  expect(getQuickSlot(world, hero, 1).item).toMatchObject({ stackable: "apple" });
+  expect(getQuickSlot(world, hero, 4).item).toBeUndefined();
 });
 
 it("closes a confirmed equipment choice immediately and restores the same row on rejection", () => {
