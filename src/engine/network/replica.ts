@@ -338,7 +338,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       let generation = RENDERABLE.generation;
       for (let time = systemsFrame; time <= ahead + 0.001; time += systemsFrame)
         if (advanceReference(projected, systemsFrame)) generation++;
-      pets.render(serverTime, serverTime + ahead, generation);
+      pets.render(serverTime, serverTime + ahead);
       growth(generation);
       turns.render(serverTime + ahead, generation, prediction.owns(world.metadata.localPlayerId ?? -1));
       renderPresentations(world, limit, step, roundTrip);

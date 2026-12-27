@@ -12,7 +12,7 @@ import { amountMessage } from "../systems/damage";
 import { isControllable } from "../systems/freeze";
 import { walkTarget } from "../systems/movement";
 import { fedStat, getPetConsumption, petFavourite, petHeart } from "../systems/petCare";
-import { petFood, petLoot, petMemory, planDelivery, planPetHarvest } from "../systems/petSkills";
+import { followFetchRoute, petFood, petLoot, petMemory, planDelivery, planPetHarvest } from "../systems/petSkills";
 import { advanceReference } from "../systems/tick";
 import { previewDrop, previewPickup } from "./pickup";
 import { createTurnPreview, refresh } from "./turnPreview";
@@ -24,7 +24,7 @@ type Finish = (accepted: boolean) => void | Finish;
 const forage = (world: World, pet: Pet, hero: Hero, generation: number): Finish | undefined => {
   const memory = petMemory(pet);
   const tame = pet.TAMEABLE;
-  if (memory.target || memory.opponent || memory.fetch) return;
+  if (memory.target || memory.opponent) return;
   const food = petFood(world, pet);
   const meal = food.carried.find(item => world.getEntityId(item) === memory.offering) || food.ownFood;
   if (meal) {
@@ -69,7 +69,7 @@ const forage = (world: World, pet: Pet, hero: Hero, generation: number): Finish 
   let move: Finish | undefined;
   const moveTo = (position: Position) => {
     const directions = relativeOrientations(world, pet.POSITION, position, 1);
-    const step = walkTarget(world, pet, pet.POSITION, directions.slice(0, 1));
+    const step = walkTarget(world, pet, pet.POSITION, directions);
     if (!step || getBurning(world, step.target)) return false;
     setPredictedPosition(pet, step.target);
     aim(world, pet, step.target);
@@ -79,7 +79,10 @@ const forage = (world: World, pet: Pet, hero: Hero, generation: number): Finish 
     };
     return true;
   };
-  const candidate = candidates[0];
+  const stick = memory.fetch && cargo.find(item => item.ITEM.stackable === "stick");
+  if (stick && followFetchRoute(world, pet, hero, moveTo, { ...memory.fetch }, generation))
+    return move;
+  const candidate = !stick && candidates[0];
   if (candidate) {
     const target = candidate.carrier.POSITION;
     if (candidate.distance > 1) {
@@ -92,7 +95,7 @@ const forage = (world: World, pet: Pet, hero: Hero, generation: number): Finish 
     if (pickup) return confirmed => pickup.settle(confirmed && pet.INVENTORY.items.includes(candidate.id));
     return;
   }
-  const item = cargo[0];
+  const item = stick || cargo[0];
   if (item) {
     if (tame.attributes.hunger === false && getPetConsumption(item)) return;
     const destination = planDelivery(world, pet, hero, moveTo);
@@ -114,10 +117,10 @@ const forage = (world: World, pet: Pet, hero: Hero, generation: number): Finish 
 // Use the owner's visible cells and predict only the next pet turn. Path
 // finding through unseen terrain and changes to either bag stay on the host.
 export const createPetTurns = (world: World) => {
-  const pending = new Map<TypedEntity, { at: number; finish: Finish }>();
+  const pending = new Map<TypedEntity, { at: number; finish?: Finish }>();
   const hearts = new Map<TypedEntity, Finish>();
   return {
-    owns: (actor: TypedEntity) => pending.has(actor),
+    owns: (actor: TypedEntity) => !!pending.get(actor)?.finish,
     receive(time: number, reset: boolean) {
       const live = (pet: TypedEntity) => !reset && world.getEntityById(world.getEntityId(pet)) === pet;
       for (const [pet, finish] of hearts)
@@ -125,11 +128,11 @@ export const createPetTurns = (world: World) => {
       for (const [pet, { at, finish }] of pending) {
         if (!reset && time + 0.001 < at) continue;
         pending.delete(pet);
-        const heart = finish(live(pet));
+        const heart = finish?.(live(pet));
         if (heart) hearts.set(pet, heart);
       }
     },
-    render(time: number, through: number, generation: number) {
+    render(time: number, through: number) {
       const hero = getLocalPlayer(world, ["POSITION", "STATS"]);
       if (!hero || hero.STATS.hp <= 0 || through <= time) return;
       for (const pet of world.getEntities(["TAMEABLE", "MOVABLE", "POSITION", "INVENTORY", "STATS", "SEQUENCABLE"])) {
@@ -140,10 +143,15 @@ export const createPetTurns = (world: World) => {
         const clock = world.getEntityById(pet.MOVABLE.reference)?.REFERENCE;
         if (!clock || clock.suspended) continue;
         const reference = { ...clock };
+        // A later world tick cannot release a stick on an earlier pet turn.
+        const game = world.metadata.gameEntity;
+        const worldClock = { ...game.REFERENCE };
+        let generation = game.RENDERABLE.generation;
         for (let at = time + systemsFrame; at <= through + 0.001; at += systemsFrame) {
+          if (advanceReference(worldClock, systemsFrame)) generation++;
           if (!advanceReference(reference, systemsFrame)) continue;
           const finish = forage(world, pet, hero, generation);
-          if (finish) pending.set(pet, { at, finish });
+          pending.set(pet, { at, finish });
           break;
         }
       }

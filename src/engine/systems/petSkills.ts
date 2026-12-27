@@ -228,7 +228,16 @@ export function returnThrownStick(
   world: World, pet: TypedEntity<"INVENTORY" | "POSITION">, hero: TypedEntity<"POSITION">, stick: TypedEntity<"ITEM" | "SPRITE">,
   moveTo: MoveTo, fetch: { step: number; playing: boolean; waitUntil?: number }
 ) {
-  const generation = world.metadata.gameEntity[RENDERABLE].generation;
+  if (followFetchRoute(world, pet, hero, moveTo, fetch, world.metadata.gameEntity[RENDERABLE].generation))
+    return true;
+  deliverItem(world, pet, hero, stick, stick[ITEM].amount, moveTo);
+  return pet[INVENTORY].items.includes(world.getEntityId(stick));
+}
+
+export function followFetchRoute(
+  world: World, pet: TypedEntity<"POSITION">, hero: TypedEntity<"POSITION">, moveTo: MoveTo,
+  fetch: { step: number; playing: boolean; waitUntil?: number }, generation: number
+) {
   const fetchRing = iterations.flatMap(({ direction, normal }) => [direction, add(direction, normal)]);
   const last = fetch.playing ? 2 * fetchRing.length : 3;
   while (fetch.step <= last) {
@@ -241,9 +250,7 @@ export function returnThrownStick(
     fetch.step++;
   }
   fetch.waitUntil ??= generation + 2;
-  if (generation < fetch.waitUntil) return true;
-  deliverItem(world, pet, hero, stick, stick[ITEM].amount, moveTo);
-  return pet[INVENTORY].items.includes(world.getEntityId(stick));
+  return generation < fetch.waitUntil;
 }
 
 export function providePetSupplies(

@@ -1,17 +1,17 @@
 import { createCreatureWorld, getCreature } from "../../features/creatures/helpers";
 import { getItemSprite } from "../../game/assets/utils";
-import { FRAME, step } from "../../testing/harness";
+import { FRAME, giveItems, step } from "../../testing/harness";
 import { entities } from "..";
 import { getRenderedPosition } from "../motion";
 import { pendingPickups, predictedHealth } from "../presentation";
 import { createSnapshot } from "../snapshot";
-import { createItemAsDrop } from "../systems/drop";
+import { createItemAsDrop, dropBagItem } from "../systems/drop";
 import { refreshPetClock } from "../systems/petCare";
 import { getSequence, getSequences } from "../systems/sequence";
 import { selectNetworkView } from "./interest";
 import { createReplica } from "./replica";
 
-const setup = (stackable: "stick" | "apple") => {
+const setup = (stackable: "stick" | "apple", thrown = false) => {
   const { world, hero } = createCreatureWorld("| ♀P    |", { P: "pet" });
   const pet = world.assertComponents(getCreature(world, "pet"), ["TAMEABLE", "STATS", "BELONGABLE"]);
   const owner = world.getEntityId(hero);
@@ -23,7 +23,11 @@ const setup = (stackable: "stick" | "apple") => {
   refreshPetClock(world, pet, pet.STATS, pet.TAMEABLE);
   if (stackable === "apple") pet.STATS.hp = 3;
   const item = { stackable, amount: 1, bound: false };
-  createItemAsDrop(world, { x: hero.POSITION.x + 3, y: hero.POSITION.y }, entities.createItem, {
+  const position = { x: hero.POSITION.x + 3, y: hero.POSITION.y };
+  if (thrown) {
+    const [stick] = giveItems(world, hero, [item]);
+    dropBagItem(world, hero, world.assertComponents(stick, ["ITEM", "SPRITE"]), position);
+  } else createItemAsDrop(world, position, entities.createItem, {
     ITEM: item, SPRITE: getItemSprite(item),
   });
   const replica = createReplica();
@@ -36,7 +40,7 @@ const setup = (stackable: "stick" | "apple") => {
     replica.receive({ sequence: sequence++, serverTime: world.metadata.elapsed,
       cells: selection.sorted, visibleCells: selection.visible, snapshot: createSnapshot(world, selection) });
   };
-  send(7);
+  send(thrown ? 113 : 7);
   const actor = view.assertByIdAndComponents(world.getEntityId(pet), ["POSITION", "STATS", "INVENTORY"]);
   const draw = (frames: number) => {
     for (let i = 0; i < frames; i++) replica.render(FRAME);
@@ -75,4 +79,17 @@ it("restores the ground item when the pet stops foraging before collecting", () 
   send(10);
   expect(pendingPickups.has(ground)).toBe(false);
   expect(getSequence(view, actor, "collect")).toBeUndefined();
+});
+
+it("waits for the first pet turn after the fetch timeout before tossing the stick", () => {
+  const { view, actor, draw, send } = setup("stick", true);
+  const tossing = () => getSequences(view, actor).some(s => s.name === "itemCollect" && s.particles.loot);
+  expect(actor.INVENTORY.items).toHaveLength(1);
+  draw(5);
+  expect(tossing()).toBe(false);
+  send(5);
+  draw(6);
+  expect(tossing()).toBe(true);
+  send(6);
+  expect(actor.INVENTORY.items).toHaveLength(0);
 });
