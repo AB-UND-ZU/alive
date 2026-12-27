@@ -14,6 +14,7 @@ import {
   walk,
 } from "../../testing/harness";
 import { countAllLoot, getUnit, setupHero } from "./helpers";
+import { relativeOrientations } from "../../game/math/path";
 
 const area = `
 |♀A       |
@@ -127,7 +128,12 @@ describe("recharge", () => {
     ]);
     attackUntilDead(world, target);
 
-    walk(world, "right", 2);
+    const drop = world.getEntities(["LOOTABLE", "INVENTORY", "POSITION"]).find(
+      entity => countItems(world, entity, { stackable: "charge" }) === 1
+    )!;
+    walk(world, "right");
+    for (const direction of relativeOrientations(world, hero.POSITION, drop.POSITION))
+      walk(world, direction);
     advance(world, 1000);
     expect(countItems(world, hero, { stackable: "charge" })).toBe(1);
 

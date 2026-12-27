@@ -398,6 +398,7 @@ it("keeps precipitation landings for connected teammates without animating drops
   const second = createHero(world, first);
   registerEntity(world, second);
   moveEntity(world, second, { x: 120, y: 120 });
+  world.metadata.headless = true;
   world.metadata.warpPlayer = () => {};
   const storm = addStorm(world, "rain");
   const weather = storm[SEQUENCABLE].states.weather!;
