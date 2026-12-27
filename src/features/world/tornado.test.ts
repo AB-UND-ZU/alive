@@ -13,7 +13,10 @@ import {
 import { SPRITE } from "../../engine/components/sprite";
 import { STATS } from "../../engine/components/stats";
 import { collectScene } from "../../renderers/interface/scene";
-import { getMotion, sampleMotion } from "../../engine/motion";
+import { createTornadoPrediction } from "../../engine/network/tornado";
+import { npcSequence } from "../../game/assets/utils";
+import { FRAME } from "../../testing/harness";
+import { getRenderedPosition, getMotion, sampleMotion } from "../../engine/motion";
 import { getLootable } from "../../engine/systems/collect";
 import { knockEntity } from "../../engine/systems/damage";
 import { getTempo } from "../../engine/systems/movement";
@@ -77,6 +80,24 @@ const area = `
 `;
 
 describe("tornado", () => {
+  it("previews a travelling ring and its delayed push, then corrects an unconfirmed turn", () => {
+    const world = createAreaWorld(area, { size: 24 });
+    const hero = assertUnit(world);
+    world.metadata.localPlayerId = world.getEntityId(hero);
+    const generation = world.metadata.gameEntity.RENDERABLE.generation;
+    const storm = addTornado(world, { x: hero.POSITION.x + 3, y: hero.POSITION.y }, 2);
+    npcSequence(world, storm, "wanderingTornadoNpc", { orientation: "left", lastMove: generation - 2 });
+    const forecast = createTornadoPrediction(world);
+    forecast.render(FRAME, generation + 1, false);
+    expect(getRenderedPosition(storm).x).toBe(hero.POSITION.x + 2);
+    expect(getRenderedPosition(hero)).toBe(hero.POSITION);
+    forecast.render(3 * FRAME, generation + 1, false);
+    expect(getRenderedPosition(hero).x).toBe(hero.POSITION.x + 2);
+    forecast.receive(4 * FRAME, false);
+    expect(getRenderedPosition(storm)).toBe(storm.POSITION);
+    expect(getRenderedPosition(hero)).toBe(hero.POSITION);
+  });
+
   it("tracks gusts on the host without redrawing the storm on particle steps", () => {
     const world = createAreaWorld(area, { size: 24 });
     world.metadata.headless = true;

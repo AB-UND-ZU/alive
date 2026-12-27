@@ -1539,7 +1539,8 @@ export const tornadoSpin: Sequence<TornadoSequence, "CASTABLE" | "POSITION"> = (
 
   // create new gusts in random direction
   if (state.args.last !== nextGeneration && radius > 0 && !inward?.fading) {
-    const orientation = choice(...orientations);
+    const rng = createRng(Math.round(state.started ?? 0) ^ (nextGeneration * 0x9e3779b1));
+    const orientation = orientations[Math.floor(rng() * orientations.length)];
     if (nextGeneration % 2 === 0 || (inward && state.args.last === undefined)) {
       play(world, entity, "tornado", {
         variant: orientation === "up" || orientation === "right" ? 1 : 2,
@@ -1635,6 +1636,8 @@ export const tornadoSpin: Sequence<TornadoSequence, "CASTABLE" | "POSITION"> = (
       );
     }
     state.args.position = copy(entity[POSITION]);
+    // Wake magic when the ring moves even if no gust particles are drawn.
+    updated = true;
   }
 
   // move particles in inward circular motion around the square, or remove

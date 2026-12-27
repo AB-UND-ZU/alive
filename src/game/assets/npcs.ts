@@ -195,6 +195,7 @@ import {
 import { BLOCKABLE } from "../../engine/components/blockable";
 import { boots, bow, sword, waveSpell } from "./templates/equipments";
 import { spirit } from "./templates/items";
+import { tornadoMoveTicks } from "../../engine/systems/tornado";
 import { getBiome, isFlyable, isWalkable } from "../../engine/systems/movement";
 import { relativeOrientations, rotateOrientation } from "../math/path";
 import { brewingRecipes } from "../balancing/brewing";
@@ -3897,7 +3898,7 @@ export const wanderingTornadoNpc: Sequence<NpcSequence, "POSITION"> = (
   const growTicks = generation - lastGrow;
 
   // move or shrink tornado
-  if (moveTicks >= 3 && tornadoSequence.args.radius > 0 && orientation) {
+  if (moveTicks >= tornadoMoveTicks && tornadoSequence.args.radius > 0 && orientation) {
     const delta = orientationPoints[orientation as Orientation];
     const target = combine(size, entity[POSITION], delta);
     if (isFlyable(world, target) && getBiome(world, target) === biome) {

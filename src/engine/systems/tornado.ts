@@ -47,6 +47,7 @@ export function disposeTornado(world: World, tornado: TypedEntity) {
 }
 
 export const tornadoSpeed = 25;
+export const tornadoMoveTicks = 3;
 
 export function gustShrinkTime(state: SequenceState<TornadoSequence>, target: number) {
   const limit = 4 * target * (target + 1);

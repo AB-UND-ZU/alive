@@ -2,10 +2,12 @@ import { createRemoteMotion } from "./remoteMotion";
 import { preservePopup } from "../systems/popupInput";
 import { createXpPrediction, displayXp } from "./xp";
 import { createIncomingMelee } from "./melee";
+import { createTornadoPrediction } from "./tornado";
 import { createGrowthPrediction } from "./harvest";
 import { createPrediction } from "./prediction";
 import { actorTick } from "./axes";
 import { systemsFrame } from "../../renderers/interface/clock";
+import { advanceReference } from "../systems/tick";
 import { isWalkable } from "../systems/movement";
 import { rebaseAmbientWeather, renderPresentations } from "./presentation";
 import { presentations } from "../presentation";
@@ -51,6 +53,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
   const incoming = createIncomingMelee(world);
   const xp = createXpPrediction(world);
   const growth = createGrowthPrediction(world);
+  const tornado = createTornadoPrediction(world);
   let retargetedAt: number | undefined;
   let drawElapsed = 0;
   const prediction = createPrediction(world, () => { retargetedAt = now?.(); }, now ?? (() => drawElapsed), sendStep);
@@ -110,7 +113,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
             entity[POSITION].y !== position.y)
         ) {
           ownerMoved ||= id === world.metadata.localPlayerId;
-          if (prediction.owns(id)) continue;
+          if (prediction.owns(id) || tornado.owns(entity)) continue;
           // A large player jump has no known path. Keep other entities'
           // native animation, including projectiles and scripted movement.
           const snap = reset || (entity.PLAYER && (
@@ -261,6 +264,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
     afterRestore?.();
     const camera = getCameraMotion(world);
     const oldX = camera?.x, oldY = camera?.y;
+    tornado.receive(frame.serverTime, reset);
     prediction.receive(frame, reset);
     incoming.receive(frame.serverTime, reset);
     xp.receive(frame.serverTime, reset);
@@ -290,6 +294,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       incoming.receive(0, true);
       xp.receive(0, true);
       growth(-1);
+      tornado.receive(0, true);
       prediction.clear();
       sequence = -1;
       serverTime = -1;
@@ -325,7 +330,12 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       xp.render(serverTime, step);
       const { REFERENCE: clock, RENDERABLE } = world.metadata.gameEntity;
       const ahead = world.metadata.renderTime - serverTime + (world.metadata.network?.local ? systemsFrame : 0);
-      growth(RENDERABLE.generation + Math.floor((clock.delta + ahead + 0.001) / clock.tick));
+      const projected = { ...clock };
+      let generation = RENDERABLE.generation;
+      for (let time = systemsFrame; time <= ahead + 0.001; time += systemsFrame)
+        if (advanceReference(projected, systemsFrame)) generation++;
+      growth(generation);
+      tornado.render(serverTime + ahead, generation, prediction.owns(world.metadata.localPlayerId ?? -1));
       renderPresentations(world, limit, step, roundTrip);
     },
     get sequence() {
