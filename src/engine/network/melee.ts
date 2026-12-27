@@ -8,7 +8,7 @@ import { Orientation, orientationPoints, orientations } from "../components/orie
 import type { Position } from "../components/position";
 import { getRenderedPosition, previewBump } from "../motion";
 import { completedPresentations, getPresentations, predictedHealth, presentationSprites } from "../presentation";
-import { amountMessage, calculateDamage, getAttackable, getRoot, isFriendlyFire, weaponMarker } from "../systems/damage";
+import { amountMessage, calculateDamage, getAttackable, getContactTarget, getRoot, isFriendlyFire, weaponMarker } from "../systems/damage";
 import { deathDropDelay } from "../../game/assets/utils";
 import { planDrops } from "../systems/drop";
 import { getLootable } from "../systems/collect";
@@ -28,7 +28,7 @@ export const previewMelee = (
 ) => {
   const size = world.metadata.gameEntity.LEVEL.size;
   const position = combine(size, origin, orientationPoints[facing]);
-  const target = getAttackable(world, position);
+  const target = getContactTarget(world, hero, position);
   if (!target?.STATS || !target.SEQUENCABLE || !target.POSITION || !hero.MELEE ||
       target.FOG?.visibility !== "visible" || target.CONDITIONABLE?.block ||
       isFriendlyFire(world, hero, target) ||
@@ -38,7 +38,7 @@ export const previewMelee = (
   const multipart = target.FRAGMENT || target.STRUCTURABLE;
   if (multipart && root?.NPC?.type !== "golem" && root?.NPC?.type !== "goldGolem" &&
       root?.NPC?.type !== "ilexElite") return;
-  const impact = getAttackable(world, position, true);
+  const impact = getContactTarget(world, hero, position, true);
   const markerTarget = impact?.SEQUENCABLE ? impact : target;
   const weapon = world.getEntityByIdAndComponents(hero.EQUIPPABLE?.weapon, ["ITEM"]);
   if (weapon?.ITEM.weapon !== "sword") return;
@@ -83,7 +83,7 @@ export const previewMelee = (
   return {
     target,
     replay(from: Position) {
-      if (from.x !== origin.x || from.y !== origin.y || getAttackable(world, position) !== target ||
+      if (from.x !== origin.x || from.y !== origin.y || getContactTarget(world, hero, position) !== target ||
           (predictedHealth.get(target) ?? target.STATS?.hp) !== hp) return false;
       predictedHealth.set(target, hit.hp);
       return true;

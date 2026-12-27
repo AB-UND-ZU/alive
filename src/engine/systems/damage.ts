@@ -3,6 +3,7 @@ import { orderNativeAttempts, reportNativeMotion } from "../nativeOrder";
 import { noteEffect } from "../effectEvents";
 import { bumpEntity } from "../motion";
 import { World } from "../ecs";
+import { isMultiplayer } from "../mode";
 import { Position, POSITION } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
 import {
@@ -278,6 +279,23 @@ export const getAttackable = (
   position: Position,
   fragment?: boolean
 ) => getAttackables(world, position, fragment)[0];
+
+// A teammate sharing the cell must not hide a sword target or a monster.
+export const getContactTarget = (
+  world: World,
+  attacker: TypedEntity,
+  position: Position,
+  fragment = false
+) => {
+  const targets = getAttackables(world, position, fragment);
+  if (!attacker[PLAYER] || !isMultiplayer(world)) return targets[0];
+
+  return targets.find(target =>
+    !target[PLAYER] ||
+    (!isDead(world, target) && !isFriendlyFire(world, attacker, target) &&
+      world.getEntityById(attacker[EQUIPPABLE]?.weapon)?.[ITEM]?.weapon === "sword")
+  );
+};
 
 export const getRoot = (world: World, entity: TypedEntity) =>
   (isFragment(world, entity) && getStructure(world, entity)) || entity;
@@ -945,7 +963,7 @@ export default function setupDamage(world: World) {
 
       for (const limb of limbs) {
         const targetPosition = add(requireComponent(limb, POSITION), delta);
-        const targetEntity = getAttackable(world, targetPosition);
+        const targetEntity = getContactTarget(world, entity, targetPosition);
 
         // skip if there's no target
         if (!targetEntity) continue;
@@ -989,7 +1007,7 @@ export default function setupDamage(world: World) {
         let displayedDamage = 0;
         const absorbed = !healing && attemptBubbleAbsorb(world, targetEntity);
         const fragmentEntity =
-          getAttackable(world, targetPosition, true) || targetEntity;
+          getContactTarget(world, entity, targetPosition, true) || targetEntity;
 
         if (!absorbed) {
           if (healing) {

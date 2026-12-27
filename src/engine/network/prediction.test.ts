@@ -3,10 +3,14 @@ import {
   assertHero,
   createAreaWorld,
   FRAME,
+  giveItems,
   holdMove,
   step,
   walk,
 } from "../../testing/harness";
+import { createHero } from "../systems/fate";
+import { getSequence } from "../systems/sequence";
+import { predictedHealth } from "../presentation";
 import { createCell } from "../../bindings/creation";
 import { createSnapshot } from "../snapshot";
 import { selectNetworkView } from "./interest";
@@ -53,6 +57,107 @@ const setup = (now?: () => number) => {
     ]),
   };
 };
+
+const multiplayer = () => {
+  const state = setup();
+  state.server.metadata.warpPlayer = () => {};
+  state.replica.world.metadata.network = {
+    action: jest.fn(), move: jest.fn(), render: jest.fn(), pause: jest.fn(),
+  };
+  const hero = assertHero(state.server);
+  const addPlayer = (hostile = true) => {
+    const player = createHero(state.server, hero);
+    if (hostile) player.BELONGABLE.faction = "hostile";
+    registerEntity(state.server, player);
+    moveEntity(state.server, player, { x: 2, y: 1 });
+    return player;
+  };
+  return { ...state, hero, addPlayer };
+};
+
+it.each([
+  { weapon: undefined, hostile: false, spike: 1 },
+  { weapon: "sword", hostile: false, spike: 0 },
+  { weapon: undefined, hostile: true, spike: 0 },
+  { weapon: undefined, hostile: true, spike: 1 },
+  { weapon: "spear", hostile: true, spike: 0 },
+  { weapon: "wand", hostile: true, spike: 0 },
+  { weapon: "sword", hostile: true, spike: 0 },
+] as const)("reconciles a step through a player with %j", ({ weapon, hostile, spike }) => {
+  const { server, replica, send, actor, hero, addPlayer } = multiplayer();
+  const view = replica.world;
+  if (weapon) giveItems(server, hero, [{ weapon, material: "iron", amount: 1 }]);
+  const other = addPlayer(hostile);
+  other.STATS.spike = spike;
+  const hp = other.STATS.hp;
+  const health = hero.STATS.hp;
+  send(2);
+
+  const attack = hostile && weapon === "sword";
+  const target = view.assertById(server.getEntityId(other));
+  replica.prediction.move(["right"]);
+  replica.render(FRAME);
+  expect(getRenderedPosition(actor).x).toBe(attack ? 1 : 2);
+  expect(predictedHealth.has(target)).toBe(attack);
+  holdMove(server, ["right"]);
+  step(server);
+  expect(hero.POSITION.x).toBe(attack ? 1 : 2);
+  expect(hero.STATS.hp).toBe(health);
+  expect(other.STATS.hp < hp).toBe(attack);
+  expect(hero.MELEE?.hits).toBe(attack ? 1 : 0);
+  send(3, 10);
+  expect(getRenderedPosition(actor)).toEqual(hero.POSITION);
+  expect(predictedHealth.has(target)).toBe(false);
+});
+
+it("stays in place when a hostile player blocks the sword hit", () => {
+  const { server, replica, send, actor, hero, addPlayer } = multiplayer();
+  giveItems(server, hero, [{ weapon: "sword", material: "iron", amount: 1 }]);
+  const enemy = addPlayer();
+  enemy.CONDITIONABLE.block = { amount: 2, generation: 0, item: 0, modifier: 0 };
+  const hp = enemy.STATS.hp;
+  send(2);
+  replica.prediction.move(["right"]);
+  replica.render(FRAME);
+  expect(getRenderedPosition(actor).x).toBe(1);
+  holdMove(server, ["right"]);
+  step(server);
+  expect(hero.POSITION.x).toBe(1);
+  expect(enemy.CONDITIONABLE.block.amount).toBe(1);
+  expect(enemy.STATS.hp).toBe(hp);
+});
+
+it("targets the hostile player behind a teammate on the same cell", () => {
+  const { server, replica, send, actor, hero, addPlayer } = multiplayer();
+  const view = replica.world;
+  giveItems(server, hero, [{ weapon: "sword", material: "iron", amount: 1 }]);
+  const friend = addPlayer(false);
+  const enemy = addPlayer();
+  const hp = enemy.STATS.hp;
+  send(2);
+  replica.prediction.move(["right"]);
+  replica.render(FRAME);
+  expect(getSequence(view, actor, "melee")?.args.pose).toBe("right");
+  expect(predictedHealth.has(view.assertById(server.getEntityId(enemy)))).toBe(true);
+  expect(getSequence(view, view.assertById(server.getEntityId(friend)), "marker")).toBeUndefined();
+  holdMove(server, ["right"]);
+  step(server);
+  expect(hero.POSITION.x).toBe(1);
+  expect(friend.STATS.hp).toBe(hp);
+  expect(enemy.STATS.hp).toBeLessThan(hp);
+  expect(getSequence(server, enemy, "marker")).toBeDefined();
+});
+
+it("keeps predicting a stride past a hostile player before confirmation", () => {
+  const { replica, send, actor, addPlayer } = multiplayer();
+  addPlayer();
+  send(2);
+  replica.prediction.move(["right"]);
+  replica.render(FRAME);
+  expect(getRenderedPosition(actor).x).toBe(2);
+  replica.render(300);
+  expect(getRenderedPosition(actor).x).toBe(3);
+});
 
 it("samples the last turn locally and keeps it through a partial confirmation", () => {
   const { server, replica, send, actor } = setup();

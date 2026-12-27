@@ -5,6 +5,7 @@ import { Position, POSITION } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
 import { Movable, MOVABLE } from "../components/movable";
 import { World } from "../ecs";
+import { isMultiplayer } from "../mode";
 import { Reference, REFERENCE } from "../components/reference";
 import { getCellEntities, moveEntity } from "./map";
 import { COLLIDABLE } from "../components/collidable";
@@ -18,6 +19,8 @@ import {
 } from "../components/orientable";
 import {
   getAttackable,
+  getAttackables,
+  getContactTarget,
   getEntityStats,
   getLimbs,
   getRoot,
@@ -175,21 +178,14 @@ export const isPassable = (
 
   const lockable = getLockable(world, position);
   const collidable = getCollidable(world, position);
-  const attackable = getAttackable(world, position);
+  const attackable = exclude?.[PLAYER]
+    ? getContactTarget(world, exclude, position)
+    : getAttackable(world, position);
 
   return (
-    (!collidable ||
-      collidable === exclude ||
-      !!((world.metadata.warpPlayer || world.metadata.network) &&
-        exclude?.[PLAYER] &&
-        collidable[PLAYER])) &&
-    (!attackable ||
-      attackable === exclude ||
-      !!(
-        (world.metadata.warpPlayer || world.metadata.network) &&
-        exclude?.[PLAYER] &&
-        attackable[PLAYER]
-      )) &&
+    (!collidable || collidable === exclude ||
+      !!(exclude?.[PLAYER] && collidable[PLAYER] && isMultiplayer(world))) &&
+    (!attackable || attackable === exclude) &&
     !(lockable && isLocked(world, lockable)) &&
     !getLootable(world, position) &&
     !getCollecting(world, position) &&
@@ -264,12 +260,13 @@ export const walkTarget = (
   return undefined;
 };
 
-// An enemy one step away can turn a walk into a melee hit on the same tick.
+// Monsters move before players. A nearby player cannot turn this step into a hit.
 export const isContested = (world: World, entity: TypedEntity, target: Position) =>
   orientations.some(direction => {
     const neighbor = combine(world.metadata.gameEntity[LEVEL].size, target, orientationPoints[direction]);
-    const unit = getAttackable(world, neighbor);
-    return unit?.[MOVABLE] && !isDead(world, unit) && !isCooperating(world, entity, unit);
+    return getAttackables(world, neighbor).some(unit =>
+      unit[MOVABLE] && !unit[PLAYER] && !isDead(world, unit) && !isCooperating(world, entity, unit)
+    );
   });
 
 export const isFlyable = (world: World, position: Position) => {

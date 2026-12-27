@@ -14,6 +14,7 @@ import {
   createAmountMarker,
   getEntityStats,
   getLimbs,
+  getContactTarget,
   getRoot,
   isCooperating,
   isFightable,
@@ -29,6 +30,7 @@ import { play } from "../../game/sound";
 import { attemptBubbleAbsorb } from "./magic";
 import { STRUCTURABLE } from "../components/structurable";
 import { BUMPABLE } from "../components/bumpable";
+import { PLAYER } from "../components/player";
 import { getBlockable } from "./action";
 
 export const isSpikable = (world: World, entity: TypedEntity) => {
@@ -147,6 +149,9 @@ export default function setupSpike(world: World) {
         const targetEntity = getSpikable(world, targetPosition);
 
         if (!targetEntity || !isStingable(world, limb)) continue;
+
+        if (entity[PLAYER] && targetEntity[PLAYER] &&
+            getContactTarget(world, entity, targetPosition) !== targetEntity) continue;
 
         stingEntity(world, targetEntity, limb);
 
