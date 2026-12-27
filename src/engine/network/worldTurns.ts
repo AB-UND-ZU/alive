@@ -10,7 +10,7 @@ import { rage } from "../../game/assets/ui";
 import { tooltipDelay } from "../../game/assets/sequences";
 import { disposeParticles } from "../systems/map";
 import type { AuraSequence, DialogSequence, SequenceState } from "../components/sequencable";
-import { completedPresentations, getPresentations, notifyPresentations, predictedBarOffset, presentationSprites } from "../presentation";
+import { completedPresentations, notifyPresentations, predictedBarOffset, presentationSprites } from "../presentation";
 import { createTurnPreview, refresh } from "./turnPreview";
 import { getLocalPlayer } from "../players";
 import { aim, getRenderedPosition, previewBump, setPredictedPosition, updateCameraMotion } from "../motion";
@@ -66,21 +66,7 @@ export const createWorldTurns = (world: World) => {
         if (!reset && time + 0.001 < at) continue;
         bolts.delete(caster);
         if (reset) continue;
-        const id = world.getEntityId(caster);
-        const local = getPresentations(world);
-        const spell = world.getEntities(["CASTABLE", "SEQUENCABLE", "ORIENTABLE"]).find(entity =>
-          entity.CASTABLE.caster === id && entity.SEQUENCABLE.states.aura?.name === "castBolt1" &&
-          entity.ORIENTABLE.facing === facing);
-        const live = spell?.SEQUENCABLE.states.aura;
-        const source = local.get(id);
-        if (spell && live && source?.previewBolt === state) {
-          delete source.previewBolt;
-          state.reference = live.reference;
-          state.started = live.started;
-          const key = world.getEntityId(spell);
-          local.set(key, { ...local.get(key), aura: state });
-          refresh(caster);
-        } else createTurnPreview(world).settle(false)(caster, "previewBolt", state);
+        createTurnPreview(world).settleCast(caster, "previewBolt", state, facing, true);
       }
       for (const [actor, at] of pending) {
         if (!reset && time + 0.001 < at) continue;

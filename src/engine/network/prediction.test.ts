@@ -10,7 +10,7 @@ import {
 } from "../../testing/harness";
 import { createHero } from "../systems/fate";
 import { getSequence } from "../systems/sequence";
-import { predictedHealth } from "../presentation";
+import { getPresentations, predictedHealth } from "../presentation";
 import { createCell } from "../../bindings/creation";
 import { createSnapshot } from "../snapshot";
 import { selectNetworkView } from "./interest";
@@ -80,8 +80,8 @@ it.each([
   { weapon: "sword", hostile: false, spike: 0 },
   { weapon: undefined, hostile: true, spike: 0 },
   { weapon: undefined, hostile: true, spike: 1 },
-  { weapon: "spear", hostile: true, spike: 0 },
-  { weapon: "wand", hostile: true, spike: 0 },
+  { weapon: "spear", hostile: false, spike: 0 },
+  { weapon: "wand", hostile: false, spike: 0 },
   { weapon: "sword", hostile: true, spike: 0 },
 ] as const)("reconciles a step through a player with %j", ({ weapon, hostile, spike }) => {
   const { server, replica, send, actor, hero, addPlayer } = multiplayer();
@@ -107,6 +107,124 @@ it.each([
   expect(hero.MELEE?.hits).toBe(attack ? 1 : 0);
   send(3, 10);
   expect(getRenderedPosition(actor)).toEqual(hero.POSITION);
+  expect(predictedHealth.has(target)).toBe(false);
+});
+
+it.each([
+  { weapon: "spear", skill: "spear", type: "slash", name: "chargeSpear", particle: "spear-0" },
+  { weapon: "wand", skill: "wand", type: "aura", name: "castBolt1", particle: "bolt" },
+  { weapon: "wand", skill: undefined, type: "aura", name: "castBolt1", particle: "bolt" },
+] as const)("confirms one $weapon cast against a hostile player with skill $skill", ({ weapon, skill, type, name, particle }) => {
+  const { server, replica, send, actor, hero, addPlayer } = multiplayer();
+  const view = replica.world;
+  const id = server.getEntityId(hero);
+  giveItems(server, hero, [{ weapon, skill, material: "iron", amount: 1 }]);
+  const friend = addPlayer(false);
+  const enemy = addPlayer();
+  enemy.STATS.hp = enemy.STATS.maxHp = 20;
+  const hp = enemy.STATS.hp;
+  const friendlyHp = friend.STATS.hp;
+  const mana = hero.STATS.mp;
+  send(2);
+  const target = view.assertById(server.getEntityId(enemy));
+  replica.prediction.move(["right"]);
+  replica.render(FRAME);
+  expect(getRenderedPosition(actor).x).toBe(1);
+  const predicted = predictedHealth.get(target);
+  expect(predicted).toBe(hp - 2);
+  expect(target.STATS?.hp).toBe(hp);
+  const preview = getPresentations(view).get(id)?.previewWeapon;
+  expect(preview?.name).toBe(name);
+  expect(preview?.particles[particle]).toBeLessThan(0);
+  expect(view.assertById(preview!.particles[particle]).PARTICLE?.offsetX).toBeGreaterThan(0);
+  expect(view.getEntities(["CASTABLE"]).some(effect => effect.CASTABLE.caster === id)).toBe(false);
+
+  holdMove(server, ["right"]);
+  step(server);
+  holdMove(server, []);
+  expect(hero.POSITION.x).toBe(1);
+  expect(hero.MELEE?.hits).toBe(1);
+  expect(enemy.STATS.hp).toBe(hp);
+  const effect = server.getEntities(["CASTABLE", "SEQUENCABLE"]).find(entity =>
+    entity.CASTABLE.caster === id && entity.SEQUENCABLE.states[type]?.name === name);
+  expect(effect).toBeDefined();
+  send(3, 10, "blocked");
+  expect(getPresentations(view).get(id)?.previewWeapon).toBeUndefined();
+  replica.render(FRAME);
+  expect(getPresentations(view).get(server.getEntityId(effect!))?.[type]).toBe(preview);
+  step(server, 6);
+  send(4);
+  expect(enemy.STATS.hp).toBe(predicted);
+  expect(target.STATS?.hp).toBe(predicted);
+  expect(predictedHealth.has(target)).toBe(false);
+  expect(friend.STATS.hp).toBe(friendlyHp);
+  expect(hero.STATS.mp).toBe(mana);
+});
+
+it.each(["spear", "wand"] as const)("clears the predicted %s when a step is rejected", weapon => {
+  const { server, replica, send, hero, addPlayer } = multiplayer();
+  const view = replica.world;
+  const id = server.getEntityId(hero);
+  giveItems(server, hero, [{ weapon, skill: weapon, material: "iron", amount: 1 }]);
+  const enemy = addPlayer();
+  send(2);
+  const target = view.assertById(server.getEntityId(enemy));
+  replica.prediction.move(["right"]);
+  replica.render(FRAME);
+  const particles = Object.values(getPresentations(view).get(id)!.previewWeapon.particles);
+  expect(particles.length).toBeGreaterThan(0);
+  expect(predictedHealth.has(target)).toBe(true);
+  replica.prediction.rejected(10);
+  replica.render(FRAME);
+  expect(predictedHealth.has(target)).toBe(false);
+  expect(getPresentations(view).get(id)?.previewWeapon).toBeUndefined();
+  for (const particle of particles) expect(view.getEntityById(particle)).toBeUndefined();
+});
+
+it("reconciles a spear hit on a non-affectable player even if the cast frame was missed", () => {
+  const { server, replica, send, hero, addPlayer } = multiplayer();
+  giveItems(server, hero, [{ weapon: "spear", skill: "spear", material: "iron", amount: 1 }]);
+  const enemy = addPlayer();
+  server.removeComponentFromEntity(enemy, "AFFECTABLE", false);
+  enemy.STATS.hp = enemy.STATS.maxHp = 20;
+  send(2);
+  const target = replica.world.assertById(server.getEntityId(enemy));
+  replica.prediction.move(["right"]);
+  replica.render(FRAME);
+  expect(predictedHealth.get(target)).toBe(18);
+  holdMove(server, ["right"]);
+  step(server);
+  holdMove(server, []);
+  advance(server, 500);
+  send(4, 10, "blocked");
+  replica.render(FRAME);
+  expect(hero.POSITION.x).toBe(1);
+  expect(target.STATS?.hp).toBe(18);
+  expect(predictedHealth.has(target)).toBe(false);
+  expect(getPresentations(replica.world).get(server.getEntityId(hero))?.previewWeapon).toBeUndefined();
+});
+
+it("uses one true damage when a hostile player cannot be affected by a wand bolt", () => {
+  const { server, replica, send, actor, hero, addPlayer } = multiplayer();
+  giveItems(server, hero, [{ weapon: "wand", skill: "wand", material: "iron", amount: 1 }]);
+  const enemy = addPlayer();
+  server.removeComponentFromEntity(enemy, "AFFECTABLE", false);
+  enemy.STATS.hp = enemy.STATS.maxHp = 20;
+  enemy.STATS.armor = enemy.STATS.resist = 20;
+  send(2);
+  const target = replica.world.assertById(server.getEntityId(enemy));
+  replica.prediction.move(["right"]);
+  replica.render(FRAME);
+  expect(getRenderedPosition(actor).x).toBe(1);
+  expect(predictedHealth.get(target)).toBe(19);
+  expect(getSequence(replica.world, target, "marker")?.args.type).toBe("true");
+  holdMove(server, ["right"]);
+  step(server);
+  expect(hero.POSITION.x).toBe(1);
+  expect(enemy.STATS.hp).toBe(19);
+  expect(getSequence(server, enemy, "marker")?.args.type).toBe("true");
+  expect(server.getEntities(["CASTABLE"]).some(effect => effect.CASTABLE.caster === server.getEntityId(hero))).toBe(false);
+  send(3, 10, "blocked");
   expect(predictedHealth.has(target)).toBe(false);
 });
 

@@ -1,6 +1,7 @@
 import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
-import type { Message, SequenceState } from "../components/sequencable";
+import type { Orientation } from "../components/orientable";
+import type { AuraSequence, SlashSequence, Message, SequenceState } from "../components/sequencable";
 import { getPresentations, presentationGenerations, previewSequences } from "../presentation";
 import { disposeParticles } from "../systems/map";
 
@@ -34,6 +35,30 @@ export const createTurnPreview = (world: World) => {
       refresh(entity);
     };
     return adopt;
+  };
+
+  // Movement confirmations identify the caster and direction, without an effect ID.
+  const settleCast = (caster: TypedEntity, key: string, state: SequenceState<AuraSequence | SlashSequence>,
+    facing: Orientation, accepted: boolean) => {
+    const id = world.getEntityId(caster);
+    const source = local.get(id);
+    if (source?.[key] !== state || getPresentations(world) !== local) return;
+    const type = state.name === "chargeSpear" ? "slash" : "aura";
+    const effect = accepted && world.getEntities(["CASTABLE", "SEQUENCABLE", "ORIENTABLE"]).find(entity => {
+      const live = entity.SEQUENCABLE.states[type];
+      return entity.CASTABLE.caster === id && entity.ORIENTABLE.facing === facing &&
+        live?.name === state.name && live.args.material === state.args.material &&
+        live.args.element === state.args.element && !local.get(world.getEntityId(entity))?.[type];
+    });
+    const live = effect && effect.SEQUENCABLE.states[type];
+    if (!effect || !live) return settle(false)(caster, key, state);
+    delete source[key];
+    const effectId = world.getEntityId(effect);
+    state.reference = live.reference;
+    state.started = live.started;
+    if ("castable" in state.args) state.args.castable = effectId;
+    local.set(effectId, { ...local.get(effectId), [type]: state });
+    refresh(caster);
   };
 
   const announce = (target: TypedEntity, line: Message) => {
@@ -75,5 +100,5 @@ export const createTurnPreview = (world: World) => {
       }
     };
   };
-  return { local, start, settle, announce };
+  return { local, start, settle, settleCast, announce };
 };

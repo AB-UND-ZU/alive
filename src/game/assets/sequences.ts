@@ -1995,13 +1995,9 @@ export const chargeSlash: Sequence<SlashSequence> = (world, entity, state) => {
 
 const spearTicks = 5;
 
-export const chargeSpear: Sequence<SlashSequence, "CASTABLE"> = (world, entity, state) => {
+export const chargeSpear: Sequence<SlashSequence> = (world, entity, state) => {
   const size = world.metadata.gameEntity[LEVEL].size;
-  const castableEntity = world.assertByIdAndComponents(state.args.castable, [
-    BELONGABLE,
-    CASTABLE,
-    POSITION,
-  ]);
+  const castableEntity = world.assertByIdAndComponents(state.args.castable, [POSITION]);
   const targetProgress = Math.min(
     Math.ceil((state.elapsed * spearTicks) / state.args.tick),
     spearTicks
@@ -2011,7 +2007,7 @@ export const chargeSpear: Sequence<SlashSequence, "CASTABLE"> = (world, entity, 
   const element = state.args.element || "default";
   const elemental = state.args.element3;
   const casterEntity = world.getEntityByIdAndComponents(
-    entity[CASTABLE].caster,
+    entity[CASTABLE]?.caster ?? state.args.castable,
     [EQUIPPABLE, MELEE]
   );
   const weaponEntity = world.getEntityByIdAndComponents(
@@ -2026,7 +2022,7 @@ export const chargeSpear: Sequence<SlashSequence, "CASTABLE"> = (world, entity, 
 
   let finished = targetProgress >= spearTicks - 1;
   let updated = false;
-  const orientation = (castableEntity[ORIENTABLE]?.facing ||
+  const orientation = (state.args.facing || castableEntity[ORIENTABLE]?.facing ||
     "right") as Orientation;
 
   if (!state.args.exertables.length && !state.particles["spear-0"] && !finished) {
@@ -2590,11 +2586,12 @@ export const castDash: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POSI
 
 const boltSpeed = 200;
 
-export const castBolt1: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POSITION"> = (world, entity, state) => {
+export const castBolt1: Sequence<SpellSequence, "ORIENTABLE" | "POSITION"> = (world, entity, state) => {
   const entityId = world.getEntityId(entity);
   const size = world.metadata.gameEntity[LEVEL].size;
   const progress = Math.ceil(state.elapsed / boltSpeed);
-  const delta = orientationPoints[entity[ORIENTABLE].facing as Orientation];
+  const orientation = (state.args.memory?.orientation || entity[ORIENTABLE].facing || "up") as Orientation;
+  const delta = orientationPoints[orientation];
   const material = state.args.material || "default";
   const element = state.args.element || "default";
   const limit = {
@@ -2604,7 +2601,7 @@ export const castBolt1: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POS
 
   let finished =
     progress > state.args.duration ||
-    Object.keys(entity[CASTABLE].affected).length > 0;
+    Object.keys(entity[CASTABLE]?.affected ?? {}).length > 0;
   let updated = false;
 
   if (previewSequences.has(state)) {

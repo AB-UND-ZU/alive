@@ -1,14 +1,16 @@
 import { none } from "../../game/assets/sprites";
 import { spriteRef } from "../../game/assets/spriteIds";
+import { getAbilityStats } from "../../game/balancing/abilities";
 import { getEquipmentStats } from "../../game/balancing/equipment";
 import { combine } from "../../game/math/std";
 import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
 import { Orientation, orientationPoints, orientations } from "../components/orientable";
+import type { AuraSequence, SlashSequence } from "../components/sequencable";
 import type { Position } from "../components/position";
 import { getRenderedPosition, previewBump } from "../motion";
 import { completedPresentations, getPresentations, predictedHealth, presentationSprites } from "../presentation";
-import { amountMessage, calculateDamage, getAttackable, getContactTarget, getRoot, isFriendlyFire, weaponMarker } from "../systems/damage";
+import { amountMessage, calculateDamage, getAttackable, getContactCast, getContactTarget, getRoot, isFriendlyFire, weaponMarker } from "../systems/damage";
 import { deathDropDelay } from "../../game/assets/utils";
 import { planDrops } from "../systems/drop";
 import { getLootable } from "../systems/collect";
@@ -38,22 +40,58 @@ export const previewMelee = (
   const multipart = target.FRAGMENT || target.STRUCTURABLE;
   if (multipart && root?.NPC?.type !== "golem" && root?.NPC?.type !== "goldGolem" &&
       root?.NPC?.type !== "ilexElite") return;
-  const impact = getContactTarget(world, hero, position, true);
-  const markerTarget = impact?.SEQUENCABLE ? impact : target;
   const weapon = world.getEntityByIdAndComponents(hero.EQUIPPABLE?.weapon, ["ITEM"]);
-  if (weapon?.ITEM.weapon !== "sword") return;
+  if (!weapon?.ITEM.weapon || (hero.NPC && weapon.ITEM.weapon !== "sword")) return;
   const confirmedHp = target.STATS.hp;
   const hp = predictedHealth.get(target) ?? confirmedHp;
   if (hp <= 0) return;
-  const stats = getEquipmentStats(weapon.ITEM, hero.NPC?.type);
+  const cast = getContactCast(world, weapon, target);
+  const stats = cast?.ITEM.weapon === "wand"
+    ? getAbilityStats(cast.ITEM, hero.NPC?.type)
+    : getEquipmentStats(weapon.ITEM, hero.NPC?.type);
   const hit = calculateDamage(world, stats, hero, { ...target, STATS: { ...target.STATS, hp } });
   if (hero.NPC && target.PLAYER && !hit.hp) return;
-  const type = weaponMarker(stats);
-  const { local, start, settle, announce } = createTurnPreview(world);
+  const { local, start, settle, settleCast, announce } = createTurnPreview(world);
   const targetId = world.getEntityId(target);
   const hits = hero.MELEE.hits;
   const bump = previewBump(world, hero, facing);
 
+  const prediction = {
+    target,
+    replay(from: Position) {
+      if (from.x !== origin.x || from.y !== origin.y || getContactTarget(world, hero, position) !== target ||
+          (predictedHealth.get(target) ?? target.STATS?.hp) !== hp) return false;
+      predictedHealth.set(target, hit.hp);
+      return true;
+    },
+  };
+
+  if (cast) {
+    const { material, element, element3 } = cast.ITEM;
+    const state = cast.ITEM.weapon === "spear"
+      ? start<SlashSequence>(hero, "previewWeapon", "chargeSpear", {
+          facing, material, element, element3, tick: actorTick(world, world.getEntityId(hero)),
+          castable: world.getEntityId(hero), exertables: [],
+        })
+      : start<AuraSequence>(hero, "previewWeapon", "castBolt1", {
+          material, element, range: stats.range, duration: stats.duration, delay: stats.delay,
+          progress: 0, areas: [], memory: { orientation: facing },
+        });
+    return {
+      ...prediction,
+      settle(confirmed: boolean) {
+        // A cast can be confirmed one frame before its hit area deals damage.
+        const accepted = confirmed && (hero.MELEE?.hits ?? 0) > hits;
+        bump(!accepted);
+        predictedHealth.delete(target);
+        settleCast(hero, "previewWeapon", state, facing, accepted);
+      },
+    };
+  }
+
+  const impact = getContactTarget(world, hero, position, true);
+  const markerTarget = impact?.SEQUENCABLE ? impact : target;
+  const type = weaponMarker(stats);
   const swing = start(hero, "melee", "swordAttack", { facing, rotate: false, tick: actorTick(world, world.getEntityId(hero)) });
   // As on the host, simultaneous hits share the scratch but queue both amounts.
   const active = local.get(world.getEntityId(markerTarget))?.marker;
@@ -81,13 +119,7 @@ export const previewMelee = (
   ) : [];
 
   return {
-    target,
-    replay(from: Position) {
-      if (from.x !== origin.x || from.y !== origin.y || getContactTarget(world, hero, position) !== target ||
-          (predictedHealth.get(target) ?? target.STATS?.hp) !== hp) return false;
-      predictedHealth.set(target, hit.hp);
-      return true;
-    },
+    ...prediction,
     settle(confirmed: boolean) {
       const accepted = confirmed && (hero.MELEE?.hits ?? 0) > hits &&
         world.getEntityById(targetId) === target && (target.STATS?.hp ?? Infinity) < confirmedHp;

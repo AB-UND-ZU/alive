@@ -23,8 +23,6 @@ import { rerenderEntity } from "./renderer";
 import {
   ITEM,
   ItemStats,
-  Ranged,
-  ranged,
   rechargables,
 } from "../components/item";
 import {
@@ -280,7 +278,7 @@ export const getAttackable = (
   fragment?: boolean
 ) => getAttackables(world, position, fragment)[0];
 
-// A teammate sharing the cell must not hide a sword target or a monster.
+// A teammate sharing the cell must not hide a hostile player or a monster.
 export const getContactTarget = (
   world: World,
   attacker: TypedEntity,
@@ -293,8 +291,16 @@ export const getContactTarget = (
   return targets.find(target =>
     !target[PLAYER] ||
     (!isDead(world, target) && !isFriendlyFire(world, attacker, target) &&
-      world.getEntityById(attacker[EQUIPPABLE]?.weapon)?.[ITEM]?.weapon === "sword")
+      world.getEntityById(attacker[EQUIPPABLE]?.weapon)?.[ITEM]?.weapon)
   );
+};
+
+// A wand hits directly for one true damage only when a bolt cannot affect the target.
+export const getContactCast = (world: World, weapon: TypedEntity<"ITEM">, target: TypedEntity) => {
+  const item = weapon[ITEM];
+  if (item.weapon === "spear") return weapon;
+  if (item.weapon === "wand" && isAffectable(world, target))
+    return item.skill === "wand" ? weapon : { [ITEM]: { ...item, skill: "wand" as const } };
 };
 
 export const getRoot = (world: World, entity: TypedEntity) =>
@@ -985,22 +991,12 @@ export default function setupDamage(world: World) {
         attacked = true;
         if (!healing) recordPetOpponent(world, entity, getRoot(world, targetEntity));
 
-        // trigger ranged weapons if necessary
-        if (ranged.includes(weaponEntity[ITEM].weapon as Ranged)) {
-          if (
-            weaponEntity[ITEM].weapon === "wand" &&
-            isAffectable(world, targetEntity)
-          ) {
-            trigger = true;
-            castSpell(world, entity, weaponEntity, targetOrientation);
-            break;
-          }
-
-          if (weaponEntity[ITEM].weapon === "spear") {
-            trigger = true;
-            triggerSpear(world, entity, weaponEntity, targetOrientation);
-            break;
-          }
+        const cast = getContactCast(world, weaponEntity, targetEntity);
+        if (cast) {
+          trigger = true;
+          if (cast[ITEM].weapon === "spear") triggerSpear(world, entity, cast, targetOrientation);
+          else castSpell(world, entity, cast, targetOrientation);
+          break;
         }
 
         // prevent attack if shield is active

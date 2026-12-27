@@ -14,7 +14,9 @@ Equipping a tool starts its animation immediately. A numbered step toward a visi
 
 The planting and building menus preview a valid selection. The host checks materials and places the crop or construction. A planted crop can show its next growth stage on the scheduled world turn.
 
-A numbered step toward a visible enemy can preview a sword swing, damage text and the health bar. A predicted killing blow also starts decay and the flight of known [drops](../systems/drop.md). When the host confirms the hit, the client keeps the animation clocks and attaches each flying item to its confirmed ground container. If the destination changed, the item travels there from its current position. A rejected hit clears the preview. Only the host changes health and inventory.
+A numbered step toward a visible enemy can preview a sword swing, a spear thrust or a wand bolt and the expected health change. A spear or wand cast can be confirmed before it deals damage. The client transfers its animation to the matching effect and waits for the host to report the hit. When a wand cannot affect the target with a bolt, the client previews one point of true damage.
+
+Direct hits also preview damage text. A predicted killing blow also starts decay and the flight of known [drops](../systems/drop.md). When the host confirms the hit, the client keeps the animation clocks and attaches each flying item to its confirmed ground container. If the destination changed, the item travels there from its current position. A rejected hit clears the preview. Only the host changes health and inventory.
 
 A blocked step corrects from the displayed pose. Teleports, actor changes and repairs discard the old prediction. Water vessels use their own clock. Each steering command sets a course, and the passenger and boat share a predicted path until shore or a correction. Unknown terrain, forced motion and ghosts rely on confirmed movement. After a door or an ice slide, prediction resumes if the player still holds the direction.
 

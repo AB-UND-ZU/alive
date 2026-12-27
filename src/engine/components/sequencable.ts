@@ -172,6 +172,7 @@ export type SlashSweep = {
   exertables?: number[];
 };
 export type SlashSequence = {
+  facing?: Orientation;
   material?: Material;
   element?: Element;
   element3?: Element;
