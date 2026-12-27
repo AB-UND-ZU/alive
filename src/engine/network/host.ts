@@ -243,6 +243,8 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
   for (const data of saved?.realms || []) {
     const world = restoreSnapshot(data.snapshot);
     world.metadata.headless = true;
+    // Private readers are disposed before preload and need their cells.
+    for (const entity of world.getEntities([POSITION])) registerEntity(world, entity);
     for (const view of [...world.getEntities([POPUP])])
       if (view[POPUP].source) disposeEntity(world, view, false, false);
     world.metadata.elapsed = elapsed;

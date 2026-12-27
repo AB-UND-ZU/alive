@@ -318,9 +318,9 @@ export const createSnapshot = (
         if (componentName === SEQUENCABLE_ACTIVE || componentName === BURNABLE_COMBUSTED ||
             componentName === DROPPABLE_PENDING) continue;
         let value: unknown = entity[componentName as keyof Entity];
-        // Hosted worlds rebuild pathfinding from registered entities on preload.
+        // Preload registers every position and rebuilds both spatial indexes.
         if (!capture && componentName === LEVEL && world.metadata.warpPlayer)
-          value = { ...data.LEVEL, walkable: [] };
+          value = { ...data.LEVEL, map: {}, walkable: [] };
         if (capture) {
           if (componentName === "PLAYER" && data.PLAYER) {
             const { accountId, ...player } = data.PLAYER;

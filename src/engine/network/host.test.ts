@@ -9,7 +9,7 @@ import {
 } from "../../components/Keyboard";
 import { countItems, giveItems } from "../../testing/harness";
 import { createCell } from "../../bindings/creation";
-import { moveEntity, registerEntity } from "../systems/map";
+import { getCellEntities, moveEntity, registerEntity } from "../systems/map";
 import { isWalkable } from "../systems/movement";
 import { getClosestPlayer, getInteraction } from "../players";
 import { submitChat } from "../systems/popup";
@@ -485,8 +485,11 @@ it("preserves owned actor IDs, server time and positions through a server save",
   const { snapshot } = saved.realms[0];
   const level = snapshot.entities.find(([id]) => id === snapshot.game)![1].LEVEL;
   expect(level).toMatchObject({ walkable: [] });
+  expect((level as { map: object }).map).toEqual({});
   const loaded = createHost(saved);
   const restored = loaded.world.metadata.gameEntity.LEVEL;
+  const actor = loaded.world.assertByIdAndComponents(id, [POSITION]);
+  expect(getCellEntities(loaded.world, actor[POSITION])).toContain(actor);
   expect(restored.walkable.length).toBe(restored.size * 2);
   expect(host.world.metadata.gameEntity.LEVEL.walkable.length).toBe(restored.size * 2);
   expect(loaded.actorId("first")).toBe(id);
