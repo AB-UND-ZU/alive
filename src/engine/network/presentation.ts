@@ -194,12 +194,15 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
         const strike = state.name === "displayPopup" && entity.FORGABLE?.lastAction;
         if (playing.started === undefined || (localClock && !strike)) {
           state.elapsed += delta;
-        } else {
+        } else if (strike) {
+          // A locally opened popup can be ahead of the confirmed swing.
           const lead = strike === "swing"
             ? Math.min(roundTrip, world.metadata.gameEntity.REFERENCE.tick) : 0;
+          state.elapsed = Math.max(world.metadata.elapsed, world.metadata.renderTime) - playing.started + lead;
+        } else {
           state.elapsed = Math.min(
-            limit - playing.started + lead,
-            Math.max(state.elapsed, world.metadata.elapsed - playing.started + lead) + delta
+            limit - playing.started,
+            Math.max(state.elapsed, world.metadata.elapsed - playing.started) + delta
           );
         }
         if (state.name === "transientMessage" && !state.args.messages.length) continue;
