@@ -20,7 +20,7 @@ import { ACTIONABLE } from "../../engine/components/actionable";
 import { ITEM } from "../../engine/components/item";
 import { SPRITE, Sprite } from "../../engine/components/sprite";
 import { displayedStats } from "../../engine/systems/consume";
-import { getEntityStats } from "../../engine/systems/damage";
+import { getEntityStats, isDead } from "../../engine/systems/damage";
 import { castableSpell, castableSkill, getSkillSlot } from "../../engine/systems/action";
 import { canCast } from "../../engine/systems/magic";
 import { isInteractable } from "../../engine/systems/freeze";
@@ -240,7 +240,10 @@ export const getTerminalFrame = (
       false,
       !!session.paused
     );
-    if (!isTestMode(world, hero) && world.metadata.gameEntity[LEVEL].name === "LEVEL_MENU") {
+    if (
+      isDead(world, hero) ||
+      (!isTestMode(world, hero) && world.metadata.gameEntity[LEVEL].name === "LEVEL_MENU")
+    ) {
       line(
         pauseButton,
         top - 2,

@@ -9,6 +9,7 @@ import { rerenderEntity } from "../../engine/systems/renderer";
 import {
   act,
   advance,
+  advanceUntil,
   assertHero,
   createAreaWorld,
   giveItems,
@@ -17,6 +18,7 @@ import { STATS } from "../../engine/components/stats";
 import { FOG } from "../../engine/components/fog";
 import { colors } from "../../game/assets/colors";
 import { getTerminalFrame, getTerminalLayout, getPauseActions } from ".";
+import { createTerminalInput } from "./input";
 import { frameToText } from "./frame";
 import { projectSprite } from "./sprites";
 import { createCell } from "../../bindings/creation";
@@ -63,6 +65,19 @@ it("shows current and maximum player stats without exposing an infinite XP limit
   ).toBe(true);
   expect(frame).toHaveLength(30);
   expect(frame.every((row) => row.length === 80)).toBe(true);
+});
+
+it("hides living controls and empty progress bars during death and revival", () => {
+  const { world, hero } = setup();
+  const hud = () => frameToText(getTerminalFrame(world, 80, 30));
+  expect(hud()).toContain("♥HP");
+  hero[STATS]!.hp = 0;
+  expect(hud()).not.toContain("♥HP");
+  advanceUntil(world, () => !!world.getEntity(["PLAYER", "ACTIONABLE"])?.ACTIONABLE.spawn, 8000);
+  expect(hud()).not.toMatch(/0\/0|USE|SPACE/);
+  createTerminalInput(world).press({ name: "return" });
+  advanceUntil(world, () => !!world.getEntity(["PLAYER", STATS])?.STATS.hp, 8000);
+  expect(hud()).toContain("♥HP");
 });
 
 it("keeps focus hints out of the controls with and without a compass", () => {
