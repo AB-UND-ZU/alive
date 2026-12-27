@@ -326,7 +326,11 @@ export const createClient = (
       sounds.reset();
       if (status === "connected" && rev !== null && repairAt === undefined) pauseCommand();
     },
-    render(delta: number) { popup.render(delta); replica.render(delta, roundTrip); },
+    render(delta: number) {
+      popup.render(delta);
+      replica.render(delta, roundTrip);
+      previews.afterRender();
+    },
     reconnect() {
       if (stopped || status !== "connected") return;
       cut();

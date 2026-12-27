@@ -568,6 +568,34 @@ export const hasCompletedTargets = (
   if (getDefeated(world, heroEntity, target) >= target.amount) return true;
 };
 
+// Only the shop display uses pending transactions. Stock and ownership stay
+// authoritative, including when another shopper takes the last item.
+export const pendingTrades = new WeakMap<TypedEntity, Map<number, {
+  shop: TypedEntity;
+  row?: number;
+  deal: Deal;
+}>>();
+
+export const shopAmount = (world: World, hero: TypedEntity, item: TypedEntity<"ITEM">) => {
+  let amount = displayedAmount(item, hero);
+  for (const { deal } of pendingTrades.get(hero)?.values() ?? []) {
+    if (matchesItem(world, item.ITEM, deal.item)) amount += deal.item.amount;
+    for (const price of deal.prices)
+      if (matchesItem(world, item.ITEM, price)) amount -= price.amount;
+  }
+  return Math.max(0, amount);
+};
+
+export const shopDeals = (hero: TypedEntity, shop: TypedEntity<"POPUP">) => {
+  const pending = pendingTrades.get(hero);
+  if (!pending) return shop.POPUP.deals;
+  const deals = shop.POPUP.deals.slice();
+  for (const { shop: view, row } of pending.values())
+    if (view === shop && row !== undefined && deals[row])
+      deals[row] = { ...deals[row], stock: Math.max(0, deals[row].stock - 1) };
+  return deals;
+};
+
 export const canTrade = (
   world: World,
   heroEntity: TypedEntity,
@@ -625,7 +653,8 @@ export const missingFunds = (world: World, heroEntity: TypedEntity, deal: Deal) 
     return !(heroEntity[INVENTORY] as Inventory).items.some((itemId) => {
       const itemEntity = world.assertByIdAndComponents(itemId, [ITEM]);
       const found = matchesItem(world, itemEntity[ITEM], priceItem);
-      return found && itemEntity[ITEM].amount >= priceItem.amount;
+      return found && (world.metadata.presentation
+        ? shopAmount(world, heroEntity, itemEntity) : itemEntity[ITEM].amount) >= priceItem.amount;
     });
   });
 

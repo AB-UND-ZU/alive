@@ -420,6 +420,17 @@ export const removeFromInventory = (
   }
 };
 
+export const tradeMessage = (item: Omit<Item, "bound" | "carrier">) => ({
+  line: createText(
+    `${item.amount}x ${getItemSprite(item).name}`,
+    colors.silver,
+    colors.black
+  ),
+  orientation: "up" as const,
+  fast: false,
+  delay: 0,
+});
+
 const receiveItem = (
   world: World,
   entity: TypedEntity<"INVENTORY">,
@@ -468,16 +479,7 @@ const receiveItem = (
   addToInventory(world, entity, itemEntity, item.amount);
   if (item.stat && !item.material) return;
 
-  const delay = queueMessage(world, entity, {
-    line: createText(
-      `${item.amount}x ${getItemSprite(item).name}`,
-      colors.silver,
-      colors.black
-    ),
-    orientation: "up",
-    fast: false,
-    delay: 0,
-  });
+  const delay = queueMessage(world, entity, tradeMessage(item));
   play(world, undefined, "pickup", {
     actor: entity,
     ...pickupOptions[(item.stackable || item.consume)!],

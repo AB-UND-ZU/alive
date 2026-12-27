@@ -1,4 +1,4 @@
-import { createPopup, openPopup } from "./systems/popup";
+import { createPopup, openPopup, shopAmount, shopDeals } from "./systems/popup";
 import { moveEntity } from "./systems/map";
 import { displayedStats } from "./systems/consume";
 import { getSequence } from "./systems/sequence";
@@ -158,6 +158,33 @@ it("switches personal tabs and opens a command draft without sending keys", () =
   expect(world.metadata.network!.action).toHaveBeenCalledWith(
     expect.objectContaining({ kind: "right", indices: [2] })
   );
+});
+
+it("previews the price and last stock without spending anything on a refused trade", () => {
+  const { host, world, replica, hero, previews } = setup();
+  const server = host.world;
+  const actor = server.assertByIdAndComponents(host.actorId("reader"), ["PLAYER", "ACTIONABLE", "POSITION"]);
+  const shop = server.getEntities(["POPUP", "POSITION"]).find(e => e.POPUP.tabs.includes("info"))!;
+  moveEntity(server, shop, { x: 1, y: 0 });
+  createPopup(server, shop, {
+    tabs: ["buy", "sell"],
+    deals: [{ stock: 1, item: { stackable: "coin", amount: 1 }, prices: [{ stackable: "apple", amount: 2 }] }],
+  });
+  openPopup(server, actor, shop);
+  host.step();
+  replica.receive(host.frame("reader"));
+  const view = world.assertByIdAndComponents(hero.PLAYER.popup, ["POPUP"]);
+  const apple = world.assertByIdAndComponents(hero.INVENTORY!.items[0], ["ITEM"]);
+  expect(previews.start(popupInput(world, hero, { kind: "right" })!, 1)).toBe(true);
+  previews.afterRender();
+  expect(shopDeals(hero, view)[0].stock).toBe(0);
+  expect(shopAmount(world, hero, apple)).toBe(1);
+  expect(apple.ITEM.amount).toBe(3);
+  expect(view.POPUP.deals[0].stock).toBe(1);
+  previews.outcome(1, null);
+  expect(shopAmount(world, hero, apple)).toBe(3);
+  expect(shopDeals(hero, view)[0].stock).toBe(1);
+  expect(getSequence(world, hero, "message")).toBeUndefined();
 });
 
 it("adopts a cached shop only for the matching private view and keeps its selected row", () => {

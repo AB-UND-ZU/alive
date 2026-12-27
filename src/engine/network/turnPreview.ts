@@ -37,7 +37,9 @@ export const createTurnPreview = (world: World) => {
   };
 
   const announce = (target: TypedEntity, line: Message) => {
-    const message = local.get(world.getEntityId(target))?.message ?? start(target, "message", "transientMessage", {
+    // A snapshot can retire a spent queue while a new line awaits confirmation.
+    const previous = local.get(world.getEntityId(target))?.message;
+    const message = previous?.args.messages.length ? previous : start(target, "message", "transientMessage", {
       messages: [] as Message[], index: 0, lastMessage: 0, received: 0,
     });
     line.delay += message.elapsed;

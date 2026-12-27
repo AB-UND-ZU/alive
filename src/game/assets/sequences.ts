@@ -378,6 +378,8 @@ import {
   canRedeem,
   canSell,
   canShop,
+  shopAmount,
+  shopDeals,
   existingFund,
   getQuickOptions,
   getQuickSlot,
@@ -3989,7 +3991,7 @@ export const displayBuy = displayPopupView((world, entity, state) => {
         world.assertByIdAndComponents(itemId, [ITEM])
       )
     : [];
-  const deals = (entity[POPUP] as Popup).deals;
+  const deals = heroEntity ? shopDeals(heroEntity, entity) : [];
 
   const content: Sprite[][] =
     heroEntity && deals.length > 0
@@ -4007,10 +4009,8 @@ export const displayBuy = displayPopupView((world, entity, state) => {
           const amountText = createText(`${priceItem.amount}`, textColor);
           const digits = amountWidth - amountText.length - 1;
           if (selected && inStock && digits > 0) {
-            const inventoryAmount =
-              inventoryItems.find((item) =>
-                matchesItem(world, priceItem, item[ITEM])
-              )?.[ITEM].amount || 0;
+            const heldItem = inventoryItems.find(item => matchesItem(world, priceItem, item[ITEM]));
+            const inventoryAmount = heldItem ? shopAmount(world, heroEntity, heldItem) : 0;
             const balance = String(inventoryAmount);
             const held =
               balance.length > digits
@@ -4090,7 +4090,7 @@ export const displaySell = displayPopupView((world, entity, state) => {
         const textColor = selected ? colors.white : colors.grey;
 
         const amountText = [
-          ...createText(`${displayedAmount(itemEntity, heroEntity)}`, textColor),
+          ...createText(`${shopAmount(world, heroEntity!, itemEntity)}`, textColor),
           recolorSprite(times, {
             [colors.white]: textColor,
             [colors.black]: selected && sellable ? colors.green : colors.black,

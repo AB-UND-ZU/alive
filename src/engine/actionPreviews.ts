@@ -11,6 +11,10 @@ import type { PopupSequence, SequenceState, SpellSequence, SlashSequence } from 
 import type { Orientation } from "./components/orientable";
 import { castableSkill, castableSpell, getSkillSlot } from "./systems/action";
 import { canCast } from "./systems/magic";
+import { createTurnPreview, refresh as refreshPreview } from "./network/turnPreview";
+import { canTrade, getDeal, pendingTrades } from "./systems/popup";
+import { tradeMessage } from "./systems/trigger";
+import { systemsFrame } from "../renderers/interface/clock";
 import { getAbilityStats } from "../game/balancing/abilities";
 
 // Draw on the caster until the outcome identifies the effect entity. Never
@@ -170,6 +174,7 @@ export const createActionPreviews = (world: World) => {
   const effects = new Map<number, {
     tick?: number;
     effectId?: number;
+    afterRender?: () => void;
     finish: (rejected?: boolean, effectId?: number) => void;
   }>();
   let closing: { seq: number; tick?: number; id: number; reference: number; undo?: () => void } | undefined;
@@ -189,6 +194,32 @@ export const createActionPreviews = (world: World) => {
     start(action: InputAction, seq: number, animation?: (rejected?: boolean) => void, direction?: Orientation) {
       const popup = action.target && world.getEntityById(action.target.popup)?.POPUP;
       const tab = action.target && popup?.tabs[action.target.tab];
+      if (action.kind === "right" && action.target && (tab === "buy" || tab === "sell")) {
+        const shop = world.getEntityByIdAndComponents(action.target.popup, ["POPUP"]);
+        const shopper = getLocalPlayer(world, ["INVENTORY", "SEQUENCABLE"]);
+        if (!shop || !shopper || !canTrade(world, shopper, shop)) return false;
+        const deal = getDeal(world, shopper, shop);
+        if (!deal || (deal.item.stat && !deal.item.material)) return false;
+        // The shop trades after the sequence pass. Draw the new balances
+        // alongside the first line on the following frame.
+        const row = tab === "buy" ? action.target.row : undefined;
+        const finish = createTurnPreview(world).announce(shopper, { ...tradeMessage(deal.item), delay: systemsFrame });
+        effects.set(seq, {
+          afterRender() {
+            if (!pendingTrades.has(shopper)) pendingTrades.set(shopper, new Map());
+            pendingTrades.get(shopper)!.set(seq, { shop, row, deal });
+            refreshPreview(shopper);
+          },
+          finish(rejected) {
+            const pending = pendingTrades.get(shopper);
+            pending?.delete(seq);
+            if (!pending?.size) pendingTrades.delete(shopper);
+            refreshPreview(shopper);
+            finish(!rejected);
+          },
+        });
+        return true;
+      }
       const equip = action.kind === "right" && tab === "equip" && action.target?.items[0];
       if ((action.kind === "close" || equip) && action.target && !closing) {
         const { popup: id, reference } = action.target;
@@ -264,6 +295,13 @@ export const createActionPreviews = (world: World) => {
         return true;
       }
       return false;
+    },
+    afterRender() {
+      for (const effect of effects.values()) {
+        if (!effect.afterRender) continue;
+        effect.afterRender();
+        delete effect.afterRender;
+      }
     },
     beforeFrame() {
       opening?.view.hide();
