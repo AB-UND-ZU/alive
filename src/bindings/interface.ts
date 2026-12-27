@@ -114,7 +114,12 @@ export const ensurePlayerInterface = (
   }
   world.assertByIdAndComponents(ids.focus, [FOCUSABLE])[FOCUSABLE].owner =
     owner;
-  world.assertByIdAndComponents(ids.use, [POPUP])[POPUP].owner = owner;
+  for (const id of [ids.use, ids.server]) {
+    const view = world.getEntityByIdAndComponents(id, [VIEWABLE, POPUP]);
+    if (!view) continue;
+    view[POPUP].owner = owner;
+    view[VIEWABLE].owner = owner;
+  }
   world.assertByIdAndComponents(ids.inspect, [VIEWABLE])[VIEWABLE].owner =
     owner;
   for (const id of Object.values(ids.prompts || {})) {

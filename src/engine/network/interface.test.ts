@@ -6,7 +6,7 @@ import { popupTarget } from "../systems/popupInput";
 import { createReplica } from "./replica";
 import { createHost } from "./host";
 import { requestAction } from "../playerInput";
-import { closePopup, createPopup, getVerticalIndex, openPopup } from "../systems/popup";
+import { closePopup, createPopup, getVerticalIndex, isPopupAvailable, openPopup, removePopup } from "../systems/popup";
 import { createPopupControl } from "../systems/popupInput";
 import {
   createAreaWorld,
@@ -182,6 +182,53 @@ it("restores personal interface IDs and selections instead of sharing or duplica
     assertPlayerInterface(restored, two, "use", [POPUP])[POPUP].horizontalIndex
   ).toBe(4);
   expect(one[PLAYER].interface!.use).not.toBe(two[PLAYER].interface!.use);
+});
+
+it("keeps a closed server reply out of nearby interactions and other players' views", () => {
+  const host = createHost();
+  const { world } = host;
+  const hero = world.assertByIdAndComponents(host.join("first"), [PLAYER]);
+  const other = world.assertById(host.join("second"));
+  host.reply("first", ["First"]);
+  const id = hero.PLAYER.popup!;
+  host.reply("first", ["Second"]);
+  expect(hero.PLAYER.popup).toBe(id);
+  const output = world.assertByIdAndComponents(id, [POPUP]);
+  closePopup(world, hero, output);
+  expect(isPopupAvailable(world, output)).toBe(false);
+  expect(openPopup(world, other, output)).toBe(false);
+  expect(host.frame("second").snapshot.entities.some(([key]) => key === id)).toBe(false);
+});
+
+it("closes every reader when an NPC withdraws its popup but stays on the map", () => {
+  const host = createHost();
+  const { world } = host;
+  const players = ["one", "two"].map(name =>
+    world.assertByIdAndComponents(host.join(name), [PLAYER])
+  );
+  const source = world.getEntities([POPUP, POSITION]).find(entity => entity.POPUP.tabs.includes("info"))!;
+  const readers = players.map(player => {
+    openPopup(world, player, source, true);
+    return player.PLAYER.popup!;
+  });
+  host.step();
+  removePopup(world, source);
+  host.step();
+  expect(world.getEntityById(world.getEntityId(source))).toBe(source);
+  for (const player of players) expect(player.PLAYER.popup).toBeUndefined();
+  for (const reader of readers) expect(world.getEntityById(reader)).toBeUndefined();
+});
+
+it("drops a removed reader from the source without disturbing a teammate", () => {
+  const host = createHost();
+  const { world } = host;
+  const first = host.join("first"), second = host.join("second");
+  const source = world.getEntities([POPUP, POSITION]).find(entity => entity.POPUP.tabs.includes("info"))!;
+  for (const id of [first, second]) openPopup(world, world.assertById(id), source, true);
+  host.step();
+  host.forget("first");
+  expect(source.POPUP.viewers).toEqual({ [second]: world.assertById(second).PLAYER!.popup });
+  expect(source.POPUP.owner).toBe(second);
 });
 
 it("keeps local readers on their own row when shared stock changes", () => {

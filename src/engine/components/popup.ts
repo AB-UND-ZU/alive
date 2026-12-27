@@ -112,6 +112,12 @@ export type Popup = {
 
 export const POPUP = "POPUP";
 
+// A shared source can have an active reader. Only its private view belongs
+// to one player, along with their personal windows.
+export const isPrivatePopup = (entity: TypedEntity) =>
+  entity.POPUP?.source !== undefined ||
+  (entity.VIEWABLE?.owner !== undefined && !entity.POPUP?.viewers);
+
 export default function addPopup(world: World, entity: TypedEntity, popup: Popup) {
   world.addComponentToEntity(entity, POPUP, popup);
 }

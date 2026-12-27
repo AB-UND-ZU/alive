@@ -1,14 +1,12 @@
 import { systemsFrame } from "../../renderers/interface/clock";
 import { checkUnlocks } from "../../game/unlocks";
 import { selectNetworkView } from "./interest";
-import { entities } from "..";
+import { MOUNTABLE } from "../components/mountable";
+import { MOVABLE } from "../components/movable";
 import { POPUP } from "../components/popup";
 import { FOG } from "../components/fog";
-import { RENDERABLE } from "../components/renderable";
-import { SEQUENCABLE } from "../components/sequencable";
 import { SPRITE } from "../components/sprite";
 import { TAMEABLE } from "../components/tameable";
-import { none } from "../../game/assets/sprites";
 import { createText } from "../../game/assets/ui";
 import { chunked, combine } from "../../game/math/std";
 import { frameWidth, frameHeight } from "../../game/assets/utils";
@@ -34,6 +32,7 @@ import { EQUIPPABLE } from "../components/equippable";
 import { STATS } from "../components/stats";
 import { VIEWABLE } from "../components/viewable";
 import { LIGHT } from "../components/light";
+import { unmountVessel } from "../systems/vessel";
 import { createHero } from "../systems/fate";
 import {
   disposeEntity,
@@ -48,7 +47,7 @@ import {
   refreshOwnedPetStats,
   refreshPetClock,
 } from "../systems/petCare";
-import { closePopup, createPopup, openPopup } from "../systems/popup";
+import { closePopup, createPopup, createPopupView, openPopup } from "../systems/popup";
 import { restorePlayerConsumption } from "../systems/consume";
 import { calculateVision } from "../systems/visibility";
 import { levelConfig } from "../../game/levels";
@@ -141,7 +140,6 @@ const transferPets = (
     refreshPetClock(destination, next, next[STATS], next[TAMEABLE]);
     transferInventory(source, pet, destination, next);
     registerEntity(destination, next);
-    disposeEntity(source, pet);
   }
   refreshOwnedPetStats(destination, player);
 };
@@ -409,19 +407,29 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     world: World,
     player: TypedEntity<"PLAYER" | "POSITION">
   ) => {
+    const owner = world.getEntityId(player);
+    const vessel = world.getEntityByIdAndComponents(player[PLAYER].mount, [
+      MOUNTABLE,
+      POSITION,
+      MOVABLE,
+    ]);
+    if (vessel && vessel[MOUNTABLE].passenger === owner)
+      unmountVessel(world, world.assertComponents(player, [PLAYER, MOVABLE]), vessel);
+    for (const pet of world.getEntities([TAMEABLE]))
+      if (pet[TAMEABLE].owner === owner) disposeEntity(world, pet);
     const popup = world.getEntityById(player[PLAYER].popup);
     if (popup) closePopup(world, player, popup);
     for (const view of [...world.getEntities([POPUP])])
-      if (view[POPUP].source && view[POPUP].owner === world.getEntityId(player))
+      if (view[POPUP].source && view[POPUP].owner === owner)
         disposeEntity(world, view, false, false);
     const ui = player[PLAYER].interface;
     if (ui)
       for (const id of [
         ui.use,
         ui.inspect,
-        ...(ui.server ? [ui.server] : []),
-        ...(ui.camera ? [ui.camera] : []),
-        ...(ui.focus ? [ui.focus] : []),
+        ui.server,
+        ui.camera,
+        ui.focus,
         ...Object.values(ui.prompts || {}),
       ]) {
         const entity = world.getEntityById(id);
@@ -575,40 +583,10 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       if (!current) return;
       const { world, player } = current;
       const ui = ensurePlayerInterface(world, player);
-      let output =
-        ui.server &&
-        world.getEntityByIdAndComponents(ui.server, [POPUP, POSITION]);
-      if (!output) {
-        output = entities.createUse(world, {
-          [FOG]: { visibility: "visible", type: "terrain", fixed: true },
-          [POSITION]: { ...player[POSITION] },
-          [RENDERABLE]: { generation: 0 },
-          [SEQUENCABLE]: { states: {} },
-          [SPRITE]: none,
-          [VIEWABLE]: {
-            active: false,
-            priority: 90,
-            owner: world.getEntityId(player),
-          },
-          [POPUP]: {
-            ...world.assertByIdAndComponents(ui.use, [POPUP])[POPUP],
-            viewpoint: world.getEntityId(
-              entities.createViewpoint(world, {
-                [POSITION]: { ...player[POSITION] },
-                [RENDERABLE]: { generation: 0 },
-                [VIEWABLE]: {
-                  active: false,
-                  priority: 90,
-                  owner: world.getEntityId(player),
-                },
-              })
-            ),
-          },
-        });
-        ui.server = world.getEntityId(output);
-        registerEntity(world, output);
-        registerEntity(world, world.assertById(output[POPUP].viewpoint));
-      }
+      const owner = world.getEntityId(player);
+      const output = world.getEntityByIdAndComponents(ui.server, [POSITION]) ??
+        createPopupView(world, player[POSITION], owner);
+      ui.server = world.getEntityId(output);
       const popup = world.getEntityById(player[PLAYER].popup);
       if (popup) closePopup(world, player, popup);
       moveEntity(world, output, {
@@ -616,7 +594,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
         y: player[POSITION].y + (frameHeight + 1) / 2,
       });
       createPopup(world, output, {
-        owner: world.getEntityId(player),
+        owner,
         tabs: ["info"],
         lines: [
           lines.flatMap((line) => chunked(createText(line), frameWidth - 2)),

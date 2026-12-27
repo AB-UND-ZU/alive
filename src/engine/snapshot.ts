@@ -20,6 +20,7 @@ import type {
 } from "./components/sequencable";
 import { isPresentationSequence } from "./presentation";
 import { SEQUENCABLE } from "./components/sequencable";
+import { isPrivatePopup } from "./components/popup";
 import { LIQUID } from "./components/liquid";
 import { RENDERABLE } from "./components/renderable";
 import { REFERENCE } from "./components/reference";
@@ -314,9 +315,7 @@ export const createSnapshot = (
     if (ecs.deferredRemovals.entities.has(entity) ||
         presentation?.omitted.has(id)) continue;
     const owner = data.POPUP?.owner;
-    if (view && owner !== undefined && owner !== viewer &&
-        (data.POPUP?.source !== undefined || (data.VIEWABLE?.owner === owner && !data.POPUP?.viewers)))
-      continue;
+    if (view && owner !== undefined && owner !== viewer && isPrivatePopup(data)) continue;
 
     let row = capture?.common.get(id);
     if (!row && capture?.previous && !data.REFERENCE && !data.PLAYER && !data.SEQUENCABLE_ACTIVE) {

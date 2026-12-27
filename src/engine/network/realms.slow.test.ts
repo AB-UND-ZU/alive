@@ -19,6 +19,7 @@ import { ITEM } from "../components/item";
 import { petKnockout } from "../systems/petCare";
 import { initiateWarp } from "../systems/trigger";
 import { levelConfig } from "../../game/levels";
+import { seedRandom } from "../../testing/env";
 import { giveItems, getItems } from "../../testing/harness";
 import { createReplica } from "./replica";
 
@@ -124,6 +125,7 @@ it("carries equipment, stats, private quick items and an owned pet into another 
     hero.SPAWNABLE.hairColor,
     false
   );
+  seedRandom(42);
   host.step();
   const nextWorld = host.worldFor("first")!,
     next = player(host, "first");
@@ -257,6 +259,8 @@ it("reconnects a saved ghost and restores its owned camera and interfaces after 
       POPUP
     ].owner
   ).toBe(owner);
+  const ui = revived[PLAYER].interface!;
+  expect(host.frame("second").snapshot.entities.some(([id]) => id === ui.use)).toBe(false);
   expect(host.actorId("second")).not.toBe(owner);
 });
 

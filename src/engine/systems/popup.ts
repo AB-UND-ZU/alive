@@ -16,7 +16,7 @@ import { MOVABLE } from "../components/movable";
 import { Orientation } from "../components/orientable";
 import { Player, PLAYER } from "../components/player";
 import { IDENTIFIABLE } from "../components/identifiable";
-import addPopup, { Deal, Popup, POPUP, Target } from "../components/popup";
+import addPopup, { Deal, isPrivatePopup, Popup, POPUP, Target } from "../components/popup";
 import { TOOLTIP } from "../components/tooltip";
 import {
   berry,
@@ -158,7 +158,7 @@ export const isInTab = (
 export const isPopupAvailable = (world: World, entity: TypedEntity) =>
   hasComponent(entity, POPUP) &&
   entity[IDENTIFIABLE]?.name !== "use" &&
-  !entity[POPUP].source &&
+  !isPrivatePopup(entity) &&
   !isDead(world, entity) &&
   (!isEnemy(world, entity) || isNeutral(world, entity));
 
@@ -840,7 +840,7 @@ export const createPopup = <E extends TypedEntity>(
     Math.max(popupRevisions.get(entity) || 0, entity[POPUP]?.revision || 0) + 1;
   popupRevisions.set(entity, revision);
   if (popup.tabs.includes("load")) addRestorable(world, entity, {});
-  const idle = !popup.source && popupIdles[popup.tabs[popup.tabs.length - 1]];
+  const idle = popup.owner === undefined && !popup.source && popupIdles[popup.tabs[popup.tabs.length - 1]];
 
   if (idle) {
     replaceSequence<"discovery", DiscoverySequence>(
@@ -907,6 +907,12 @@ export const removePopup = (world: World, entity: TypedEntity) => {
     if (!hasComponent(entity, POPUP)) return;
   }
 
+  const { source, owner } = entity[POPUP];
+  if (source !== undefined && owner !== undefined) {
+    const viewers = world.getEntityById(source)?.[POPUP]?.viewers;
+    if (viewers?.[owner] === entityId) delete viewers[owner];
+  }
+
   // remove viewpoint
   const viewpointEntity = world.assertByIdAndComponents(
     entity[POPUP].viewpoint,
@@ -954,25 +960,27 @@ const bindPopupView = (view: TypedEntity<"POPUP">, source: TypedEntity<"POPUP">)
   view[POPUP].sourceRevision = original.revision;
 };
 
+export const createPopupView = (world: World, position: Position, owner: number) => {
+  const view = entities.createViewpoint(world, {
+    POSITION: { ...position },
+    RENDERABLE: { generation: 0 },
+    VIEWABLE: { active: false, priority: 90, owner },
+  });
+  world.addComponentToEntity(view, SEQUENCABLE, { states: {} });
+  world.addComponentToEntity(view, SPRITE, none);
+  world.addComponentToEntity(view, FOG, { visibility: "visible", type: "float", fixed: true });
+  registerEntity(world, view);
+  return view;
+};
+
 const getPopupView = (world: World, player: TypedEntity, source: TypedEntity<"POPUP">) => {
   const owner = world.getEntityId(player),
     sourceId = world.getEntityId(source);
   const viewers = (source[POPUP].viewers ||= {});
   let view = world.getEntityByIdAndComponents(viewers[owner], [POPUP]);
   if (!view) {
-    view = entities.createViewpoint(world, {
-      POSITION: { ...requireComponent(source, POSITION) },
-      RENDERABLE: { generation: 0 },
-      VIEWABLE: { active: false, priority: 90, owner },
-    }) as TypedEntity<"POPUP">;
-    world.addComponentToEntity(view, SEQUENCABLE, { states: {} });
-    world.addComponentToEntity(view, SPRITE, none);
-    world.addComponentToEntity(view, FOG, {
-      visibility: "visible",
-      type: "float",
-      fixed: true,
-    });
-    createPopup(world, view, {
+    const reader = createPopupView(world, requireComponent(source, POSITION), owner);
+    view = createPopup(world, reader, {
       tabs: source[POPUP].tabs,
       verticalIndezes: [...source[POPUP].verticalIndezes],
       source: sourceId,
@@ -987,7 +995,6 @@ const getPopupView = (world: World, player: TypedEntity, source: TypedEntity<"PO
         steps: [...source[FORGABLE].steps],
       });
     if (source[RESTORABLE]) world.addComponentToEntity(view, RESTORABLE, {});
-    registerEntity(world, view);
     viewers[owner] = world.getEntityId(view);
   }
   bindPopupView(view, source);
@@ -1023,18 +1030,13 @@ export const openPopup = (
     popupEntity[POPUP].owner ??= world.getEntityId(heroEntity);
     return openPopup(world, heroEntity, view, instant);
   }
-  if (
-    popupEntity[POPUP].active &&
-    popupEntity[POPUP].owner !== undefined &&
-    popupEntity[POPUP].owner !== world.getEntityId(heroEntity)
-  )
-    return false;
   const owner = world.getEntityId(heroEntity);
   if (
     popupEntity[POPUP].owner !== undefined &&
     popupEntity[POPUP].owner !== owner
   ) {
-    const popup = popupEntity[POPUP] as Popup;
+    if (popupEntity[POPUP].active || isPrivatePopup(popupEntity)) return false;
+    const popup = popupEntity[POPUP];
     popup.selections = popup.tabs.map(() => []);
     popup.verticalIndezes = popup.tabs.map((tab, index) =>
       tab === "warp" ? popup.verticalIndezes[index] : 0
@@ -2327,18 +2329,12 @@ export default function setupPopup(world: World) {
   const updateViews = () => {
     for (const view of [...world.getEntities([POPUP, POSITION])]) {
       if (!view[POPUP].source) continue;
-      const sourceEntity = world.getEntityById(view[POPUP].source);
-      if (!sourceEntity) {
-        const owner = world.getEntityByIdAndComponents(view[POPUP].owner, [
-          PLAYER,
-        ]);
-        if (owner && owner[PLAYER].popup === world.getEntityId(view))
-          closePopup(world, owner, view);
+      const source = world.getEntityByIdAndComponents(view[POPUP].source, [POPUP, POSITION]);
+      if (!source || !world.getEntityById(view[POPUP].owner)?.[PLAYER]) {
+        // Disposing closes an active reader. Its inventory belongs to the source.
         disposeEntity(world, view, false, false);
         continue;
       }
-      const source = world.getEntityComponents(sourceEntity, [POPUP, POSITION]);
-      if (!source) continue;
       (source[POPUP].viewers ||= {})[view[POPUP].owner!] =
         world.getEntityId(view);
       if (source[POPUP].revision !== view[POPUP].sourceRevision) {

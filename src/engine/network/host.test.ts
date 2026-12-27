@@ -10,6 +10,7 @@ import {
 import { countItems, giveItems } from "../../testing/harness";
 import { createCell } from "../../bindings/creation";
 import { getCellEntities, moveEntity, registerEntity } from "../systems/map";
+import { canMount, mountVessel } from "../systems/vessel";
 import { isWalkable } from "../systems/movement";
 import { getClosestPlayer, getInteraction } from "../players";
 import { submitChat } from "../systems/popup";
@@ -522,6 +523,37 @@ it("preserves owned actor IDs, server time and positions through a server save",
     loaded.world.getEntityByIdAndComponents(id, [POSITION])?.POSITION
   ).toEqual(host.world.getEntityByIdAndComponents(id, [POSITION])?.POSITION);
   expect(loaded.world.metadata.elapsed).toBe(host.world.metadata.elapsed);
+});
+
+it("releases a forgotten passenger's boat and removes only their pets", () => {
+  const host = createHost();
+  const { world } = host;
+  const first = host.join("first"), second = host.join("second");
+  const owner = world.assertByIdAndComponents(first, ["MOVABLE", POSITION]);
+  const pets = [first, second].map((id, x) => {
+    const pet = world.assertComponents(
+      createCell(world, { x, y: 1 }, "pet", "visible", false).cell,
+      ["TAMEABLE", POSITION]
+    );
+    pet.TAMEABLE.owner = id;
+    registerEntity(world, pet);
+    return world.getEntityId(pet);
+  });
+  const boat = world.assertComponents(
+    createCell(world, { x: 2, y: 1 }, "boat", "visible", false).cell,
+    ["MOUNTABLE", POSITION]
+  );
+  registerEntity(world, boat);
+  mountVessel(world, owner, boat);
+  host.disconnect("first");
+  expect(boat.MOUNTABLE.passenger).toBe(first);
+  expect(world.getEntityById(pets[0])).toBeDefined();
+  host.forget("first");
+  expect(canMount(world, world.assertById(second), boat)).toBe(true);
+  expect(world.getEntityById(pets[0])).toBeUndefined();
+  expect(world.getEntityById(pets[1])?.TAMEABLE?.owner).toBe(second);
+  const loaded = createHost(host.save());
+  expect(loaded.world.getEntities(["TAMEABLE"]).map(pet => pet.TAMEABLE.owner)).toEqual([second]);
 });
 
 it("removes actors from interrupted unauthenticated joins", () => {
