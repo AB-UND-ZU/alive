@@ -9,6 +9,7 @@ import {
   assertHero,
   createAreaWorld,
   createTestWorld,
+  face,
   findInArea,
   giveItems,
   step,
@@ -132,6 +133,31 @@ it("redraws an interaction prompt that was already extended in a solo save", () 
     requestAction(client.world, hero, { kind: "interact" });
     for (let frame = 0; frame < 20; frame++) client.render(systemsFrame);
     expect(hero.PLAYER.popup).toBe(id);
+  } finally { client.close(); }
+});
+
+it("rebuilds the visible aura of a totem from a solo save", () => {
+  const saved = createAreaWorld(area, { size: 32 });
+  giveItems(saved, assertHero(saved), [
+    { skill: "totem", material: "wood", amount: 1 },
+    { stackable: "charge", amount: 2 },
+  ]);
+  face(saved, "right");
+  act(saved, "skill");
+  step(saved, 4);
+  const totem = saved.getEntities(["SEQUENCABLE", "CASTABLE"]).find(
+    entity => entity.SEQUENCABLE.states.aura?.name === "totemAura"
+  )!;
+  const id = saved.getEntityId(totem);
+  const aura = totem.SEQUENCABLE.states.aura!;
+  expect(aura.args.memory?.circle.length).toBeGreaterThan(0);
+  delete aura.initialArgs;
+  delete aura.started;
+  const client = resumeLocalSave(saved);
+  try {
+    for (let frame = 0; frame < 10; frame++) client.render(systemsFrame);
+    const particles = presentations.get(client.world)?.get(id)?.aura.particles;
+    expect(Object.keys(particles ?? {}).some(key => key.startsWith("aura-"))).toBe(true);
   } finally { client.close(); }
 });
 

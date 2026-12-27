@@ -167,7 +167,7 @@ const initialPresentationArgs = <A>(
 ) => ({
   ...(args as object),
   ...(type === "interact" ? { generation: 0 } : {}),
-  ...(type === "npc" ? { memory: {} } : {}),
+  ...(type === "npc" || name === "totemAura" ? { memory: {} } : {}),
   ...(name !== "giantRingSpikes" && (args as SpellSequence)?.areas && { areas: [] }),
   ...(name === "giantMegaSpell" ? { memory: { ...(args as SpellSequence).memory } } : {}),
   ...(name === "chargeSlash" && (args as SlashSequence).sweep ? {
