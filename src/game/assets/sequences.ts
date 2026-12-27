@@ -1,4 +1,5 @@
-import { getPopupPlayer, getScriptPlayer, getLocalPlayer } from "../../engine/players";
+import { createRng } from "../math/rng";
+import { getClosestPlayer, getPopupPlayer, getScriptPlayer, getLocalPlayer } from "../../engine/players";
 import { noteEffect } from "../../engine/effectEvents";
 import { mapCellBase, mapData, mapView } from "../../engine/mapPresentation";
 import { tornadoSpeed } from "../../engine/systems/tornado";
@@ -15,7 +16,7 @@ import { RESTORABLE } from "../../engine/components/restorable";
 import { bumpEntity } from "../../engine/motion";
 import { carryPet, landPets } from "../../engine/systems/vessel";
 import { warnOn, warnOff } from "./sprites/particles";
-import { getMotion, setParticleMotion } from "../../engine/motion";
+import { getMotion, getRenderedPosition, setParticleMotion } from "../../engine/motion";
 import { pendingStrikes, predictedHealth } from "../../engine/presentation";
 import { displaySpriteBuilder } from "./spriteBuilder";
 import { getCheatCommands } from "./cheatCommands";
@@ -3845,45 +3846,60 @@ const xpTime = 180;
 export const acquireXp: Sequence<XpSequence, "POSITION"> = (world, entity, state) => {
   let updated = false;
   let finished = false;
-  if (!world.metadata.presentation) {
-    const { offering } = state.args;
-    const recipient = offering
-      ? world.getEntityByIdAndComponents(offering.pet ?? offering.owner, [POSITION, STATS])
-      : getScriptPlayer(world, entity, [PLAYER, POSITION, STATS]);
-    if (!recipient) return { finished: true, updated };
-    const generation = Math.floor(state.elapsed / xpTime);
-    // Each quarter can arrive on a different tick and credit a different player.
-    if (!state.args.dots) {
-      state.args.dots = {};
-      for (const { orientation, direction, normal } of iterations)
-        state.args.dots[orientation] = {
-          x: (direction.x + normal.x) * 2, y: (direction.y + normal.y) * 2,
-        };
-      updated = true;
-    }
-    const dots = state.args.dots;
-    finished = Object.keys(dots).length === 0;
-    if (generation > 2 && generation > state.args.generation) {
-      for (const key of orientations) {
-        const offset = dots[key];
-        if (!offset) continue;
-        const position = add(entity[POSITION], offset);
-        if (getDistance(recipient[POSITION], position, world.metadata.gameEntity[LEVEL].size) === 0) {
+  const { offering } = state.args;
+  const recipient = offering
+    ? world.getEntityByIdAndComponents(offering.pet ?? offering.owner, [POSITION, STATS])
+    : world.metadata.presentation
+    ? getClosestPlayer(world, entity.POSITION, [])
+    : getScriptPlayer(world, entity, [PLAYER, POSITION, STATS]);
+  if (!recipient) return { finished: !world.metadata.presentation, updated };
+
+  // Replay from the last confirmed quarter positions. Never mutate the
+  // snapshot or credit a player while drawing an unconfirmed arrival.
+  const destination = world.metadata.presentation ? getRenderedPosition(recipient) : recipient.POSITION;
+  const confirmed = world.metadata.presentation && entity.SEQUENCABLE.states.xp;
+  if (confirmed) {
+    state.args.generation = confirmed.args.generation;
+    state.args.dots = confirmed.args.dots && { ...confirmed.args.dots };
+  }
+  if (!state.args.dots) {
+    state.args.dots = {};
+    for (const { orientation, direction, normal } of iterations)
+      state.args.dots[orientation] = {
+        x: (direction.x + normal.x) * 2, y: (direction.y + normal.y) * 2,
+      };
+    updated = true;
+  }
+  const dots = state.args.dots;
+  finished = !world.metadata.presentation && Object.keys(dots).length === 0;
+  const generation = Math.floor(state.elapsed / xpTime);
+  const first = Math.max(3, state.args.generation + 1, world.metadata.presentation ? 0 : generation);
+  for (let step = first; step <= generation; step++) {
+    // All viewers share the burst time. A fresh stream per step makes a
+    // missed frame independent of sounds and of other simultaneous bursts.
+    const rng = createRng(Math.round(state.started ?? 0) ^ (step * 0x9e3779b1));
+    for (const key of orientations) {
+      const offset = dots[key];
+      if (!offset) continue;
+      const position = add(entity[POSITION], offset);
+      if (getDistance(destination, position, world.metadata.gameEntity[LEVEL].size) === 0) {
+        if (!world.metadata.presentation) {
           if (offering?.pet !== undefined) gainPetXp(world, recipient, offering.owner, 1 / 4);
           else if (!offering) recipient[STATS].xp += 1 / 4;
           rerenderEntity(world, recipient);
           play(world, undefined, "xp", { delay: random(0, (recipient[STATS].xp % 1) * 75 + 75) });
-          delete dots[key];
-        } else {
-          const direction = choice(...relativeOrientations(world, position, recipient[POSITION]));
-          dots[key] = add(offset, orientationPoints[direction]);
         }
+        delete dots[key];
+      } else {
+        const choices = relativeOrientations(world, position, destination);
+        const direction = choices[Math.floor(rng() * choices.length)];
+        dots[key] = add(offset, orientationPoints[direction]);
       }
-      state.args.generation = generation;
-      updated = true;
     }
-    if (finished && !offering && recipient[PLAYER]) recipient[PLAYER].receivedStats.xp += 1;
+    state.args.generation = step;
+    updated = !world.metadata.presentation;
   }
+  if (finished && !offering && recipient[PLAYER]) recipient[PLAYER].receivedStats.xp += 1;
   if (world.metadata.headless) return { finished, updated };
 
   for (const orientation of orientations) {

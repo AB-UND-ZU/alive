@@ -221,7 +221,10 @@ const projectPresentation = (
   const soul = state.name === "soulRespawn" && state.args as ReviveSequence;
   const args: Record<string, unknown> = {
     ...(state.initialArgs as object),
-    ...(state.name === "acquireXp" && { dots: (state.args as XpSequence).dots }),
+    ...(state.name === "acquireXp" && {
+      dots: (state.args as XpSequence).dots,
+      generation: (state.args as XpSequence).generation,
+    }),
     ...(state.name === "wormRoom" && { artillery: (state.args as NpcSequence).artillery }),
     ...(state.name === "changeRadius" && { previousLight: (state.args as VisionSequence).previousLight }),
     ...(limb && { orientation: limb.orientation, offsets: limb.offsets }),

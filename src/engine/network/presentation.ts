@@ -20,6 +20,7 @@ import {
   presentations,
   notifyPresentations,
 } from "../presentation";
+import { displayXp } from "./xp";
 import { updateParticleMotions } from "../motion";
 import { disposeParticles } from "../systems/map";
 import { rerenderEntity } from "../systems/renderer";
@@ -49,7 +50,6 @@ const liveFields: Record<string, string[]> = {
   giantAscension: ["scratches"],
   giantDemolition: ["scratches"],
   wormRoom: ["artillery"],
-  acquireXp: ["dots"],
   soulRespawn: ["origin", "pet", "inFlight"],
   unitLimbs: ["orientation", "offsets"],
   creatureVanish: ["limbs"],
@@ -76,6 +76,7 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
             (state.name !== "castBeam1" || (entity.ORIENTABLE && entity.POSITION))) {
           if (completed.has(state)) continue;
           state.elapsed += delta;
+          if (state.name === "acquireXp" && state.elapsed < 0.001) continue;
           const actor = world.assertComponents(entity, [SEQUENCABLE, RENDERABLE]);
           const result = (sequences[state.name] as Sequence<unknown>)(world, actor, state);
           if (result.updated) {
@@ -233,6 +234,7 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
         }
       }
     }
+    if (displayXp(world)) updated = true;
     updateParticleMotions(world);
     world.cleanup();
   } finally {

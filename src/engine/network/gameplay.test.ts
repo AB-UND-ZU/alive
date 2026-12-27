@@ -1,4 +1,5 @@
 import {
+  FRAME,
   assertHero,
   createAreaWorld,
   giveItems,
@@ -8,6 +9,7 @@ import {
   GivenItem,
   countItems,
 } from "../../testing/harness";
+import { displayedStats } from "../systems/consume";
 import { placeDrop } from "../../features/items/helpers";
 import { getSceneFrame } from "../../renderers/interface/frame";
 import { getMotion, sampleMotion } from "../motion";
@@ -58,6 +60,48 @@ it("previews only the selected ground stack and restores it when the host refuse
   expect(loot()).toHaveLength(before.length);
   expect(getSequence(view, actor, "collect")).toBeUndefined();
   expect(getSequence(view, actor, "message")).toBeUndefined();
+});
+
+it("animates XP between snapshots and exchanges each predicted quarter for real credit once", () => {
+  const host = createAreaWorld("|       |\n| ♀     |\n|       |", { size: 32 });
+  const hero = assertHero(host);
+  host.metadata.headless = true;
+  step(host, 15);
+  const ground = placeDrop(host, { x: 3, y: 1 }, [{ stat: "xp", amount: 1 }]);
+  const id = host.getEntityId(hero);
+  const replica = createReplica();
+  const view = replica.world;
+  view.metadata.localPlayerId = id;
+  let sequence = 0;
+  const send = () => replica.receive({
+    sequence: ++sequence, serverTime: host.metadata.elapsed,
+    snapshot: createSnapshot(host, selectNetworkView(host, id)),
+  });
+  send();
+  const actor = view.assertByIdAndComponents(id, ["STATS"]);
+  const anchor = view.assertById(host.getEntityId(ground));
+  const shown = () => displayedStats(actor, actor.STATS).xp;
+  for (let frame = 0; frame < 12; frame++) {
+    step(host);
+    replica.render(FRAME);
+  }
+  const particles = getSequence(view, anchor, "xp")!.particles;
+  expect(Object.keys(particles)).toHaveLength(4);
+  send();
+  const spell = host.getEntities(["CASTABLE", "SEQUENCABLE"]).find(e => e.SEQUENCABLE.states.xp)!;
+  const copy = view.assertByIdAndComponents(host.getEntityId(spell), ["SEQUENCABLE"]);
+  expect(getSequence(view, copy, "xp")?.particles).toBe(particles);
+  let predicted = false;
+  for (let frame = 1; frame <= 60; frame++) {
+    step(host);
+    replica.render(FRAME);
+    predicted ||= shown() > actor.STATS.xp;
+    expect(shown()).toBe(hero.STATS.xp);
+    if (frame % 8 === 0) send();
+    expect(shown()).toBe(hero.STATS.xp);
+  }
+  expect(predicted).toBe(true);
+  expect(shown()).toBe(1);
 });
 
 it("plans the same spread from a replica's collision grid before the host drops inventory", () => {

@@ -22,6 +22,7 @@ import { rerenderEntity } from "./renderer";
 import { hasComponent, requireComponent, TypedEntity } from "../entities";
 import { disposeEntity, disposeFrame, disposeParticles, disposeSequence, removeSequenceState } from "./map";
 import { entities } from "..";
+import { pendingPickups } from "../presentation";
 import { LOOTABLE } from "../components/lootable";
 import { PARTICLE } from "../components/particle";
 import { lootHeight, particleHeight } from "../../renderers/interface/segments";
@@ -134,7 +135,7 @@ export const getParticles = (world: World, entity: TypedEntity) => {
     // A local snapshot can land the item between presentation and paint.
     if (sequence.name === "itemCollect" && entity[LOOTABLE]) {
       const { drop, itemId } = sequence.args as CollectSequence;
-      if (drop && entity.INVENTORY?.items.includes(itemId)) continue;
+      if (drop && (entity.INVENTORY?.items.includes(itemId) || pendingPickups.get(entity) === itemId)) continue;
     }
     for (const id of Object.values(sequence.particles)) {
       const particle = world.getEntityByIdAndComponents(id, [PARTICLE, RENDERABLE, SPRITE]);

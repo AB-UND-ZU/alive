@@ -1,3 +1,4 @@
+import { pendingXp } from "../presentation";
 import { reportNativeVerb } from "../nativeOrder";
 import { World } from "../ecs";
 import { RENDERABLE } from "../components/renderable";
@@ -173,6 +174,8 @@ export const isFull = (stats: UnitStats, consumption: ItemConsumption) => {
 };
 
 export const displayedStats = (hero: TypedEntity, stats: UnitStats) => {
+  const xp = pendingXp.get(hero);
+  if (xp) stats = { ...stats, xp: stats.xp + xp };
   const pending = pendingUses.get(hero);
   if (!pending || pending.countable === "xp") return stats;
   const stat = pending.countable;

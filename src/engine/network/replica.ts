@@ -1,5 +1,6 @@
 import { createRemoteMotion } from "./remoteMotion";
 import { preservePopup } from "../systems/popupInput";
+import { createXpPrediction, displayXp } from "./xp";
 import { createIncomingMelee } from "./melee";
 import { createPrediction } from "./prediction";
 import { actorTick } from "./axes";
@@ -47,6 +48,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
   const world = createWorld();
   const remote = createRemoteMotion(world);
   const incoming = createIncomingMelee(world);
+  const xp = createXpPrediction(world);
   let retargetedAt: number | undefined;
   let drawElapsed = 0;
   const prediction = createPrediction(world, () => { retargetedAt = now?.(); }, now ?? (() => drawElapsed), sendStep);
@@ -259,6 +261,8 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
     const oldX = camera?.x, oldY = camera?.y;
     prediction.receive(frame, reset);
     incoming.receive(frame.serverTime, reset);
+    xp.receive(frame.serverTime, reset);
+    displayXp(world);
     const target = updateCameraMotion(world, true);
     if (reset || target !== camera) retargetedAt = undefined;
     else if (target && (target.x !== oldX || target.y !== oldY))
@@ -281,6 +285,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       world.metadata.localPlayerId = undefined;
       world.metadata.initial = true;
       incoming.receive(0, true);
+      xp.receive(0, true);
       prediction.clear();
       sequence = -1;
       serverTime = -1;
@@ -313,6 +318,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       retargetedAt = undefined;
       remote.render();
       incoming.render(serverTime, step);
+      xp.render(serverTime, step);
       renderPresentations(world, limit, step, roundTrip);
     },
     get sequence() {
