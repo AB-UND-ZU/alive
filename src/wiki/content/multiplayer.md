@@ -32,7 +32,7 @@ On touch screens, open the use window and choose [[button:CHAT]]. Messages appea
 
 ## Pause, leave and return
 
-Pausing stops your input while the shared world continues. Your character can still be attacked. Choose [[button:LEAVE]] in the Servers portal to return to the single-player menu. Closing the connection leaves the character on the server, hidden from active play until it reconnects.
+Pausing silences the game and stops your input. You can still watch the shared world behind the pause screen. Your character can still be attacked. Choose [[button:LEAVE]] in the Servers portal to return to the single-player menu. Closing the connection leaves the character on the server, hidden from active play until it reconnects.
 
 The server saves automatically. Its save contains the shared worlds and every character. The browser's single-player save list does not contain server characters. See [Savegames](savegames.md) for local games.
 
