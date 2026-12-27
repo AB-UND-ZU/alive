@@ -81,9 +81,8 @@ const findPresentationRecords = (world: World) => {
   const omitted = new Set<number>();
   const cosmeticFrames = new Set<number>();
   const authoritativeFrames = new Set<number>();
-  for (const entity of world.metadata.ecs.entities as TypedEntity[]) {
-    const states = entity[SEQUENCABLE]?.states;
-    if (!states) continue;
+  for (const entity of world.getEntities([SEQUENCABLE_ACTIVE, SEQUENCABLE])) {
+    const states = entity[SEQUENCABLE].states;
     for (const state of Object.values(states)) {
       if (isPresentationSequence(entity, state!)) {
         for (const id of Object.values(state!.particles)) omitted.add(id);
@@ -142,7 +141,6 @@ const copyNetworkValue = (
   cache: CopyCache
 ): unknown => {
   if (!value || typeof value !== "object") return value;
-  if (isAuthoredSignContent(value)) return value;
   const { epoch, records, previousRecords } = cache;
   let entry = records.get(value);
   if (entry?.epoch === epoch) {
@@ -157,12 +155,13 @@ const copyNetworkValue = (
   const previous = entry ?? previousRecords?.get(value);
   const old = previous?.value;
   const oldKeys = previous?.keys;
+  if (!previous && isAuthoredSignContent(value)) return value;
   if (!entry) {
     entry = { epoch, value: undefined };
     records.set(value, entry);
   }
   entry.epoch = epoch;
-  const token = replace(value);
+  const token = previous?.keys ? undefined : replace(value);
   if (token) {
     entry.keys = undefined;
     return entry.value = old?.$entity === token.$entity ? old : token;
@@ -275,6 +274,17 @@ export const createSnapshotCapture = (world: World, previous?: SnapshotRecords) 
   };
 };
 
+// Terrain and item rows often contain only scalar components. Reuse an
+// exact match without walking the graph. Nested objects use the normal copy.
+const matchesRow = (entity: TypedEntity, previous: Record<string, unknown>) => {
+  let count = 0;
+  for (const key in entity) {
+    if (!sameScalars(entity[key as keyof Entity], previous[key])) return false;
+    count++;
+  }
+  return count === Object.keys(previous).length;
+};
+
 export const createSnapshot = (
   world: World,
   view?: { viewer: number; entities: Set<number> },
@@ -296,10 +306,12 @@ export const createSnapshot = (
     : copyValue(value, world.metadata.warpPlayer ? hostedValue : replace, copies);
   const entities: WorldSnapshot["entities"] = [];
   const ownerClock = viewer === undefined ? undefined : world.getEntityById(viewer)?.MOVABLE?.reference;
-  for (const entity of ecs.entities) {
-    const id = world.getEntityId(entity);
+  for (const member of view?.entities ?? ecs.entities) {
+    const entity = typeof member === "number" ? world.getEntityById(member) : member;
+    if (!entity) continue;
+    const id = typeof member === "number" ? member : world.getEntityId(entity);
     const data = entity as TypedEntity;
-    if ((view && !view.entities.has(id)) || ecs.deferredRemovals.entities.has(entity) ||
+    if (ecs.deferredRemovals.entities.has(entity) ||
         presentation?.omitted.has(id)) continue;
     const owner = data.POPUP?.owner;
     if (view && owner !== undefined && owner !== viewer &&
@@ -307,6 +319,14 @@ export const createSnapshot = (
       continue;
 
     let row = capture?.common.get(id);
+    if (!row && capture?.previous && !data.REFERENCE && !data.PLAYER && !data.SEQUENCABLE_ACTIVE) {
+      const last = capture.previous.common.get(id);
+      if (last && matchesRow(data, last[1])) {
+        capture.common.set(id, last);
+        entities.push(last);
+        continue;
+      }
+    }
     if (!row) {
       const components: Record<string, unknown> = {};
       const last = capture?.previous?.common.get(id);

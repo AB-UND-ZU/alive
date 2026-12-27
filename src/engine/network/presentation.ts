@@ -11,7 +11,7 @@ import { isRemote } from "../mode";
 import { signedDistance } from "../../game/math/std";
 import { captureSounds } from "../../game/sound/events";
 import type { World } from "../ecs";
-import { SEQUENCABLE } from "../components/sequencable";
+import { SEQUENCABLE, hasStates } from "../components/sequencable";
 import {
   isPresentationSequence,
   getPresentations,
@@ -116,6 +116,7 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
       if (!Object.keys(states).length) local.delete(id);
     }
     for (const entity of world.getEntities([SEQUENCABLE, RENDERABLE])) {
+      if (!hasStates(entity[SEQUENCABLE])) continue;
       const id = world.getEntityId(entity);
       for (const [type, playing] of Object.entries(
         entity[SEQUENCABLE].states

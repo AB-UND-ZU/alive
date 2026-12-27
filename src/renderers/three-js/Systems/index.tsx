@@ -4,6 +4,7 @@ import { animated, useSpring } from "@react-spring/three";
 import { Position, POSITION } from "../../../engine/components/position";
 import { Sprite, SPRITE } from "../../../engine/components/sprite";
 import Entity from "../Entity";
+import { updateLocalMatrix } from "../Entity/matrixUpdates";
 import {
   useGame,
   useHero,
@@ -175,7 +176,12 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
   );
 
   return (
-    <animated.group position-x={values.x} position-y={values.y}>
+    <animated.group
+      matrixAutoUpdate={false}
+      onUpdate={updateLocalMatrix}
+      position-x={values.x}
+      position-y={values.y}
+    >
       {renderableEntities.map(
         ([renderedX, renderedY, inside, entityId, entity, health]) => (
           <Entity

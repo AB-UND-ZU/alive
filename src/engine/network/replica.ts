@@ -151,11 +151,11 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
     const dirty = new Map<string, Position>();
     const mark = (position: Position) =>
       dirty.set(`${position.x},${position.y}`, position);
-    // Render revisions don't change cell membership or collision. Other
+    // Visual changes don't change cell membership or collision. Other
     // components can affect native passability even without a position change.
     const spatialIds = new Set(frame.removed);
     const markSpatial = (id: number, names: string[]) => {
-      if (names.some((name) => name !== RENDERABLE)) spatialIds.add(id);
+      if (names.some(name => name !== RENDERABLE && name !== "SPRITE" && name !== "FOG")) spatialIds.add(id);
     };
     for (const [id, components] of frame.snapshot.entities) markSpatial(id, Object.keys(components));
     for (const [id, names] of frame.removedComponents ?? []) markSpatial(id, names);
@@ -221,9 +221,12 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
     }
     if (reset) knownCells = new Set();
     if (frame.cells) {
-      for (const cell of [...knownCells, ...frame.cells])
-        mark({ x: Math.floor(cell / level.size), y: cell % level.size });
-      knownCells = new Set(frame.cells);
+      const next = new Set(frame.cells);
+      for (const cell of knownCells)
+        if (!next.has(cell)) mark({ x: Math.floor(cell / level.size), y: cell % level.size });
+      for (const cell of next)
+        if (rebuild || !knownCells.has(cell)) mark({ x: Math.floor(cell / level.size), y: cell % level.size });
+      knownCells = next;
     }
     for (const { x, y } of dirty.values()) {
       level.initialized[x][y] =

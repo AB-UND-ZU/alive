@@ -4634,7 +4634,7 @@ export const createCell = (
       }
     );
     const mapText = getPortalMapLines();
-    if (inMenu) freezeSignGlyphs(mapText);
+    freezeSignGlyphs(mapText);
     createPopup(world, portalEntity, {
       tabs: inMenu ? ["class", "style", "warp"] : ["warp"],
       lines: inMenu ? [[], [], mapText] : [mapText],

@@ -415,6 +415,22 @@ it("keeps known empty floor predictable when a roster update replaces level data
   expect(getRenderedPosition(hero)).toEqual({ x: 2, y: 1 });
 });
 
+it("updates newly known and forgotten empty floor without rebuilding retained cells", () => {
+  const { server, replica } = setup();
+  const level = replica.world.metadata.gameEntity.LEVEL;
+  const snapshot = { ...createSnapshot(server), entities: [] };
+  const cell = 2 * level.size + 1;
+  const apply = (sequence: number, cells: number[]) =>
+    replica.receive({ sequence, serverTime: server.metadata.elapsed, removed: [], snapshot, cells });
+  apply(1, [cell]);
+  expect(level.walkable[2][1]).toBe(1);
+  apply(2, []);
+  expect(level.initialized[2][1]).toBe(false);
+  expect(level.walkable[2][1]).toBe(0);
+  apply(3, [cell]);
+  expect(level.walkable[2][1]).toBe(1);
+});
+
 it("keeps collision cells unchanged when only a render revision advances", () => {
   const { server, replica } = setup();
   const actor = assertHero(replica.world);

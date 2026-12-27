@@ -1524,7 +1524,7 @@ export const tornadoSpin: Sequence<TornadoSequence, "CASTABLE" | "POSITION"> = (
       }))
     );
 
-    updated = true;
+    updated = !world.metadata.headless;
   }
 
   // update knock intensity
@@ -1607,7 +1607,9 @@ export const tornadoSpin: Sequence<TornadoSequence, "CASTABLE" | "POSITION"> = (
   // move particles in inward circular motion around the square, or remove
   if (state.args.generation !== tornadoGeneration) {
     state.args.generation = tornadoGeneration;
-    updated = true;
+    // The host tracks gust lifetime for shrinking storms. Only a client
+    // drawing the particles needs to wake the renderer on every gust step.
+    if (!world.metadata.headless) updated = true;
 
     const remainingGusts: TornadoSequence["gusts"] = [];
     state.args.gusts.forEach((gust) => {
@@ -1705,8 +1707,6 @@ export const tornadoSpin: Sequence<TornadoSequence, "CASTABLE" | "POSITION"> = (
     });
 
     state.args.gusts = remainingGusts;
-
-    updated = true;
   }
 
   // clean up particles and exertables

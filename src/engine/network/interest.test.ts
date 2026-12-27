@@ -18,6 +18,24 @@ import { fire } from "../../game/assets/sprites";
 import { createSequence, getSequence } from "../systems/sequence";
 import type { DiscoverySequence, DisposeSequence, Sequencable, WeatherSequence } from "../components/sequencable";
 
+it("reuses static rows and detects in-place edits without a render revision", () => {
+  const world = createAreaWorld("|♀|"), viewer = world.getEntityId(assertHero(world));
+  const entity = world.createEntity();
+  const position = { x: 1, y: 1 };
+  world.addComponentToEntity(entity, "POSITION", position);
+  world.addComponentToEntity(entity, "RENDERABLE", { generation: 1 });
+  const view = { viewer, entities: new Set([world.getEntityId(entity)]) };
+  const read = (capture: ReturnType<typeof createSnapshotCapture>) =>
+    createSnapshot(world, view, capture).entities[0];
+  const first = createSnapshotCapture(world), before = read(first);
+  const second = createSnapshotCapture(world, first);
+  expect(read(second)).toBe(before);
+  position.x++;
+  const changed = read(createSnapshotCapture(world, second));
+  expect(changed[1].POSITION).toEqual({ x: 2, y: 1 });
+  expect(before[1].POSITION).toEqual({ x: 1, y: 1 });
+});
+
 it("keeps unchanged nested records across scoped captures without sharing live mutations", () => {
   const world = createAreaWorld("|      |\n| ♀    |\n|      |");
   const hero = assertHero(world), id = world.getEntityId(hero);

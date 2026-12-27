@@ -24,34 +24,18 @@ export const getEntityGeneration = (world: World, entity: TypedEntity) => {
     ? world.assertByIdAndComponents(movable.reference, [RENDERABLE])[RENDERABLE]
         .generation
     : 0;
-  const sequencable = entity[SEQUENCABLE] as Sequencable;
-  const sequencableGeneration = sequencable
-    ? Object.values(sequencable.states).reduce(
-        (total, state) =>
-          total +
-          world.assertByIdAndComponents(state.reference, [RENDERABLE])[
-            RENDERABLE
-          ].generation,
-        0
-      )
-    : 0;
-
-  const equipmentGenerations: number = entity[EQUIPPABLE]
-    ? Object.values<number>(entity[EQUIPPABLE])
-        .filter(Boolean)
-        .reduce(
-          (total, item) =>
-            total + getEntityGeneration(world, world.assertById(item)),
-          0
-        )
-    : 0;
-
-  return (
-    renderableGeneration +
-    movableGeneration +
-    sequencableGeneration +
-    equipmentGenerations
-  );
+  let generation = renderableGeneration + movableGeneration;
+  const states = entity[SEQUENCABLE]?.states;
+  for (const key in states) {
+    const state = states[key as keyof Sequencable["states"]]!;
+    generation += world.assertByIdAndComponents(state.reference, [RENDERABLE])[RENDERABLE].generation;
+  }
+  const equipment = entity[EQUIPPABLE];
+  if (equipment) {
+    for (const item of Object.values<number>(equipment))
+      if (item) generation += getEntityGeneration(world, world.assertById(item));
+  }
+  return generation;
 };
 
 export default function setupRenderer(world: World) {

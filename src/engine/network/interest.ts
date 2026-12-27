@@ -41,10 +41,12 @@ export const selectNetworkView = (world: World, viewer: number, local = false) =
   anchors.set(player, centers);
   const width = Math.ceil(world.metadata.dimensions.renderedColumns / 2) + overscan.x;
   const height = Math.ceil(world.metadata.dimensions.renderedRows / 2) + overscan.y;
-  const nearby = (position: Position) => centers.some((center) =>
-    Math.abs(signedDistance(center.x, position.x, size)) <= width &&
-    Math.abs(signedDistance(center.y, position.y, size)) <= height
-  );
+  const nearby = (position: Position) => {
+    for (const center of centers)
+      if (Math.abs(signedDistance(center.x, position.x, size)) <= width &&
+          Math.abs(signedDistance(center.y, position.y, size)) <= height) return true;
+    return false;
+  };
   const selected = new Set<number>();
   const pending = world
     .getEntities([])
@@ -96,7 +98,8 @@ export const selectNetworkView = (world: World, viewer: number, local = false) =
     add(entity.FOCUSABLE?.pendingTarget);
     add(entity.PLAYER?.popup);
     add(entity.PLAYER?.mount);
-    for (const state of Object.values(entity.SEQUENCABLE?.states || {})) {
+    if (!entity.SEQUENCABLE) continue;
+    for (const state of Object.values(entity.SEQUENCABLE.states)) {
       add(state?.reference);
       references(state?.args);
       for (const particle of Object.values(state?.particles || {}))

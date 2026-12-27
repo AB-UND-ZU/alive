@@ -77,6 +77,24 @@ const area = `
 `;
 
 describe("tornado", () => {
+  it("tracks gusts on the host without redrawing the storm on particle steps", () => {
+    const world = createAreaWorld(area, { size: 24 });
+    world.metadata.headless = true;
+    const storm = addTornado(world, { x: 16, y: 3 }, 2);
+    advance(world, 100);
+    const state = storm.SEQUENCABLE.states.tornado!;
+    const frame = world.assertByIdAndComponents(state.reference, [RENDERABLE]);
+    const generation = frame.RENDERABLE.generation;
+    const spin = state.args.generation;
+    advance(world, 100);
+    expect(state.args.generation).toBeGreaterThan(spin);
+    expect(state.args.gusts.length).toBeGreaterThan(0);
+    expect(frame.RENDERABLE.generation).toBe(generation);
+    state.args.radius++;
+    advance(world, 100);
+    expect(frame.RENDERABLE.generation).toBeGreaterThan(generation);
+  });
+
   it("sweeps a hero within its ring into its eye without hurting", () => {
     const world = createAreaWorld(area, { size: 24 });
     const hero = assertUnit(world);
