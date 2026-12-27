@@ -293,6 +293,7 @@ export default function createWorld() {
       listServers: () => [] as string[],
       eraseServer: (_address: string) => {},
       hasServerPlayer: (_address: string) => false,
+      cancelServerJoin: () => {},
       leaveServer: () => {},
       serverError: "",
       serverAddress: "",

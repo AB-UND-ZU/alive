@@ -103,6 +103,7 @@ export const connectLocal = (authority: World, observe?: Observe) => {
     loadGame: source.loadGame,
     eraseGame: source.eraseGame,
     connectServer: source.connectServer,
+    cancelServerJoin: source.cancelServerJoin,
     listServers: source.listServers,
     hasServerPlayer: source.hasServerPlayer,
     eraseServer: source.eraseServer,

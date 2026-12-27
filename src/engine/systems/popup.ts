@@ -2,6 +2,7 @@ import type { InputAction } from "../network/input";
 import { spriteRef } from "../../game/assets/spriteIds";
 import { withSoundSource, soundSource } from "../../game/sound/events";
 import { serverUrl } from "../network/url";
+import { isUsername } from "../protocol";
 import { reportNativeVerb, orderNativeAttempts, reportNativeMotion } from "../nativeOrder";
 import { SEQUENCABLE } from "../components/sequencable";
 import { BREWABLE } from "../components/brewable";
@@ -227,10 +228,20 @@ export const popTabSelection = (world: World, popupEntity: TypedEntity<"POPUP">)
   return value;
 };
 
+const cancelServerJoin = (world: World) => {
+  world.metadata.cancelServerJoin();
+  world.metadata.serverError = "";
+};
+
+const resetChatCursor = (world: World, popup: TypedEntity<"POPUP">) => {
+  if (getTab(world, popup) === "server") cancelServerJoin(world);
+  popup[POPUP].chatSuggestion = 0;
+  setVerticalIndex(world, popup, 0);
+};
+
 export const clearChat = (world: World, popupEntity: TypedEntity<"POPUP">) => {
   popupEntity[POPUP].selections[popupEntity[POPUP].horizontalIndex] = [];
-  popupEntity[POPUP].chatSuggestion = 0;
-  setVerticalIndex(world, popupEntity, 0);
+  resetChatCursor(world, popupEntity);
 };
 
 export const isChatInput = (world: World, popup: TypedEntity<"POPUP">) =>
@@ -263,8 +274,7 @@ export const typeChat = (
     getTabSelections(world, popup).length;
   if (keyIndex !== undefined && remaining <= 0) return;
 
-  popup[POPUP].chatSuggestion = 0;
-  setVerticalIndex(world, popup, 0);
+  resetChatCursor(world, popup);
 
   if (!world.metadata.network) {
     const reference = world.assertByIdAndComponents(
@@ -357,7 +367,7 @@ export const submitChat = (
     if (isMultiplayer(world)) return;
     const input = [...line].join("").trim();
     const config = (serverPopup[POPUP].server ||= {});
-    world.metadata.serverError = "";
+    cancelServerJoin(world);
     if (!config.adding) {
       const address =
         world.metadata.listServers()[getVerticalIndex(world, serverPopup)];
@@ -369,18 +379,21 @@ export const submitChat = (
       rerenderEntity(world, serverPopup);
       return;
     }
+    // The local view owns the draft. A submitted name must not turn BACK into CLEAR.
+    serverPopup[POPUP].selections[serverPopup[POPUP].horizontalIndex] = [];
     try {
       if (!config.address) {
         const address = serverUrl(input);
         if (world.metadata.hasServerPlayer(address))
           world.metadata.connectServer?.(address);
-        else {
-          config.address = address;
-          serverPopup[POPUP].selections[serverPopup[POPUP].horizontalIndex] =
-            [];
-        }
-      } else if (input) world.metadata.connectServer?.(config.address, input);
-      else world.metadata.serverError = "Enter a username!";
+        else config.address = address;
+      } else if (isUsername(input)) {
+        world.metadata.connectServer?.(config.address, input);
+      } else {
+        world.metadata.serverError = input
+          ? "Invalid username!"
+          : "Enter a username!";
+      }
     } catch {
       world.metadata.serverError = "Invalid server URL!";
     }
@@ -1154,6 +1167,7 @@ export const closePopup = (
     return;
   const tab = getTab(world, popupEntity);
   const selections = getTabSelections(world, popupEntity);
+  if (tab === "server") cancelServerJoin(world);
   if (popupEntity[RESTORABLE]) popupEntity[RESTORABLE].saveId = undefined;
 
   requireComponent(heroEntity, PLAYER).popup = undefined;
@@ -2246,7 +2260,7 @@ export default function setupPopup(world: World) {
       const forgeCompleted = tab === "forge" && selections.length === 4;
 
       if (tab === "server") {
-        world.metadata.serverError = "";
+        cancelServerJoin(world);
         const config = (popupEntity[POPUP].server ||= {});
         if (!config.adding) {
           const address =

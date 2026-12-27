@@ -4,6 +4,9 @@ import { NativeVerb, isNativeVerb, keys, integer } from "../network/input";
 export const protocolVersion = 1 as const;
 export const maxPendingAxes = 3;
 
+export const isUsername = (value: unknown): value is string =>
+  typeof value === "string" && /^[A-Za-z0-9_][A-Za-z0-9_-]{0,15}$/.test(value);
+
 export type AxesVerb = {
   kind: "axes";
   dirs: Orientation[];
@@ -54,7 +57,7 @@ export const parseClientMessage = (message: unknown): ClientMessage | undefined 
   switch (type) {
     case "join":
       valid = shape("claim", "username") && (claim === undefined || isClaim(claim)) &&
-        (username === undefined || (typeof username === "string" && /^[A-Za-z0-9_][A-Za-z0-9_-]{0,15}$/.test(username)));
+        (username === undefined || isUsername(username));
       break;
     case "cmd":
       valid = shape("scope", "seq", "verb") && integer(scope) && integer(seq) && isVerb(verb);

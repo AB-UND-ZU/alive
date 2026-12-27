@@ -34,8 +34,17 @@ it("asks for an address then a username before connecting a new single-player se
   submitChat(world, hero, "localhost:3001");
   expect(connect).not.toHaveBeenCalled();
   expect(popup.POPUP.server?.address).toBe("ws://localhost:3001/");
+  submitChat(world, hero, "Bad Name");
+  expect(connect).not.toHaveBeenCalled();
+  expect(world.metadata.serverError).toBe("Invalid username!");
   submitChat(world, hero, "Alice");
   expect(connect).toHaveBeenCalledWith("ws://localhost:3001/", "Alice");
+  const cancel = jest.fn();
+  world.metadata.cancelServerJoin = cancel;
+  act(world, "left");
+  expect(cancel).toHaveBeenCalledTimes(1);
+  closePopup(world, hero, popup);
+  expect(cancel).toHaveBeenCalledTimes(2);
 });
 
 it("reuses a saved server identity without asking for a new username", () => {

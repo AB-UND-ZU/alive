@@ -109,6 +109,7 @@ export default function World({
       world.metadata.connectServer = joinServer;
       world.metadata.listServers = servers.list;
       world.metadata.eraseServer = servers.erase;
+      world.metadata.cancelServerJoin = servers.cancelJoin;
       world.metadata.leaveServer = openMenu;
       world.metadata.hasServerPlayer = servers.hasPlayer;
       world.metadata.setFlipped = setFlipped;

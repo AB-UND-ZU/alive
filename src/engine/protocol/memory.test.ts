@@ -4,7 +4,7 @@ import { displayedStats } from "../systems/consume";
 import { presentations } from "../presentation";
 import { moveEntity } from "../systems/map";
 import { createShop } from "../../features/workstations/helpers";
-import { openPopup, getQuickSlot, getTab, getTabSelections, getVerticalIndex } from "../systems/popup";
+import { openPopup, typeChat, getQuickSlot, getTab, getTabSelections, getVerticalIndex } from "../systems/popup";
 import { connectServer } from "../network/client";
 import { buildMapView } from "../../game/assets/sequences";
 import { mapView } from "../mapPresentation";
@@ -198,6 +198,40 @@ it("routes quick grid clicks through the same item command and local tabs as sho
     expect(verbs).toEqual(["use", "use"]);
     render();
     expect(notice()).toBeUndefined();
+  } finally { connection.close(); }
+});
+
+it("cancels a failed join on edit and goes back from an empty name in one step", () => {
+  const local = createTestWorld();
+  advance(local, 2500);
+  const actor = assertHero(local);
+  const portal = createShop(local, { x: 1, y: 0 }, { tabs: ["server"] });
+  openPopup(local, actor, portal, true);
+  portal.POPUP.server = { adding: true, address: "ws://localhost/" };
+  local.metadata.connectServer = jest.fn(() => { local.metadata.serverError = "Connection failed!"; });
+  local.metadata.cancelServerJoin = jest.fn();
+  const connection = connectLocal(local);
+  const { world } = connection;
+  const hero = assertHero(world);
+  const view = world.assertByIdAndComponents(hero.PLAYER.popup, ["POPUP"]);
+  const render = () => {
+    for (let i = 0; i < 20; i++) connection.render(systemsFrame);
+  };
+  try {
+    render();
+    typeChat(world, hero, [0, 1]);
+    requestAction(world, hero, { kind: "right" });
+    render();
+    expect(local.metadata.connectServer).toHaveBeenCalledWith("ws://localhost/", "qw");
+    expect(getTabSelections(world, view)).toEqual([0, 1]);
+    jest.mocked(local.metadata.cancelServerJoin).mockClear();
+    requestAction(world, hero, { kind: "left" });
+    expect(getTabSelections(world, view)).toEqual([]);
+    expect(local.metadata.cancelServerJoin).toHaveBeenCalled();
+    expect(world.metadata.serverError).toBe("");
+    requestAction(world, hero, { kind: "left" });
+    render();
+    expect(view.POPUP.server).toEqual({ adding: true });
   } finally { connection.close(); }
 });
 

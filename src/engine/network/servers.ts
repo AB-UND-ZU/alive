@@ -59,6 +59,9 @@ export const createServerSession = (
   return {
     ...servers,
     disconnect,
+    cancelJoin() {
+      if (active?.origin) disconnect();
+    },
     erase(address: string) {
       if (active?.origin && active.url === serverUrl(address)) disconnect();
       servers.erase(address);

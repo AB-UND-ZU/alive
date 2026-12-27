@@ -163,6 +163,7 @@ export const runTerminal = async () => {
     world.metadata.connectServer = (address, username) => servers.join(world, address, username);
     world.metadata.listServers = servers.list;
     world.metadata.eraseServer = servers.erase;
+    world.metadata.cancelServerJoin = servers.cancelJoin;
     world.metadata.leaveServer = menu;
     world.metadata.hasServerPlayer = servers.hasPlayer;
     world.metadata.setFlipped = (value) => {

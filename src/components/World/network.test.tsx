@@ -61,7 +61,15 @@ it("pauses only its own server connection, avoids local game saves and returns t
   expect(connection.close).toHaveBeenCalledTimes(1);
   connection.close.mockClear();
   act(() => context.joinServer!("host:3001"));
-  const options = jest.mocked(connectServer).mock.calls[1][1]!;
+  const canceled = jest.mocked(connectServer).mock.calls[1][1]!;
+  act(() => canceled.onStatus!("reconnecting"));
+  act(() => local.metadata.cancelServerJoin());
+  expect(connection.close).toHaveBeenCalledTimes(1);
+  act(() => canceled.onReady!(replica.world));
+  expect(context!.ecs).toBe(local);
+  connection.close.mockClear();
+  act(() => context.joinServer!("host:3001"));
+  const options = jest.mocked(connectServer).mock.calls[2][1]!;
   expect(options.storage).toBe(storage);
   act(() => options.onStatus!("reconnecting"));
   expect(local.metadata.serverError).toBe("Connection failed!");
@@ -78,6 +86,8 @@ it("pauses only its own server connection, avoids local game saves and returns t
   act(() => context.saveGame());
   expect(storeGame).not.toHaveBeenCalled();
   // Terminal startup runs when the world or its pause handler changes.
+  act(() => local.metadata.cancelServerJoin());
+  expect(connection.close).not.toHaveBeenCalled();
   const resume = context!.setPaused;
   for (const status of ["reconnecting", "rejected"] as const) {
     act(() => options.onStatus!(status));
