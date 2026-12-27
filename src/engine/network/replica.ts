@@ -1,6 +1,7 @@
 import { createRemoteMotion } from "./remoteMotion";
 import { preservePopup } from "../systems/popupInput";
 import { createXpPrediction, displayXp } from "./xp";
+import { createDiscTurns } from "./discs";
 import { createPetTurns } from "./pet";
 import { createIncomingMelee } from "./melee";
 import { createWorldTurns } from "./worldTurns";
@@ -51,6 +52,7 @@ export type StateFrame = {
 export const createReplica = (now?: () => number, sendStep?: Parameters<typeof createPrediction>[3]) => {
   const world = createWorld();
   const remote = createRemoteMotion(world);
+  const discs = createDiscTurns(world);
   const pets = createPetTurns(world);
   const incoming = createIncomingMelee(world);
   const xp = createXpPrediction(world);
@@ -115,7 +117,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
             entity[POSITION].y !== position.y)
         ) {
           ownerMoved ||= id === world.metadata.localPlayerId;
-          if (prediction.owns(id) || turns.owns(entity) || pets.owns(entity)) continue;
+          if (prediction.owns(id) || turns.owns(entity) || pets.owns(entity) || discs.owns(entity)) continue;
           // A large player jump has no known path. Keep other entities'
           // native animation, including projectiles and scripted movement.
           const snap = reset || (entity.PLAYER && (
@@ -269,6 +271,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
     turns.receive(frame.serverTime, reset);
     // Adopt a pet's hit before replaying a simultaneous player attack.
     pets.receive(frame.serverTime, reset);
+    discs.receive(frame.serverTime, reset);
     prediction.receive(frame, reset);
     incoming.receive(frame.serverTime, reset);
     xp.receive(frame.serverTime, reset);
@@ -297,6 +300,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       world.metadata.initial = true;
       incoming.receive(0, true);
       pets.receive(0, true);
+      discs.receive(0, true);
       xp.receive(0, true);
       growth(-1);
       turns.receive(0, true);
@@ -340,6 +344,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       for (let time = systemsFrame; time <= ahead + 0.001; time += systemsFrame)
         if (advanceReference(projected, systemsFrame)) generation++;
       pets.render(serverTime, serverTime + ahead, step);
+      discs.render(serverTime + ahead, generation);
       growth(generation);
       turns.render(serverTime + ahead, generation, prediction.owns(world.metadata.localPlayerId ?? -1));
       renderPresentations(world, limit, step, roundTrip);

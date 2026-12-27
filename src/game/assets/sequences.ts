@@ -8,6 +8,7 @@ import { petLevels } from "../balancing/pets";
 import { gainPetXp, petRespawnOffset, petSkillSprite, setPetDialog } from "../../engine/systems/petCare";
 import { inPetAuraRange } from "../../engine/systems/petSkills";
 import { TAMEABLE } from "../../engine/components/tameable";
+import { homingSprite } from "../../engine/systems/homing";
 import { customSprite, resolveSprite, spriteRef } from "./spriteIds";
 import type { World } from "../../engine";
 import type { SequenceState } from "../../engine/components/sequencable";
@@ -8541,6 +8542,38 @@ export const entityDispose: Sequence<DisposeSequence> = (
   }
 
   return { finished, updated };
+};
+
+export const discLaunch: Sequence<{
+  origins: Position[]; type: "goldDisc" | "ironDisc" | "ilexTulip"; targeted: boolean;
+}, "POSITION"> = (world, entity, state) => {
+  const { origins, type, targeted } = state.args;
+  const size = world.metadata.gameEntity[LEVEL].size;
+  const sprite = homingSprite(type, targeted, world.metadata.renderTime);
+  let updated = false;
+  origins.forEach((origin, i) => {
+    const old = world.getEntityById(state.particles[i]);
+    if (old?.SPRITE) {
+      if (old.SPRITE.id !== sprite.id) {
+        old.SPRITE = sprite;
+        rerenderEntity(world, old);
+        updated = true;
+      }
+      return;
+    }
+    const particle = entities.createParticle(world, {
+      [PARTICLE]: {
+        offsetX: signedDistance(entity.POSITION.x, origin.x, size),
+        offsetY: signedDistance(entity.POSITION.y, origin.y, size),
+        offsetZ: floatHeight,
+      },
+      [RENDERABLE]: { generation: 1 },
+      [SPRITE]: sprite,
+    });
+    state.particles[i] = world.getEntityId(particle);
+    updated = true;
+  });
+  return { updated, finished: false };
 };
 
 export const itemCollect: Sequence<CollectSequence & { destination?: Position }, "INVENTORY" | "LOOTABLE" | "POSITION"> = (

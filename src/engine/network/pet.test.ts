@@ -2,7 +2,7 @@ import { createCreatureWorld, getCreature } from "../../features/creatures/helpe
 import { getItemSprite } from "../../game/assets/utils";
 import { FRAME, giveItems, step } from "../../testing/harness";
 import { entities } from "..";
-import { getRenderedPosition } from "../motion";
+import { getMotion, getRenderedPosition } from "../motion";
 import { pendingPickups, predictedHealth } from "../presentation";
 import { createSnapshot } from "../snapshot";
 import { createItemAsDrop, dropBagItem } from "../systems/drop";
@@ -130,4 +130,55 @@ it("holds an attack pet at level entry and predicts the next strike on a named o
   expect(target.STATS?.hp).toBe(25);
   step(world, 3);
   expect(enemy.STATS.hp).toBe(predictedHealth.get(target));
+});
+
+it("previews a pet disc, keeps the flight through confirmation and predicts its hit once", () => {
+  const { world, hero } = createCreatureWorld("| ♀P E  |", { P: "pet", E: "prism" });
+  const pet = world.assertComponents(getCreature(world, "pet"), ["TAMEABLE", "STATS", "BELONGABLE"]);
+  const enemy = world.assertComponents(getCreature(world, "prism"), ["STATS", "BEHAVIOUR"]);
+  enemy.BEHAVIOUR.patterns = [];
+  enemy.STATS.hp = 25;
+  const owner = world.getEntityId(hero);
+  pet.TAMEABLE.owner = owner;
+  pet.BELONGABLE.faction = hero.BELONGABLE!.faction;
+  pet.TAMEABLE.attributes = { aggression: true };
+  pet.TAMEABLE.skills = ["disc"];
+  pet.STATS.haste = 1;
+  refreshPetClock(world, pet, pet.STATS, pet.TAMEABLE);
+  const replica = createReplica();
+  const view = replica.world;
+  view.metadata.localPlayerId = owner;
+  let sequence = 0;
+  const send = (frames: number) => {
+    step(world, frames);
+    const selection = selectNetworkView(world, owner);
+    replica.receive({ sequence: sequence++, serverTime: world.metadata.elapsed,
+      cells: selection.sorted, snapshot: createSnapshot(world, selection) });
+  };
+  const draw = (frames: number) => {
+    for (let i = 0; i < frames; i++) replica.render(FRAME);
+  };
+  send(7);
+  const actor = view.assertById(world.getEntityId(pet));
+  const target = view.assertById(world.getEntityId(enemy));
+  draw(3);
+  expect(getSequences(view, actor).find(s => s.name === "discLaunch")?.particles[0]).toBeLessThan(0);
+  expect(view.getEntities(["HOMING"])).toHaveLength(0);
+  send(3);
+  draw(4);
+  send(4);
+  const shot = view.getEntities(["HOMING", "POSITION"])[0];
+  expect(getSequences(view, actor).some(s => s.name === "discLaunch")).toBe(false);
+  draw(8);
+  expect(getRenderedPosition(shot).x).toBe(shot.POSITION.x + 1);
+  const started = getMotion(shot)!.startedAt;
+  send(8);
+  expect(getMotion(shot)!.startedAt).toBe(started);
+  draw(10);
+  const hp = predictedHealth.get(target);
+  expect(hp).toBeLessThan(25);
+  expect(target.STATS?.hp).toBe(25);
+  send(10);
+  expect(target.STATS?.hp).toBe(hp);
+  expect(predictedHealth.has(target)).toBe(false);
 });

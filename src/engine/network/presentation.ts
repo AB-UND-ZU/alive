@@ -74,6 +74,7 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
         if ((type === "notice" || (previewSequences.has(state) && state.started === undefined)) &&
             entity?.SEQUENCABLE && entity.RENDERABLE &&
             (state.name !== "castBeam1" || (entity.ORIENTABLE && entity.POSITION)) &&
+            (state.name !== "discLaunch" || entity.POSITION) &&
             (state.name !== "dialogText" || (entity.TOOLTIP && entity.POSITION && entity.SPRITE))) {
           if (completed.has(state)) continue;
           state.elapsed += delta;

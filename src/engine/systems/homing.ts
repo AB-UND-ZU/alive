@@ -45,6 +45,7 @@ import { namedSprite, spriteRef } from "../../game/assets/spriteIds";
 import { disc, homing, summon } from "../../game/assets/templates/particles";
 import { attemptBubbleAbsorb } from "./magic";
 import { getRoot, isDead } from "./damage";
+import { noteEffect } from "../effectEvents";
 import { rerenderEntity } from "./renderer";
 import { HARVESTABLE } from "../components/harvestable";
 import { BUMPABLE } from "../components/bumpable";
@@ -108,6 +109,9 @@ for (const [type, sprite] of [
   homingBlink.set(type, [frame(true), frame(false)]);
 }
 
+export const homingSprite = (type: Homing["type"], targeted: boolean, time: number) =>
+  (targeted && homingBlink.get(type)?.[Math.floor(time / 200) % 2]) || spriteRef(discConfig[type].sprite);
+
 const HOMING_TTL = 30;
 
 export const shootHoming = (
@@ -146,11 +150,11 @@ export const shootHoming = (
     [ORIENTABLE]: {},
     [POSITION]: copy(origin),
     [RENDERABLE]: { generation: 0 },
-    [SPRITE]: (homingData.target === undefined ? undefined :
-      homingBlink.get(homingData.type)?.[Math.floor(world.metadata.elapsed / 200) % 2]) ?? sprite,
+    [SPRITE]: homingSprite(homingData.type, homingData.target !== undefined, world.metadata.elapsed),
   });
   discEntity[EXERTABLE].castable = world.getEntityId(discEntity);
   registerEntity(world, discEntity);
+  noteEffect(world, "launch", world.getEntityId(caster), origin);
 
   if (audible) play(world, discEntity, "disc", { actor: caster });
 
@@ -437,6 +441,9 @@ export default function setupHoming(world: World) {
         decayHoming(world, entity);
         continue;
       }
+      // A local publication interval can straddle two world turns.
+      if (entity[HOMING].type === "goldDisc" || entity[HOMING].type === "ironDisc")
+        noteEffect(world, "launch", entityId, target);
     }
 
     // dispose decayed shots
@@ -445,6 +452,7 @@ export default function setupHoming(world: World) {
       if (!isHomingDisposable(world, entity)) continue;
 
       const entityId = world.getEntityId(entity);
+      noteEffect(world, "impact", entityId, entity[POSITION]);
       disposeEntity(world, entity);
       delete entityReferences[entityId];
     }

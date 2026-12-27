@@ -16,6 +16,7 @@ import { petTargets } from "../systems/petAI";
 import { fedStat, getPetConsumption, petFavourite, petHeart } from "../systems/petCare";
 import { followFetchRoute, petFood, petLoot, petMemory, planDelivery, planPetHarvest } from "../systems/petSkills";
 import { advanceReference } from "../systems/tick";
+import { previewDiscs } from "./discs";
 import { previewMelee } from "./melee";
 import { previewDrop, previewPickup } from "./pickup";
 import { createTurnPreview, refresh } from "./turnPreview";
@@ -40,23 +41,26 @@ const previewPetTurn = (world: World, pet: Pet, hero: Hero, generation: number, 
     };
     return true;
   };
-  if (tame.skills.includes("attack")) {
-    const { target, retreatAt } = petTargets(world, pet, hero, memory);
+  if (tame.skills.includes("attack") || tame.skills.includes("disc")) {
+    const { target, retreatAt, disc } = petTargets(world, pet, hero, memory);
     if (target) {
-      if (target.FOG?.visibility !== "visible" || pet.STATS.hp <= pet.STATS.maxHp * retreatAt ||
-          generation < (memory.refuseUntil ?? 0) || memory.attacker || memory.heal) return;
+      if (target.FOG?.visibility !== "visible") return;
+      const launch = disc && !(memory.nextDisc > generation)
+        ? previewDiscs(world, pet, [pet.POSITION], "goldDisc", true) : undefined;
+      if (!tame.skills.includes("attack") || pet.STATS.hp <= pet.STATS.maxHp * retreatAt ||
+          generation < (memory.refuseUntil ?? 0) || memory.attacker || memory.heal) return launch;
       if (getDistance(pet.POSITION, target.POSITION, world.metadata.gameEntity.LEVEL.size, 1) !== 1) {
         moveTo(target.POSITION);
-        return move;
+        return confirmed => { launch?.(); move?.(confirmed); };
       }
       const facing = relativeOrientations(world, pet.POSITION, target.POSITION, 1)[0];
       const strike = previewMelee(world, pet, pet.POSITION, facing, delta);
       if (strike?.target === target) {
         strike.replay(pet.POSITION);
-        return strike.settle;
+        return confirmed => { launch?.(); strike.settle(confirmed); };
       }
       strike?.settle(false);
-      return;
+      return launch;
     }
   }
   if (memory.target || memory.opponent) return;

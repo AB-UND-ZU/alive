@@ -312,7 +312,7 @@ export const getSceneFrame = (
           segment.offsetX,
           segment.offsetY,
           segment.amount,
-          segment.sprite.id === entity[SPRITE]?.id
+          segment.id === id
             ? movingFacing || segment.facing
             : segment.facing
         );
