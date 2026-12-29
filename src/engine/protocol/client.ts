@@ -432,10 +432,9 @@ export const createClient = (
     render(delta: number) {
       if (rev === null || repairAt !== undefined) return;
       popup.render(delta);
-      const sample = timing();
-      replica.render(delta, roundTrip, sample);
+      const through = replica.render(delta, roundTrip, timing());
       // Paint before generation can block the host, even if the transfer reset is late.
-      if (departure && (sample?.time ?? replica.world.metadata.renderTime) >= departure.at - systemsFrame)
+      if (departure && through !== undefined && through >= departure.at - systemsFrame)
         showLoading(departure.level);
       previews.afterRender();
     },

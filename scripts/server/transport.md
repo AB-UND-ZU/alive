@@ -6,7 +6,7 @@ The world reference ticks at 350 ms. The server advances movement and other refe
 
 The step clock reports the milliseconds accumulated toward the next update, including time since the last timer check. A pong or new command receipt can carry this phase. The server omits it while catching up. Client timestamps never determine the order of commands.
 
-The server checks for movement and actions after a step. It waits at least 50 ms between publications. When sending views is expensive the interval grows to three times the previous publication time, capped at half a world tick. A slow step or pending catch-up can delay the next publication by up to another half tick. Quiet views and repeated blocks at the same cell can wait for the world tick.
+The server checks for movement and actions after a step. It normally waits 50 ms between publications. Successful player steps and monster movement can trigger an earlier update within the same budget. When sending views is expensive the interval grows to three times the previous publication time, capped at half a world tick. A slow step or pending catch-up can delay the next publication by up to another half tick. Quiet views and repeated blocks at the same cell can wait for the world tick.
 
 Nearby players share a terrain window and a public snapshot. The server encodes the public changes once for viewers with the same previous snapshot. It sends each player's input state, exact clock, dialogs and private feedback separately. The client combines both parts before applying the revision.
 

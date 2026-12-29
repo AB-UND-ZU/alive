@@ -70,7 +70,8 @@ exports.createGameServer = async ({
     try {
       persistence.save({
         accounts: [...accounts.values()],
-        world: simulation.save(),
+        // Persistence serializes borrowed data before the next step.
+        world: simulation.save(true),
       }).then(request.resolve, request.reject);
     } catch (error) { request.reject(error); }
   };
@@ -286,8 +287,8 @@ exports.createGameServer = async ({
         const start = clock();
         step();
         const ready = clock();
-        // A visible NPC turn has a timestamped path. Publish on its tick when
-        // there is budget, keeping the path for the next update under load.
+        // Confirm player moves and NPC turns immediately when the
+        // publication budget allows it.
         if (ready < budgetUntil || (ready < nextPublish && !simulation.movementThisTick)) return;
         // Let simulation catch up after a save, but keep publishing during a sustained stall.
         if ((behind || ready - start >= interval) && ready < nextPublish + worldTick / 2) return;

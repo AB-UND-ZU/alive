@@ -63,7 +63,7 @@ const liveFields: Record<string, string[]> = {
 };
 
 /** Run only audited presentation callbacks; gameplay sequences never execute here. */
-export const renderPresentations = (world: World, limit: number, delta: number, roundTrip: number, timing?: ServerTiming) => {
+export const renderPresentations = (world: World, limit: number, delta: number, roundTrip: number, timing?: ServerTiming, through = world.metadata.renderTime) => {
   const local = getPresentations(world);
   const remoteMenu = isRemote(world) && world.metadata.gameEntity.LEVEL.name === "LEVEL_MENU";
   let updated = false;
@@ -197,7 +197,7 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
           state.elapsed = Math.max(state.elapsed + delta, world.metadata.elapsed - playing.started);
         } else if (strike) {
           // A locally opened popup can be ahead of the confirmed swing.
-          const time = timing?.time ?? Math.max(world.metadata.elapsed, world.metadata.renderTime);
+          const time = Math.max(world.metadata.elapsed, through);
           const lead = strike === "swing"
             ? Math.min(timing ? timing.arrival - time : roundTrip, world.metadata.gameEntity.REFERENCE.tick) : 0;
           state.elapsed = time - playing.started + lead;

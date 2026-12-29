@@ -67,6 +67,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
   let knownCells = new Set<number>();
   let sequence = -1;
   let serverTime = -1;
+  let receivedAt = 0;
   let localPlayerId: number | undefined;
   const receive = (frame: StateFrame, afterRestore?: () => void) => {
     if (
@@ -292,6 +293,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
     world.metadata.initial = false;
     if (rebuild || changedOcclusion) world.metadata.occlusionGeneration += 1;
     sequence = frame.sequence;
+    if (reset || frame.serverTime > serverTime) receivedAt = presentationTime;
     serverTime = frame.serverTime;
     localPlayerId = world.metadata.localPlayerId;
     for (const listener of Object.values(world.metadata.listeners))
@@ -330,23 +332,28 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       if (serverTime < 0) return;
       const step = Math.max(0, delta);
       if (!now) drawElapsed += step;
-      const limit = serverTime + Math.max(1000, 2 * actorTick(world) + 300);
+      const budget = Math.max(1000, 2 * actorTick(world) + 300);
+      const limit = serverTime + budget;
+      // The host can discard wall time during a stall. A fresh packet must
+      // still allow a complete stride on the independent spring clock.
+      const motionLimit = Math.max(serverTime, receivedAt) + budget;
       // A missed paint can span a stride. Only animate the latest target
       // for the part of the gap after it arrived.
       const motionStep = step > 2 * systemsFrame && retargetedAt !== undefined && now
         ? Math.min(step, Math.max(0, now() - retargetedAt))
         : step;
       world.metadata.renderTime = Math.min(
-        limit,
+        motionLimit,
         world.metadata.renderTime + motionStep
       );
       // Spring time can lose part of a missed paint. Gameplay turns must
       // still use the server's phase, independent of camera corrections.
       const through = timing ? Math.min(limit, Math.max(serverTime, timing.time))
-        : world.metadata.renderTime + (world.metadata.network?.local ? systemsFrame : 0);
-      prediction.render(world.metadata.renderTime === limit, step, timing);
+        : world.metadata.network?.local ? world.metadata.renderTime + systemsFrame
+        : Math.min(limit, serverTime + world.metadata.renderTime - receivedAt);
+      prediction.render(world.metadata.renderTime === motionLimit, step, timing);
       retargetedAt = undefined;
-      remote.render();
+      remote.render(timing);
       incoming.render(serverTime, through, step);
       xp.render(serverTime, through, step);
       const { REFERENCE: clock, RENDERABLE } = world.metadata.gameEntity;
@@ -365,7 +372,8 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       discs.render(through, turnTimes);
       growth(generation);
       turns.render(through, generation, prediction.owns(world.metadata.localPlayerId ?? -1), turnTimes.at(-1) ?? serverTime, !!timing);
-      renderPresentations(world, limit, step, roundTrip, timing);
+      renderPresentations(world, limit, step, roundTrip, timing, through);
+      return through;
     },
     get sequence() {
       return sequence;

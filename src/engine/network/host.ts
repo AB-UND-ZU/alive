@@ -538,6 +538,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     }
     for (const { input } of inputs.values()) {
       input.finishNative();
+      if (input.motion?.tick === tick && input.motion.result === "moved") lastMove = tick;
     }
     elapsed += systemsFrame;
     for (const transfer of transfers.values()) transferPlayer(transfer);
@@ -784,17 +785,19 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       mapPackets.set(player, { item: map.item, reference: map.reference, data });
       return data;
     },
-    save(): HostedWorld {
+    save(serializing = false): HostedWorld {
       for (const { world } of realms.values())
         for (const player of world.getEntities([PLAYER]))
           if (player[PLAYER].accountId) checkUnlocks(world, undefined, player);
       return {
         elapsed,
         realms: [...realms.values()].map(({ world, spawn }) => {
-          const snapshot = createSnapshot(world);
+          const snapshot = createSnapshot(world, undefined, undefined, serializing);
           for (const [, components] of snapshot.entities) {
-            if (components[PLAYER])
-              delete (components[PLAYER] as { admin?: boolean }).admin;
+            if (components[PLAYER]) {
+              const { admin, ...player } = components[PLAYER] as { admin?: boolean };
+              components[PLAYER] = player;
+            }
             if (components[LEVEL])
               delete (components[LEVEL] as { serverPlayers?: unknown }).serverPlayers;
           }

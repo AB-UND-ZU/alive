@@ -30,6 +30,9 @@ export const createServerClock = () => {
       if (trip < 0 || trip > 1000 || !Number.isSafeInteger(tick) || tick < 0 ||
           typeof phase !== "number" || !(phase >= 0 && phase < systemsFrame)) return;
       const offset = tick * systemsFrame + phase - sent - schedulingDelay;
+      // Discard the old phase if even a full round trip and a simulation
+      // step cannot account for the host falling behind.
+      if (best && offset < best.offset - best.trip - systemsFrame) samples = [];
       samples.push({ at, offset, trip });
       refresh(at);
     },

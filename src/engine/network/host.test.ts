@@ -78,6 +78,9 @@ it("accepts a pause, resume and fresh step arriving in a single turn", () => {
   host.step(544);
   expect(results.map(result => result.reason)).toEqual(["paused", "ok", "ok", "ok"]);
   expect(hero.POSITION).toEqual({ x: 5, y: 1 });
+  expect(host.movementThisTick).toBe(true);
+  host.step(578);
+  expect(host.movementThisTick).toBe(false);
 });
 
 it("bounds a burst of steps and consumes each only once on a native turn", () => {
@@ -512,6 +515,24 @@ it("owns independent actors and keeps them available for authenticated reconnect
   expect(host.join("first")).toBe(first);
   expect(host.actorId("second")).toBe(second);
   expect(host.world.getEntities([PLAYER])).toHaveLength(2);
+});
+
+it("captures the same server save when serialization runs at the step boundary", () => {
+  const host = createHost();
+  const id = host.join("first");
+  host.identify("first", "Alice", true);
+  const player = host.world.assertByIdAndComponents(id, [PLAYER, POSITION]);
+  for (let frame = 0; frame < 5; frame++) host.step();
+  const { serialize, deserialize } = require("node:v8");
+  const durable = deserialize(serialize(host.save(true)));
+  expect(durable).toEqual(deserialize(serialize(host.save())));
+  expect(player.PLAYER.admin).toBe(true);
+  const before = { ...player.POSITION };
+  sendHostCommand(host, "first", ["right"]);
+  for (let frame = 0; frame < 20; frame++) host.step();
+  expect(player.POSITION).not.toEqual(before);
+  const loaded = createHost(durable);
+  expect(loaded.world.assertById(id).POSITION).toEqual(before);
 });
 
 it("preserves owned actor IDs, server time and positions through a server save", () => {

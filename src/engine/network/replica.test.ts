@@ -59,6 +59,29 @@ it.each([5, 3])("plays coalesced prism steps through the middle cell before endi
   expect(getMotion(copy)?.x).toBe(end);
 });
 
+it.each([true, false])("buffers confirmed steps according to measured jitter (stable: %s)", (stable) => {
+  const server = createAreaWorld("| ♀       |", { size: 32 });
+  const mob = createCell(server, { x: 3, y: 0 }, "prism", "visible", false).cell!;
+  registerEntity(server, mob);
+  const id = server.getEntityId(mob);
+  const snapshot = createSnapshot(server);
+  const replica = createReplica();
+  replica.receive({ sequence: 0, serverTime: 0, snapshot });
+  const copy = replica.world.assertByIdAndComponents(id, [POSITION]);
+  replica.render(systemsFrame, 0, {
+    time: systemsFrame, arrival: systemsFrame + 2, margin: stable ? 9 : 70,
+  });
+  replica.receive({
+    sequence: 1, serverTime: systemsFrame, removed: [], waypoints: [[1, id, 4 * 32]],
+    snapshot: { ...snapshot, entities: [[id, { POSITION: { x: 4, y: 0 } }]] },
+  });
+  replica.render(40);
+  expect(copy.POSITION.x).toBe(4);
+  expect(getRenderedPosition(copy).x).toBe(stable ? 4 : 3);
+  replica.render(80);
+  expect(getRenderedPosition(copy).x).toBe(4);
+});
+
 it("keeps a prism on its turn clock across jitter and discards a pending step on teleport", () => {
   const server = createAreaWorld("| ♀       |", { size: 32 });
   const mob = createCell(server, { x: 0, y: 0 }, "prism", "visible", false).cell!;
@@ -175,6 +198,24 @@ it("advances only presentation time and finishes confirmed movement during a sta
   expect(replica.world.metadata.elapsed).toBe(elapsed);
   expect(actor[POSITION]).toEqual(confirmed);
   expect(assertHero(server)[POSITION]).toEqual(confirmed);
+});
+
+it("gives fresh frames a full motion budget after the server drops elapsed time", () => {
+  const { server, replica, send } = setup();
+  const actor = assertHero(replica.world);
+  replica.world.metadata.localPlayerId = replica.world.getEntityId(actor);
+  send(1);
+  replica.render(1200);
+  advance(server, systemsFrame);
+  send(2);
+  const { renderTime: start } = replica.world.metadata;
+  replica.prediction.move(["right"]);
+  for (let frame = 0; frame < 24; frame++) replica.render(systemsFrame / 2);
+  expect(replica.world.metadata.renderTime - start).toBeCloseTo(400);
+  expect(getRenderedPosition(actor).x).toBeGreaterThan(actor.POSITION.x);
+  expect(sampleMotion(getCameraMotion(replica.world)!, start + 400).x).toBeGreaterThan(actor.POSITION.x);
+  replica.render(1400);
+  expect(replica.world.metadata.renderTime - start).toBeCloseTo(1000);
 });
 
 it("keeps walking springs at local speed when a delayed authoritative frame starts a move", () => {

@@ -1,3 +1,4 @@
+import type { ServerTiming } from "./serverClock";
 import { previewPosition } from "./turnPreview";
 import type { Waypoint } from "./networkState";
 import { systemsFrame } from "../../renderers/interface/clock";
@@ -15,6 +16,7 @@ type Actor = TypedEntity<"POSITION">;
 // movement spring interpolates each segment, including across world seams.
 export const createRemoteMotion = (world: World) => {
   const tracks = new Map<Actor, Sample[]>();
+  let delay = 100;
   let offset = Infinity;
   let playback: number | undefined;
   const trackFor = (actor: Actor, size: number) => {
@@ -35,6 +37,7 @@ export const createRemoteMotion = (world: World) => {
   return {
     clear() {
       for (const actor of tracks.keys()) forget(actor);
+      delay = 100;
       offset = Infinity;
       playback = undefined;
     },
@@ -42,7 +45,7 @@ export const createRemoteMotion = (world: World) => {
       // Keep one playback clock across packets. Shift it only when jitter
       // exhausts our lead or a long pause leaves us too far behind.
       const skew = world.metadata.renderTime - time;
-      playback = Math.max(skew, Math.min(playback ?? skew + 100, skew + 150));
+      playback = Math.max(skew, Math.min(playback ?? skew + delay, skew + 1.5 * delay));
       for (const [tick, id, cell] of points) {
         if (tick <= previous) continue;
         const actor = world.getEntityByIdAndComponents(id, ["POSITION", "NPC", "MOVABLE"]);
@@ -66,11 +69,18 @@ export const createRemoteMotion = (world: World) => {
       const last = track.at(-1);
       const at = last
         ? Math.min(arrival + worldTickMs, last.at + time - last.time)
-        : time + offset + 100;
+        : time + offset + delay;
       track.push({ time, at, position: { ...position } });
     },
     forget,
-    render() {
+    render(timing?: ServerTiming) {
+      // Keep at least one simulation step for publication jitter. Latency
+      // and the measured spread determine how much extra to buffer.
+      const nextDelay = timing
+        ? Math.min(100, Math.max(systemsFrame, timing.arrival - timing.time + 2 * timing.margin))
+        : 100;
+      if (playback !== undefined) playback += nextDelay - delay;
+      delay = nextDelay;
       const time = world.metadata.renderTime;
       const size = world.metadata.gameEntity.LEVEL.size;
       for (const [actor, track] of tracks) {

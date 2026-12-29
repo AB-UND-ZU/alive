@@ -58,7 +58,8 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> => {
 const copyValue = (
   value: unknown,
   replace: (value: object) => unknown,
-  copies: Map<unknown, unknown>
+  copies: Map<unknown, unknown>,
+  serializing = false
 ): unknown => {
   if (!isPlainObject(value)) return value;
 
@@ -68,11 +69,23 @@ const copyValue = (
   const existing = copies.get(value);
   if (existing) return existing;
 
+  // The synchronous server serializer detaches leaf records itself. Only
+  // nested components can still contain references that need replacing.
+  if (serializing) {
+    let leaf = true;
+    for (const key in value) {
+      if (value[key] !== null && typeof value[key] === "object") {
+        leaf = false;
+        break;
+      }
+    }
+    if (leaf) return value;
+  }
   const copy = (Array.isArray(value) ? [] : {}) as Record<string, unknown>;
   copies.set(value, copy);
 
   for (const key in value) {
-    copy[key] = copyValue(value[key], replace, copies);
+    copy[key] = copyValue(value[key], replace, copies, serializing);
   }
 
   return copy;
@@ -309,11 +322,19 @@ const matchesRow = (entity: TypedEntity, previous: Record<string, unknown>) => {
 export const createSnapshot = (
   world: World,
   view?: { viewer?: number; entities: Set<number>; distantPopups?: Set<number> },
-  capture = view && createSnapshotCapture(world)
+  capture = view && createSnapshotCapture(world),
+  serializing = false
 ): WorldSnapshot => {
   const viewer = view?.viewer;
   const ecs = world.metadata.ecs;
   const copies = new Map<unknown, unknown>();
+  if (serializing) {
+    // These grids contain only terrain data. The serializer reads them
+    // before the next simulation step without a second full map copy.
+    const level = world.metadata.gameEntity[LEVEL];
+    for (const grid of [level.biomes, level.cells, level.objects, level.cellPositions, level.initialized])
+      copies.set(grid, grid);
+  }
   const replace = (value: object) => {
     const entityId = ecs.entityIds.get(value);
     if (entityId) return { $entity: entityId } as EntityToken;
@@ -324,7 +345,7 @@ export const createSnapshot = (
   const presentation = capture?.presentation;
   const copyComponent = (value: unknown) => capture
     ? copyNetworkValue(value, replace, capture.copies)
-    : copyValue(value, world.metadata.warpPlayer ? hostedValue : replace, copies);
+    : copyValue(value, world.metadata.warpPlayer ? hostedValue : replace, copies, serializing);
   const entities: WorldSnapshot["entities"] = [];
   const ownerClock = viewer === undefined ? undefined : world.getEntityById(viewer)?.MOVABLE?.reference;
   for (const member of view?.entities ?? ecs.entities) {
