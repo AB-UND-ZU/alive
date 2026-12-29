@@ -24,7 +24,7 @@ import { ORIENTABLE } from "../components/orientable";
 import { SPRITE } from "../components/sprite";
 import { clamp, copy, getDistance } from "../../game/math/std";
 import { disposeEntity } from "./map";
-import { FOG } from "../components/fog";
+import { FOG, fogVisibility } from "../components/fog";
 import { PLAYER } from "../components/player";
 import { isDead } from "./damage";
 import { isGhost } from "./fate";
@@ -130,7 +130,7 @@ export const hasLevelUp = (world: World, entity: TypedEntity<"STATS">) =>
   entity[STATS].level > 0 && entity[STATS].xp >= entity[STATS].maxXp;
 
 function releaseXp(
-  world: World, entity: TypedEntity<"POSITION">, offering?: XpSequence["offering"]
+  world: World, entity: TypedEntity<"POSITION">, offering?: XpSequence["offering"], recipient?: number
 ) {
   const castableEntity = entities.createSpell(world, {
     [BELONGABLE]: { faction: "nature" },
@@ -147,7 +147,7 @@ function releaseXp(
     "xp",
     "acquireXp",
     {
-      generation: 0, offering,
+      generation: 0, offering, recipient,
     }
   );
 }
@@ -245,11 +245,13 @@ export default function setupLeveling(world: World) {
       POSITION,
     ])) {
       const collector = world.metadata.warpPlayer
-        ? getClosestPlayer(world, entity[POSITION], [PLAYER])
+        ? getClosestPlayer(world, entity[POSITION], [PLAYER], (position, player) =>
+            getDistance(position, entity[POSITION], size, 1) <= 4 &&
+            fogVisibility(world, entity, player) === "visible")
         : hero;
       const offering = entity[LOOTABLE].offering;
       if (!offering && (
-        !collector || entity[FOG].visibility !== "visible" ||
+        !collector || fogVisibility(world, entity, collector) !== "visible" ||
         getDistance(collector[POSITION], entity[POSITION], size, 1) > 4
       ))
         continue;
@@ -264,7 +266,8 @@ export default function setupLeveling(world: World) {
       const xpEntity = world.assertByIdAndComponents(xpItem, [ITEM]);
       const amount = xpEntity[ITEM].amount;
 
-      releaseXp(world, entity, offering);
+      releaseXp(world, entity, offering,
+        world.metadata.warpPlayer && !offering && collector ? world.getEntityId(collector) : undefined);
 
       if (amount <= 1) {
         disposeEntity(world, entity);

@@ -2487,6 +2487,7 @@ export const castDash: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POSI
         [LIGHT]: {
           brightness: 0,
           visibility: casterEntity?.[LIGHT]?.visibility || 0,
+          viewers: casterEntity ? [world.getEntityId(casterEntity)] : [],
           darkness: 0,
         },
       });
@@ -3889,6 +3890,8 @@ export const acquireXp: Sequence<XpSequence, "POSITION"> = (world, entity, state
   const { offering } = state.args;
   const recipient = offering
     ? world.getEntityByIdAndComponents(offering.pet ?? offering.owner, [POSITION, STATS])
+    : state.args.recipient !== undefined
+    ? world.getEntityByIdAndComponents(state.args.recipient, [PLAYER, POSITION, STATS])
     : world.metadata.presentation
     ? getClosestPlayer(world, entity.POSITION, [])
     : getScriptPlayer(world, entity, [PLAYER, POSITION, STATS]);
@@ -4989,7 +4992,7 @@ export const buildMapView = (world: World, entity: TypedEntity<"POPUP">): PopupV
   const fogSprite = [mapZoom1, mapZoom2, mapZoom3, mapZoom4][verticalIndex];
 
   const id = world.getEntityId(entity);
-  const data = world.metadata.network ? mapView.get(world) : mapData(world, id);
+  const data = world.metadata.network ? mapView.get(world) : mapData(world, id, heroEntity);
   if (!data || data.popup !== id) return { content: [] };
 
   const content: Sprite[][] = heroEntity

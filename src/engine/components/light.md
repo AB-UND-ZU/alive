@@ -9,6 +9,7 @@ Defines rendered light, fog visibility, darkness, and half-cell orientation.
 | `brightness` | Radius used for rendered light. |
 | `visibility` | Radius used for fog of war.     |
 | `darkness`   | Shadow radius.                  |
+| `viewers`    | Players who gain sight from a remote light. |
 <!-- source-types -->
 
 ## Light
@@ -18,6 +19,7 @@ export type Light = {
   brightness: number; // for rendered light
   visibility: number; // for fog of war
   darkness: number;
+  viewers?: number[];
   orientation?: Orientation // for half blocks
 };
 ```

@@ -1,5 +1,5 @@
 import { bringPetsToHero, createRoomBarrier } from "../levels/tutorial/barrier";
-import { revealRoom } from "../../engine/systems/visibility";
+import { forgetCell, revealRoom } from "../../engine/systems/visibility";
 import { resolveSprite, spriteRef } from "./spriteIds";
 import { ensurePlayerInterface } from "../../bindings/interface";
 import { getRenderedPosition } from "../../engine/motion";
@@ -686,6 +686,10 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
       }
       if (!room || playerRooms[playerId] === room.name) continue;
       playerRooms[playerId] = room.name;
+      revealRoom(world,
+        { x: room.offsetX - roomSize.x / 2, y: room.offsetY - roomSize.y / 2 },
+        { x: room.offsetX + roomSize.x / 2, y: room.offsetY + roomSize.y / 2 },
+        player, room.name);
       if (room.quest) questSequence(world, player, room.quest, {});
     }
   }
@@ -771,15 +775,13 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
 
         entity[VIEWABLE].active = true;
 
-        revealRoom(world, topLeft, bottomRight);
-
-        // clear float
-        world
-          .getEntities([IDENTIFIABLE])
-          .filter((entity) => entity[IDENTIFIABLE].name === `${name}:float`)
-          .forEach((entity) => {
-            disposeEntity(world, entity);
-          });
+        if (!world.metadata.warpPlayer) {
+          revealRoom(world, topLeft, bottomRight);
+          world
+            .getEntities([IDENTIFIABLE])
+            .filter((entity) => entity[IDENTIFIABLE].name === `${name}:float`)
+            .forEach((entity) => disposeEntity(world, entity));
+        }
 
         if (heroEntity && quest && !world.metadata.warpPlayer)
           questSequence(world, heroEntity, quest, {});
@@ -3251,6 +3253,7 @@ export const worldNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
           const y = normalize(rowIndex - (menuRows.length - 1) / 2, size);
           const cell = getCell(world, { x, y });
           const shouldDiscard = (y < 5 || y > 152) && (x < 11 || x > 149);
+          forgetCell(world, x * size + y);
           let hasAir = false;
           Object.values(cell).forEach((cellEntity) => {
             // don't remove player and focus, and any unrelated entities
@@ -3397,13 +3400,16 @@ export const worldNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
         )
           return;
 
-        getCellEntities(world, { x, y }).forEach((cellEntity) => {
+        forgetCell(world, x * size + y);
+        const cells = getCellEntities(world, { x, y });
+        cells.forEach((cellEntity) => {
           if (!cellEntity[FOG]) return;
 
           cellEntity[FOG].visibility = "hidden";
           rerenderEntity(world, cellEntity);
         });
 
+        if (cells.some(cell => cell.FOG?.type === "air")) return;
         entities.createGround(world, {
           [FOG]: { visibility: "hidden", type: "air" },
           [POSITION]: { x, y },
@@ -3514,6 +3520,7 @@ export const oakRoom: Sequence<NpcSequence, "POSITION"> = (world, entity, state)
     }
   }
   state.args.memory.dimmedPlayers = insidePlayers;
+  if (world.metadata.warpPlayer) roomEntity[LIGHT].viewers = insidePlayers;
   if (!heroEntity) {
     if (world.metadata.warpPlayer) {
       if (roomEntity[VIEWABLE].active || roomEntity[LIGHT].visibility > 0) {

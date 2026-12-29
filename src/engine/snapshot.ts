@@ -1,3 +1,4 @@
+import { Fog, fogVisibility } from "./components/fog";
 import { hasStates, SEQUENCABLE_ACTIVE } from "./components/sequencable";
 import { BURNABLE_COMBUSTED } from "./components/burnable";
 import { DROPPABLE_PENDING } from "./components/droppable";
@@ -253,7 +254,9 @@ const projectPresentation = (
     ...(limb && { orientation: limb.orientation, offsets: limb.offsets }),
     ...(state.name === "creatureVanish" && { limbs: (state.args as VanishSequence).limbs }),
     ...(soul && { inFlight: soul.inFlight, pet: soul.pet, origin: soul.origin }),
-    ...(state.name === "hookCondition" && { catching: condition.modifier <= 0, showBait: condition.showBait }),
+    ...(state.name === "hookCondition" && {
+      catching: condition.modifier <= 0, showBait: condition.showBait, tossed: condition.tossed,
+    }),
     ...(state.name === "toolCondition" && { scratches: condition.scratches }),
     ...((key === "spell" || key === "aura") && {
       duration: spell.duration,
@@ -318,6 +321,47 @@ const matchesRow = (entity: TypedEntity, previous: Record<string, unknown>) => {
   }
   return count === Object.keys(previous).length;
 };
+
+// A captured row is immutable. Reuse its projected versions across viewers
+// and publications so unchanged terrain still takes the identity fast path.
+const fogRows = new WeakMap<SnapshotRow, Partial<Record<Fog["visibility"], SnapshotRow>>>();
+
+export function projectFog(world: World, snapshot: WorldSnapshot, player: TypedEntity,
+  variants?: Map<string, WorldSnapshot>, visible?: number[]) {
+  const entities: SnapshotRow[] = [];
+  let key = visible?.join(",") ?? "";
+  const playerId = world.getEntityId(player);
+  for (let row of snapshot.entities) {
+    const entity = row[1] as TypedEntity;
+    if (entity.LIGHT?.viewers) {
+      const { viewers, ...light } = entity.LIGHT;
+      const active = viewers.includes(playerId);
+      if (variants) key += active ? "+" : "-";
+      if (!active) light.brightness = light.visibility = 0;
+      row = [row[0], { ...row[1], LIGHT: light }];
+    }
+    const fog = entity.FOG;
+    if (!fog || fog.fixed || !entity.POSITION) {
+      entities.push(row);
+      continue;
+    }
+    const visibility = fogVisibility(world, entity, player)!;
+    if (variants) key += visibility[0];
+    if (fog.type === "air" && visibility !== "hidden") continue;
+    if (fog.visibility === visibility) {
+      entities.push(row);
+      continue;
+    }
+    let states = fogRows.get(row);
+    if (!states) fogRows.set(row, states = {});
+    entities.push(states[visibility] ??= [row[0], { ...row[1], FOG: { ...fog, visibility } }]);
+  }
+  const same = variants?.get(key);
+  if (same) return same;
+  const result = { ...snapshot, entities };
+  variants?.set(key, result);
+  return result;
+}
 
 export const createSnapshot = (
   world: World,
@@ -387,7 +431,7 @@ export const createSnapshot = (
           if (componentName === "MOVABLE" && data.PLAYER && data.MOVABLE)
             value = { ...data.MOVABLE, orientations: [], pendingOrientation: undefined, lastInteraction: 0 };
           if (componentName === "PLAYER" && data.PLAYER) {
-            const { accountId, visitedLevels, ...player } = data.PLAYER;
+            const { accountId, visitedLevels, sight, explored, ...player } = data.PLAYER;
             value = {
               ...player, popup: undefined, interface: undefined, interact: undefined,
               quickItems: {}, chatHistory: [], naming: undefined, nameError: undefined,
@@ -469,7 +513,7 @@ export const createSnapshot = (
       components = { ...components, [SEQUENCABLE]: { states } };
     }
     if (capture && viewer === id && data.PLAYER) {
-      const { accountId, visitedLevels, ...player } = data.PLAYER;
+      const { accountId, visitedLevels, sight, explored, ...player } = data.PLAYER;
       if (data.MOVABLE) components = { ...components, MOVABLE: copyComponent(data.MOVABLE) };
       components = { ...components, PLAYER: copyComponent({
         ...player, interact: player.interact ?? (accountId ? undefined : world.metadata.interact),
@@ -478,7 +522,7 @@ export const createSnapshot = (
     entities.push(components === row[1] ? row : [id, components]);
   }
 
-  return {
+  const snapshot = {
     nextId: ecs.nextId,
     playtime: world.metadata.playtime,
     game: world.getEntityId(world.metadata.gameEntity),
@@ -486,6 +530,8 @@ export const createSnapshot = (
     render: world.getEntityId(world.metadata.renderEntity),
     entities,
   };
+  const observer = world.metadata.warpPlayer && world.getEntityById(viewer);
+  return observer ? projectFog(world, snapshot, observer) : snapshot;
 };
 
 /** Create a world with identical entities and IDs, but without systems. */

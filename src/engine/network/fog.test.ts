@@ -1,0 +1,268 @@
+import { resolveSprite } from "../../game/assets/spriteIds";
+import { createCell } from "../../bindings/creation";
+import { ensurePlayerInterface } from "../../bindings/interface";
+import { placeDrop } from "../../features/items/helpers";
+import { sendHostCommand } from "../../testing/hostCommands";
+import { assertHero, createAreaWorld, giveItems } from "../../testing/harness";
+import { fogVisibility } from "../components/fog";
+import { mapData } from "../mapPresentation";
+import { createSnapshot } from "../snapshot";
+import { createHero } from "../systems/fate";
+import { disposeEntity, moveEntity, registerEntity } from "../systems/map";
+import { hasCompletedTargets } from "../systems/popup";
+import setupVisibility, { forgetCell, revealRoom } from "../systems/visibility";
+import { setIdentifier } from "../utils";
+import { getParticles } from "../systems/sequence";
+import { createReplica } from "./replica";
+import { createHost } from "./host";
+
+const at = (x: number, y = 1) => ({ x, y });
+const index = (x: number, y = 1) => x * 32 + y;
+
+function renderView(host: ReturnType<typeof createHost>, account: string) {
+  const replica = createReplica();
+  const view = replica.world;
+  view.metadata.localPlayerId = host.actorId(account);
+  view.metadata.network = { move: jest.fn(), action: jest.fn(), pause: jest.fn(), render: jest.fn() };
+  replica.receive(host.frame(account));
+  replica.render(33);
+  return view;
+}
+
+function setup(area = "|            |\n| ♀    █     |\n|            |") {
+  const initial = createAreaWorld(area, {
+    level: "LEVEL_ISLAND", size: 32,
+  });
+  const hero = initial.assertComponents(assertHero(initial), ["PLAYER", "SPAWNABLE", "BELONGABLE", "POSITION"]);
+  const second = createHero(initial, hero);
+  registerEntity(initial, second);
+  for (const [i, player] of [hero, second].entries()) {
+    player.PLAYER.accountId = String(i);
+    ensurePlayerInterface(initial, player);
+  }
+  const { POSITION, SPAWNABLE, BELONGABLE } = hero;
+  const host = createHost({
+    elapsed: 0,
+    realms: [{ snapshot: createSnapshot(initial), spawn: { POSITION, SPAWNABLE, BELONGABLE } }],
+  });
+  const world = host.worldFor("0")!;
+  const [a, b] = ["0", "1"].map(account =>
+    world.assertByIdAndComponents(host.join(account), ["PLAYER", "POSITION", "LIGHT", "SEQUENCABLE", "STATS", "INVENTORY"]));
+  for (const player of [a, b]) {
+    delete player.SEQUENCABLE.states.vision;
+    player.LIGHT.visibility = 3.55;
+  }
+  moveEntity(world, a, at(4));
+  moveEntity(world, b, at(9));
+  const add = (x: number, cell = "bush") => {
+    const entity = world.assertComponents(createCell(world, at(x), cell, "hidden", false).cell,
+      ["POSITION", "FOG", "SPRITE"]);
+    registerEntity(world, entity);
+    return entity;
+  };
+  const target = add(7);
+  const targetId = world.getEntityId(target);
+  setIdentifier(world, target, "landmark");
+  host.step();
+  return { host, world, a, b, add, target, targetId };
+}
+
+it("separates live sight, remembered terrain and unseen cells even inside one broadcast window", () => {
+  const { host, world, a, b, target, targetId } = setup();
+  const publish = () => {
+    const end = host.beginPublication();
+    try {
+      return ["0", "1"].map(id => host.frame(id, -1, true));
+    } finally { end(); }
+  };
+  const [left, right] = publish();
+  expect(left.cells).toBe(right.cells);
+  expect(left.visibleCells).not.toContain(index(7));
+  expect(right.visibleCells).toContain(index(7));
+  expect(new Map(left.snapshot.entities).get(targetId)?.FOG).toMatchObject({ visibility: "hidden" });
+  expect(new Map(right.snapshot.entities).get(targetId)?.FOG).toMatchObject({ visibility: "visible" });
+  expect(fogVisibility(world, a, b)).toBe("hidden");
+  moveEntity(world, b, a.POSITION);
+  host.step();
+  const [unknown, remembered] = publish();
+  expect(unknown.visibleCells).toEqual(remembered.visibleCells);
+  expect(unknown.snapshot).not.toBe(remembered.snapshot);
+  expect(new Map(remembered.snapshot.entities).get(targetId)?.FOG).toMatchObject({ visibility: "fog" });
+  expect(new Map(unknown.snapshot.entities).get(targetId)?.FOG).toMatchObject({ visibility: "hidden" });
+  const wall = world.getEntities(["POSITION", "LIGHT"]).find(e => e.POSITION.x === 6 && e.LIGHT.darkness)!;
+  disposeEntity(world, wall);
+  host.step();
+  expect(fogVisibility(world, target, a)).toBe("visible");
+  expect(target.FOG.visibility).toBe("hidden");
+  for (const snapshot of [host.frame("0").snapshot, right.snapshot, right.parts!.personal]) {
+    for (const [, components] of snapshot.entities) {
+      if (!components.PLAYER) continue;
+      expect(components.PLAYER).not.toHaveProperty("explored");
+      expect(components.PLAYER).not.toHaveProperty("sight");
+    }
+  }
+});
+
+it("checks map rows, landmarks and quest completion against the visitor, including after reload", () => {
+  const { host, world, a, b, target } = setup();
+  world.addComponentToEntity(target, "POI", { sprite: resolveSprite(target.SPRITE) });
+  const quest = { identifier: "landmark", amount: 1, unit: "eye" as const };
+  expect(hasCompletedTargets(world, a, quest)).toBe(false);
+  expect(hasCompletedTargets(world, b, quest)).toBe(true);
+  for (const viewer of [a, b]) {
+    const data = mapData(world, 1, viewer);
+    expect(!!data.terrain[7][1]?.trim()).toBe(viewer === b);
+    expect(!!data.points[index(7)]).toBe(viewer === b);
+  }
+  host.disconnect("1");
+  host.step();
+  expect(b.PLAYER.sight).toBeUndefined();
+  expect(world.metadata.visibleCells.has(index(7))).toBe(false);
+  const restored = createHost(host.save());
+  for (const id of ["0", "1"]) {
+    const realm = restored.worldFor(id)!;
+    const player = realm.assertByIdAndComponents(restored.join(id), ["PLAYER"]);
+    expect(hasCompletedTargets(realm, player, quest)).toBe(id === "1");
+  }
+});
+
+it("keeps covers and room memory per visitor, including wrapped boundaries", () => {
+  const { world, a, b, add } = setup();
+  const cover = add(7, "float");
+  setIdentifier(world, cover, "vault:float");
+  revealRoom(world, at(-2, -1), at(8, 2), a, "vault");
+  expect(fogVisibility(world, cover, a)).toBe("hidden");
+  expect(fogVisibility(world, cover, b)).toBe("fog");
+  expect(a.PLAYER.explored?.LEVEL_ISLAND?.cells[index(30, 31)]).toBe(true);
+  expect(b.PLAYER.explored?.LEVEL_ISLAND?.cells[index(30, 31)]).toBeUndefined();
+  expect(a.PLAYER.sight?.[index(7)]).toBeUndefined();
+  revealRoom(world, at(-2, -1), at(8, 2), b, "vault");
+  expect(fogVisibility(world, cover, b)).toBe("hidden");
+  forgetCell(world, index(30, 31));
+  for (const player of [a, b])
+    expect(player.PLAYER.explored?.LEVEL_ISLAND?.cells[index(30, 31)]).toBeUndefined();
+});
+
+it("remembers a whole structure from a fragment but grants interior sight only to its occupant", () => {
+  const { host, world, a, b, add } = setup();
+  const root = add(17);
+  const part = add(12);
+  const structure = world.getEntityId(root);
+  world.addComponentToEntity(root, "STRUCTURABLE", {});
+  world.addComponentToEntity(part, "FRAGMENT", { structure });
+  host.step();
+  world.addComponentToEntity(root, "LAYER", { structure });
+  expect(fogVisibility(world, root, b)).toBe("fog");
+  expect(fogVisibility(world, root, a)).toBe("hidden");
+  const visibility = setupVisibility(world);
+  world.assertComponents(b, ["LAYER"]).LAYER.structure = structure;
+  visibility.onUpdate(0);
+  expect(fogVisibility(world, root, b)).toBe("visible");
+  expect(fogVisibility(world, root, a)).toBe("hidden");
+  delete b.LAYER!.structure;
+  visibility.onUpdate(0);
+  expect(fogVisibility(world, root, b)).toBe("fog");
+});
+
+it("assigns remote lights to casters and arena occupants and removes sight on the last dark frame", () => {
+  const { host, world, a, b, add } = setup();
+  const light = add(20);
+  const ids = [a, b].map(player => world.getEntityId(player));
+  world.addComponentToEntity(light, "LIGHT", { brightness: 0, darkness: 0, visibility: 2 });
+  world.addComponentToEntity(light, "BAITABLE", { caster: ids[0], amount: 1 });
+  host.step();
+  expect([a, b].map(p => fogVisibility(world, light, p))).toEqual(["visible", "hidden"]);
+  const source = world.assertComponents(light, ["LIGHT"]);
+  source.LIGHT.viewers = [ids[1]];
+  source.LIGHT.brightness = 2;
+  host.step();
+  const lightId = world.getEntityId(light);
+  const projected = (id: string) => new Map(host.frame(id).snapshot.entities).get(lightId)?.LIGHT;
+  expect(projected("0")).toEqual({ brightness: 0, darkness: 0, visibility: 0 });
+  expect(projected("1")).toEqual({ brightness: 2, darkness: 0, visibility: 2 });
+  expect([a, b].map(p => fogVisibility(world, light, p))).toEqual(["fog", "visible"]);
+  source.LIGHT.viewers = ids;
+  host.step();
+  expect([a, b].map(p => fogVisibility(world, light, p))).toEqual(["visible", "visible"]);
+  source.LIGHT.visibility = a.LIGHT.visibility = b.LIGHT.visibility = 0;
+  host.step();
+  expect(world.metadata.visibleCells.size).toBe(0);
+  expect([a, b].map(p => fogVisibility(world, light, p))).toEqual(["fog", "fog"]);
+});
+
+it("does not award XP through a wall to a closer player who cannot see the drop", () => {
+  const { host, world, a, b } = setup();
+  moveEntity(world, a, at(5));
+  moveEntity(world, b, at(10));
+  placeDrop(world, at(7), [{ stat: "xp", amount: 1 }]);
+  const start = [a.STATS.xp, b.STATS.xp];
+  for (let frame = 0; frame < 150; frame++) host.step();
+  expect([a.STATS.xp, b.STATS.xp]).toEqual([start[0], start[1] + 1]);
+});
+
+it("draws only the visible part of an XP burst and hides the entire burst behind a wall", () => {
+  const { host, world, a, b } = setup();
+  moveEntity(world, a, at(5));
+  moveEntity(world, b, at(10));
+  placeDrop(world, at(7), [{ stat: "xp", amount: 1 }]);
+  b.LIGHT.visibility = 2.3;
+  const burst = () => world.getEntities(["CASTABLE", "SEQUENCABLE"]).find(e => e.SEQUENCABLE.states.xp);
+  for (let i = 0; i < 30 && !burst(); i++) host.step();
+  const id = world.getEntityId(burst()!);
+  const visibleBurst = (account: string) => {
+    const view = renderView(host, account);
+    const spell = view.assertById(id);
+    const particles = getParticles(view, spell);
+    return { particles, cells: view.metadata.visibleCells };
+  };
+  expect(visibleBurst("0").particles).toHaveLength(0);
+  const { particles, cells } = visibleBurst("1");
+  expect(particles.length).toBeGreaterThan(0);
+  expect(particles.length).toBeLessThan(4);
+  for (const { PARTICLE } of particles)
+    expect(cells.has(index(7 + PARTICLE.offsetX, (33 + PARTICLE.offsetY) % 32))).toBe(true);
+});
+
+it("chases the visible player when a nearer player is behind a wall", () => {
+  const { host, world, a, b, add } = setup();
+  moveEntity(world, a, at(5));
+  moveEntity(world, b, at(10));
+  const eye = add(7, "eye");
+  host.step();
+  expect(fogVisibility(world, eye, a)).toBe("hidden");
+  expect(fogVisibility(world, eye, b)).toBe("visible");
+  for (let frame = 0; frame < 60 && eye.POSITION.x === 7; frame++) host.step();
+  expect(eye.POSITION.x).toBe(8);
+});
+
+it("shows a fishing line only up to the observer's own sight boundary", () => {
+  const lake = Array.from({ length: 11 }, (_, i) =>
+    i === 5 ? "|♀ ≈≈≈≈≈≈≈≈≈≈|" : "|≈≈≈≈≈≈≈≈≈≈≈≈|").join("\n");
+  const { host, world, a, b } = setup(lake);
+  for (const player of [a, b]) {
+    moveEntity(world, player, at(0, 5));
+    player.LIGHT.visibility = 1.5;
+  }
+  giveItems(world, a, [
+    { tool: "hook", material: "wood", amount: 1 },
+    { stackable: "worm", amount: 2 },
+  ]);
+  for (let frame = 0; frame < 60; frame++) {
+    if (frame === 5) sendHostCommand(host, "0", { kind: "skill" });
+    if (frame === 8) sendHostCommand(host, "0", ["right"]);
+    if (frame === 14) sendHostCommand(host, "0", []);
+    host.step();
+  }
+
+  const bait = world.getEntities(["BAITABLE", "POSITION"])[0];
+  expect(fogVisibility(world, bait, a)).toBe("visible");
+  expect(fogVisibility(world, bait, b)).toBe("hidden");
+  const line = (account: string) => {
+    const view = renderView(host, account);
+    const caster = view.assertById(world.getEntityId(a));
+    return getParticles(view, caster).map(p => p.PARTICLE.offsetX);
+  };
+  expect(line("0")).toContain(bait.POSITION.x);
+  expect(line("1")).not.toContain(bait.POSITION.x);
+  expect(line("1")).toContain(1);
+});

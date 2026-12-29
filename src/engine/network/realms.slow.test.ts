@@ -93,6 +93,9 @@ it("transfers one character through a native portal while another remains in the
   host.step();
   const arriving = player(host, "first");
   expect(arriving.MOVABLE).toBeDefined();
+  expect(traveler.PLAYER.explored?.LEVEL_MENU).toBeDefined();
+  expect(arriving.PLAYER.explored?.LEVEL_MENU).toEqual(traveler.PLAYER.explored?.LEVEL_MENU);
+  expect(arriving.PLAYER.sight).not.toBe(traveler.PLAYER.sight);
   expect(arriving.LIGHT).toEqual(portalLight);
   expect(arriving.SEQUENCABLE?.states.vision).toBeDefined();
   expect(host.worldFor("first")!.metadata.gameEntity[LEVEL].name).toBe(
@@ -277,6 +280,11 @@ it("reconnects a saved ghost and restores its owned camera and interfaces after 
   host.join("second");
   warp(host, "first", "LEVEL_TUTORIAL");
   warp(host, "second", "LEVEL_TUTORIAL");
+  const level = host.worldFor("first")!;
+  moveEntity(level, player(host, "first"), { x: 0, y: 60 });
+  for (let frame = 0; frame < 5; frame++) host.step();
+  expect(player(host, "first").PLAYER.explored?.LEVEL_TUTORIAL?.rooms.north1).toBe(true);
+  expect(player(host, "second").PLAYER.explored?.LEVEL_TUTORIAL?.rooms.north1).toBeUndefined();
   player(host, "first")[STATS].hp = 0;
   const until = (predicate: () => boolean) => {
     for (let frame = 0; frame < 600 && !predicate(); frame++) host.step();
@@ -291,6 +299,7 @@ it("reconnects a saved ghost and restores its owned camera and interfaces after 
   host.join("first");
   host.join("second");
   const ghost = actor();
+  expect(ghost.PLAYER.explored?.LEVEL_TUTORIAL?.rooms.north1).toBe(true);
   const world = host.worldFor("first")!;
   until(
     () => !!world.getEntityById(ghost.SOUL!.tombstoneId)?.REVIVABLE?.available
@@ -300,6 +309,8 @@ it("reconnects a saved ghost and restores its owned camera and interfaces after 
   until(() => !actor()[PLAYER].ghost);
   const revived = actor(),
     owner = world.getEntityId(revived);
+  expect(revived.PLAYER.explored?.LEVEL_TUTORIAL?.rooms.north1).toBe(true);
+  expect(player(host, "second").PLAYER.explored?.LEVEL_TUTORIAL?.rooms.north1).toBeUndefined();
   expect(revived.VIEWABLE!.owner).toBe(owner);
   expect(
     selectViewable(world.getEntities(["VIEWABLE", POSITION]), world, owner)

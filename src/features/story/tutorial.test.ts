@@ -16,6 +16,7 @@ import { SEQUENCABLE } from "../../engine/components/sequencable";
 import { SPRITE } from "../../engine/components/sprite";
 import { STATS } from "../../engine/components/stats";
 import { VIEWABLE } from "../../engine/components/viewable";
+import { fogVisibility } from "../../engine/components/fog";
 import { createHero } from "../../engine/systems/fate";
 import { registerEntity } from "../../engine/systems/map";
 import { disposeEntity, getCellEntities } from "../../engine/systems/map";
@@ -278,11 +279,11 @@ it("reveals the optional pond when another teammate has already cleared a later 
   const teammate = createHero(world, hero);
   registerEntity(world, teammate);
   teleport(world, teammate, { x: roomSize.x, y: -roomSize.y * 2 });
-  advanceUntil(
-    world,
-    () => named(world, "north2east1:float").length === 0,
-    2000
-  );
+  const cover = named(world, "north2east1:float")[0];
+  expect(fogVisibility(world, cover, hero)).toBe("fog");
+  advanceUntil(world, () => fogVisibility(world, cover, teammate) === "hidden", 2000);
+  expect(fogVisibility(world, cover, hero)).toBe("fog");
+  expect(teammate.PLAYER.explored?.LEVEL_TUTORIAL?.rooms.north3).toBeUndefined();
   expect(getSequence(world, teammate, "quest")?.name).toBe("north2East1Quest");
   const quest = getSequence(world, teammate, "quest");
   advance(world, 1000);

@@ -26,7 +26,7 @@ import { STATS } from "../../engine/components/stats";
 import { FORGABLE } from "../../engine/components/forgable";
 import { BREWABLE } from "../../engine/components/brewable";
 import { IDENTIFIABLE } from "../../engine/components/identifiable";
-import { FOG } from "../../engine/components/fog";
+import { FOG, fogVisibility } from "../../engine/components/fog";
 import { RESTORABLE } from "../../engine/components/restorable";
 import { getSaveSummaries } from "../saves";
 import { mapView } from "../../engine/mapPresentation";
@@ -156,7 +156,7 @@ export const getPopupInputs = (
           target.identifier &&
           getIdentifierAndComponents(world, target.identifier, [FOG]);
         return found
-          ? [world.getEntityId(found), found[FOG].visibility]
+          ? [world.getEntityId(found), fogVisibility(world, found, hero)]
           : undefined;
       }),
     tab === "load" && [getSaveSummaries(), entity[RESTORABLE]?.saveId],

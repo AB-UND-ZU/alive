@@ -1,3 +1,5 @@
+import type { Fog } from "../components/fog";
+import { refresh } from "./turnPreview";
 import type { ServerTiming } from "./serverClock";
 import { createRemoteMotion } from "./remoteMotion";
 import { preservePopup } from "../systems/popupInput";
@@ -184,7 +186,14 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
     const markSpatial = (id: number, names: string[]) => {
       if (names.some(name => name !== RENDERABLE && name !== "SPRITE" && name !== "FOG")) spatialIds.add(id);
     };
-    for (const [id, components] of frame.snapshot.entities) markSpatial(id, Object.keys(components));
+    for (const [id, components] of frame.snapshot.entities) {
+      markSpatial(id, Object.keys(components));
+      if (components.FOG) {
+        const entity = world.getEntityById(id);
+        if (entity?.RENDERABLE && entity.FOG?.visibility !== (components.FOG as Fog).visibility)
+          refresh(entity);
+      }
+    }
     for (const [id, names] of frame.removedComponents ?? []) markSpatial(id, names);
     for (const id of spatialIds) {
       const entity = world.getEntityByIdAndComponents(id, [POSITION]);
@@ -278,8 +287,16 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       if (entity) updateParticleMotion(world, entity);
     }
     if (reset) world.metadata.visibleCells.clear();
-    if (frame.visibleCells)
+    if (frame.visibleCells) {
       world.metadata.visibleCells = new Set(frame.visibleCells);
+      // A stationary spell can gain or lose visible particles with no entity delta.
+      if (world.metadata.network && !world.metadata.network.local) {
+        for (const spell of world.getEntities(["CASTABLE", "SEQUENCABLE", RENDERABLE]))
+          refresh(spell);
+        for (const player of world.getEntities(["PLAYER", "CONDITIONABLE", RENDERABLE]))
+          if (player.CONDITIONABLE.hook) refresh(player);
+      }
+    }
     afterRestore?.();
     const camera = getCameraMotion(world);
     const oldX = camera?.x, oldY = camera?.y;

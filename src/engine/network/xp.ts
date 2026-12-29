@@ -68,6 +68,7 @@ export const createXpPrediction = (world: World) => {
           continue;
         }
         const id = world.getEntityId(spell);
+        preview.state.args.recipient = playing.args.recipient;
         preview.state.reference = playing.reference;
         preview.state.started = playing.started;
         local.set(id, { ...local.get(id), xp: preview.state });
@@ -88,7 +89,9 @@ export const displayXp = (world: World) => {
     const spell = world.getEntityByIdAndComponents(id, ["SEQUENCABLE", "POSITION"]);
     const dots = spell?.SEQUENCABLE.states.xp?.args.dots;
     if (!spell || !dots || spell.SEQUENCABLE.states.xp?.started !== states.xp.started ||
-        getClosestPlayer(world, spell.POSITION, []) !== hero) continue;
+        (states.xp.args.recipient !== undefined
+          ? states.xp.args.recipient !== world.getEntityId(hero)
+          : getClosestPlayer(world, spell.POSITION, []) !== hero)) continue;
     amount += Object.keys(dots).filter(key => !states.xp.args.dots[key]).length / 4;
   }
   if (amount === (pendingXp.get(hero) ?? 0)) return false;

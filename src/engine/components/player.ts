@@ -21,6 +21,12 @@ export type Player = {
   unlockedClasses?: ClassKey[];
   unlockedLevels?: LevelName[];
   visitedLevels?: LevelName[];
+  // Cell indices are local to the level. Only exploration travels between realms.
+  sight?: Record<number, true>;
+  explored?: Partial<Record<LevelName, {
+    cells: Record<number, true>;
+    rooms: Record<string, true>;
+  }>>;
   username?: string;
   admin?: boolean;
   naming?: boolean;

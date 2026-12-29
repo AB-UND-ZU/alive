@@ -35,7 +35,7 @@ export const getClosestPlayer = <C extends keyof Entity>(
   world: World,
   position: Position,
   components: C[],
-  includesPosition?: (position: Position) => boolean
+  includesPosition?: (position: Position, player: TypedEntity<"PLAYER" | "POSITION">) => boolean
 ) => {
   let closest: TypedEntity<"PLAYER" | "POSITION" | "STATS" | C> | undefined;
   let distance = Infinity;
@@ -50,7 +50,7 @@ export const getClosestPlayer = <C extends keyof Entity>(
       player[PLAYER].connected === false ||
       player[PLAYER].ghost ||
       player[STATS].hp <= 0 ||
-      (includesPosition && !includesPosition(player[POSITION]))
+      (includesPosition && !includesPosition(player[POSITION], player))
     )
       continue;
     const next = getDistance(position, player[POSITION], size);

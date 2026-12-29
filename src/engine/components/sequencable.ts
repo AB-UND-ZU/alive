@@ -255,6 +255,7 @@ export type DialogSequence = {
   overridden: boolean;
 };
 export type XpSequence = {
+  recipient?: number;
   dots?: Partial<Record<Orientation, Position>>;
   generation: number;
   offering?: { pet?: number; owner: number };

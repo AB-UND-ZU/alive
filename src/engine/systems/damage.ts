@@ -107,7 +107,7 @@ import { IDENTIFIABLE } from "../components/identifiable";
 import { castSpell } from "./trigger";
 import { LAYER } from "../components/layer";
 import { LOOTABLE } from "../components/lootable";
-import { FOG } from "../components/fog";
+import { fogVisibility } from "../components/fog";
 import { Inventory, INVENTORY } from "../components/inventory";
 import { TAMEABLE } from "../components/tameable";
 import { canPetStrike, petTerrainBonus, recordPetOpponent } from "./petSkills";
@@ -830,7 +830,7 @@ export const knockEntity = (
     // knock into spikes but prevent tornadoes killing all mobs in desert
     if (
       sting && entity[STATS] &&
-      !(isNpc(world, entity) && entity[FOG]?.visibility !== "visible")
+      !(isNpc(world, entity) && fogVisibility(world, entity) !== "visible")
     ) {
       stingEntity(world, sting, entity);
     }

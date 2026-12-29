@@ -255,6 +255,11 @@ export const glacierRoomsNpc: Sequence<NpcSequence, "POSITION" | "VIEWABLE"> = (
     const here = rooms.find(room => isInsideGlacierRoom(room, player.POSITION));
     if (!here) continue;
     occupied.add(here);
+    if (hosted) {
+      const bounds = here.kind === "giant" ? roomSize : half;
+      revealRoom(world, add(here.center, { x: -bounds.x, y: -bounds.y }),
+        add(here.center, bounds), player, here.kind);
+    }
     const camera = hosted
       ? world.assertByIdAndComponents(ensurePlayerInterface(world, player).camera, ["VIEWABLE", "POSITION"])
       : view;
@@ -286,7 +291,7 @@ export const glacierRoomsNpc: Sequence<NpcSequence, "POSITION" | "VIEWABLE"> = (
       if (hosted) entered[room.kind] = state.elapsed;
       else state.elapsed = 0;
       const bounds = room.kind === "giant" ? roomSize : half;
-      revealRoom(world, add(room.center, { x: -bounds.x, y: -bounds.y }), add(room.center, bounds));
+      if (!hosted) revealRoom(world, add(room.center, { x: -bounds.x, y: -bounds.y }), add(room.center, bounds));
       updated = true;
     }
     if (updateGlacierPuzzle(world, room, state.elapsed - (since ?? state.elapsed))) updated = true;

@@ -565,6 +565,8 @@ test("a shared view keeps movement clocks and private replies with their owner",
     const reader = await attach(server, "Reader");
     const { simulation } = server;
     const peers = [owner, reader];
+    // Let both opening vision animations settle before testing shared encoding.
+    for (let frame = 0; frame < 80; frame++) simulation.step();
     for (const peer of peers) peer.send({ type: "resync", view: peer.reset.view, rev: 0 });
     await Promise.all(peers.map(peer => peer.delivered()));
     server.publish();
@@ -811,6 +813,41 @@ test("only startup admins can ban players and bans survive a restart", async () 
   } finally { await server.close(); }
 });
 
+test("keeps different exploration in the same window when two peers regain identical sight", async () => {
+  const server = await createGameServer({ engine, manual: true, transient: true });
+  try {
+    const peers = [await attach(server, "Scout"), await attach(server, "Witness")];
+    const { simulation } = server;
+    const { world, actor, x, y } = stageLane(server, peers[0]);
+    const other = world.getEntityById(peers[1].reset.actor);
+    engine.moveEntity(world, other, { x, y });
+    const target = engine.createCell(world, { x: x + 3, y }, "rock", "hidden", false).cell;
+    engine.registerEntity(world, target);
+    const id = world.getEntityId(target);
+    for (const player of [actor, other]) {
+      delete player.SEQUENCABLE.states.vision;
+      player.LIGHT.visibility = 1;
+    }
+    actor.LIGHT.visibility = 4;
+    simulation.step();
+    for (const peer of peers) peer.send({ type: "resync", view: peer.reset.view, rev: 0 });
+    await Promise.all(peers.map(peer => peer.delivered()));
+    server.publish();
+    const views = await Promise.all(peers.map(loadView));
+    const fog = state => new Map(state.snapshot.entities).get(id)?.FOG?.visibility;
+    assert.deepEqual(views.map(view => fog(view.state)), ["visible", "hidden"]);
+
+    actor.LIGHT.visibility = 1;
+    simulation.step();
+    server.publish();
+    const deltas = await Promise.all(peers.map((peer, i) =>
+      peer.take("delta", message => message.view === views[i].reset.view)));
+    const updates = deltas.map(delta => engine.decodeFrame(delta.data));
+    assert.deepEqual(actor.PLAYER.sight, other.PLAYER.sight);
+    assert.deepEqual(updates.map(fog), ["fog", undefined]);
+  } finally { await server.close(); }
+});
+
 test("sends small sight changes relative to the installed view", async () => {
   const server = await createGameServer({ engine, manual: true, transient: true });
   try {
@@ -824,14 +861,17 @@ test("sends small sight changes relative to the installed view", async () => {
     assert.ok(before.length >= 50, "fixture needs a noncontiguous sight mask");
     server.simulation.step();
     const { world } = server.simulation;
-    world.metadata.visibleCells = new Set(before);
+    const actor = world.getEntityById(peer.reset.actor);
+    actor.PLAYER.sight = Object.fromEntries(before.map(cell => [cell, true]));
     server.publish();
     const middle = await peer.take("delta", frame => frame.view === reset.view);
     peer.send({ type: "applied", view: reset.view, rev: middle.rev });
     await peer.delivered();
     const removed = before[7], added = state.cells[3];
     server.simulation.step();
-    world.metadata.visibleCells = new Set([...before.filter(cell => cell !== removed), added]);
+    actor.PLAYER.sight = Object.fromEntries(before.map(cell => [cell, true]));
+    delete actor.PLAYER.sight[removed];
+    actor.PLAYER.sight[added] = true;
     server.publish();
     const delta = await peer.take("delta", frame => frame.view === reset.view);
     const body = engine.decodeFrame(delta.data);

@@ -8,6 +8,7 @@ import {
   step,
   walk,
 } from "../../testing/harness";
+import setupVisibility from "../systems/visibility";
 import { createHero } from "../systems/fate";
 import { getSequence } from "../systems/sequence";
 import { displayTurn, getPresentations, predictedHealth } from "../presentation";
@@ -179,6 +180,8 @@ it.each([
 const multiplayer = () => {
   const state = setup();
   state.server.metadata.warpPlayer = () => {};
+  // The fixture starts in solo mode. Establish personal sight before the first hosted snapshot.
+  setupVisibility(state.server).onUpdate(0);
   state.replica.world.metadata.network = {
     action: jest.fn(), move: jest.fn(), render: jest.fn(), pause: jest.fn(),
   };

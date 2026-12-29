@@ -20,7 +20,7 @@ import {
 import { getIdentifier } from "../utils";
 import { createWorld } from "..";
 import { createLevel, createSystems, preloadLevel, World } from "../ecs";
-import { createSnapshot, createSnapshotCapture, restoreSnapshot, WorldSnapshot } from "../snapshot";
+import { createSnapshot, createSnapshotCapture, projectFog, restoreSnapshot, WorldSnapshot } from "../snapshot";
 import { emptyReceivedStats, PLAYER } from "../components/player";
 import { SPAWNABLE, Spawnable } from "../components/spawnable";
 import { POSITION, Position } from "../components/position";
@@ -190,7 +190,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
   }>();
   type Publication = ReturnType<typeof createSnapshotCapture> & {
     windows: NetworkRegion[];
-    shared: Map<Set<number>, WorldSnapshot>;
+    shared: Map<Set<number>, { base: WorldSnapshot; variants: Map<string, WorldSnapshot> }>;
   };
   let publication: Map<World, Publication> | undefined;
   const previousPublication = new WeakMap<World, Pick<ReturnType<typeof createSnapshotCapture>, "common" | "copies">>();
@@ -277,6 +277,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     for (const player of world.getEntities([PLAYER]))
       if (player[PLAYER].accountId) {
         player[PLAYER].connected = false;
+        delete player[PLAYER].sight;
         player[PLAYER].admin = false;
         const popup = world.getEntityById(player[PLAYER].popup);
         if (popup) closePopup(world, player, popup);
@@ -374,6 +375,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
         tabTriggered,
         contentTriggered,
         offsetTriggered,
+        sight,
         ...persistent
       } = donor[PLAYER];
       player[PLAYER] = {
@@ -662,6 +664,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       const current = actor(accountId);
       if (!current) return;
       current.player[PLAYER].connected = false;
+      delete current.player[PLAYER].sight;
       const popup = current.world.getEntityById(current.player[PLAYER].popup);
       if (popup) closePopup(current.world, current.player, popup);
       if (current.player[PLAYER].interact)
@@ -738,11 +741,14 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       const clock = player.MOVABLE?.reference;
       let shared, personal;
       if (split && capture && !local && clock !== undefined) {
-        shared = capture.shared.get(view.entities);
-        if (!shared) {
-          shared = createSnapshot(world, { entities: view.entities }, capture);
-          capture.shared.set(view.entities, shared);
+        // The encoded broadcast includes sight and distant quest landmarks.
+        // Equal camera bounds alone do not imply equal fog.
+        let region = capture.shared.get(view.entities);
+        if (!region) {
+          region = { base: createSnapshot(world, { entities: view.entities }, capture), variants: new Map() };
+          capture.shared.set(view.entities, region);
         }
+        shared = projectFog(world, region.base, player, region.variants, view.visible);
         const ids = new Set([view.viewer, clock, ...(view.privateIds.get(view.viewer) || [])]);
         personal = createSnapshot(world, { viewer: view.viewer, entities: ids }, capture);
       }
@@ -758,10 +764,11 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
         cells: view.sorted,
         visibleCells: view.visible,
         waypoints: since < 0 || local ? undefined : paths.get(world)?.filter(([tick, actor, cell]) =>
-          tick > since && sequence - tick <= 30 && view.cells.has(cell) && view.entities.has(actor)),
+          tick > since && sequence - tick <= 30 && view.cells.has(cell) && player.PLAYER.sight?.[cell] && view.entities.has(actor)),
         effects: (effects.get(world) || []).flatMap((event) => {
           if (event.tick <= since || sequence - event.tick > 150) return [];
-          const cells = event.cells.filter((cell) => view.cells.has(cell));
+          const cells = event.cells.filter((cell) => view.cells.has(cell) &&
+            (local || event.effect !== "move" || player.PLAYER.sight?.[cell]));
           if (!cells.length) return [];
           const targets = event.targets.filter((id) => view.entities.has(id));
           const source = event.source !== null && view.entities.has(event.source) ? event.source : null;
@@ -769,7 +776,9 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
         }),
         sounds: (sounds.get(world) || []).filter(
           (event) => event.tick > since && event.time >= elapsed - 1000 &&
-            (event.source?.owner === undefined || event.source.owner === view.viewer)
+            (event.source?.owner === undefined || event.source.owner === view.viewer) &&
+            (local || event.preset !== "slide" || !event.source?.position ||
+              player.PLAYER.sight?.[event.source.position.x * world.metadata.gameEntity.LEVEL.size + event.source.position.y])
         ),
       };
     },
@@ -786,7 +795,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       const last = mapPackets.get(player);
       if (last && last.item === map.item && last.data.popup === map.id &&
           (!map.reference || map.reference === last.reference)) return last.data;
-      const data = mapData(world, map.id);
+      const data = mapData(world, map.id, player);
       mapPackets.set(player, { item: map.item, reference: map.reference, data });
       return data;
     },

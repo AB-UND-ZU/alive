@@ -1,3 +1,4 @@
+import { seesCell } from "../components/fog";
 import type { World } from "../ecs";
 import { getInterfaceOwner, selectViewable } from "../players";
 import { normalize, signedDistance } from "../../game/math/std";
@@ -24,7 +25,6 @@ export type NetworkRegion = {
   cells: Set<number>;
   privateIds: Map<number, number[]>;
   sorted: number[];
-  visible: number[];
   distantPopups?: Set<number>;
 };
 
@@ -79,7 +79,9 @@ export const selectNetworkView = (
     centers.every(({ x, y }, i) =>
       (width * 2 >= size || region.centers[i].x === x) &&
       (height * 2 >= size || region.centers[i].y === y)));
-  if (shared) return { ...shared, viewer, center, centers };
+  const visible = (sorted: number[]) =>
+    sorted.filter(index => seesCell(world, index, player));
+  if (shared) return { ...shared, viewer, center, centers, visible: visible(shared.sorted) };
   const nearby = (position: Position) => {
     for (const center of centers)
       if (covers(center, position, width, height)) return true;
@@ -184,8 +186,7 @@ export const selectNetworkView = (
         if (initialized[x]?.[y]) cells.add(x * size + y);
       }
   const sorted = [...cells].sort((a, b) => a - b);
-  const visible = sorted.filter(cell => world.metadata.visibleCells.has(cell));
-  const region = { center, centers, entities: selected, cells, privateIds, sorted, visible, distantPopups };
+  const region = { center, centers, entities: selected, cells, privateIds, sorted, distantPopups };
   regions?.push(region);
-  return { viewer, ...region };
+  return { viewer, ...region, visible: visible(sorted) };
 };

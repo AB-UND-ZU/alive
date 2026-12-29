@@ -32,7 +32,7 @@ import { shotHit } from "../../game/assets/sprites";
 import { colors } from "../../game/assets/colors";
 import { createText } from "../../game/assets/ui";
 import { createRng } from "../../game/math/rng";
-import { add, choice } from "../../game/math/std";
+import { add, choice, normalize } from "../../game/math/std";
 import { Position } from "../components/position";
 import { Orientation, orientationPoints } from "../components/orientable";
 import { SHOOTABLE } from "../components/shootable";
@@ -132,17 +132,33 @@ const shotParticle: ReturnType<typeof entities.createParticle> = {
 
 export const getParticles = (world: World, entity: TypedEntity) => {
   const particles: (typeof shotParticle)[] = [];
+  const remote = world.metadata.network && !world.metadata.network.local;
+  if (remote && entity.FOG && entity.FOG.visibility !== "visible" &&
+      world.getEntityId(entity) !== world.metadata.localPlayerId &&
+      !entity.SEQUENCABLE?.states.weather) return particles;
   for (const sequence of getSequences(world, entity)) {
     // A local snapshot can land the item between presentation and paint.
     if (sequence.name === "itemCollect" && entity[LOOTABLE]) {
       const { drop, itemId } = sequence.args as CollectSequence;
       if (drop && (entity.INVENTORY?.items.includes(itemId) || pendingPickups.get(entity) === itemId)) continue;
     }
+    const burst = sequence.name === "acquireXp";
+    if (remote && burst && entity.POSITION &&
+        !world.metadata.visibleCells.has(entity.POSITION.x * world.metadata.gameEntity.LEVEL.size + entity.POSITION.y))
+      continue;
     for (const id of Object.values(sequence.particles)) {
       const particle = world.getEntityByIdAndComponents(id, [PARTICLE, RENDERABLE, SPRITE]);
       const owner = particle?.[PARTICLE]?.owner;
-      if (particle && (world.metadata.localPlayerId === undefined || owner === undefined || owner === world.metadata.localPlayerId))
-        particles.push(particle);
+      if (!particle || (world.metadata.localPlayerId !== undefined && owner !== undefined &&
+          owner !== world.metadata.localPlayerId)) continue;
+      // A line or spell can cross the edge of sight while its anchor stays behind.
+      if (remote && entity.POSITION && (entity.CASTABLE || burst || sequence.name === "hookCondition")) {
+        const { size } = world.metadata.gameEntity.LEVEL;
+        const x = normalize(entity.POSITION.x + Math.round(particle.PARTICLE.offsetX), size);
+        const y = normalize(entity.POSITION.y + Math.round(particle.PARTICLE.offsetY), size);
+        if (!world.metadata.visibleCells.has(x * size + y)) continue;
+      }
+      particles.push(particle);
     }
   }
   if ((entity[SHOOTABLE]?.shots ?? 0) > 0) particles.push(shotParticle);

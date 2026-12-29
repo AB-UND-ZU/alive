@@ -45,7 +45,7 @@ import { PLAYER } from "../components/player";
 import { BEHAVIOUR } from "../components/behaviour";
 import { npcVariants, play } from "../../game/sound";
 import { NPC } from "../components/npc";
-import { FOG } from "../components/fog";
+import { fogVisibility } from "../components/fog";
 import { SPRITE } from "../components/sprite";
 import { getClickable } from "./click";
 import { CLICKABLE } from "../components/clickable";
@@ -490,7 +490,7 @@ export default function setupMovement(world: World) {
           entity[BEHAVIOUR]?.patterns.some((pattern) => pattern.name === "tumbleweed")
         ) {
           play(world, entity, "tumbleweed");
-        } else if (entity[NPC] && entity[FOG]?.visibility === "visible") {
+        } else if (entity[NPC] && fogVisibility(world, entity) === "visible") {
           play(world, entity, "slide", {
             intensity: movableReference[REFERENCE].tick,
             variant: npcVariants[entity[NPC].type],
@@ -518,7 +518,7 @@ export default function setupMovement(world: World) {
           const limbPosition = combine(size, position, delta);
           moveEntity(world, part, limbPosition);
           if (part[NPC] && part[MOVABLE]?.spring && !part[TAMEABLE]?.owner &&
-              !part[FRAGMENT] && !part[STRUCTURABLE] && part[FOG]?.visibility === "visible")
+              !part[FRAGMENT] && !part[STRUCTURABLE] && fogVisibility(world, part) === "visible")
             noteEffect(world, "move", world.getEntityId(part), limbPosition);
           rerenderEntity(world, part);
         }

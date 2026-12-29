@@ -417,8 +417,10 @@ export type DialogSequence = {
 
 ```ts src/engine/components/sequencable.ts
 export type XpSequence = {
+  recipient?: number;
+  dots?: Partial<Record<Orientation, Position>>;
   generation: number;
-  offering?: { pet: number; owner: number };
+  offering?: { pet?: number; owner: number };
 };
 ```
 

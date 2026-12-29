@@ -91,7 +91,7 @@ import {
 } from "../../game/assets/sprites";
 import { colors, goldGolemColors } from "../../game/assets/colors";
 import { INVENTORY } from "../components/inventory";
-import { FOG } from "../components/fog";
+import { FOG, seesCell, fogVisibility } from "../components/fog";
 import { LEVEL } from "../components/level";
 import { BELONGABLE } from "../components/belongable";
 import {
@@ -312,8 +312,10 @@ export const canAdvancePrism = (world: World, entity: TypedEntity<"POSITION">, t
   isRoamable(world, entity, target) &&
   !(entity[IDENTIFIABLE]?.name === "giant:prism" && getEnterable(world, target));
 
-export const chaseOrientations = (world: World, position: Position, range = 7) => {
-  const hero = getClosestPlayer(world, position, [POSITION]);
+export const chaseOrientations = (
+  world: World, position: Position, range = 7,
+  hero: TypedEntity<"POSITION"> | undefined = getClosestPlayer(world, position, [POSITION])
+) => {
   if (hero && getDistance(position, hero[POSITION], world.metadata.gameEntity[LEVEL].size, 0.69) <= range)
     return relativeOrientations(world, position, hero[POSITION]);
 };
@@ -432,6 +434,7 @@ export default function setupAi(world: World) {
         continue;
       }
 
+      let chaseTarget: TypedEntity<"POSITION"> | undefined;
       for (const pattern of [...patterns]) {
         let movement = pattern.name;
         if (pattern.name === "pet") {
@@ -518,7 +521,7 @@ export default function setupAi(world: World) {
           const attacked = wounds > (pattern.memory.wounds || 0);
           pattern.memory.wounds = wounds;
           const seesHero = (position: Position) =>
-            world.metadata.visibleCells.has(position.x * size + position.y) &&
+            seesCell(world, position.x * size + position.y, localTarget) &&
             distance(position) <= 15;
           const inSight =
             seesHero(entity[POSITION]) ||
@@ -1365,15 +1368,16 @@ export default function setupAi(world: World) {
         } else if (pattern.name === "eye") {
           if (!entity[TOOLTIP] || !entity[FOG]) continue;
 
-          const heroEntity = getClosestPlayer(world, entity[POSITION], [
-            POSITION,
-          ]);
+          const heroEntity = world.metadata.warpPlayer
+            ? getClosestPlayer(world, entity[POSITION], [POSITION], (_, player) =>
+                fogVisibility(world, entity, player) === "visible")
+            : getClosestPlayer(world, entity[POSITION], [POSITION]);
           const distance = heroEntity
             ? getDistance(entity[POSITION], heroEntity[POSITION], size, 0.69)
             : Infinity;
           const aggro = distance < 3.5;
           const close = distance < 4.25;
-          const isVisible = entity[FOG].visibility === "visible";
+          const isVisible = fogVisibility(world, entity, heroEntity) === "visible";
           const isMoving = !entity[TOOLTIP].idle;
           const attackingOrientations = heroEntity
             ? relativeOrientations(
@@ -1404,6 +1408,7 @@ export default function setupAi(world: World) {
             break;
           }
 
+          chaseTarget = heroEntity;
           if (entity[TOOLTIP].idle?.id === rage.id) {
             entity[TOOLTIP].idle = undefined;
             entity[TOOLTIP].changed = true;
@@ -1413,7 +1418,7 @@ export default function setupAi(world: World) {
             entity[TOOLTIP].changed = true;
           }
         } else if (pattern.name === "chase" || pattern.name === "chase_slow") {
-          const attackingOrientations = chaseOrientations(world, entity[POSITION], pattern.memory.range);
+          const attackingOrientations = chaseOrientations(world, entity[POSITION], pattern.memory.range, chaseTarget);
           if (!attackingOrientations) break;
           const halfStep = pattern.name === "chase_slow";
 

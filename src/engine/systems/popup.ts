@@ -129,7 +129,7 @@ import { equipItem, stashItem } from "./collect";
 import { getSkillSlot } from "./action";
 import { buildConstructions } from "../../game/balancing/building";
 import { canBuild, canConstruct, getBuildingDeal } from "./build";
-import { FOG } from "../components/fog";
+import { FOG, fogVisibility } from "../components/fog";
 import { SPRITE } from "../components/sprite";
 import { createItemAsDrop, dropBagItem } from "./drop";
 import { play } from "../../game/sound";
@@ -562,7 +562,7 @@ export const hasCompletedTargets = (
       FOG,
     ]);
 
-    return !targetEntity || targetEntity[FOG].visibility !== "hidden";
+    return !targetEntity || fogVisibility(world, targetEntity, heroEntity) !== "hidden";
   }
 
   if (getDefeated(world, heroEntity, target) >= target.amount) return true;
