@@ -288,12 +288,14 @@ export default function World({
   // A hosted warp replaces the level inside the same replica. Drop the
   // previous scene's entity references just as we do for a local load.
   const level = view.metadata.gameEntity.LEVEL.name;
+  const transfer = view.metadata.network?.loading;
   const refreshLevel = useCallback((reset?: boolean) => {
-    if (reset && view.metadata.gameEntity.LEVEL.name !== level)
+    const changed = reset && view.metadata.gameEntity.LEVEL.name !== level;
+    if (changed || transfer !== view.metadata.network?.loading)
       setCurrent((previous) => previous.ecs === view
-        ? { ...previous, key: previous.key + 1 }
+        ? { ...previous, key: previous.key + (changed ? 1 : 0) }
         : previous);
-  }, [view, level]);
+  }, [view, level, transfer]);
   useWorldListener(view, ecs.metadata.network ? refreshLevel : undefined);
 
   useEffect(() => {
@@ -403,7 +405,7 @@ export default function World({
   const context = useMemo(
     () => ({
       ecs: view,
-      suspended,
+      suspended: suspended || !!transfer,
       setSuspended,
       paused,
       setPaused: handlePause,
@@ -419,6 +421,7 @@ export default function World({
     }),
     [
       view,
+      transfer,
       suspended,
       setSuspended,
       paused,
@@ -464,7 +467,7 @@ export default function World({
 
   return (
     <WorldProvider value={context}>
-      <LoadingContext.Provider value={suspended ? loading : undefined}>
+      <LoadingContext.Provider value={transfer ? worldLoading(levelConfig[transfer].name) : suspended ? loading : undefined}>
         <Fragment key={current.key}>{children}</Fragment>
       </LoadingContext.Provider>
     </WorldProvider>

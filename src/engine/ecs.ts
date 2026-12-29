@@ -279,6 +279,7 @@ export default function createWorld() {
         | undefined
         | {
             local?: boolean;
+            readonly loading?: LevelName;
             move: (
               orientations: import("./components/orientable").Orientation[]
             ) => void;

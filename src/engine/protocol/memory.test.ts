@@ -1,7 +1,7 @@
 import { queueMessage } from "../../game/assets/utils";
 import { createText } from "../../game/assets/ui";
 import { displayedStats } from "../systems/consume";
-import { presentations } from "../presentation";
+import { getBrightness, presentations } from "../presentation";
 import { moveEntity } from "../systems/map";
 import { createShop } from "../../features/workstations/helpers";
 import { openPopup, typeChat, getQuickSlot, getTab, getTabSelections, getVerticalIndex } from "../systems/popup";
@@ -18,6 +18,23 @@ import { setMovementOrientations } from "../systems/movement";
 import { requestAction } from "../playerInput";
 import { isRemote } from "../mode";
 import { getLocalPlayer, selectViewable } from "../players";
+
+it("reveals the menu on every sight change during the opening animation", () => {
+  const local = createTestWorld();
+  const connection = connectLocal(local);
+  const view = connection.world;
+  try {
+    const brightness = new Set<number>();
+    for (let frame = 0; frame < 126; frame++) {
+      connection.render(systemsFrame / 2);
+      const actor = getLocalPlayer(view, ["LIGHT"])!;
+      brightness.add(getBrightness(view, actor)!);
+      expect(view.metadata.visibleCells).toEqual(local.metadata.visibleCells);
+    }
+    expect(brightness.size).toBeGreaterThan(100);
+    expect(getBrightness(view, getLocalPlayer(view, ["LIGHT"]))).toBe(assertHero(local).LIGHT?.brightness);
+  } finally { connection.close(); }
+});
 
 it("installs an isolated view and sends commands, decisions and acknowledged deltas through memory", () => {
   const local = createTestWorld();

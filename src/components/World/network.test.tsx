@@ -28,6 +28,7 @@ it("pauses only its own server connection, avoids local game saves and returns t
   });
   const connection = {
     world: replica.world,
+    loading: undefined as typeof local.metadata.gameEntity.LEVEL.name | undefined,
     move: jest.fn(),
     action: jest.fn(),
     render: jest.fn(),
@@ -81,6 +82,15 @@ it("pauses only its own server connection, avoids local game saves and returns t
   expect(context!.ecs).toBe(replica.world);
   expect(replica.world.metadata.serverAddress).toBe("ws://host:3001/");
   expect(context!.paused).toBe(false);
+  const transfer = (level?: typeof connection.loading) => act(() => {
+    connection.loading = level;
+    for (const listener of Object.values(replica.world.metadata.listeners)) listener();
+  });
+  transfer("LEVEL_TUTORIAL");
+  expect(context!.suspended).toBe(true);
+  expect(connection.pause).not.toHaveBeenCalled();
+  transfer();
+  expect(context!.suspended).toBe(false);
   act(() => context.setPaused(true));
   expect(connection.pause).toHaveBeenLastCalledWith(true);
   act(() => context.saveGame());

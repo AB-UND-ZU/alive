@@ -1,3 +1,7 @@
+import { portalDuration } from "../../game/assets/warp";
+import { systemsFrame } from "../../renderers/interface/clock";
+import type { LevelName } from "../components/level";
+import { notifyPresentations } from "../presentation";
 import { createActionPreviews } from "../actionPreviews";
 import { getActiveSpell } from "../systems/magic";
 import { createPopupControl } from "../systems/popupInput";
@@ -111,6 +115,13 @@ export const createClient = (
     }
     replica.prediction.clear();
   };
+  let departure: { level: LevelName; at: number } | undefined;
+  let loading: LevelName | undefined;
+  const showLoading = (level?: LevelName) => {
+    if (level === loading) return;
+    loading = level;
+    notifyPresentations(replica.world);
+  };
   const clearView = (keepHeld = false) => {
     disarm(keepHeld);
     previews.clear();
@@ -126,6 +137,8 @@ export const createClient = (
   const abandon = (current: Channel, code: number) => {
     if (socket !== current || stopped) return;
     socket = undefined;
+    departure = undefined;
+    showLoading();
     clearView();
     reset = undefined;
     rev = null;
@@ -184,6 +197,17 @@ export const createClient = (
     tick = at;
     map.applied(revision);
     const actor = replica.world.getEntityById(reset.actor);
+    const portal = !options.local && actor?.SEQUENCABLE?.states.portal;
+    if (portal && "level" in portal.args.destination) {
+      if (!departure) disarm();
+      departure = {
+        level: portal.args.destination.level,
+        at: replica.world.metadata.elapsed - portal.elapsed + portalDuration,
+      };
+    } else {
+      departure = undefined;
+      showLoading();
+    }
     if (actor?.PLAYER && !actor.MOVABLE && getActiveSpell(replica.world, actor, "castDash")) {
       // The dash temporarily takes the movement clock off the player.
       if (!resumeMovement) disarm(true);
@@ -270,6 +294,8 @@ export const createClient = (
             !isRealm(message.realm) || !uint(message.tick) ||
             !["join", "resume", "transfer", "repair"].includes(String(message.reason))) return cut(1002);
           if (reset && message.view <= reset.view) return;
+          if (message.reason === "transfer" && reset && reset.realm !== message.realm)
+            showLoading(message.realm);
           clearView(message.reason === "repair" && reset?.scope === message.scope &&
             reset.actor === message.actor && reset.realm === message.realm);
           reset = { view: message.view, scope: message.scope, actor: message.actor, realm: message.realm, tick: message.tick };
@@ -374,15 +400,16 @@ export const createClient = (
 
   const connection = {
     world: replica.world,
+    get loading() { return loading; },
     move(directions: Orientation[]) {
       if (!directions.length) needsRelease = false;
-      if (paused || needsRelease || status !== "connected" || (rev === null && !resumeMovement)) return;
+      if (paused || departure || needsRelease || status !== "connected" || (rev === null && !resumeMovement)) return;
       held = !resumeMovement && popup.move(directions[0]) ? [] : [...directions];
       if (!resumeMovement) replica.prediction.move(held, inputLead());
     },
     action(action: InputAction) {
       const notSent = () => options.onNotSent?.(action.kind);
-      if (paused || reliable.size + previews.pending >= maxPendingVerbs) return notSent();
+      if (paused || departure || reliable.size + previews.pending >= maxPendingVerbs) return notSent();
       if (previews.defer(action)) return;
       const plain = Object.fromEntries(Object.entries(action).filter(([, value]) => value !== undefined));
       const direction = replica.prediction.direction;
@@ -405,7 +432,11 @@ export const createClient = (
     render(delta: number) {
       if (rev === null || repairAt !== undefined) return;
       popup.render(delta);
-      replica.render(delta, roundTrip, timing());
+      const sample = timing();
+      replica.render(delta, roundTrip, sample);
+      // Paint before generation can block the host, even if the transfer reset is late.
+      if (departure && (sample?.time ?? replica.world.metadata.renderTime) >= departure.at - systemsFrame)
+        showLoading(departure.level);
       previews.afterRender();
     },
     reconnect() {
@@ -416,6 +447,8 @@ export const createClient = (
     },
     close() {
       stopped = true;
+      departure = undefined;
+      showLoading();
       disarm();
       previews.clear();
       map.clear();

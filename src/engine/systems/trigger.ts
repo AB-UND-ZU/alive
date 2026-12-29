@@ -29,6 +29,7 @@ import { LIGHT } from "../components/light";
 import { rerenderEntity } from "./renderer";
 import {
   disposeEntity,
+  disposeSequence,
   moveEntity,
   registerEntity,
   updateWalkable,
@@ -119,6 +120,7 @@ import { pickupOptions, play } from "../../game/sound";
 import { LEVEL } from "../components/level";
 import { VIEWABLE } from "../components/viewable";
 import { getSaveSummaries } from "../../game/saves";
+import { portalLight } from "../../game/assets/warp";
 import { worldLoading } from "../../game/assets/loading";
 import { getSelectedLevel, levelConfig } from "../../game/levels";
 import {
@@ -183,8 +185,6 @@ export const canWarp = (world: World, entity: TypedEntity, warp: TypedEntity) =>
   return true;
 };
 
-const portalLight = { visibility: 1.5, brightness: 1.5, darkness: 0 };
-
 // step into portal and close vision before switching worlds
 export const enterPortal = (
   world: World,
@@ -193,8 +193,11 @@ export const enterPortal = (
   destination: Destination,
   line: Sprite[]
 ) => {
+  if (!entity[MOVABLE]) return;
   if (portal[POPUP]) closePopup(world, entity, portal);
-  const discovery = getSequence(world, portal, "discovery");
+  // A shared portal can have multiple travelers with different destinations.
+  const anchor = world.metadata.warpPlayer ? entity : portal;
+  const discovery = getSequence(world, anchor, "discovery");
   if (discovery) {
     discovery.args.idle = none;
   }
@@ -207,9 +210,14 @@ export const enterPortal = (
   delete movable.pendingOrientation;
   delete movable.momentum;
   world.removeComponentFromEntity(entity as TypedEntity<"MOVABLE">, MOVABLE);
-  world.addComponentToEntity(portal, VIEWABLE, { active: true, priority: 90 });
+  if (!world.metadata.warpPlayer) world.addComponentToEntity(portal, VIEWABLE, { active: true, priority: 90 });
   world.metadata.setLoading?.(line);
-  const tooltip = requireComponent(portal, TOOLTIP);
+  const tooltip = requireComponent(anchor, TOOLTIP);
+  if (world.metadata.warpPlayer) {
+    disposeSequence(world, anchor, "dialog");
+    delete tooltip.lastTooltip;
+    tooltip.nextDialog = 0;
+  }
   tooltip.dialogs = [line];
   tooltip.changed = true;
   tooltip.override = "visible";
@@ -221,7 +229,7 @@ export const enterPortal = (
     "changeRadius",
     { light: portalLight, fast: false }
   );
-  createSequence<"portal", PortalSequence>(world, portal, "portal", "enterPortal", {
+  createSequence<"portal", PortalSequence>(world, anchor, "portal", "enterPortal", {
     traveler: world.getEntityId(entity),
     movable,
     destination,
@@ -258,17 +266,6 @@ export const initiateWarp = (world: World, portal: TypedEntity, entity: TypedEnt
   const selectedStyle = styleUpdated
     ? hairColors[warp[POPUP].selections[styleIndex][0] ?? 0].color
     : spawn.hairColor;
-
-  if (world.metadata.warpPlayer) {
-    world.metadata.warpPlayer(
-      world.getEntityId(entity),
-      levelName,
-      selectedClass,
-      selectedStyle,
-      classUpdated
-    );
-    return;
-  }
 
   enterPortal(
     world,

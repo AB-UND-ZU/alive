@@ -29,7 +29,7 @@ import { PARTICLE } from "../../../engine/components/particle";
 import Swimming from "./Swimming";
 import Bar from "./Bar";
 import { LayerProps } from "./Layer";
-import { pendingPickups } from "../../../engine/presentation";
+import { getBrightness, pendingPickups } from "../../../engine/presentation";
 import { INVENTORY } from "../../../engine/components/inventory";
 import { isCollecting, isLootable } from "../../../engine/systems/collect";
 import { ITEM } from "../../../engine/components/item";
@@ -90,7 +90,8 @@ function Entity({
   const opaqueOrientation =
     isOpaque && ecs ? getOpaqueOrientation(ecs, entity) : undefined;
   // Each player has a personal light and darkness mask.
-  const isBright = !!entity[LIGHT] && entity[LIGHT].brightness > 0 &&
+  const brightness = getBrightness(ecs, entity) ?? 0;
+  const isBright = brightness > 0 &&
     (!entity[PLAYER] || (ecs && entity === getLocalPlayer(ecs, [])));
   const isSwimming = inWater ?? !!entity[SWIMMABLE]?.swimming;
   const isLiquid = !!entity[LIQUID];
@@ -246,7 +247,7 @@ function Entity({
       )}
 
       {shadows && isBright && (
-        <CoveredLight brightness={entity[LIGHT]!.brightness} inside={inside} />
+        <CoveredLight brightness={brightness} inside={inside} />
       )}
 
       {!!entity[SWIMMABLE] && !isFlying && (

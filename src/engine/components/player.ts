@@ -20,6 +20,7 @@ export type Player = {
   accountId?: string;
   unlockedClasses?: ClassKey[];
   unlockedLevels?: LevelName[];
+  visitedLevels?: LevelName[];
   username?: string;
   admin?: boolean;
   naming?: boolean;

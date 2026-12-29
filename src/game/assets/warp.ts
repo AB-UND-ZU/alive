@@ -19,6 +19,7 @@ const warpHeight = 5;
 const warpWidth = 11;
 export const warpBlink = 2;
 export const portalDuration = 3000;
+export const portalLight = { visibility: 1.5, brightness: 1.5, darkness: 0 };
 
 export const getWarpMap = (world: World, entity: TypedEntity) => {
   const generation = displayTurn(world);

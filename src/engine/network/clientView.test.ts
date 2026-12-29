@@ -557,6 +557,37 @@ it("explicitly reconnects the existing view without replaying armed or pending c
   } finally { connection.close(); }
 });
 
+it("shows loading before the portal finishes and waits for a complete replacement view", () => {
+  const { connection, socket, actor, body, welcome, reset, full } = setup();
+  try {
+    welcome(socket);
+    socket.receive({ type: "reset", view: 1, scope: 1, actor, realm: "LEVEL_MENU", tick: 20, reason: "join" });
+    const game = body.snapshot.entities.find(([id]) => id === body.snapshot.game)![1];
+    game.LEVEL = { ...game.LEVEL as object, name: "LEVEL_MENU" };
+    const owner = body.snapshot.entities.find(([id]) => id === actor)![1];
+    owner.SEQUENCABLE = { states: { portal: {
+      name: "enterPortal", elapsed: 2600, reference: actor, particles: {},
+      args: { traveler: actor, movable: owner.MOVABLE, destination: { level: "LEVEL_TUTORIAL" } },
+    } } };
+    delete owner.MOVABLE;
+    full(socket, 1, JSON.stringify(encodeWireState(body)));
+    connection.render(100);
+    expect(connection.loading).toBeUndefined();
+    connection.move(["right"]);
+    expect(socket.messages.at(-1)).toMatchObject({ type: "applied", view: 1 });
+    connection.render(300);
+    expect(connection.loading).toBe("LEVEL_TUTORIAL");
+    reset(socket, 2, 2, "transfer");
+    connection.render(2000);
+    expect(connection.loading).toBe("LEVEL_TUTORIAL");
+    reset(socket, 3, 2, "repair");
+    expect(connection.loading).toBe("LEVEL_TUTORIAL");
+    full(socket, 3);
+    expect(connection.world.metadata.gameEntity.LEVEL.name).toBe("LEVEL_TUTORIAL");
+    expect(connection.loading).toBeUndefined();
+  } finally { connection.close(); }
+});
+
 it("holds the last complete player view until the transfer snapshot is ready", () => {
   const { connection, socket, ready, actor, reset, full } = setup();
   try {
@@ -566,6 +597,7 @@ it("holds the last complete player view until the transfer snapshot is ready", (
     const { renderTime } = metadata;
     reset(socket, 2, 2, "transfer");
     connection.render(400);
+    expect(connection.loading).toBeUndefined();
     expect(metadata.localPlayerId).toBe(actor);
     expect(metadata.renderTime).toBe(renderTime);
     connection.move(["right"]);

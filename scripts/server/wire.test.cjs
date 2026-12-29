@@ -127,11 +127,26 @@ test("pongs and receipts report the same partial update without advancing the ho
   } finally { await server.close(); }
 });
 
+async function finishOpening(server, peer) {
+  const { simulation } = server;
+  const hero = simulation.world.getEntityById(peer.reset.actor);
+  assert.ok(hero.SEQUENCABLE.states.vision);
+  for (let tick = 0; tick < 65; tick++) simulation.step(0);
+  assert.ok(!hero.SEQUENCABLE.states.vision);
+  // A change in sight publishes even before the quiet interval expires.
+  server.publish(350);
+  const delta = await peer.take("delta");
+  assert.equal(delta.tick, simulation.tick);
+  peer.send({ type: "applied", view: peer.reset.view, rev: delta.rev });
+  await peer.delivered();
+}
+
 test("publishes quiet world state once per 350 ms but does not wait on a native footstep", async () => {
   let now = 0;
   const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
   try {
     const peer = await attach(server, "WorldCadence");
+    await finishOpening(server, peer);
     const { simulation } = server;
     simulation.step(now = 349);
     server.publish(350);
@@ -162,6 +177,7 @@ test("keeps repeated blocked steps on the world clock without delaying a new pos
   const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
   try {
     const peer = await attach(server, "WallCadence");
+    await finishOpening(server, peer);
     const { simulation } = server;
     const { world, actor, x, y } = stageLane(server, peer, 5);
     const { REFERENCE: ref } = world.getEntityById(actor.MOVABLE.reference);

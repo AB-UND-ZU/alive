@@ -1,3 +1,6 @@
+import { portalDuration, portalLight } from "../../game/assets/warp";
+import { systemsFrame } from "../../renderers/interface/clock";
+import { openPopup } from "../systems/popup";
 import { popupTarget } from "../systems/popupInput";
 import { sendHostCommand } from "../../testing/hostCommands";
 import { createCell } from "../../bindings/creation";
@@ -17,6 +20,7 @@ import { POSITION } from "../components/position";
 import { EQUIPPABLE } from "../components/equippable";
 import { ITEM } from "../components/item";
 import { petKnockout } from "../systems/petCare";
+import { getEntityVision } from "../systems/visibility";
 import { initiateWarp } from "../systems/trigger";
 import { levelConfig } from "../../game/levels";
 import { seedRandom } from "../../testing/env";
@@ -35,16 +39,21 @@ const player = (host: Host, account: string) =>
       INVENTORY,
       SPAWNABLE,
     ]);
-const warp = (host: Host, account: string, level: LevelName) => {
-  const world = host.worldFor(account)!;
-  const portal = world
-    .getEntities([WARPABLE, POPUP])
-    .find((portal) => portal[POPUP].tabs.includes("warp"))!;
-  expect(portal).toBeDefined();
+const menuPortal = (host: Host) => host.world
+  .getEntities([WARPABLE, POPUP, POSITION])
+  .find((portal) => portal[POPUP].tabs.includes("warp"))!;
+
+const selectDestination = (portal: ReturnType<typeof menuPortal>, level: LevelName) => {
   portal[POPUP].horizontalIndex = portal[POPUP].tabs.indexOf("warp");
   portal[POPUP].verticalIndezes[portal[POPUP].horizontalIndex] =
     levelConfig[level].mapOffsetY;
-  initiateWarp(world, portal, player(host, account));
+};
+const warp = (host: Host, account: string, level: LevelName) => {
+  const source = menuPortal(host);
+  selectDestination(source, level);
+  initiateWarp(host.world, source, player(host, account));
+  const portal = player(host, account).SEQUENCABLE!.states.portal!;
+  portal.elapsed = portalDuration;
   host.step();
 };
 
@@ -55,7 +64,37 @@ it("transfers one character through a native portal while another remains in the
   const second = player(host, "second");
   player(host, "first")[PLAYER].defeatedUnits.fireNomad = 1;
   host.identify("first", "Alice", true);
-  warp(host, "first", "LEVEL_TUTORIAL");
+  for (let tick = 0; tick < 70; tick++) host.step();
+  const traveler = player(host, "first");
+  const brightness = traveler.LIGHT!.brightness;
+  const source = menuPortal(host);
+  moveEntity(host.world, traveler, { x: source.POSITION.x - 1, y: source.POSITION.y });
+  openPopup(host.world, traveler, source, true);
+  const view = host.world.assertByIdAndComponents(traveler.PLAYER.popup, [WARPABLE, POPUP, POSITION]);
+  selectDestination(view, "LEVEL_TUTORIAL");
+  for (let tick = 0; tick < 25; tick++) host.step();
+  sendHostCommand(host, "first", { kind: "right", target: popupTarget(host.world, traveler, view) });
+  host.step();
+  expect(traveler.PLAYER.popup).toBeUndefined();
+  expect(traveler.POSITION).toEqual(source.POSITION);
+  expect(traveler.MOVABLE).toBeUndefined();
+  expect(traveler.SEQUENCABLE?.states.dialog?.args.text.length).toBeGreaterThan(0);
+  expect(traveler.LIGHT!.brightness).toBeLessThan(brightness);
+  expect(second.MOVABLE).toBeDefined();
+  const observed = host.frame("second").snapshot.entities.find(([id]) => id === host.actorId("first"));
+  expect(observed?.[1].SEQUENCABLE).toBeDefined();
+  expect(observed?.[1].SEQUENCABLE).not.toHaveProperty("states.portal");
+  expect(observed?.[1].SEQUENCABLE).not.toHaveProperty("states.dialog");
+  expect(observed?.[1].TOOLTIP).toMatchObject({ dialogs: [] });
+  expect(observed?.[1].PLAYER).not.toHaveProperty("visitedLevels");
+  for (let tick = 1; tick < Math.round(portalDuration / systemsFrame) - 1; tick++) host.step();
+  expect(host.worldFor("first")).toBe(host.world);
+  expect(traveler.LIGHT).toEqual(portalLight);
+  host.step();
+  const arriving = player(host, "first");
+  expect(arriving.MOVABLE).toBeDefined();
+  expect(arriving.LIGHT).toEqual(portalLight);
+  expect(arriving.SEQUENCABLE?.states.vision).toBeDefined();
   expect(host.worldFor("first")!.metadata.gameEntity[LEVEL].name).toBe(
     "LEVEL_TUTORIAL"
   );
@@ -76,6 +115,7 @@ it("transfers one character through a native portal while another remains in the
   warp(host, "second", "LEVEL_TUTORIAL");
   expect(host.worldFor("second")).toBe(host.worldFor("first"));
   expect(host.worldFor("first")!.getEntities([PLAYER])).toHaveLength(2);
+  expect(player(host, "second").SEQUENCABLE?.states.vision).toBeDefined();
   for (let tick = 0; tick < 40; tick++) host.step();
 });
 
@@ -105,6 +145,7 @@ it("carries equipment, stats, private quick items and an owned pet into another 
   const otherPet = addPet(teammate);
   giveItems(world, hero, [
     { weapon: "sword", material: "iron", amount: 1 },
+    { accessory: "torch", material: "gold", amount: 1 },
     { accessory: "boots", material: "iron", amount: 1 },
     { accessory: "amulet", material: "iron", amount: 1 },
     { consume: "potion", material: "wood", stat: "hp", amount: 10 },
@@ -130,6 +171,7 @@ it("carries equipment, stats, private quick items and an owned pet into another 
   const nextWorld = host.worldFor("first")!,
     next = player(host, "first");
   expect(nextWorld.metadata.gameEntity[LEVEL].name).toBe("LEVEL_ISLAND");
+  expect(next.SEQUENCABLE?.states.vision?.args.light).toEqual(getEntityVision(nextWorld, next));
   expect(getItems(nextWorld, next).map(({ carrier, ...item }) => item)).toEqual(
     inventory
   );
@@ -170,6 +212,14 @@ it("carries equipment, stats, private quick items and an owned pet into another 
   const savedPet = restored.worldFor("first")!.getEntities(["TAMEABLE", "STATS"])
     .find(entity => entity.TAMEABLE.owner === restored.actorId("first"));
   expect(savedPet?.STATS.xp).toBe(2);
+  nextWorld.metadata.warpPlayer!(nextWorld.getEntityId(next), "LEVEL_TUTORIAL",
+    next.SPAWNABLE.classKey, next.SPAWNABLE.hairColor, false);
+  host.step();
+  const returning = player(host, "first");
+  expect(host.worldFor("first")).toBe(world);
+  expect(returning.SEQUENCABLE?.states.vision).toBeUndefined();
+  expect(returning.EQUIPPABLE.torch).toBeDefined();
+  expect(returning.LIGHT).toEqual(getEntityVision(world, returning));
 });
 
 it("persists separate realms and reconnects each character to its own progressed world", () => {

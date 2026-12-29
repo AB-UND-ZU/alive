@@ -308,6 +308,7 @@ export const runTerminal = async () => {
       );
       return;
     }
+    const transfer = world.metadata.network?.loading;
     root.render(
       <Terminal
         world={world}
@@ -316,8 +317,8 @@ export const runTerminal = async () => {
         state={state}
         session={{
           paused,
-          suspended,
-          loading,
+          suspended: suspended || !!transfer,
+          loading: transfer ? worldLoading(levelConfig[transfer].name) : loading,
           flipped,
           selection: pauseSelection,
           saveName:

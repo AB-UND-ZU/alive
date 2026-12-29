@@ -366,7 +366,7 @@ export const createSnapshot = (
           if (componentName === "MOVABLE" && data.PLAYER && data.MOVABLE)
             value = { ...data.MOVABLE, orientations: [], pendingOrientation: undefined, lastInteraction: 0 };
           if (componentName === "PLAYER" && data.PLAYER) {
-            const { accountId, ...player } = data.PLAYER;
+            const { accountId, visitedLevels, ...player } = data.PLAYER;
             value = {
               ...player, popup: undefined, interface: undefined, interact: undefined,
               quickItems: {}, chatHistory: [], naming: undefined, nameError: undefined,
@@ -428,7 +428,17 @@ export const createSnapshot = (
     if (data.REFERENCE && (id === ownerClock || presentation?.companionClocks.has(id)))
       components = { ...components, REFERENCE: { ...data.REFERENCE } };
     // Filter the captured messages even if the live queue changed between viewers.
-    const sequences = components[SEQUENCABLE] as Sequencable | undefined;
+    let sequences = components[SEQUENCABLE] as Sequencable | undefined;
+    if (view && viewer !== id && data.PLAYER && sequences?.states.portal) {
+      // Only the traveler sees the loading dialog and destination.
+      const { portal, dialog, ...states } = sequences.states;
+      sequences = { states };
+      components = {
+        ...components,
+        [SEQUENCABLE]: sequences,
+        TOOLTIP: { dialogs: [], nextDialog: 0, persistent: false },
+      };
+    }
     if (view && viewer !== id && data.PLAYER && sequences?.states.message) {
       const { message, ...others } = sequences.states;
       const messages = message.args.messages.filter(line => line.shared);
@@ -438,7 +448,7 @@ export const createSnapshot = (
       components = { ...components, [SEQUENCABLE]: { states } };
     }
     if (capture && viewer === id && data.PLAYER) {
-      const { accountId, ...player } = data.PLAYER;
+      const { accountId, visitedLevels, ...player } = data.PLAYER;
       if (data.MOVABLE) components = { ...components, MOVABLE: copyComponent(data.MOVABLE) };
       components = { ...components, PLAYER: copyComponent({
         ...player, interact: player.interact ?? (accountId ? undefined : world.metadata.interact),

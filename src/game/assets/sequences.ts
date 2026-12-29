@@ -8407,9 +8407,14 @@ export const enterPortal: Sequence<PortalSequence, "VIEWABLE"> = (world, portal,
   if (state.elapsed < portalDuration) return { finished: false, updated: false };
 
   const { traveler, movable, destination } = state.args;
-  world.removeComponentFromEntity(portal, VIEWABLE, false);
-  world.addComponentToEntity(world.assertById(traveler), MOVABLE, movable);
-  if ("saveId" in destination) world.metadata.loadGame(destination.saveId);
+  if (!world.metadata.warpPlayer) world.removeComponentFromEntity(portal, VIEWABLE, false);
+  const player = world.assertById(traveler);
+  world.addComponentToEntity(player, MOVABLE, movable);
+  if (world.metadata.warpPlayer && "level" in destination) {
+    const spawn = requireComponent(player, SPAWNABLE);
+    world.metadata.warpPlayer(traveler, destination.level, destination.classKey ?? spawn.classKey,
+      destination.hairColor ?? spawn.hairColor, destination.classKey !== undefined);
+  } else if ("saveId" in destination) world.metadata.loadGame(destination.saveId);
   else world.metadata.generateLevel(destination);
   return { finished: true, updated: false };
 };

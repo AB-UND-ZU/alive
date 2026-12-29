@@ -31,11 +31,13 @@ import { ITEM } from "../components/item";
 import { EQUIPPABLE } from "../components/equippable";
 import { STATS } from "../components/stats";
 import { VIEWABLE } from "../components/viewable";
+import { portalLight } from "../../game/assets/warp";
 import { LIGHT } from "../components/light";
 import { unmountVessel } from "../systems/vessel";
 import { createHero } from "../systems/fate";
 import {
   disposeEntity,
+  disposeSequence,
   registerEntity,
   updateWalkable,
   moveEntity,
@@ -49,7 +51,7 @@ import {
 } from "../systems/petCare";
 import { closePopup, createPopup, createPopupView, openPopup } from "../systems/popup";
 import { restorePlayerConsumption } from "../systems/consume";
-import { calculateVision } from "../systems/visibility";
+import { calculateVision, getEntityVision } from "../systems/visibility";
 import { levelConfig } from "../../game/levels";
 import { createPlayerInput } from "../actorInput";
 import { withNativeOrder } from "../nativeOrder";
@@ -342,6 +344,8 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     transfer?: Transfer
   ) => {
     const { world, spawn } = realm;
+    const level = world.metadata.gameEntity[LEVEL].name;
+    const light = calculateVision(levelConfig[level].vision);
     const position = {
       ...(getIdentifier(world, "spawn")?.POSITION || spawn[POSITION]),
     };
@@ -350,6 +354,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       POSITION: position,
       SPAWNABLE: {
         ...spawn[SPAWNABLE],
+        light,
         classKey: transfer?.classKey || spawn[SPAWNABLE].classKey,
         hairColor: transfer?.hairColor || spawn[SPAWNABLE].hairColor,
         position: { ...position },
@@ -378,14 +383,10 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       ...world.metadata.gameEntity[LEVEL].cooperativeDefeated,
     };
     player[PLAYER].accountId = accountId;
-    player[PLAYER].connected = true;
+    player[PLAYER].connected = donor?.[PLAYER].connected !== false;
     player[VIEWABLE].active = true;
     player[VIEWABLE].owner = world.getEntityId(player);
-    const light = calculateVision(
-      levelConfig[world.metadata.gameEntity[LEVEL].name].vision
-    );
-    player[LIGHT] = { ...light };
-    player[SPAWNABLE].light = { ...light };
+    if (!donor) player[PLAYER].visitedLevels = [level];
     registerEntity(world, player);
     ensurePlayerInterface(world, player);
     return player;
@@ -471,6 +472,18 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       transfer
     );
     transferInventory(current.world, donor, destination.world, player);
+    // Resolve sight after transferring equipment, including any equipped torch.
+    const light = getEntityVision(destination.world, player);
+    const visited = player[PLAYER].visitedLevels ?? [];
+    if (visited.includes(transfer.level)) {
+      disposeSequence(destination.world, player, "vision");
+      player[LIGHT] = light;
+    } else {
+      player[PLAYER].visitedLevels = [...visited, transfer.level];
+      player[LIGHT] = { ...portalLight };
+      const opening = player.SEQUENCABLE.states.vision;
+      if (opening) opening.args.light = light;
+    }
     transferPets(
       current.world,
       current.world.getEntityId(donor),
@@ -480,7 +493,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     restorePlayerConsumption(destination.world, player);
     removeActor(current.world, current.player);
     inputs.delete(transfer.accountId);
-    getInput(transfer.accountId);
+    if (player[PLAYER].connected) getInput(transfer.accountId);
   };
   const step = (now = performance.now()) => {
     const tick = sequence + 1;
@@ -667,10 +680,11 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       return {
         actor: world.getEntityId(player),
         state: local ? JSON.stringify([
-          cell, player[MOVABLE]?.reference, player[PLAYER].quickItems, player[PLAYER].popup,
+          cell, player.SEQUENCABLE?.states.vision && world.metadata.visibleCells.size,
+          player[MOVABLE]?.reference, player[PLAYER].quickItems, player[PLAYER].popup,
           player[STATS], local.metadata.interact.active, player.SEQUENCABLE?.states.message?.args.index,
           Object.values(player.SEQUENCABLE?.states ?? {}).map(state => state.reference),
-        ]) : cell,
+        ]) : player.SEQUENCABLE?.states.vision ? `${cell}:${player[LIGHT]?.visibility}` : cell,
       };
     },
     get movementThisTick() { return lastMove === sequence; },
