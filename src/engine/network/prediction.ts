@@ -1,4 +1,9 @@
 import type { World } from "../ecs";
+import type { ServerTiming } from "./serverClock";
+import { systemsFrame } from "../../renderers/interface/clock";
+import { getContactTarget } from "../systems/damage";
+import { orientationPoints } from "../components/orientable";
+import { arrivingMob, canContest, nextMobCell, onWorldClock } from "./contact";
 import type { StateFrame } from "./replica";
 import type { Orientation } from "../components/orientable";
 import { opensBuildMenu, previewHarvest, previewPlot, previewTool } from "./harvest";
@@ -12,9 +17,9 @@ import { Position } from "../components/position";
 import { maxPendingAxes } from "../protocol";
 import { getLocalPlayer } from "../players";
 import { isActionable } from "../systems/freeze";
-import { isContested, walkTarget } from "../systems/movement";
-import { signedDistance } from "../../game/math/std";
-import { actorTick, createSteering, worldTickMs } from "./axes";
+import { isContested, isWalkable, walkTarget } from "../systems/movement";
+import { combine, signedDistance } from "../../game/math/std";
+import { actorTick, Arrival, createSteering, stepWindow, worldTickMs } from "./axes";
 import {
   getCameraMotion,
   getMotion,
@@ -48,6 +53,7 @@ const activeCorrection = (
 type Input = {
   seq: number;
   tick?: number;
+  arrival?: Arrival;
   dirs: Orientation[];
   preview?: ReturnType<typeof previewMelee> | ReturnType<typeof previewPickup> | ReturnType<typeof previewHarvest> | ReturnType<typeof previewTouch>;
 };
@@ -61,6 +67,7 @@ export const createPrediction = (
   sendStep?: (dirs: Orientation[]) => number | undefined
 ) => {
   let nextActionAt = 0;
+  let sequence = 0, serverTime = 0;
   const steering = createSteering(world);
   const sailing = createSailing(world);
   let rollback: {
@@ -128,7 +135,7 @@ export const createPrediction = (
     releaseCameraMotion(world);
     rollback = undefined;
   };
-  const replay = () => {
+  const replay = (fresh?: Input, delta = 0) => {
     if (!owner) return;
     let position = owner.POSITION;
     let approach: Position | undefined;
@@ -142,15 +149,27 @@ export const createPrediction = (
       }
     }
     if (allowed) {
-      for (const step of steps) {
+      for (const [index, step] of steps.entries()) {
+        const facing = step.dirs[0];
+        const window = step.arrival && stepWindow(world, sequence, steps.slice(0, index + 1));
+        const cell = combine(world.metadata.gameEntity.LEVEL.size, position, orientationPoints[facing]);
+        const target = window && getContactTarget(world, owner, cell);
+        // Damage precedes movement. A monster can vacate or enter the
+        // attack cell only on a strictly earlier turn.
+        const leaving = target && window?.moved && nextMobCell(world, target) && isWalkable(world, cell, target);
+        const entering = window?.moved && !target ? arrivingMob(world, cell) : undefined;
+        if (step === fresh && !step.preview && !leaving)
+          step.preview = previewMelee(world, owner, position, facing, delta, entering,
+            !!(target && window?.inReach && onWorldClock(world, target)));
         if (step.preview) {
-          if (step.preview.replay(position)) continue;
+          if (!leaving && step.preview.replay(position, entering)) continue;
           step.preview.settle(false);
           step.preview = undefined;
         }
-        const next = walkTarget(world, owner, position, step.dirs);
+        const next = leaving ? { target: cell } : walkTarget(world, owner, position, step.dirs);
         if (!next) continue;
-        if (step.tick === undefined && isContested(world, owner, next.target)) {
+        if (!leaving && step.tick === undefined && isContested(world, owner, next.target,
+            unit => !window || canContest(world, unit, window.turns))) {
           // A monster acts first. Start the spring without entering a cell it may occupy.
           const size = world.metadata.gameEntity.LEVEL.size;
           approach = {
@@ -168,6 +187,12 @@ export const createPrediction = (
   return {
     get direction() { return steering.direction; },
     move: steering.move,
+    assigned(seq: number, tick: number) {
+      const step = steps.find(entry => entry.seq === seq);
+      if (!step || step.tick !== undefined) return;
+      step.arrival = { early: tick, late: tick };
+      replay(step);
+    },
     applied(seq: number, tick: number) {
       const step = steps.find(entry => entry.seq === seq);
       if (step) step.tick = tick;
@@ -185,9 +210,9 @@ export const createPrediction = (
         if (step.preview) notifyPresentations(world);
       }
     },
-    action(kind: string, seq: number) {
+    action(kind: string, seq: number, ahead = 0) {
       const hero = actor();
-      if (hero && canPreviewStep(hero) && usesMovementTurn(kind)) steering.reserve(seq);
+      if (hero && canPreviewStep(hero) && usesMovementTurn(kind)) steering.reserve(seq, ahead);
       if (hero && kind === "interact" && hero.ACTIONABLE?.mount && canPreviewStep(hero))
         return sailing.board(hero, hero.ACTIONABLE.mount, seq);
       if (hero && kind === "interact" && hero.CONDITIONABLE?.build && !hero.PLAYER.popup)
@@ -212,8 +237,10 @@ export const createPrediction = (
       }
     },
     receive(frame: StateFrame, reset: boolean) {
+      sequence = frame.sequence;
+      serverTime = frame.serverTime;
       const hero = actor();
-      sailing.receive(frame.motion?.axisSeq ?? -1, reset);
+      sailing.receive(frame.motion?.axisSeq ?? -1, reset, serverTime);
       if (reset || (owner && owner !== hero)) return clear(true);
       if (!owner || !hero) return;
       const size = world.metadata.gameEntity.LEVEL.size;
@@ -240,9 +267,9 @@ export const createPrediction = (
     owns(id: number) {
       return sailing.owns(id) || (!!owner && world.getEntityId(owner) === id);
     },
-    render(stalled: boolean, delta: number) {
+    render(stalled: boolean, delta: number, timing?: ServerTiming) {
       if (steps.length && now() >= deadline) clear();
-      sailing.render(delta);
+      sailing.render(delta, timing?.time);
       const dirs = steering.sample(delta);
       const hero = dirs && actor();
       if (hero && dirs && !stalled && steps.length < maxPendingAxes) {
@@ -255,12 +282,16 @@ export const createPrediction = (
           const preview = canPreviewStep(hero) && dirs.length
             ? previewTouch(world, hero, origin, dirs[0]) ??
               previewPickup(world, hero, origin, dirs[0]) ??
-              previewHarvest(world, hero, origin, dirs[0]) ??
-              previewMelee(world, hero, origin, dirs[0], delta)
+              previewHarvest(world, hero, origin, dirs[0])
             : undefined;
-          steps.push({ seq, dirs, preview });
+          const cutoff = (time: number) => sequence + 1 + Math.max(0, Math.floor((time - serverTime) / systemsFrame));
+          const arrival = timing && {
+            early: cutoff(timing.arrival - timing.margin), late: cutoff(timing.arrival + timing.margin),
+          };
+          const step = { seq, dirs, preview, arrival };
+          steps.push(step);
           deadline = now() + Math.max(1000, maxPendingAxes * actorTick(world));
-          replay();
+          replay(step, delta);
         }
       }
       if (!rollback) return;

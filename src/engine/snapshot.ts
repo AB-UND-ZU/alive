@@ -82,9 +82,11 @@ const findPresentationRecords = (world: World) => {
   const playerClocks = new Set(
     world.getEntities(["PLAYER", "MOVABLE"]).map(player => player.MOVABLE.reference)
   );
-  const petClocks = new Set<number>();
+  const companionClocks = new Set<number>();
+  for (const vessel of world.getEntities(["MOUNTABLE", "MOVABLE"]))
+    if (vessel.MOUNTABLE.passenger !== undefined) companionClocks.add(vessel.MOVABLE.reference);
   for (const pet of world.getEntities(["TAMEABLE", "MOVABLE"]))
-    if (pet.TAMEABLE.owner !== undefined) petClocks.add(pet.MOVABLE.reference);
+    if (pet.TAMEABLE.owner !== undefined) companionClocks.add(pet.MOVABLE.reference);
   const omitted = new Set<number>();
   const cosmeticFrames = new Set<number>();
   const authoritativeFrames = new Set<number>();
@@ -97,7 +99,7 @@ const findPresentationRecords = (world: World) => {
       } else authoritativeFrames.add(state!.reference);
     }
   }
-  return { omitted, cosmeticFrames, authoritativeFrames, playerClocks, petClocks };
+  return { omitted, cosmeticFrames, authoritativeFrames, playerClocks, companionClocks };
 };
 
 // Only ordinary records need the fast path. The graph copy below also
@@ -422,8 +424,8 @@ export const createSnapshot = (
     }
     let components = row[1];
     // Replay needs both the shared world clock for speed changes and the
-    // exact progress of the player and their pets through the current stride.
-    if (data.REFERENCE && (id === ownerClock || presentation?.petClocks.has(id)))
+    // exact progress of the player, ridden vessels and pets through the current stride.
+    if (data.REFERENCE && (id === ownerClock || presentation?.companionClocks.has(id)))
       components = { ...components, REFERENCE: { ...data.REFERENCE } };
     // Filter the captured messages even if the live queue changed between viewers.
     const sequences = components[SEQUENCABLE] as Sequencable | undefined;

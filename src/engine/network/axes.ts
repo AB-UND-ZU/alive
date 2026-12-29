@@ -15,15 +15,24 @@ export const actorTick = (world: World, id = world.metadata.localPlayerId) => {
 };
 
 export const createSteering = (world: World) => {
-  const start = () => {
+  const start = (ahead = 0) => {
     const hero = getLocalPlayer(world, ["POSITION", "MOVABLE", "PLAYER"]);
     const frame = hero && world.getEntityById(hero.MOVABLE.reference);
     if (!hero || !frame?.REFERENCE) return;
+    const reference = { ...frame.REFERENCE };
+    const worldClock = { ...world.metadata.gameEntity.REFERENCE };
+    // This first command can reach the host several updates after the
+    // snapshot. An idle player accrues cooldown but cannot bank strides.
+    for (let at = systemsFrame; at <= ahead + 0.001; at += systemsFrame) {
+      reference.suspensionCounter = 0;
+      advanceReference(reference, systemsFrame);
+      if (advanceReference(worldClock, systemsFrame)) updateMovementInterval(world, hero, reference);
+    }
     return {
       hero, movement: { orientations: [] as Orientation[], pendingOrientation: undefined },
-      reference: { ...frame.REFERENCE },
+      reference,
       popup: !!hero.PLAYER.popup,
-      worldClock: { ...world.metadata.gameEntity.REFERENCE },
+      worldClock,
       elapsed: 0,
     };
   };
@@ -35,9 +44,9 @@ export const createSteering = (world: World) => {
       clock = undefined;
       actions.length = 0;
     },
-    reserve(seq: number) {
+    reserve(seq: number, ahead = 0) {
       actions.push(seq);
-      clock ??= start();
+      clock ??= start(ahead);
       if (!clock) return;
       clock.reference.suspended = false;
       if (clock.reference.suspensionCounter !== -1) clock.reference.suspensionCounter = actions.length;
@@ -46,9 +55,9 @@ export const createSteering = (world: World) => {
       const index = actions.indexOf(seq);
       if (index >= 0) actions.splice(index, 1);
     },
-    move(dirs: Orientation[]) {
+    move(dirs: Orientation[], ahead = 0) {
       if (!dirs.length && !clock?.movement.orientations.length) return;
-      clock ??= start();
+      clock ??= start(ahead);
       if (!clock) return;
       const { hero, movement, reference } = clock;
       if (hero.PLAYER.popup && dirs.length && !movement.orientations.length)
@@ -87,5 +96,45 @@ export const createSteering = (world: World) => {
         }
       }
     },
+  };
+};
+
+export type Arrival = { early: number; late: number };
+
+// A receipt gives the first eligible update, not the turn that spends the
+// input. Replay queued steps on a private copy of the owner's cooldown.
+export const stepWindow = (
+  world: World, sequence: number, inputs: { arrival?: Arrival; tick?: number }[]
+) => {
+  const hero = getLocalPlayer(world, ["POSITION", "MOVABLE", "PLAYER"]);
+  const clock = hero && world.getEntityById(hero.MOVABLE.reference)?.REFERENCE;
+  if (!hero || !clock || inputs.some(input => !input.arrival && !input.tick)) return;
+  const project = (edge: keyof Arrival) => {
+    const reference = { ...clock };
+    const game = { ...world.metadata.gameEntity.REFERENCE };
+    let index = 0, turns = 0;
+    // Two world turns are enough to distinguish a single predictable move.
+    for (let tick = sequence + 1; tick <= sequence + 30; tick++) {
+      const input = inputs[index];
+      const ready = tick >= (input.tick ?? input.arrival![edge]);
+      reference.suspensionCounter = ready ? -1 : 0;
+      if (ready) reference.suspended = false;
+      const turn = advanceReference(reference, systemsFrame);
+      const before = turns;
+      if (advanceReference(game, systemsFrame)) {
+        turns++;
+        updateMovementInterval(world, hero, reference);
+      }
+      if (ready && (turn || input.tick === tick) && ++index === inputs.length)
+        return { before, turns };
+      if (turns === 2) return;
+    }
+  };
+  const early = project("early"), late = project("late");
+  if (!early || !late) return;
+  return {
+    turns: late.turns,
+    inReach: late.before === 0,
+    moved: early.before === 1 && late.before === 1,
   };
 };

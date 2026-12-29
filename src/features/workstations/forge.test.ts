@@ -173,7 +173,7 @@ describe("forging at an anvil", () => {
     advanceUntil(world, () => hero[STATS].xp === before + 3);
   });
 
-  it("times the hammer from the confirmed swing even after a delayed opening", () => {
+  it.each([false, true])("times the hammer after a delayed opening (synchronized %s)", synchronized => {
     const { world, anvil } = setup([ironSword, materialUpgrade.add]);
     openStation(world);
     selectItems(world, anvil, [0, 1]);
@@ -187,7 +187,11 @@ describe("forging at an anvil", () => {
     const popup = getSequence(replica.world, view, "popup")!;
     // Opening locally preceded the host by more than a full tick.
     popup.elapsed += 500;
-    replica.render(200, 240);
+    // A synchronized client already knows the estimated command arrival.
+    // The animation clock and its old round-trip sample may both be late.
+    const arrival = host.serverTime + 440;
+    replica.render(synchronized ? 125 : 200, 240, synchronized
+      ? { time: arrival - 100, arrival, margin: 12 } : undefined);
     const hammer = replica.world.assertById(popup.particles.hammer);
     const position = sampleMotion(getMotion(hammer)!, replica.world.metadata.renderTime).x;
     const elapsed = world.metadata.elapsed;

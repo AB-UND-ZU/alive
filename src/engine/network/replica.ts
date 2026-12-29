@@ -1,3 +1,4 @@
+import type { ServerTiming } from "./serverClock";
 import { createRemoteMotion } from "./remoteMotion";
 import { preservePopup } from "../systems/popupInput";
 import { createXpPrediction, displayXp } from "./xp";
@@ -12,7 +13,7 @@ import { systemsFrame } from "../../renderers/interface/clock";
 import { advanceReference } from "../systems/tick";
 import { isWalkable } from "../systems/movement";
 import { rebaseAmbientWeather, renderPresentations } from "./presentation";
-import { presentations } from "../presentation";
+import { presentations, projectedTurns } from "../presentation";
 import type { SoundEvent } from "../../game/sound/events";
 import { LEVEL, LevelName } from "../components/level";
 import type { Light } from "../components/light";
@@ -85,6 +86,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
     world.metadata.elapsed = presentationTime;
     world.metadata.renderTime = presentationTime;
     if (reset) {
+      projectedTurns.delete(world);
       remote.clear();
       for (const states of presentations.get(world)?.values() || [])
         for (const state of Object.values(states))
@@ -105,7 +107,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
     }
     const size = world.metadata.gameEntity[LEVEL]?.size;
     if (!reset && size && frame.waypoints?.length)
-      remote.queue(frame.waypoints, sequence, frame.serverTime, size);
+      remote.queue(frame.waypoints, sequence, frame.serverTime, size, turns.owns);
     let ownerMoved = false;
     if (size && sequence >= 0)
       for (const [id, components] of frame.snapshot.entities) {
@@ -313,6 +315,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       serverTime = -1;
       retargetedAt = undefined;
       world.metadata.renderTime = 0;
+      projectedTurns.delete(world);
       remote.clear();
       resetMotions(world);
       if (discard) {
@@ -322,7 +325,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
         createLevel(world, "LEVEL_MENU", 1);
       }
     },
-    render(delta: number, roundTrip = 0) {
+    render(delta: number, roundTrip = 0, timing?: ServerTiming) {
       if (serverTime < 0) return;
       const step = Math.max(0, delta);
       if (!now) drawElapsed += step;
@@ -336,22 +339,32 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
         limit,
         world.metadata.renderTime + motionStep
       );
-      prediction.render(world.metadata.renderTime === limit, step);
+      // Spring time can lose part of a missed paint. Gameplay turns must
+      // still use the server's phase, independent of camera corrections.
+      const through = timing ? Math.min(limit, Math.max(serverTime, timing.time))
+        : world.metadata.renderTime + (world.metadata.network?.local ? systemsFrame : 0);
+      prediction.render(world.metadata.renderTime === limit, step, timing);
       retargetedAt = undefined;
       remote.render();
-      incoming.render(serverTime, step);
-      xp.render(serverTime, step);
+      incoming.render(serverTime, through, step);
+      xp.render(serverTime, through, step);
       const { REFERENCE: clock, RENDERABLE } = world.metadata.gameEntity;
-      const ahead = world.metadata.renderTime - serverTime + (world.metadata.network?.local ? systemsFrame : 0);
+      const ahead = through - serverTime;
       const projected = { ...clock };
       let generation = RENDERABLE.generation;
-      for (let time = systemsFrame; time <= ahead + 0.001; time += systemsFrame)
-        if (advanceReference(projected, systemsFrame)) generation++;
-      pets.render(serverTime, serverTime + ahead, step);
-      discs.render(serverTime + ahead, generation);
+      let turnAt = serverTime;
+      for (let time = systemsFrame; time <= ahead + 0.001; time += systemsFrame) {
+        if (!advanceReference(projected, systemsFrame)) continue;
+        generation++;
+        turnAt = serverTime + time;
+      }
+      if (timing) projectedTurns.set(world, generation);
+      else projectedTurns.delete(world);
+      pets.render(serverTime, through, step);
+      discs.render(through, generation, turnAt);
       growth(generation);
-      turns.render(serverTime + ahead, generation, prediction.owns(world.metadata.localPlayerId ?? -1));
-      renderPresentations(world, limit, step, roundTrip);
+      turns.render(through, generation, prediction.owns(world.metadata.localPlayerId ?? -1), turnAt, !!timing);
+      renderPresentations(world, limit, step, roundTrip, timing);
     },
     get sequence() {
       return sequence;

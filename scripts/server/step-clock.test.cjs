@@ -23,3 +23,19 @@ test("host retains ten steps after a stall, yields between them and discards exc
   turns.shift()();
   assert.equal(received.length, 10);
 });
+
+test("the reported phase includes partial updates and excludes queued catch-up steps", () => {
+  const turns = [];
+  const clock = createStepClock({ now: 100, interval: 30,
+    schedule: (callback) => turns.push(callback), step() {} });
+  clock.observe(121);
+  assert.equal(clock.phase(127), 27);
+  assert.equal(clock.phase(130), undefined);
+  clock.observe(168);
+  turns.shift()();
+  assert.equal(clock.phase(169), undefined);
+  turns.shift()();
+  assert.equal(clock.phase(170), 10);
+  clock.stop();
+  assert.equal(clock.phase(171), undefined);
+});

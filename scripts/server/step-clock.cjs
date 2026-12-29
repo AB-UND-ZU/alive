@@ -20,6 +20,11 @@ exports.createStepClock = ({ now, interval, step, schedule = scheduleStep }) => 
     });
   };
   return {
+    // No reliable phase while the simulation has catch-up work queued.
+    phase(at) {
+      const elapsed = pending + Math.max(0, at - previous);
+      return active && elapsed < interval ? elapsed : undefined;
+    },
     observe(at) {
       const total = pending + Math.max(0, at - previous);
       previous = at;

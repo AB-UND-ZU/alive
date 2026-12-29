@@ -513,7 +513,7 @@ it.each([false, true])("samples only the final tap in a burst without reconnecti
   } finally { connection.close(); }
 });
 
-it("processes a memory session over the WebSocket adapter with byte-identical client messages", () => {
+it("sends byte-identical gameplay messages over both adapters and probes only the WebSocket", () => {
   jest.useFakeTimers();
   const outgoing: string[] = [];
   const replies: string[] = [];
@@ -534,7 +534,7 @@ it("processes a memory session over the WebSocket adapter with byte-identical cl
   });
   const flush = () => {
     for (const data of replies.splice(0)) socket.onmessage({ data });
-    expect(sent).toEqual(outgoing);
+    expect(sent.filter(data => JSON.parse(data).type !== "ping")).toEqual(outgoing);
   };
   const advance = (count: number) => {
     for (let frame = 0; frame < count; frame++) {
@@ -563,7 +563,7 @@ it("processes a memory session over the WebSocket adapter with byte-identical cl
     for (const client of [local, remote]) client.pause(true);
     flush();
     const types = sent.map(data => JSON.parse(data).type);
-    expect(types).toEqual(expect.arrayContaining(["join", "applied", "cmd"]));
+    expect(types).toEqual(expect.arrayContaining(["join", "applied", "cmd", "ping"]));
     expect(types).not.toContain("resync");
   } finally {
     local.close();

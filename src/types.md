@@ -12,6 +12,7 @@
 | [Amount](engine/components/sprite.md#type-amount) | `src/engine/components/sprite.ts` |
 | [AnvilEntity](features/workstations/helpers.md#type-anvilentity) | `src/features/workstations/helpers.ts` |
 | [AreaWorldOptions](testing/harness.md#type-areaworldoptions) | `src/testing/harness.ts` |
+| [Arrival](engine/network/axes.md#type-arrival) | `src/engine/network/axes.ts` |
 | [ArrowSequence](engine/components/sequencable.md#type-arrowsequence) | `src/engine/components/sequencable.ts` |
 | [Attackable](engine/components/attackable.md#type-attackable) | `src/engine/components/attackable.ts` |
 | [Attributes](engine/components/stats.md#type-attributes) | `src/engine/components/stats.ts` |
@@ -232,6 +233,7 @@
 | [Restorable](engine/components/restorable.md#type-restorable) | `src/engine/components/restorable.ts` |
 | [Revivable](engine/components/revivable.md#type-revivable) | `src/engine/components/revivable.ts` |
 | [ReviveSequence](engine/components/sequencable.md#type-revivesequence) | `src/engine/components/sequencable.ts` |
+| [Sample](engine/network/serverClock.md#type-sample) | `src/engine/network/serverClock.ts` |
 | [SaveGame](game/saves/index.md#type-savegame) | `src/game/saves/index.ts` |
 | [SaveItem](game/saves/index.md#type-saveitem) | `src/game/saves/index.ts` |
 | [SaveStatus](renderers/interface/hooks.md#type-savestatus) | `src/renderers/interface/hooks.ts` |
@@ -247,6 +249,7 @@
 | [Sequencable](engine/components/sequencable.md#type-sequencable) | `src/engine/components/sequencable.ts` |
 | [SequenceState](engine/components/sequencable.md#type-sequencestate) | `src/engine/components/sequencable.ts` |
 | [Sequence](engine/components/sequencable.md#type-sequence) | `src/engine/components/sequencable.ts` |
+| [ServerTiming](engine/network/serverClock.md#type-servertiming) | `src/engine/network/serverClock.ts` |
 | [SfxOptions](game/sound/index.md#type-sfxoptions) | `src/game/sound/index.ts` |
 | [Shootable](engine/components/shootable.md#type-shootable) | `src/engine/components/shootable.ts` |
 | [Sight](engine/systems/visibility.md#type-sight) | `src/engine/systems/visibility.ts` |

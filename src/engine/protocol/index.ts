@@ -19,7 +19,7 @@ export type ClientMessage =
   | { type: "applied"; view: number; rev: number }
   | { type: "resync"; view: number; rev: number | null; mapOnly?: true }
   | { type: "status"; keys: Key[] }
-  | { type: "ping" };
+  | { type: "ping"; id: number };
 
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
@@ -72,7 +72,7 @@ export const parseClientMessage = (message: unknown): ClientMessage | undefined 
         message.keys.every((key: unknown) => record(key) && keys(key, "conn", "seq") && integer(key.conn) && integer(key.seq));
       break;
     case "ping":
-      valid = shape();
+      valid = shape("id") && integer(message.id);
       break;
     default:
       return;

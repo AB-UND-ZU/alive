@@ -5,7 +5,7 @@ import { registerEntity } from "../../engine/systems/map";
 import { World } from "../../engine/ecs";
 import { POPUP } from "../../engine/components/popup";
 import { Sprite } from "../../engine/components/sprite";
-import { RENDERABLE } from "../../engine/components/renderable";
+import { displayTurn } from "../../engine/presentation";
 import { PLAYER } from "../../engine/components/player";
 import { Orientation } from "../../engine/components/orientable";
 import { PopupSequence, Sequence } from "../../engine/components/sequencable";
@@ -309,7 +309,7 @@ const spriteBuilderView = displayPopupView((world, entity, state) => {
   const tab = getTab(world, entity);
   const row = getVerticalIndex(world, entity);
   const sprite = editor.sprites[editor.selected];
-  const showLayer = world.metadata.gameEntity[RENDERABLE].generation % 2 === 0;
+  const showLayer = displayTurn(world) % 2 === 0;
 
   let content: Sprite[][];
   if (tab === "pack") {

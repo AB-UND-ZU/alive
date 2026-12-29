@@ -37,7 +37,7 @@ export const createRemoteMotion = (world: World) => {
       offset = Infinity;
       playback = undefined;
     },
-    queue(points: Waypoint[], previous: number, time: number, size: number) {
+    queue(points: Waypoint[], previous: number, time: number, size: number, predicted: (actor: Actor) => boolean) {
       // Keep one playback clock across packets. Shift it only when jitter
       // exhausts our lead or a long pause leaves us too far behind.
       const skew = world.metadata.renderTime - time;
@@ -45,7 +45,7 @@ export const createRemoteMotion = (world: World) => {
       for (const [tick, id, cell] of points) {
         if (tick <= previous) continue;
         const actor = world.getEntityByIdAndComponents(id, ["POSITION", "NPC", "MOVABLE"]);
-        if (!actor?.MOVABLE.spring || actor.TAMEABLE?.owner) continue;
+        if (!actor?.MOVABLE.spring || actor.TAMEABLE?.owner || predicted(actor)) continue;
         const position = { x: Math.floor(cell / size), y: cell % size };
         const from = tracks.get(actor)?.at(-1)?.position ?? actor.POSITION;
         if (Math.abs(signedDistance(from.x, position.x, size)) +

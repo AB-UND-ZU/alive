@@ -3,6 +3,8 @@ import { createAreaWorld, assertHero, advance } from "../../testing/harness";
 import { createSnapshot } from "../snapshot";
 import { selectNetworkView } from "./interest";
 import { encodeWireState } from "./codec";
+import { displayTurn } from "../presentation";
+import { systemsFrame } from "../../renderers/interface/clock";
 import { getInteraction } from "../players";
 import { getRenderedPosition, getMotion, sampleMotion } from "../motion";
 import { mapView } from "../mapPresentation";
@@ -618,7 +620,7 @@ it("separates pause and liveness from state ACKs and suppresses paused controls"
     expect(socket.messages.filter(({ type }) => type === "cmd")).toEqual([
       { type: "cmd", scope: 1, seq: 0, verb: { kind: "pause", paused: true } },
     ]);
-    expect(socket.messages).toContainEqual({ type: "ping" });
+    expect(socket.messages).toContainEqual({ type: "ping", id: expect.any(Number) });
     expect(socket.readyState).toBe(1);
     connection.pause(false);
     expect(socket.messages.at(-1)).toMatchObject({ type: "cmd", seq: 1, verb: { kind: "pause", paused: false } });
@@ -681,5 +683,28 @@ it("keeps the transport open for five taps awaiting a 400 ms round trip", () => 
     }
     expect(socket.messages.filter(m => m.type === "cmd")).toHaveLength(2);
     expect(socket.readyState).toBe(1);
+  } finally { connection.close(); }
+});
+
+it("aligns a delayed view only to the matching ping and keeps the installed world clock intact", () => {
+  const { connection, socket, ready } = setup();
+  try {
+    ready();
+    const world = connection.world;
+    const { REFERENCE: clock, RENDERABLE } = world.metadata.gameEntity;
+    const before = { ...clock };
+    const generation = RENDERABLE.generation;
+    jest.advanceTimersByTime(250);
+    const probe = socket.messages.find(m => m.type === "ping")!;
+    const tick = 20 + Math.ceil((clock.tick - clock.delta) / systemsFrame);
+    const pong = { type: "pong", tick, phase: 15 };
+    socket.receive({ ...pong, id: -1 });
+    connection.render(1);
+    expect(displayTurn(world)).toBe(generation);
+    socket.receive({ ...pong, id: probe.id });
+    connection.render(1);
+    expect(displayTurn(world)).toBe(generation + 1);
+    expect(RENDERABLE.generation).toBe(generation);
+    expect(clock).toEqual(before);
   } finally { connection.close(); }
 });

@@ -1,3 +1,4 @@
+import type { ServerTiming } from "./serverClock";
 import type {
   DialogSequence,
   DiscoverySequence,
@@ -62,7 +63,7 @@ const liveFields: Record<string, string[]> = {
 };
 
 /** Run only audited presentation callbacks; gameplay sequences never execute here. */
-export const renderPresentations = (world: World, limit: number, delta: number, roundTrip: number) => {
+export const renderPresentations = (world: World, limit: number, delta: number, roundTrip: number, timing?: ServerTiming) => {
   const local = getPresentations(world);
   const remoteMenu = isRemote(world) && world.metadata.gameEntity.LEVEL.name === "LEVEL_MENU";
   let updated = false;
@@ -196,9 +197,12 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
           state.elapsed = Math.max(state.elapsed + delta, world.metadata.elapsed - playing.started);
         } else if (strike) {
           // A locally opened popup can be ahead of the confirmed swing.
+          const time = timing?.time ?? Math.max(world.metadata.elapsed, world.metadata.renderTime);
           const lead = strike === "swing"
-            ? Math.min(roundTrip, world.metadata.gameEntity.REFERENCE.tick) : 0;
-          state.elapsed = Math.max(world.metadata.elapsed, world.metadata.renderTime) - playing.started + lead;
+            ? Math.min(timing ? timing.arrival - time : roundTrip, world.metadata.gameEntity.REFERENCE.tick) : 0;
+          state.elapsed = time - playing.started + lead;
+        } else if (timing) {
+          state.elapsed = Math.max(state.elapsed, Math.min(limit, timing.time) - playing.started);
         } else {
           state.elapsed = Math.min(
             limit - playing.started,

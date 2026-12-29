@@ -10,7 +10,7 @@ export const createSoundPlayer = () => {
     reset() {
       lastId = undefined;
     },
-    receive(world: World, frame: StateFrame, paused = false) {
+    receive(world: World, frame: StateFrame, paused = false, time = frame.serverTime) {
       const events = frame.sounds || [];
       const previous = lastId;
       for (const event of events) lastId = Math.max(lastId || 0, event.id);
@@ -20,11 +20,11 @@ export const createSoundPlayer = () => {
       const player = world.getEntityByIdAndComponents(actorId, [POSITION]);
       if (!player) return;
       for (const event of events) {
-        const age = frame.serverTime - event.time;
+        const age = time - event.time;
         if (
           event.id <= previous ||
           age > 500 ||
-          age < 0 ||
+          event.time > frame.serverTime ||
           (event.source?.owner !== undefined && event.source.owner !== actorId)
         )
           continue;

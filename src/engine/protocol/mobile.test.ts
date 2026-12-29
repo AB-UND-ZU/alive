@@ -74,7 +74,7 @@ const mobile = () => {
           if (message.type !== "join") return peer!.receive(message, clock());
           if (message.claim) expect(host.join(id)).toBe(actor);
           peer = createPeer({
-            simulation: host, channel: server, conn: ++conn, id, ledger, clock,
+            simulation: host, channel: server, conn: ++conn, id, ledger, clock, phase: () => clock() % 34,
             nextView: () => ++view, reason: message.claim ? "resume" : "join",
           });
           peer.welcome(message.claim ? undefined : "a".repeat(43));

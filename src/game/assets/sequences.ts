@@ -18,7 +18,7 @@ import { bumpEntity, previewBump } from "../../engine/motion";
 import { carryPet, landPets } from "../../engine/systems/vessel";
 import { warnOn, warnOff } from "./sprites/particles";
 import { getMotion, getRenderedPosition, setParticleMotion } from "../../engine/motion";
-import { pendingPlots, pendingStrikes, predictedHealth, previewSequences, toolSwings } from "../../engine/presentation";
+import { displayTurn, pendingPlots, pendingStrikes, predictedHealth, previewSequences, toolSwings } from "../../engine/presentation";
 import { displaySpriteBuilder } from "./spriteBuilder";
 import { completeChatCommand } from "./cheatCommands";
 import { NPC } from "../../engine/components/npc";
@@ -1149,7 +1149,7 @@ export const buildCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITI
 ) => {
   let updated = false;
   const size = world.metadata.gameEntity[LEVEL].size;
-  const worldGeneration = world.metadata.gameEntity[RENDERABLE].generation;
+  const worldGeneration = displayTurn(world);
   const showPreview = worldGeneration % 2 === 0;
 
   const toolEntity = world.getEntityByIdAndComponents(entity[EQUIPPABLE].tool, [
@@ -3532,7 +3532,7 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
   if (!world.metadata.presentation && (entity[POSITION].x !== viewable[POSITION].x || entity[POSITION].y !== viewable[POSITION].y))
     moveEntity(world, entity, copy(viewable[POSITION]));
 
-  const generation = world.metadata.gameEntity[RENDERABLE].generation;
+  const generation = displayTurn(world);
   const createDrop = (name: string) => {
     const particle = entities.createParticle(world, {
       [PARTICLE]: {
@@ -4955,7 +4955,7 @@ export const displayMap = displayPopupView((world, entity, state) => {
   const hero = getPopupPlayer(world, entity, [POSITION]);
   const zoom = getVerticalIndex(world, entity);
   const view = getCachedMapView(world, entity, state);
-  const generation = world.metadata.gameEntity[RENDERABLE].generation;
+  const generation = displayTurn(world);
   if (!hero?.[EQUIPPABLE]?.map || !view.content.length || generation % (warpBlink * 2) >= warpBlink)
     return view;
 
@@ -5689,7 +5689,7 @@ export const displayDialog = displayPopupView((world, entity) => {
 const creditsGap = "   ";
 
 export const displayCredits = displayPopupView((world, entity, state) => {
-  const generation = world.metadata.gameEntity[RENDERABLE].generation;
+  const generation = displayTurn(world);
   const verticalIndex = getVerticalIndex(world, entity);
   const selectedCredit = credits[verticalIndex];
 
@@ -6070,7 +6070,7 @@ export const displayForge: Sequence<PopupSequence, "FORGABLE" | "POPUP"> = (worl
   let updated = animation.updated;
   const popupResult = renderPopup(world, entity, state, inputs, () => {
     const heroEntity = getPopupPlayer(world, entity, [INVENTORY]);
-    const generation = world.metadata.gameEntity[RENDERABLE].generation;
+    const generation = displayTurn(world);
 
     const showItem = generation % forgeBlink > 0;
 
@@ -6732,7 +6732,7 @@ export const displayBrew = displayPopupView((world, entity, state) => {
   const viewedShoppable =
     viewedDeal && heroEntity && canShop(world, heroEntity, viewedDeal);
 
-  const worldGeneration = world.metadata.gameEntity[RENDERABLE].generation;
+  const worldGeneration = displayTurn(world);
   let content = [createText("Nothing to brew.", colors.grey)];
 
   if (heroEntity && viewedRecipe) {
@@ -7304,7 +7304,7 @@ export const displayQuest = displayPopupView((world, entity, state) => {
 });
 
 export const displayChat = displayPopupView((world, entity, state) => {
-  const generation = world.metadata.gameEntity[RENDERABLE].generation;
+  const generation = displayTurn(world);
   const player = getPopupPlayer(world, entity, [PLAYER]);
   const server = getTab(world, entity) === "server";
   const connected = server && isMultiplayer(world);

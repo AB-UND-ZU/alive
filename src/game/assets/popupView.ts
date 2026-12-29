@@ -1,6 +1,6 @@
 import { hasQuestBuilding } from "../../engine/systems/popup";
 import type { TypedEntity } from "../../engine/entities";
-import { presentationGenerations } from "../../engine/presentation";
+import { displayTurn, presentationGenerations } from "../../engine/presentation";
 import { getPopupPlayer } from "../../engine/players";
 import type { World } from "../../engine";
 import type {
@@ -100,7 +100,7 @@ export const getPopupInputs = (
     "sprite",
     "layer",
   ].includes(tab);
-  const generation = world.metadata.gameEntity[RENDERABLE].generation;
+  const generation = displayTurn(world);
   const item = (id: number) => [
     id,
     world.getEntityByIdAndComponents(id, [ITEM])?.[ITEM],

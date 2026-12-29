@@ -5,6 +5,7 @@ import type { TypedEntity } from "../entities";
 import { Orientation, orientationPoints } from "../components/orientable";
 import type { Position } from "../components/position";
 import { golemPose, roseEscape } from "../systems/ai";
+import { nextMobCell } from "./contact";
 import { getAbilityStats } from "../../game/balancing/abilities";
 import { rage } from "../../game/assets/ui";
 import { tooltipDelay } from "../../game/assets/sequences";
@@ -77,7 +78,7 @@ export const createWorldTurns = (world: World) => {
         if (!reset && actor.POSITION) aim(world, actor, actor.POSITION);
       }
     },
-    render(through: number, generation: number, moving: boolean) {
+    render(through: number, generation: number, moving: boolean, at = through, synchronized = false) {
       if (pendingPush && through + 0.001 >= pendingPush.at) {
         const { hero, target, origin, at } = pendingPush;
         pendingPush = undefined;
@@ -88,7 +89,6 @@ export const createWorldTurns = (world: World) => {
       if (generation <= game.RENDERABLE.generation || generation <= last) return;
       last = generation;
       if (generation !== game.RENDERABLE.generation + 1) return;
-      const at = through;
       const hero = getLocalPlayer(world, ["POSITION", "PLAYER", "MOVABLE", "STATS"]);
       const size = game.LEVEL.size;
       let changed = false;
@@ -113,7 +113,10 @@ export const createWorldTurns = (world: World) => {
           refresh(actor);
           changed = true;
         }
-        if (actor.NPC.type === "rose" && !actor.ORIENTABLE?.facing && actor.STATS.hp > 0) {
+        if (synchronized && actor.STATS.hp > 0 && getRenderedPosition(actor) === actor.POSITION) {
+          const cell = nextMobCell(world, actor);
+          if (cell) show(actor, cell, at);
+        } else if (actor.NPC.type === "rose" && !actor.ORIENTABLE?.facing && actor.STATS.hp > 0) {
           const next = actor.BEHAVIOUR.patterns.find(p =>
             p.name !== "vulnerable" && !(p.name === "wait" && p.memory.ticks === 0));
           const escape = next?.name === "rose" && roseEscape(world, actor.POSITION);

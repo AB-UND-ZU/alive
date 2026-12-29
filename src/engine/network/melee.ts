@@ -20,17 +20,19 @@ import { actorTick } from "./axes";
 import { advanceReference } from "../systems/tick";
 import { isControllable } from "../systems/freeze";
 import { invertOrientation } from "../../game/math/path";
+import { canAdvancePrism } from "../systems/ai";
 import { getClosestPlayer, getLocalPlayer } from "../players";
 import { systemsFrame } from "../../renderers/interface/clock";
 
 // Only presentation states and negative-ID particles are speculative. The next
 // confirmed frame owns the target, its inventory and every ground container.
 export const previewMelee = (
-  world: World, hero: TypedEntity<"POSITION">, origin: Position, facing: Orientation, delta: number
+  world: World, hero: TypedEntity<"POSITION">, origin: Position, facing: Orientation, delta: number,
+  arriving?: TypedEntity, inReach = false
 ) => {
   const size = world.metadata.gameEntity.LEVEL.size;
   const position = combine(size, origin, orientationPoints[facing]);
-  const target = getContactTarget(world, hero, position);
+  const target = arriving ?? getContactTarget(world, hero, position);
   if (!target?.STATS || !target.SEQUENCABLE || !target.POSITION || !hero.MELEE ||
       target.FOG?.visibility !== "visible" || target.CONDITIONABLE?.block ||
       isFriendlyFire(world, hero, target) ||
@@ -43,7 +45,7 @@ export const previewMelee = (
   const weapon = world.getEntityByIdAndComponents(hero.EQUIPPABLE?.weapon, ["ITEM"]);
   if (!weapon?.ITEM.weapon || (hero.NPC && weapon.ITEM.weapon !== "sword")) return;
   // A roaming target may leave the cell before the host processes our step.
-  const uncertain = hero.PLAYER && target.NPC && target.MOVABLE && !world.metadata.network?.local;
+  const uncertain = hero.PLAYER && target.NPC && target.MOVABLE && !inReach && !world.metadata.network?.local;
   const confirmedHp = target.STATS.hp;
   const hp = predictedHealth.get(target) ?? confirmedHp;
   if (hp <= 0) return;
@@ -62,8 +64,8 @@ export const previewMelee = (
 
   const prediction = {
     target,
-    replay(from: Position) {
-      if (from.x !== origin.x || from.y !== origin.y || getContactTarget(world, hero, position) !== target)
+    replay(from: Position, incoming?: TypedEntity) {
+      if (from.x !== origin.x || from.y !== origin.y || (incoming ?? getContactTarget(world, hero, position)) !== target)
         return false;
       // An earlier hit can change health while the next swing is in flight.
       // The swing alone depends on the target staying alive and in reach.
@@ -72,7 +74,7 @@ export const previewMelee = (
       if (!current) return false;
       // A cast can be confirmed before its damage, or another attacker can hit
       // the same player. Recalculate health without restarting the animation.
-      if (current !== hp && !(hero.PLAYER && target.PLAYER)) return false;
+      if (current !== hp && !(hero.PLAYER && (target.PLAYER || inReach))) return false;
       const next = current === hp ? hit : estimate(current);
       if (next.damage !== hit.damage) return false;
       predictedHealth.set(target, next.hp);
@@ -169,13 +171,15 @@ export const previewMelee = (
   };
 };
 
-// A visible chase toward an adjacent player has only one direction. An
-// expired wait is removed on that same turn. Other AI decisions stay remote.
-const chasing = (enemy: TypedEntity) => {
+// An expired wait is removed on the same turn. Only project a known
+// direction toward the adjacent player, never a random turn at a wall.
+const attacks = (world: World, enemy: TypedEntity, direction: Orientation, cell: Position) => {
   for (const pattern of enemy.BEHAVIOUR?.patterns ?? []) {
     if (pattern.name === "wait" && pattern.memory.ticks === 0) continue;
     if (pattern.name === "eye") continue;
-    return pattern.name === "chase";
+    if (pattern.name === "prism") return enemy.ORIENTABLE?.facing === direction &&
+      canAdvancePrism(world, world.assertComponents(enemy, ["POSITION"]), cell);
+    return pattern.name === "chase" || (pattern.name === "chase_slow" && !pattern.memory.stepped);
   }
   return false;
 };
@@ -190,9 +194,7 @@ export const createIncomingMelee = (world: World) => {
       pending.strike.settle(!reset);
       pending = undefined;
     },
-    render(serverTime: number, delta: number) {
-      // The memory connection publishes its next turn immediately after paint.
-      const through = world.metadata.renderTime + (world.metadata.network?.local ? systemsFrame : 0);
+    render(serverTime: number, through: number, delta: number) {
       if (pending || through <= serverTime) return;
       const player = getLocalPlayer(world, ["POSITION", "STATS"]);
       if (!player || player.STATS.hp <= 0 || getRenderedPosition(player) !== player.POSITION) return;
@@ -202,14 +204,15 @@ export const createIncomingMelee = (world: World) => {
         const enemy = getAttackable(world, from);
         if (!enemy?.NPC || !enemy.POSITION || !enemy.MELEE || !enemy.MOVABLE ||
             enemy.FOG?.visibility !== "visible" || predictedHealth.get(enemy) === 0 ||
-            !isControllable(world, enemy) || !chasing(enemy)) continue;
+            !isControllable(world, enemy)) continue;
         const direction = invertOrientation(facing);
         const clock = world.getEntityById(enemy.MOVABLE.reference)?.REFERENCE;
         if (!clock || clock.suspended) continue;
         const reference = { ...clock };
         for (let time = serverTime + systemsFrame; time <= Math.min(through, serverTime + clock.tick + systemsFrame) + 0.001; time += systemsFrame) {
           if (!advanceReference(reference, systemsFrame)) continue;
-          if (getClosestPlayer(world, from, []) !== player || getAttackable(world, player.POSITION) !== player) break;
+          if (getClosestPlayer(world, from, []) !== player || getAttackable(world, player.POSITION) !== player ||
+              !attacks(world, enemy, direction, player.POSITION)) break;
           const strike = previewMelee(world, world.assertComponents(enemy, ["POSITION"]), from, direction, delta);
           if (strike) {
             strike.replay(from);

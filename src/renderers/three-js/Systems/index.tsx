@@ -28,7 +28,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { createGameClock } from "../../../game/music/clock";
 import { collectScene } from "../../interface/scene";
 import { LAYER } from "../../../engine/components/layer";
-import { getBrightness } from "../../../engine/presentation";
+import { displayTurn, getBrightness } from "../../../engine/presentation";
 import { LIGHT } from "../../../engine/components/light";
 import { VIEWABLE } from "../../../engine/components/viewable";
 import { orientationPoints } from "../../../engine/components/orientable";
@@ -95,7 +95,7 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
     clock.advance(delta * 1000);
 
     const quake = viewable?.[VIEWABLE]?.quake;
-    if (quake !== undefined && game && quake > game[RENDERABLE].generation) {
+    if (quake !== undefined && game && quake > displayTurn(ecs)) {
       api.start({
         to: async (next) => {
           await next({

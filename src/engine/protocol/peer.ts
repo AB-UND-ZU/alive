@@ -252,7 +252,7 @@ export const createMessageReader = () => {
 };
 
 /** One command binding and one replication lineage per actor connection. */
-export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, clock, reason, observe }: {
+export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, clock, reason, observe, phase }: {
   channel: ReplyChannel;
   simulation: Simulation;
   id: string;
@@ -260,6 +260,7 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
   ledger: ReturnType<typeof createCommandLedger>;
   nextView: () => number;
   clock: () => number;
+  phase?: () => number | undefined;
   reason: "join" | "resume";
   observe?: (event: Fields) => void;
 }) => {
@@ -308,7 +309,8 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
   const commands = simulation.openCommands(id, conn, ledger, (message) => {
     if (message.type === "outcome" && message.commitTick !== null &&
         message.seq !== simulation.motion(id)?.axisSeq) ownerChanged = true;
-    send(message);
+    send(phase && message.type === "receipt" && message.assignedTick === simulation.tick + 1
+      ? { ...message, phase: phase() } : message);
   });
   const reset = (why: "repair" | "transfer") => {
     commands.setReady(false);
@@ -359,7 +361,7 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
         // Do not apply a later command across a gap. A fresh connection
         // starts a new sequence and can still query earlier decisions.
         if (!commands.receive(message, now)) fail("sequence");
-      } else if (message.type === "ping") send({ type: "pong", tick: simulation.tick });
+      } else if (message.type === "ping") send({ type: "pong", id: message.id, tick: simulation.tick, phase: phase?.() });
       else if (message.type === "status") {
         if (!statusBudget(now)) return;
         for (const key of message.keys) send(ledger.lookup(key, now));

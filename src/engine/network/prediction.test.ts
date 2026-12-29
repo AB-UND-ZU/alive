@@ -10,14 +10,14 @@ import {
 } from "../../testing/harness";
 import { createHero } from "../systems/fate";
 import { getSequence } from "../systems/sequence";
-import { getPresentations, predictedHealth } from "../presentation";
+import { displayTurn, getPresentations, predictedHealth } from "../presentation";
 import { createCell } from "../../bindings/creation";
 import { createSnapshot } from "../snapshot";
 import { selectNetworkView } from "./interest";
 import { mountVessel } from "../systems/vessel";
 import { moveEntity, registerEntity } from "../systems/map";
 import { systemsFrame } from "../../renderers/interface/clock";
-import { createSteering } from "./axes";
+import { createSteering, stepWindow } from "./axes";
 import { createReplica } from "./replica";
 import {
   getRenderedPosition,
@@ -1109,4 +1109,197 @@ it("retires a refused step without dropping the newer held direction", () => {
   send(2, 11);
   replica.render(310);
   expect(getRenderedPosition(actor)).toEqual({ x: 3, y: 1 });
+});
+
+it.each([
+  // Initial cell, direction, input update, expected player cell and hits.
+  [2, "right", 2, 1, 1],
+  [2, "right", 3, 1, 1],
+  [2, "right", 4, 2, 0],
+  [3, "left", 2, 2, 0],
+  [3, "left", 3, 1, 0],
+  [3, "left", 4, 1, 1],
+] as const)("matches a prism at x=%i moving %s on update 3 when input reaches update %i",
+  (x, facing, update, end, hits) => {
+    const { server, replica, send, actor } = setup();
+    const hero = assertHero(server);
+    giveItems(server, hero, [{ weapon: "sword", material: "wood", amount: 1 }]);
+    const mob = createCell(server, { x, y: 1 }, "prism", "visible", false).cell!;
+    registerEntity(server, mob);
+    mob.BEHAVIOUR!.patterns = mob.BEHAVIOUR!.patterns.filter(p => p.name !== "wait");
+    mob.ORIENTABLE!.facing = facing;
+    const clock = server.metadata.gameEntity.REFERENCE;
+    clock.delta = clock.tick - 2.5 * FRAME;
+    send(2);
+    const target = replica.world.assertByIdAndComponents(server.getEntityId(mob), ["POSITION", "STATS"]);
+    const time = server.metadata.elapsed;
+    replica.prediction.move(["right"]);
+    replica.render(FRAME, 0, { time, arrival: time + (update - 0.5) * FRAME, margin: 12 });
+    expect(getRenderedPosition(actor).x).toBe(end);
+    expect(!!getSequence(replica.world, actor, "melee")).toBe(!!hits);
+    expect(predictedHealth.has(target)).toBe(x === 2 && update <= 3);
+    expect(target.POSITION.x).toBe(x);
+    expect(actor.POSITION.x).toBe(1);
+    step(server, update - 1);
+    holdMove(server, ["right"]);
+    step(server);
+    expect(hero.POSITION.x).toBe(end);
+    expect(hero.MELEE?.hits).toBe(hits);
+    replica.prediction.applied(10, update + 2);
+    send(update + 2, 10, hits ? "blocked" : "moved");
+    expect(getRenderedPosition(actor)).toEqual(hero.POSITION);
+    expect(predictedHealth.has(target)).toBe(false);
+  });
+
+it("corrects a swing to a walk when the receipt places it after the visible turn", () => {
+  const { server, replica, send, actor } = setup();
+  giveItems(server, assertHero(server), [{ weapon: "sword", material: "wood", amount: 1 }]);
+  const mob = createCell(server, { x: 2, y: 1 }, "prism", "visible", false).cell!;
+  registerEntity(server, mob);
+  mob.BEHAVIOUR!.patterns = mob.BEHAVIOUR!.patterns.filter(p => p.name !== "wait");
+  mob.ORIENTABLE!.facing = "right";
+  const clock = server.metadata.gameEntity.REFERENCE;
+  clock.delta = clock.tick - 2.5 * FRAME;
+  send(2);
+  const time = server.metadata.elapsed;
+  replica.prediction.move(["right"]);
+  replica.render(FRAME, 0, { time, arrival: time + 3 * FRAME, margin: 24 });
+  expect(getSequence(replica.world, actor, "melee")).toBeDefined();
+  expect(predictedHealth.has(replica.world.assertById(server.getEntityId(mob)))).toBe(false);
+  replica.prediction.assigned(10, 6);
+  expect(getSequence(replica.world, actor, "melee")).toBeUndefined();
+  expect(getRenderedPosition(actor).x).toBe(2);
+  replica.prediction.rejected(10);
+  expect(getRenderedPosition(actor).x).toBe(1);
+});
+
+it("accounts for player cooldown and earlier queued steps before predicting a contact turn", () => {
+  const { server, replica, send } = setup();
+  const hero = assertHero(server);
+  const ref = server.assertByIdAndComponents(hero.MOVABLE.reference, ["REFERENCE"]).REFERENCE;
+  const game = server.metadata.gameEntity.REFERENCE;
+  game.delta = game.tick - 2.5 * FRAME;
+  ref.delta = ref.tick - 3.5 * FRAME;
+  send(2);
+  const entry = { arrival: { early: 3, late: 3 } };
+  expect(stepWindow(replica.world, 2, [entry])?.moved).toBe(true);
+  const steering = createSteering(replica.world);
+  steering.move(["right"], 3 * FRAME);
+  expect(steering.sample(FRAME)).toEqual(["right"]);
+  expect(ref.delta).toBeCloseTo(ref.tick - 3.5 * FRAME);
+  ref.delta = ref.tick;
+  send(3);
+  expect(stepWindow(replica.world, 3, [entry])?.turns).toBe(0);
+  expect(stepWindow(replica.world, 3, [entry, entry])?.moved).toBe(true);
+});
+
+it.each([0, 1])("uses synchronized world time across a late paint and respects a prism wait of %i", wait => {
+  const { server, replica, send } = setup();
+  const mob = createCell(server, { x: 2, y: 1 }, "prism", "visible", false).cell!;
+  registerEntity(server, mob);
+  mob.ORIENTABLE!.facing = "right";
+  mob.BEHAVIOUR!.patterns = [{ name: "wait", memory: { ticks: wait } }, { name: "prism", memory: {} }];
+  const clock = server.metadata.gameEntity.REFERENCE;
+  clock.delta = clock.tick - 2.5 * FRAME;
+  send(2);
+  const target = replica.world.assertByIdAndComponents(server.getEntityId(mob), ["POSITION"]);
+  const time = server.metadata.elapsed;
+  const render = (frames: number) => replica.render(1, 0, {
+    time: time + frames * FRAME, arrival: time + (frames + 1) * FRAME, margin: 12,
+  });
+  const generation = replica.world.metadata.gameEntity.RENDERABLE.generation;
+  render(2.99);
+  expect(displayTurn(replica.world)).toBe(generation);
+  expect(getRenderedPosition(target).x).toBe(2);
+  render(4.5);
+  expect(displayTurn(replica.world)).toBe(generation + 1);
+  expect(replica.world.metadata.gameEntity.RENDERABLE.generation).toBe(generation);
+  expect(getRenderedPosition(target).x).toBe(wait ? 2 : 3);
+  expect(target.POSITION.x).toBe(2);
+  step(server, 3);
+  expect(mob.POSITION!.x).toBe(wait ? 2 : 3);
+  send(5);
+  expect(getRenderedPosition(target)).toBe(target.POSITION);
+  expect(target.POSITION).toEqual(mob.POSITION);
+});
+
+it("anticipates a waiting neighbor staying out of the landing cell", () => {
+  const { server, replica, send, actor } = setup();
+  const mob = createCell(server, { x: 3, y: 1 }, "prism", "visible", false).cell!;
+  registerEntity(server, mob);
+  mob.ORIENTABLE!.facing = "left";
+  const clock = server.metadata.gameEntity.REFERENCE;
+  clock.delta = clock.tick - 1.5 * FRAME;
+  send(2);
+  const time = server.metadata.elapsed;
+  replica.prediction.move(["right"]);
+  replica.render(FRAME, 0, { time, arrival: time + 2.5 * FRAME, margin: 12 });
+  expect(getRenderedPosition(actor).x).toBe(2);
+  step(server, 2);
+  holdMove(server, ["right"]);
+  step(server);
+  expect(assertHero(server).POSITION.x).toBe(2);
+  expect(mob.POSITION!.x).toBe(3);
+});
+
+it("starts a facing prism's sword on its scheduled turn, even if the paint clock lags", () => {
+  const { server, replica, send, actor } = setup();
+  const mob = createCell(server, { x: 2, y: 1 }, "prism", "visible", false).cell!;
+  registerEntity(server, mob);
+  mob.BEHAVIOUR!.patterns = [{ name: "prism", memory: {} }];
+  mob.ORIENTABLE!.facing = "left";
+  assertHero(server).STATS.hp = 30;
+  const clock = server.metadata.gameEntity.REFERENCE;
+  clock.delta = clock.tick - 2.5 * FRAME;
+  send(2);
+  const time = server.metadata.elapsed;
+  replica.render(1, 0, { time: time + 2 * FRAME, arrival: time + 3 * FRAME, margin: 12 });
+  expect(predictedHealth.has(actor)).toBe(false);
+  replica.render(1, 0, { time: time + 3 * FRAME, arrival: time + 4 * FRAME, margin: 12 });
+  const expected = predictedHealth.get(actor);
+  expect(expected).toBeLessThan(30);
+  step(server, 3);
+  expect(assertHero(server).STATS.hp).toBe(expected);
+  send(5);
+  expect(predictedHealth.has(actor)).toBe(false);
+});
+
+it("uses the occupied boat's confirmed phase to cross a turn between paints", () => {
+  const server = createAreaWorld("|  ≈≈≈≈≈≈ |\n| ♀≈≈≈≈≈≈ |\n|  ≈≈≈≈≈≈ |", { size: 32 });
+  step(server, 15);
+  const hero = assertHero(server);
+  const id = server.getEntityId(hero);
+  const boat = server.assertComponents(
+    createCell(server, { x: 2, y: 1 }, "boat", "visible", false).cell,
+    ["MOUNTABLE", "MOVABLE", "POSITION"]
+  );
+  registerEntity(server, boat);
+  mountVessel(server, hero, boat);
+  const clock = server.assertByIdAndComponents(boat.MOVABLE.reference, ["REFERENCE"]).REFERENCE;
+  Object.assign(clock, { suspended: false, suspensionCounter: -1, delta: clock.tick - 1.5 * FRAME });
+  boat.MOVABLE.orientations = ["right"];
+  const replica = createReplica(undefined, () => 10);
+  replica.world.metadata.localPlayerId = id;
+  const send = (sequence: number) => replica.receive({
+    sequence, serverTime: server.metadata.elapsed,
+    motion: { axisSeq: 10, tick: sequence, nativeRef: 1, result: "idle" },
+    snapshot: createSnapshot(server, selectNetworkView(server, id)),
+  });
+  send(1);
+  const rider = replica.world.assertByIdAndComponents(id, ["POSITION"]);
+  const vessel = replica.world.assertByIdAndComponents(server.getEntityId(boat), ["POSITION"]);
+  expect(replica.world.assertById(boat.MOVABLE.reference).REFERENCE).toEqual(clock);
+  replica.prediction.move(["right"]);
+  replica.render(FRAME);
+  step(server);
+  send(2);
+  const time = server.metadata.elapsed + FRAME;
+  replica.render(1, 0, { time, arrival: time + FRAME, margin: 9 });
+  step(server);
+  expect(boat.POSITION.x).toBe(3);
+  expect(getRenderedPosition(vessel)).toEqual(boat.POSITION);
+  expect(getRenderedPosition(rider)).toEqual(hero.POSITION);
+  expect(rider.POSITION.x).toBe(2);
+  send(3);
+  expect(getRenderedPosition(rider)).toEqual(hero.POSITION);
 });

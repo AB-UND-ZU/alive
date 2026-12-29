@@ -15,6 +15,8 @@ Both use `createMessageReader` to validate input, `createPeer` to process comman
 
 The client sends one step per walking turn, a pause request or an action. An action can identify a view, revision, tab, row, selection path and items. A receipt means queued. The outcome reports the actual decision and its tick. Key changes and swipes stay on the client. The player never sends a position, hit, reward or elapsed time.
 
+A WebSocket client sends a numbered ping each second. The pong echoes its number and the last completed update. Pongs and new command receipts include the elapsed milliseconds in the current update when the server is keeping up. The client uses its own send and receive times to estimate clock offset and input arrival. The memory peer already shares the host schedule.
+
 A reset binds the view to an actor and level. On the wire, the first state arrives in parts. Deltas name their base revision and include entity and component changes, removals, visibility, clocks, movement and ordered effects. The client acknowledges installed revisions and requests repair on a gap. Explored terrain and visible landmarks travel separately when a map is equipped. A reconnect can query outstanding decisions. It cannot replay them.
 
 A visible monster step can trigger an early update within the server's snapshot budget. A multiplayer delta can include up to one second of recent steps as `[tick, actor, cell]` entries since the previous revision. The replica uses them for animation only. A full update starts from the current positions.
@@ -1018,7 +1020,7 @@ These handlers draw through displayPopup. The sprite builder runs in the local w
 `displayForge`
 
 - Authority - Judge timed hit
-- View - Draw the swing from its confirmed start. Lead by the measured round trip, up to one world tick. Hold the hammer on input until the host judges the strike.
+- View - Draw the swing from its confirmed start. Lead to the estimated arrival of the strike, up to one world tick. Use the measured round trip until a clock sample is available. Hold the hammer on input until the host judges the strike.
 - Data - Recipe, phase and strike
 
 `displayCraft`

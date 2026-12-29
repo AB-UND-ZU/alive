@@ -97,7 +97,7 @@ export const createDiscTurns = (world: World) => {
         finish(!reset);
       }
     },
-    render(at: number, generation: number) {
+    render(through: number, generation: number, at: number) {
       const game = world.metadata.gameEntity;
       const size = game.LEVEL.size;
       let changed = false;
@@ -122,7 +122,7 @@ export const createDiscTurns = (world: World) => {
           }
         } else if (shot.ORIENTABLE?.facing) presentationFacings.delete(shot);
         const turn = pending.get(shot);
-        if (turn?.sprout && at + 0.001 >= turn.at + systemsFrame) {
+        if (turn?.sprout && through + 0.001 >= turn.at + systemsFrame) {
           presentationSprites.set(shot, spriteRef(unitDefinitions.ilexTulip.sprite));
           turn.sprout = false;
           refresh(shot);
@@ -134,7 +134,7 @@ export const createDiscTurns = (world: World) => {
           changed = true;
         }
         if (type === "goldDisc" && target !== undefined && decayedGeneration === undefined && !hit && !pending.get(shot)?.hit) {
-          const sprite = homingSprite(type, true, at);
+          const sprite = homingSprite(type, true, through);
           if ((presentationSprites.get(shot) ?? shot.SPRITE).id !== sprite.id) {
             presentationSprites.set(shot, sprite);
             refresh(shot);

@@ -307,6 +307,17 @@ export const golemPose = (world: World, entity: TypedEntity<"POSITION">, phase: 
   });
 };
 
+export const canAdvancePrism = (world: World, entity: TypedEntity<"POSITION">, target: Position) =>
+  getBiome(world, entity[POSITION]) === getBiome(world, target) &&
+  isRoamable(world, entity, target) &&
+  !(entity[IDENTIFIABLE]?.name === "giant:prism" && getEnterable(world, target));
+
+export const chaseOrientations = (world: World, position: Position, range = 7) => {
+  const hero = getClosestPlayer(world, position, [POSITION]);
+  if (hero && getDistance(position, hero[POSITION], world.metadata.gameEntity[LEVEL].size, 0.69) <= range)
+    return relativeOrientations(world, position, hero[POSITION]);
+};
+
 export const roseEscape = (world: World, position: Position) => {
   const hero = getClosestPlayer(world, position, [POSITION]);
   if (hero && getDistance(position, hero.POSITION, world.metadata.gameEntity.LEVEL.size) < 4)
@@ -1285,13 +1296,7 @@ export default function setupAi(world: World) {
           const delta = orientationPoints[facing];
           const target = add(entity[POSITION], delta);
 
-          // avoid eternal fires
-          const isSameBiome =
-            getBiome(world, entity[POSITION]) === getBiome(world, target);
-
-          // unable to move, attempt reorienting
-          if (!isRoamable(world, entity, target) || !isSameBiome ||
-              (entity[IDENTIFIABLE]?.name === "giant:prism" && getEnterable(world, target))) {
+          if (!canAdvancePrism(world, entity, target)) {
             const preferredFacing =
               orientations[
                 (orientations.indexOf(facing) + 1 + random(0, 1) * 2) %
@@ -1408,27 +1413,9 @@ export default function setupAi(world: World) {
             entity[TOOLTIP].changed = true;
           }
         } else if (pattern.name === "chase" || pattern.name === "chase_slow") {
-          const heroEntity = getClosestPlayer(world, entity[POSITION], [
-            POSITION,
-          ]);
-
-          if (!heroEntity) break;
-
-          const distance = getDistance(
-            entity[POSITION],
-            heroEntity[POSITION],
-            size,
-            0.69
-          );
-
-          if (distance > (pattern.memory.range ?? 7)) break;
-
+          const attackingOrientations = chaseOrientations(world, entity[POSITION], pattern.memory.range);
+          if (!attackingOrientations) break;
           const halfStep = pattern.name === "chase_slow";
-          const attackingOrientations = relativeOrientations(
-            world,
-            entity[POSITION],
-            heroEntity[POSITION]
-          );
 
           // sidestep if against a wall
           const movements = shuffle(attackingOrientations);

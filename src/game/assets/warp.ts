@@ -4,7 +4,7 @@ import { customSprite } from "./spriteIds";
 import { World } from "../../engine";
 import { Sprite } from "../../engine/components/sprite";
 import { Popup, POPUP } from "../../engine/components/popup";
-import { RENDERABLE } from "../../engine/components/renderable";
+import { displayTurn } from "../../engine/presentation";
 import { LEVEL, LevelName } from "../../engine/components/level";
 import { canWarp } from "../../engine/systems/trigger";
 import { getSelectedLevel, levelConfig } from "../levels";
@@ -21,7 +21,7 @@ export const warpBlink = 2;
 export const portalDuration = 3000;
 
 export const getWarpMap = (world: World, entity: TypedEntity) => {
-  const generation = world.metadata.gameEntity[RENDERABLE].generation;
+  const generation = displayTurn(world);
   const showPlayer = generation % (warpBlink * 2) < warpBlink;
   const map: Sprite[][] = [
     ...(

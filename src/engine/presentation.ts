@@ -3,6 +3,12 @@ import type { TypedEntity } from "./entities";
 import type { World } from "./ecs";
 import type { SequenceState } from "./components/sequencable";
 
+// Visual timers may cross a world turn between two snapshots. Keep the
+// projection separate from the generation used by gameplay and replay.
+export const projectedTurns = new WeakMap<World, number>();
+export const displayTurn = (world: World) =>
+  Math.max(world.metadata.gameEntity.RENDERABLE.generation, projectedTurns.get(world) ?? -Infinity);
+
 export const presentationNames = new Set([
   "menuNpc",
   "wormRoom",

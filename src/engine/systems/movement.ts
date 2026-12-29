@@ -264,11 +264,14 @@ export const walkTarget = (
 };
 
 // Monsters move before players. A nearby player cannot turn this step into a hit.
-export const isContested = (world: World, entity: TypedEntity, target: Position) =>
+export const isContested = (
+  world: World, entity: TypedEntity, target: Position, canMove?: (unit: TypedEntity) => boolean
+) =>
   orientations.some(direction => {
     const neighbor = combine(world.metadata.gameEntity[LEVEL].size, target, orientationPoints[direction]);
     return getAttackables(world, neighbor).some(unit =>
-      unit[MOVABLE] && !unit[PLAYER] && !isDead(world, unit) && !isCooperating(world, entity, unit)
+      unit[MOVABLE] && !unit[PLAYER] && !isDead(world, unit) && !isCooperating(world, entity, unit) &&
+      (!canMove || canMove(unit))
     );
   });
 

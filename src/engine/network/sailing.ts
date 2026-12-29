@@ -27,7 +27,7 @@ export const createSailing = (world: World) => {
     return {
       hero, boat, seq, frame: { ...frame }, path: [{ ...boat.POSITION }],
       direction: boat.MOVABLE.orientations[0] as Orientation | undefined,
-      elapsed: 0, landing: false, deadline: world.metadata.renderTime + 1000,
+      anchor: undefined as number | undefined, elapsed: 0, landing: false, deadline: world.metadata.renderTime + 1000,
     };
   };
   let course: ReturnType<typeof start>;
@@ -94,7 +94,7 @@ export const createSailing = (world: World) => {
     rejected(seq: number) {
       if (course?.seq === seq) clear();
     },
-    receive(seq: number, reset: boolean) {
+    receive(seq: number, reset: boolean, serverTime: number) {
       if (!course) return;
       if (reset) return clear(true);
       const { hero, boat, path, landing, direction } = course;
@@ -106,14 +106,28 @@ export const createSailing = (world: World) => {
       if (index < 0 || !boat.MOVABLE.orientations.length ||
           (direction && direction !== boat.MOVABLE.orientations[0])) return clear();
       path.splice(0, index);
+      // Rebase at a confirmed cell only. Never count the time on a leg
+      // already in the displayed path a second time.
+      const clock = world.getEntityById(boat.MOVABLE.reference)?.REFERENCE;
+      if (path.length === 1 && clock && !world.metadata.network?.local) {
+        course.elapsed = 0;
+        course.anchor = serverTime;
+        course.frame = { ...clock };
+      }
       course.deadline = world.metadata.renderTime + 1000;
     },
-    render(delta: number) {
+    render(delta: number, through?: number) {
       if (!course) return;
       if (world.metadata.renderTime >= course.deadline || delta > 1000) return clear();
       const { hero, boat, frame, path, direction } = course;
       if (!direction) return;
-      course.elapsed += delta;
+      if (course.anchor !== undefined && through !== undefined) {
+        course.elapsed += Math.max(0, through - course.anchor);
+        course.anchor = Math.max(through, course.anchor);
+      } else {
+        course.anchor = undefined;
+        course.elapsed += delta;
+      }
       while (course.elapsed + 0.001 >= systemsFrame) {
         course.elapsed -= systemsFrame;
         if (!advanceReference(frame, systemsFrame)) continue;

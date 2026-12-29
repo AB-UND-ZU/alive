@@ -15,7 +15,7 @@ import {
 import { getActiveViewable, useWorld, useWorldListener } from "../interface/hooks";
 import { PLAYER } from "../../engine/components/player";
 import { POSITION } from "../../engine/components/position";
-import { RENDERABLE } from "../../engine/components/renderable";
+import { displayTurn } from "../../engine/presentation";
 import { VIEWABLE } from "../../engine/components/viewable";
 import { random } from "../../game/math/std";
 import { getSequence } from "../../engine/systems/sequence";
@@ -96,7 +96,7 @@ export default function HtmlRenderer({
     !paused &&
     !suspended &&
     quake !== undefined &&
-    quake > world.metadata.gameEntity[RENDERABLE].generation &&
+    quake > displayTurn(world) &&
     world.metadata.renderTime - shake.started >= shake.delay + 100
   ) {
     shake.started = world.metadata.renderTime;

@@ -240,7 +240,7 @@ exports.createGameServer = async ({
             ledgers.set(account.id, ledger);
           }
           client.wire = engine.createPeer({ channel: engine.webSocketReplies(socket), simulation, id: account.id,
-            conn: ++connectionNumber, ledger, clock, observe,
+            conn: ++connectionNumber, ledger, clock, observe, phase: () => stepClock?.phase(clock()),
             nextView: () => ++viewNumber, reason: token ? "join" : "resume" });
           client.claimingId = undefined;
           client.wire.welcome(token);

@@ -46,8 +46,11 @@ it("plays fresh nearby sounds once, isolates private UI and discards stale or pa
   sounds.receive(world, frame, true);
   sounds.receive(world, frame);
   expect(playedSounds).toEqual(["move"]);
-  sounds.reset();
   frame.sounds = [{ ...event, id: 6 }];
+  sounds.receive(world, frame, false, 1501);
+  expect(playedSounds).toEqual(["move"]);
+  sounds.reset();
+  frame.sounds = [{ ...event, id: 7 }];
   sounds.receive(world, frame);
   expect(playedSounds).toEqual(["move"]);
 });

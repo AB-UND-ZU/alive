@@ -6,6 +6,10 @@ The client advances a private copy of the player and world clocks. Terrain and a
 
 Each walking turn sends one numbered step and previews the same direction. A reply never restarts the local clock. The client keeps up to three unconfirmed steps. When a frame arrives, it removes the steps the host processed and replays the rest from the confirmed cell. This also works when two opposite steps return to the same cell.
 
+On a WebSocket connection the client estimates when a step will reach the host. It advances copies of the world and player clocks for the earliest and latest likely arrival, including earlier steps still waiting for a turn. A receipt replaces that range with the first update that can process the input. The player may still be on cooldown.
+
+The host checks contact damage before it moves monsters, then moves players last. If a prism leaves on update 43, an attack on update 43 can still hit it. On update 44 the player can walk into the vacated cell. If the prism enters an empty cell on update 43 instead, it can block that step. An attack aimed at that cell can hit it on update 44.
+
 If a monster could step into the next cell, the player starts moving a fifth of a tile toward it. The displayed cell stays put until the step is resolved. The spring continues into a clear cell or returns to the starting point.
 
 A step toward a visible pickup hides the selected stack and animates it toward the player. A refused pickup reveals the stack again. The host chooses the item and updates the inventory.
@@ -18,7 +22,7 @@ The planting and building menus preview a valid selection. The host checks mater
 
 A numbered step toward a visible enemy can preview a sword swing, a spear thrust or a wand bolt and the expected health change. A spear or wand cast can be confirmed before it deals damage. The client matches the animation to the turn when the host cast it. A late reply cannot replay a finished attack or replace a newer swing. The wand preview stops at the adjacent target. If another hit changes a hostile player’s health, the client recalculates the pending hit while the player remains in reach. When a wand cannot affect the target with a bolt, the client previews one point of true damage.
 
-In multiplayer a moving monster can leave the cell before the attack reaches the host. Against a mobile monster the client starts the swing or cast immediately and waits for confirmation before showing damage, death or loot.
+The client can preview one visible step along a prism’s heading, a direct chase or a rose’s escape route. It checks the world clock and any initial wait before treating a neighbor as a possible blocker. A target that cannot leave before contact can show a predicted sword hit. If the timing is uncertain, the swing or cast starts locally and damage waits for confirmation. A random turn, another player or a change outside the visible area can still change the result.
 
 Other direct hits also preview damage text. A predicted killing blow also starts decay and the flight of known [drops](../systems/drop.md). When the host confirms the hit, the client keeps the animation clocks and attaches each flying item to its confirmed ground container. If the destination changed, the item travels there from its current position. A rejected hit clears the preview. Only the host changes health and inventory.
 
@@ -39,6 +43,7 @@ The approach follows [Gambetta’s reconciliation example](https://www.gabrielga
 type Input = {
   seq: number;
   tick?: number;
+  arrival?: Arrival;
   dirs: Orientation[];
   preview?: ReturnType<typeof previewMelee> | ReturnType<typeof previewPickup> | ReturnType<typeof previewHarvest> | ReturnType<typeof previewTouch>;
 };

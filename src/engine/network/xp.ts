@@ -17,8 +17,7 @@ export const createXpPrediction = (world: World) => {
   const pending = new Map<TypedEntity<"POSITION">, { time: number; state: SequenceState<XpSequence> }>();
   let last = -Infinity;
   return {
-    render(serverTime: number, delta: number) {
-      const through = world.metadata.renderTime + (world.metadata.network?.local ? systemsFrame : 0);
+    render(serverTime: number, through: number, delta: number) {
       if (through <= last || !delta) return;
       const clock = { ...world.metadata.gameEntity.REFERENCE };
       for (let time = serverTime + systemsFrame; time <= through + 0.001; time += systemsFrame) {
@@ -33,7 +32,7 @@ export const createXpPrediction = (world: World) => {
           if (!itemId) continue;
           const item = world.getEntityById(itemId)?.ITEM;
           if (item?.stat !== "xp" || item.amount !== 1) continue;
-          if (collect && collect.elapsed + delta < (collect.args.delay ?? 0) +
+          if (collect && collect.elapsed + time - serverTime < (collect.args.delay ?? 0) +
               getLootDelay(world, drop, getDistance(drop.POSITION, collect.args.origin, size))) continue;
           const player = getClosestPlayer(world, drop.POSITION, []);
           if (!player || getDistance(player.POSITION, drop.POSITION, size, 1) > 4) continue;

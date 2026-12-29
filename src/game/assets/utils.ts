@@ -1,6 +1,6 @@
 import { getElementalVariant } from "./templates";
 import { customSprite, spriteRef } from "./spriteIds";
-import { getPresentations } from "../../engine/presentation";
+import { displayTurn, getPresentations } from "../../engine/presentation";
 import { getPopupPlayer } from "../../engine/players";
 import { getPopupInputs, getPopupView, PopupView } from "./popupView";
 import { getMotion, setParticleMotion, updateParticleMotion } from "../../engine/motion";
@@ -332,7 +332,7 @@ export const renderPopup = (
   state.args.backButton = !!leftButton?.some((sprite) =>
     sprite.layers.some((layer) => layer.char === "\u011a")
   );
-  const worldGeneration = world.metadata.gameEntity[RENDERABLE].generation;
+  const worldGeneration = displayTurn(world);
   const hero = getPopupPlayer(world, entity, [RENDERABLE]);
   const generation =
     entity[RENDERABLE].generation + (hero?.[RENDERABLE].generation || 0);

@@ -2,6 +2,7 @@ import { createActionPreviews } from "../actionPreviews";
 import { getActiveSpell } from "../systems/magic";
 import { createPopupControl } from "../systems/popupInput";
 import { createSoundPlayer } from "../network/sound";
+import { createServerClock } from "../network/serverClock";
 import { createReplica } from "../network/replica";
 import type { InputAction } from "../network/input";
 import type { Orientation } from "../components/orientable";
@@ -49,13 +50,15 @@ export const createClient = (
   let conn: number | undefined, seq = 0, reset: Reset | undefined;
   let rev: number | null = null, tick = 0, repairAt: number | undefined;
   let parts: (Incoming & { tick: number }) | undefined;
-  let lastState = Date.now(), lastSent = -Infinity, attempts = 0;
+  let lastState = Date.now(), lastPing = -Infinity, attempts = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let needsRelease = false;
   let resumeMovement = false;
   let held: Orientation[] = [];
   const reliable = new Map<string, CommandKey>();
-  let probe: { seq: number; at: number } | undefined;
+  const serverClock = createServerClock();
+  const probes = new Map<number, number>();
+  let pingId = 0;
   let roundTrip = 0;
   const pauses = new Set<number>();
   const keyOf = ({ conn: id, seq: sequence }: CommandKey) => `${id}:${sequence}`;
@@ -70,7 +73,6 @@ export const createClient = (
     const bytes = utf8Bytes(json);
     if (socket.bufferedAmount + bytes > bufferedMax || bytes > commandBytes) return false;
     socket.send(json);
-    lastSent = Date.now();
     return true;
   };
   const command = (verb: CommandVerb, remember = false) => {
@@ -80,7 +82,10 @@ export const createClient = (
     const sent = seq++;
     if ((remember || verb.kind === "pause") && !reliable.size && !pauses.size)
       nextStatus = Date.now() + retryMs;
-    if (remember && !options.local) probe = { seq: sent, at: performance.now() };
+    if (!options.local) {
+      probes.delete(sent - 32);
+      probes.set(sent, performance.now());
+    }
     if (remember) reliable.set(keyOf({ conn, seq: sent }), { conn, seq: sent });
     return sent;
   };
@@ -92,6 +97,11 @@ export const createClient = (
     nextStatus = Date.now() + retryMs;
   };
   const popup = createPopupControl(replica.world);
+  const timing = () => options.local ? undefined : serverClock.read(performance.now(), replica.world.metadata.elapsed);
+  const inputLead = () => {
+    const sample = timing();
+    return sample ? sample.arrival - replica.world.metadata.elapsed : 0;
+  };
   const disarm = (keepHeld = false) => {
     popup.stop();
     resumeMovement = keepHeld;
@@ -168,7 +178,7 @@ export const createClient = (
       // Restore the pending reader before the camera and listeners sample it.
       if (!replica.receive(frame, () => { pending = previews.applied(at); }))
         throw Error("Stale authoritative frame");
-      sounds.receive(replica.world, frame, paused);
+      sounds.receive(replica.world, frame, paused, !local ? serverClock.read(performance.now(), frame.serverTime)?.time : undefined);
     } catch { repair(changed); return; }
     rev = revision;
     tick = at;
@@ -210,7 +220,9 @@ export const createClient = (
     }
     socket = current;
     lastState = Date.now();
-    lastSent = -Infinity;
+    lastPing = -Infinity;
+    probes.clear();
+    serverClock.clear();
     seq = 0;
     notify(readyOnce ? "reconnecting" : "connecting");
     const onOpen = () => {
@@ -237,7 +249,6 @@ export const createClient = (
             reliable.clear();
           }
           conn = message.conn;
-          probe = undefined;
           roundTrip = 0;
           lastState = Date.now();
           if (reliable.size) queryPending();
@@ -312,11 +323,18 @@ export const createClient = (
             if (message.conn === conn && message.status === "unknown") return cut();
           }
         } else if (message.type === "receipt") {
-          if (probe && message.conn === conn && message.seq === probe.seq) {
-            roundTrip = performance.now() - probe.at;
-            probe = undefined;
-          }
-        } else if (message.type !== "pong") cut(1002);
+          if (message.conn !== conn || !uint(message.seq) || !uint(message.assignedTick)) return;
+          const sent = probes.get(message.seq);
+          if (sent === undefined) return;
+          probes.delete(message.seq);
+          const now = performance.now();
+          roundTrip = now - sent;
+          serverClock.sample(sent, now, message.assignedTick - 1, message.phase);
+          replica.prediction.assigned(message.seq, message.assignedTick);
+        } else if (message.type === "pong") {
+          if (message.id !== pingId || !uint(message.tick) || !Number.isFinite(lastPing)) return;
+          serverClock.sample(lastPing, performance.now(), message.tick, message.phase);
+        } else cut(1002);
       } catch { cut(1002); }
     };
     current.listen({
@@ -338,7 +356,9 @@ export const createClient = (
     if (repairAt !== undefined && now - repairAt >= 3000) return cut();
     if (reset && rev !== null && repairAt === undefined && map.retry(now))
       send({ type: "resync", view: reset.view, rev, mapOnly: true });
-    if (conn !== undefined && now - lastSent >= 2000) send({ type: "ping" });
+    const at = performance.now();
+    if (conn !== undefined && at - lastPing >= 1000 && send({ type: "ping", id: ++pingId }))
+      lastPing = at;
     if ((reliable.size || pauses.size) && now >= nextStatus) queryPending();
     if (reset && repairAt === undefined) {
       // A multipart sender waits for the final ACK before sending more.
@@ -358,7 +378,7 @@ export const createClient = (
       if (!directions.length) needsRelease = false;
       if (paused || needsRelease || status !== "connected" || (rev === null && !resumeMovement)) return;
       held = !resumeMovement && popup.move(directions[0]) ? [] : [...directions];
-      if (!resumeMovement) replica.prediction.move(held);
+      if (!resumeMovement) replica.prediction.move(held, inputLead());
     },
     action(action: InputAction) {
       const notSent = () => options.onNotSent?.(action.kind);
@@ -369,7 +389,7 @@ export const createClient = (
       if (direction && (action.kind === "spell" || action.kind === "skill")) plain.direction = direction;
       const sent = command(plain as CommandVerb, true);
       if (sent === undefined) return notSent();
-      const animation = replica.prediction.action(action.kind, sent);
+      const animation = replica.prediction.action(action.kind, sent, inputLead());
       previews.start(action, sent, animation, direction);
     },
     pause(next: boolean) {
@@ -385,7 +405,7 @@ export const createClient = (
     render(delta: number) {
       if (rev === null || repairAt !== undefined) return;
       popup.render(delta);
-      replica.render(delta, roundTrip);
+      replica.render(delta, roundTrip, timing());
       previews.afterRender();
     },
     reconnect() {

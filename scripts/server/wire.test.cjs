@@ -103,6 +103,30 @@ test("rejects malformed joins", async () => {
   } finally { await server.close(); }
 });
 
+test("pongs and receipts report the same partial update without advancing the host", async () => {
+  let now = 0;
+  const server = await createGameServer({ engine, transient: true, clock: () => now });
+  try {
+    const peer = await open(server);
+    peer.send({ type: "join", username: "Timing" });
+    await peer.delivered();
+    now = 42;
+    await peer.take("welcome");
+    const { reset } = await loadView(peer);
+    peer.send({ type: "ping", id: 12 });
+    const pong = await peer.take("pong");
+    assert.equal(pong.id, 12);
+    assert.equal(pong.tick, 1);
+    assert.ok(Math.abs(pong.phase - (42 - 1000 / 30)) < 0.001);
+    now += 5;
+    axes(peer, 0, reset.scope);
+    const receipt = await peer.take("receipt");
+    assert.equal(receipt.assignedTick, pong.tick + 1);
+    assert.ok(Math.abs(receipt.phase - pong.phase - 5) < 0.001);
+    assert.equal(server.simulation.tick, 1);
+  } finally { await server.close(); }
+});
+
 test("publishes quiet world state once per 350 ms but does not wait on a native footstep", async () => {
   let now = 0;
   const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
