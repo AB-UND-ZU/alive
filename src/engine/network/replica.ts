@@ -130,6 +130,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
           ownerMoved ||= id === world.metadata.localPlayerId;
           if (prediction.owns(id) || turns.owns(entity) || pets.owns(entity) || discs.owns(entity)) continue;
           if (entity.NPC && remote.pending(entity)) continue;
+          if (entity.SEQUENCABLE?.states.revive?.args.inFlight) continue;
           // A dash removes MOVABLE while charging. Its confirmed landing
           // still uses the native spring, even across several cells.
           const dash = entity.PLAYER && !entity.MOVABLE && getActiveSpell(world, entity, "castDash");

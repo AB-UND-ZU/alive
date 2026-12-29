@@ -301,6 +301,18 @@ it("keeps the edges of a local island view covered as the player and camera move
   expect(moved.cells.has(right * 128)).toBe(true);
 });
 
+it("streams a margin ahead of a predicted stride across island window boundaries", () => {
+  const world = createAreaWorld("|♀|", { size: 128, level: "LEVEL_ISLAND" });
+  const hero = assertHero(world);
+  const edge = Math.ceil(world.metadata.dimensions.renderedColumns / 2) + 4;
+  initializeArea(world, { x: 118, y: 0 }, { x: 60, y: 0 });
+  for (let x = 118; x <= 158; x++) {
+    moveEntity(world, hero, { x: x % 128, y: 0 });
+    const view = selectNetworkView(world, world.getEntityId(hero), false, []);
+    expect(view.cells.has(((x + edge) % 128) * 128)).toBe(true);
+  }
+});
+
 it("shares an island window across a wrapped edge for just one publication", () => {
   const world = createAreaWorld("|♀|", { size: 128, level: "LEVEL_ISLAND" });
   const first = assertHero(world), second = createHero(world, first);
@@ -313,12 +325,12 @@ it("shares an island window across a wrapped edge for just one publication", () 
   expect(a.viewer).not.toBe(b.viewer);
   expect(a.entities).toBe(b.entities);
   expect(a.sorted).toBe(b.sorted);
-  moveEntity(world, second, { x: 11, y: 1 });
+  moveEntity(world, second, { x: 5, y: 1 });
   expect(view(second).center).toEqual(a.center);
-  moveEntity(world, second, { x: 13, y: 1 });
-  expect(view(second).center).toEqual({ x: 20, y: 0 });
-  moveEntity(world, second, { x: 9, y: 1 });
-  expect(view(second).center).toEqual({ x: 20, y: 0 });
+  moveEntity(world, second, { x: 7, y: 1 });
+  expect(view(second).center).toEqual({ x: 8, y: 0 });
+  moveEntity(world, second, { x: 3, y: 1 });
+  expect(view(second).center).toEqual({ x: 8, y: 0 });
   moveEntity(world, second, { x: 64, y: 64 });
   expect(view(second).entities).not.toBe(a.entities);
   expect(selectNetworkView(world, a.viewer, false, []).entities).not.toBe(a.entities);

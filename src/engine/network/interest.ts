@@ -13,7 +13,7 @@ const compactOverscan = { x: 5, y: 5 };
 const overscan = { x: 12, y: 8 };
 // Shared windows overlap by two cells on either side of the nearest grid line.
 // A reversal at that line can keep the current window.
-const regionSpan = 20;
+const regionSpan = 8;
 const sharedOverscan = { x: 12, y: 12 };
 const anchors = new WeakMap<TypedEntity, Position[]>();
 
@@ -50,7 +50,8 @@ export const selectNetworkView = (
   const sharedWindow = regions && !local && !dungeon;
   const compact = local || dungeon;
   const margin = compact ? compactOverscan : sharedWindow ? sharedOverscan : overscan;
-  const radius = local ? 2 : Math.min(margin.x, margin.y);
+  // Retain six cells for movement while the next strip is in transit.
+  const radius = local ? 2 : sharedWindow ? regionSpan / 2 + 2 : Math.min(margin.x, margin.y);
   const previous = dungeon ? undefined : anchors.get(player);
   const covers = (center: Position, position: Position, x = radius, y = radius) =>
     Math.abs(signedDistance(center.x, position.x, size)) <= x &&
@@ -65,7 +66,7 @@ export const selectNetworkView = (
     }
     return { x: Math.floor(position.x), y: Math.floor(position.y) };
   });
-  const cameraMargin = local ? { x: radius, y: radius } : margin;
+  const cameraMargin = local || sharedWindow ? { x: radius, y: radius } : margin;
   if (camera && covers(centers[0], camera.POSITION, cameraMargin.x, cameraMargin.y))
     centers.length = 1;
   anchors.set(player, centers);

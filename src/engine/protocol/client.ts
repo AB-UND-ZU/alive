@@ -190,7 +190,15 @@ export const createClient = (
       const owner = frame.snapshot.entities.find(([id]) => id === reset?.actor)?.[1];
       if (!options.local && claim && owner && record(owner.PLAYER)) owner.PLAYER = { ...owner.PLAYER, accountId: claim.id };
       // Keep the last complete scene and its camera while a transfer is in flight.
-      if (revision === 0) replica.detach();
+      if (revision === 0) {
+        // Death and revival replace the actor, but the same camera is
+        // still following the flight. The replica resets actor state itself.
+        const { localPlayerId, gameEntity } = replica.world.metadata;
+        const previous = localPlayerId !== undefined && replica.world.getEntityById(localPlayerId)?.PLAYER;
+        const replacement = previous && localPlayerId !== reset.actor && gameEntity.LEVEL.name === reset.realm &&
+          frame.sequence > replica.sequence && owner && record(owner.PLAYER) && previous.ghost !== owner.PLAYER.ghost;
+        if (!replacement) replica.detach();
+      }
       replica.world.metadata.localPlayerId = reset.actor;
       changed = true;
       // Restore the pending reader before the camera and listeners sample it.

@@ -17,7 +17,7 @@ import { RESTORABLE } from "../../engine/components/restorable";
 import { bumpEntity, previewBump } from "../../engine/motion";
 import { carryPet, landPets } from "../../engine/systems/vessel";
 import { warnOn, warnOff } from "./sprites/particles";
-import { getMotion, getRenderedPosition, setParticleMotion } from "../../engine/motion";
+import { aim, getMotion, getRenderedPosition, setParticleMotion, updateCameraMotion } from "../../engine/motion";
 import { displayTurn, pendingPlots, pendingStrikes, predictedHealth, previewSequences, toolSwings, xpRecipients } from "../../engine/presentation";
 import { displaySpriteBuilder } from "./spriteBuilder";
 import { completeChatCommand } from "./cheatCommands";
@@ -8668,6 +8668,9 @@ export const itemCollect: Sequence<CollectSequence & { destination?: Position },
       [SPRITE]: getItemBaseSprite(itemEntity[ITEM]),
     });
     state.particles.loot = world.getEntityId(lootParticle);
+    // A delayed first paint must start at the current point along the path.
+    const motion = world.metadata.presentation && getMotion(lootParticle);
+    if (motion) motion.startedAt -= Math.min(lootDelay, state.elapsed - delay);
     updated = true;
   }
 
@@ -8867,19 +8870,10 @@ export const soulRespawn: Sequence<ReviveSequence, "MOVABLE" | "POSITION" | "SOU
       state.particles.pet = createSoul(state.args.pet, petRespawnOffset(size, origin, state.args.target));
     updated = true;
   }
-  if (world.metadata.presentation) return { finished, updated };
-
-  // exit any buildings by marking as flying
-  if (state.elapsed > soulTime && !entity[MOVABLE].flying) {
-    entity[MOVABLE].flying = true;
-    updated = true;
-  }
-
-  // update viewpoint if moved
-  const ratio = Math.max(
+  const ratio = soulDuration ? Math.max(
     0,
     Math.min(1, (state.elapsed - soulTime) / soulDuration)
-  );
+  ) : 1;
   const flightLocation = origin && {
     x: normalize(origin.x + delta.x * ratio, size),
     y: normalize(origin.y + delta.y * ratio, size),
@@ -8888,6 +8882,22 @@ export const soulRespawn: Sequence<ReviveSequence, "MOVABLE" | "POSITION" | "SOU
     x: normalize(Math.round(flightLocation.x), size),
     y: normalize(Math.round(flightLocation.y), size),
   };
+
+  if (world.metadata.presentation) {
+    // Animate the same flight between snapshots without moving the ghost in the grid.
+    if (state.args.inFlight) {
+      aim(world, entity, roundedLocation);
+      if (world.metadata.localPlayerId === world.getEntityId(entity))
+        updateCameraMotion(world, false, world.metadata.renderTime, { actor: entity, position: flightLocation });
+    }
+    return { finished, updated };
+  }
+
+  // exit any buildings by marking as flying
+  if (state.elapsed > soulTime && !entity[MOVABLE].flying) {
+    entity[MOVABLE].flying = true;
+    updated = true;
+  }
 
   if (state.elapsed > soulTime && state.elapsed < moveTime) {
     if (

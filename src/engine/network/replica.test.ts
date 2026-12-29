@@ -1,4 +1,5 @@
 import { systemsFrame } from "../../renderers/interface/clock";
+import { reviveEntity } from "../systems/fate";
 import { createHost } from "./host";
 import { castAs } from "../../features/spells/helpers";
 import { createCell } from "../../bindings/creation";
@@ -36,6 +37,31 @@ const setup = (now?: () => number, size?: number) => {
   send(0);
   return { server, replica, send };
 };
+
+it("advances the respawn camera between frames without moving the confirmed ghost", () => {
+  const server = createAreaWorld("| ♀    |", { size: 64 });
+  const hero = assertHero(server);
+  moveEntity(server, hero, { x: 22, y: 0 });
+  hero.STATS.hp = 0;
+  advance(server, 5500);
+  const ghost = server.getEntities([PLAYER, POSITION])[0];
+  reviveEntity(server, server.getEntity(["REVIVABLE"])!, ghost);
+  advance(server, 1300);
+  const replica = createReplica();
+  const id = server.getEntityId(ghost);
+  replica.world.metadata.localPlayerId = id;
+  replica.receive({
+    sequence: 1, serverTime: server.metadata.elapsed,
+    snapshot: createSnapshot(server, selectNetworkView(server, id)),
+  });
+  const confirmed = { ...ghost.POSITION };
+  replica.render(systemsFrame);
+  const camera = getCameraMotion(replica.world)!;
+  const before = camera.x;
+  replica.render(systemsFrame);
+  expect(camera.x).toBeLessThan(before);
+  expect(replica.world.assertById(id).POSITION).toEqual(confirmed);
+});
 
 it.each([5, 3])("plays coalesced prism steps through the middle cell before ending at %i", end => {
   const server = createAreaWorld("| ♀       |", { size: 32 });

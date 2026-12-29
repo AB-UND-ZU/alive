@@ -201,6 +201,8 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
           const lead = strike === "swing"
             ? Math.min(timing ? timing.arrival - time : roundTrip, world.metadata.gameEntity.REFERENCE.tick) : 0;
           state.elapsed = time - playing.started + lead;
+        } else if (state.name === "soulRespawn") {
+          state.elapsed = Math.min(limit - playing.started, Math.max(state.elapsed + delta, through - playing.started));
         } else if (timing) {
           state.elapsed = Math.max(state.elapsed, Math.min(limit, timing.time) - playing.started);
         } else {

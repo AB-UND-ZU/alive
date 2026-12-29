@@ -369,7 +369,8 @@ const cameras = new WeakMap<World, { motion: Motion; level: string }>();
 export const updateCameraMotion = (
   world: World,
   initialize = false,
-  time = world.metadata.elapsed
+  time = world.metadata.elapsed,
+  flight?: { actor: TypedEntity; position: Position }
 ) => {
   let camera = cameras.get(world);
   if (!camera && initialize) {
@@ -385,8 +386,9 @@ export const updateCameraMotion = (
     world
   );
   if (!viewable) return camera.motion;
-  const position = getRenderedPosition(viewable);
-  const fraction = viewable.VIEWABLE.fraction;
+  const flying = flight?.actor === viewable;
+  const position = flying ? flight.position : getRenderedPosition(viewable);
+  const fraction = flying ? undefined : viewable.VIEWABLE.fraction;
   const x = position.x + (fraction?.x || 0);
   const y = position.y + (fraction?.y || 0);
   const level = world.metadata.gameEntity.LEVEL;

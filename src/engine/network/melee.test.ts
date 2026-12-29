@@ -4,6 +4,7 @@ import { amountMessage } from "../systems/damage";
 import { moveEntity } from "../systems/map";
 import { queueMessage } from "../../game/assets/utils";
 import { getBumpMotion, getMotion, getRenderedPosition, sampleMotion } from "../motion";
+import type { CollectSequence } from "../components/sequencable";
 import { predictedHealth } from "../presentation";
 import { connectLocal } from "../protocol/memory";
 import { createSnapshot } from "../snapshot";
@@ -75,6 +76,17 @@ it("adopts a predicted killing blow and a moving drop without spending the inven
   expect(getSequence(view, target, "message")?.args.messages).toHaveLength(1);
   expect(predictedHealth.has(target)).toBe(false);
   expect(target.STATS.hp).toBe(0);
+});
+
+it("starts a late drop partway through its flight instead of jumping to the landing", () => {
+  const { replica, view, target } = remote();
+  replica.prediction.move([]);
+  replica.render(370);
+  const drop = getSequences(view, target).find(state => state.name === "itemCollect")!;
+  const motion = getMotion(view.assertById(drop.particles.loot))!;
+  const elapsed = drop.elapsed - ((drop.args as CollectSequence).delay ?? 0);
+  expect(elapsed).toBeGreaterThan(0);
+  expect(view.metadata.renderTime - motion.startedAt).toBeCloseTo(elapsed);
 });
 
 it("lands on the scheduled frame even when the launch fell between paints", () => {

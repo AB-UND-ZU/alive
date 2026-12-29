@@ -121,8 +121,8 @@ export const createPrediction = (
         before.y !== camera.y) ? trackMotion(camera) : undefined,
     };
   };
-  const clear = (snap = false) => {
-    steering.clear();
+  const clear = (snap = false, keepHeld = false) => {
+    if (!keepHeld) steering.clear();
     sailing.clear(snap);
     for (const step of steps) step.preview?.settle(false);
     steps.length = 0;
@@ -257,10 +257,16 @@ export const createPrediction = (
       const distance = confirmed ? Math.abs(signedDistance(confirmed.x, hero.POSITION.x, size)) +
         Math.abs(signedDistance(confirmed.y, hero.POSITION.y, size)) : 0;
       confirmed = { ...hero.POSITION };
-      if (distance > 2) return clear(true);
+      // A delayed frame can confirm several strides in one position change.
+      // Keep the spring and held input when the host confirms that path.
+      const last = frame.motion?.axisSeq ?? -1;
+      if (distance > 2) {
+        const confirmedSteps = steps.filter(step => step.seq <= last);
+        if (confirmedSteps.length < distance || !same(getRenderedPosition(hero), hero.POSITION))
+          return clear(true);
+      }
 
       // A frame can settle several turns, including a return to the same cell.
-      const last = frame.motion?.axisSeq ?? -1;
       while (steps.length && (steps[0].seq <= last || (steps[0].tick ?? Infinity) <= frame.sequence)) {
         const step = steps.shift()!;
         step.preview?.settle(true, step.tick);
@@ -278,7 +284,14 @@ export const createPrediction = (
       return sailing.owns(id) || (!!owner && world.getEntityId(owner) === id);
     },
     render(stalled: boolean, delta: number, timing?: ServerTiming) {
-      if (steps.length && now() >= deadline) clear();
+      // When the stream stops, hold the bounded preview until an update
+      // can settle it. Expiring a command must not release a held key.
+      if (steps.length && now() >= deadline) {
+        const held = !!steering.direction;
+        const waiting = stalled && held && steps.length === maxPendingAxes;
+        // An outcome may precede the frame that contains its committed position.
+        if (!waiting && steps[0].tick === undefined) clear(false, held);
+      }
       sailing.render(delta, timing?.time);
       const dirs = steering.sample(delta);
       const hero = dirs && actor();

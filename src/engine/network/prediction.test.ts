@@ -746,6 +746,41 @@ it("does not mistake a shove during a hold for two walking turns", () => {
   expect(getRenderedPosition(actor)).toEqual(actor.POSITION);
 });
 
+it("keeps a held direction when three predicted strides arrive together", () => {
+  const { server, replica, send, actor } = setup();
+  replica.prediction.move(["right"]);
+  for (let frame = 0; frame < 21; frame++) replica.render(systemsFrame);
+  expect(getRenderedPosition(actor).x).toBe(4);
+  const motion = getMotion(actor);
+  walk(server, "right", 3);
+  send(22, 12);
+  expect(getMotion(actor)).toBe(motion);
+  expect(replica.prediction.direction).toBe("right");
+  for (let frame = 0; frame < 9; frame++) replica.render(systemsFrame);
+  expect(getRenderedPosition(actor).x).toBe(5);
+});
+
+it("waits at the last predicted tile during a network stall and resumes a hold", () => {
+  const { server, replica, send, actor } = setup();
+  replica.prediction.move(["right"]);
+  for (let frame = 0; frame < 70; frame++) replica.render(systemsFrame);
+  expect(getRenderedPosition(actor).x).toBe(4);
+  expect(actor.POSITION.x).toBe(1);
+  // A queued snapshot can arrive one paint ahead of the committed frame.
+  advance(server, 100);
+  send(4);
+  replica.prediction.applied(10, 5);
+  replica.prediction.applied(11, 14);
+  replica.prediction.applied(12, 23);
+  replica.render(systemsFrame);
+  expect(getRenderedPosition(actor).x).toBe(4);
+  walk(server, "right", 3);
+  advance(server, 1400);
+  send(72, 12);
+  for (let frame = 0; frame < 9; frame++) replica.render(systemsFrame);
+  expect(getRenderedPosition(actor).x).toBe(5);
+});
+
 it("uses confirmed motion after a snap until the next input edge", () => {
   const { server, replica, send, actor } = setup();
   replica.prediction.move(["right"]);

@@ -2,6 +2,7 @@ import { queueMessage } from "../../game/assets/utils";
 import { createText } from "../../game/assets/ui";
 import { displayedStats } from "../systems/consume";
 import { getBrightness, presentations } from "../presentation";
+import { getCameraMotion } from "../motion";
 import { moveEntity } from "../systems/map";
 import { createShop } from "../../features/workstations/helpers";
 import { openPopup, typeChat, getQuickSlot, getTab, getTabSelections, getVerticalIndex } from "../systems/popup";
@@ -18,6 +19,21 @@ import { setMovementOrientations } from "../systems/movement";
 import { requestAction } from "../playerInput";
 import { isRemote } from "../mode";
 import { getLocalPlayer, selectViewable } from "../players";
+
+it("keeps the active camera while the player becomes a ghost in the same realm", () => {
+  const local = createAreaWorld("| ♀    |", { size: 64 });
+  const hero = assertHero(local);
+  const connection = connectLocal(local);
+  try {
+    const camera = getCameraMotion(connection.world);
+    moveEntity(local, hero, { x: 8, y: 0 });
+    hero.STATS.hp = 0;
+    for (let frame = 0; frame < 60; frame++) connection.render(systemsFrame);
+    expect(getLocalPlayer(connection.world, ["PLAYER"])!.PLAYER.ghost).toBe(true);
+    expect(getCameraMotion(connection.world)).toBe(camera);
+    expect(camera!.x).toBe(8);
+  } finally { connection.close(); }
+});
 
 it("reveals the menu on every sight change during the opening animation", () => {
   const local = createTestWorld();
