@@ -24,7 +24,9 @@ export const createSteering = (world: World) => {
     // This first command can reach the host several updates after the
     // snapshot. An idle player accrues cooldown but cannot bank strides.
     for (let at = systemsFrame; at <= ahead + 0.001; at += systemsFrame) {
-      reference.suspensionCounter = 0;
+      // A suspended clock already caps its cooldown. Keep its wake-up
+      // mode so an action followed by a hold keeps the native stride phase.
+      if (!reference.suspended) reference.suspensionCounter = 0;
       advanceReference(reference, systemsFrame);
       if (advanceReference(worldClock, systemsFrame)) updateMovementInterval(world, hero, reference);
     }

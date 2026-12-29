@@ -569,6 +569,7 @@ it("sends byte-identical gameplay messages over both adapters and probes only th
   try {
     socket.onopen();
     flush();
+    expect(sent.map(data => JSON.parse(data).type)).toContain("ping");
     advance(12);
     for (const client of [local, remote]) client.move(["right"]);
     advance(8);

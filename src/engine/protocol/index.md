@@ -15,7 +15,9 @@ Both use `createMessageReader` to validate input, `createPeer` to process comman
 
 The client sends one step per walking turn, a pause request or an action. An action can identify a view, revision, tab, row, selection path and items. A receipt means queued. The outcome reports the actual decision and its tick. Key changes and swipes stay on the client. The player never sends a position, hit, reward or elapsed time.
 
-A WebSocket client sends a numbered ping each second. The pong echoes its number and the last completed update. Pongs and new command receipts include the elapsed milliseconds in the current update when the server is keeping up. The client uses its own send and receive times to estimate clock offset and input arrival. The memory peer already shares the host schedule.
+A WebSocket client sends a numbered ping as soon as it receives the welcome, then once a second. This lets the first movement use the server clock. The pong echoes its number and the last completed update. Pongs and new command receipts include the elapsed milliseconds in the current update when the server is keeping up. The client uses its own send and receive times to estimate clock offset and input arrival. The memory peer already shares the host schedule.
+
+The host expires movement commands while a character is frozen. Holding a direction sends fresh steps after thawing.
 
 A reset binds the view to an actor and level. On the wire, the first state arrives in parts. Deltas name their base revision and include entity and component changes, removals, visibility, clocks, movement and ordered effects. The client acknowledges installed revisions and requests repair on a gap. Explored terrain and visible landmarks travel separately when a map is equipped. A reconnect can query outstanding decisions. It cannot replay them.
 

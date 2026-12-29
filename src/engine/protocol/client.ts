@@ -101,6 +101,11 @@ export const createClient = (
     nextStatus = Date.now() + retryMs;
   };
   const popup = createPopupControl(replica.world);
+  const ping = () => {
+    const at = performance.now();
+    if (conn !== undefined && at - lastPing >= 1000 && send({ type: "ping", id: ++pingId }))
+      lastPing = at;
+  };
   const timing = () => options.local ? undefined : serverClock.read(performance.now(), replica.world.metadata.elapsed);
   const inputLead = () => {
     const sample = timing();
@@ -275,6 +280,7 @@ export const createClient = (
           conn = message.conn;
           roundTrip = 0;
           lastState = Date.now();
+          if (!options.local) ping();
           if (reliable.size) queryPending();
           return;
         }
@@ -382,9 +388,7 @@ export const createClient = (
     if (repairAt !== undefined && now - repairAt >= 3000) return cut();
     if (reset && rev !== null && repairAt === undefined && map.retry(now))
       send({ type: "resync", view: reset.view, rev, mapOnly: true });
-    const at = performance.now();
-    if (conn !== undefined && at - lastPing >= 1000 && send({ type: "ping", id: ++pingId }))
-      lastPing = at;
+    ping();
     if ((reliable.size || pauses.size) && now >= nextStatus) queryPending();
     if (reset && repairAt === undefined) {
       // A multipart sender waits for the final ACK before sending more.

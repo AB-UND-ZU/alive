@@ -1,6 +1,6 @@
 # Action
 
-Finds the contextual targets available to a movable entity. It advertises actions; [Trigger](trigger.md) and [Interact](interact.md) perform them.
+Finds the contextual targets available to a movable entity. During one update, actors sharing a cell lookup use the same candidates. Each actor still checks its own interaction rules. It advertises actions; [Trigger](trigger.md) and [Interact](interact.md) perform them.
 
 | Target         | Selection                                                  |
 | -------------- | ---------------------------------------------------------- |

@@ -1,6 +1,6 @@
 import type { World } from "./ecs";
 import type { Entity, TypedEntity } from "./entities";
-import { POPUP } from "./components/popup";
+import { isPrivatePopup, POPUP } from "./components/popup";
 import { getIdentifierAndComponents } from "./utils";
 import { VIEWABLE } from "./components/viewable";
 import { LAYER } from "./components/layer";
@@ -10,6 +10,13 @@ import { POSITION, Position } from "./components/position";
 import { STATS } from "./components/stats";
 import { LEVEL } from "./components/level";
 import { getDistance } from "../game/math/std";
+
+// An avatar owns its camera but remains visible to the other players.
+export const getInterfaceOwner = (entity: TypedEntity) => {
+  if (entity[PLAYER]) return;
+  if (entity[POPUP] && !isPrivatePopup(entity)) return;
+  return entity[POPUP]?.owner ?? entity[VIEWABLE]?.owner ?? entity.FOCUSABLE?.owner;
+};
 
 /** A network view must never fall back to controlling somebody else's hero. */
 export const getLocalPlayer = <C extends keyof Entity>(

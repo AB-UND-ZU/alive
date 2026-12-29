@@ -13,7 +13,7 @@ import type { Channel, Receiver, ReplyChannel } from ".";
 
 // WebSocket retries lost packets in order. Delay the whole queue for a radio
 // stall, and separately omit selected game messages to exercise repair paths.
-const mobile = () => {
+const mobile = (lowLatency = false) => {
   const host = createHost();
   const id = "mobile";
   const actor = host.join(id);
@@ -39,7 +39,7 @@ const mobile = () => {
           losses.shift();
           return;
         }
-        const latency = 30 + Math.floor(random() * 340);
+        const latency = lowLatency ? 2 : 30 + Math.floor(random() * 340);
         tail = Math.max(tail, clock() + latency, stalledUntil);
         setTimeout(() => { if (open) deliver(); }, tail - clock());
       };
@@ -118,6 +118,26 @@ it("recovers a lost full acknowledgment and a missing delta without replacing th
     expect(sent.filter(type => type === "join")).toHaveLength(1);
     expect(hero().STATS.hp).toBe(hostHero.STATS.hp);
     expect(hero().POSITION).toEqual(hostHero.POSITION);
+  } finally { client.close(); }
+});
+
+it("publishes health, mana, XP and freeze changes on the next quiet update", () => {
+  const { host, client, advance, hero, hostHero } = mobile(true);
+  try {
+    Object.assign(hostHero.STATS, { hp: 10, maxHp: 10, mp: 5, maxMp: 5 });
+    advance(6000);
+    for (const stat of ["hp", "mp", "xp"] as const) {
+      hostHero.STATS[stat] += stat === "xp" ? 0.25 : -1;
+      advance(68);
+      expect(hero().STATS[stat]).toBe(hostHero.STATS[stat]);
+    }
+    const affected = host.world.assertComponents(hostHero, ["AFFECTABLE"]);
+    affected.AFFECTABLE.freeze = 5;
+    advance(68);
+    expect(hero().AFFECTABLE?.freeze).toBeGreaterThan(0);
+    affected.AFFECTABLE.freeze = 0;
+    advance(68);
+    expect(hero().AFFECTABLE?.freeze).toBe(0);
   } finally { client.close(); }
 });
 

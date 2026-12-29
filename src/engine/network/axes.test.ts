@@ -22,3 +22,25 @@ it.each([1, 3, 6, 7, 8, 9, 15, 30])("matches native press and release timing for
     expect(sampled).toEqual(dx ? [dx > 0 ? "right" : "left"] : undefined);
   }
 });
+
+it("keeps the native stride phase after waking a suspended clock with an action", () => {
+  const world = createAreaWorld("|          |\n|    ♀     |\n|          |");
+  const actor = assertHero(world);
+  world.metadata.localPlayerId = world.getEntityId(actor);
+  const reference = world.assertByIdAndComponents(actor.MOVABLE.reference, ["REFERENCE"]).REFERENCE;
+  Object.assign(reference, { tick: 300, delta: 270, suspended: true, suspensionCounter: -1 });
+  const steering = createSteering(world);
+  steering.reserve(1, systemsFrame);
+  step(world);
+  reference.suspended = false;
+  for (let frame = 0; frame < 24; frame++) {
+    if (frame === 11) {
+      steering.move(["right"]);
+      holdMove(world, ["right"]);
+    }
+    const before = actor.POSITION.x;
+    const sampled = steering.sample(systemsFrame);
+    step(world);
+    expect(sampled).toEqual(actor.POSITION.x === before ? undefined : ["right"]);
+  }
+});

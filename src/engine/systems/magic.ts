@@ -912,6 +912,7 @@ export default function setupMagic(world: World) {
         rerenderEntity(world, rootEntity);
       }
 
+      noteEffect(world, "impact", null, entity[POSITION], [entityId]);
       play(world, entity, "magic", { intensity: damage });
 
       // add hit marker

@@ -1,4 +1,5 @@
 import * as music from "../../game/music/player";
+import { stingEntity } from "../systems/spike";
 import { noteEffect } from "../effectEvents";
 import { CommandVerb } from "../protocol";
 import { popupTarget } from "../systems/popupInput";
@@ -34,6 +35,40 @@ it("keeps device settings out of the first hosted menu update", () => {
   } finally {
     preference.mockRestore();
   }
+});
+
+it("sends cameras, prompts and focus rings only to their owner while sharing both avatars", () => {
+  const host = createHost();
+  const first = host.join("first");
+  const second = host.join("second");
+  for (let i = 0; i < 10; i++) host.step();
+  const controls = (id: number) => {
+    const ui = host.world.assertByIdAndComponents(id, [PLAYER]).PLAYER.interface!;
+    return [ui.inspect, ui.use, ui.camera!, ui.focus!, ...Object.values(ui.prompts || {})];
+  };
+  const done = host.beginPublication();
+  try {
+    const a = host.frame("first", -1, true);
+    const b = host.frame("second", -1, true);
+    const shared = new Map(a.snapshot.entities);
+    expect(shared.has(first)).toBe(true);
+    expect(shared.has(second)).toBe(true);
+    const own = new Map(a.parts!.personal.entities);
+    const other = new Map(b.parts!.personal.entities);
+    const combined = new Map(host.frame("first").snapshot.entities);
+    for (const id of controls(first)) {
+      expect(shared.has(id)).toBe(false);
+      expect(own.has(id)).toBe(true);
+      expect(other.has(id)).toBe(false);
+      expect(combined.has(id)).toBe(true);
+    }
+    for (const id of controls(second)) {
+      expect(shared.has(id)).toBe(false);
+      expect(own.has(id)).toBe(false);
+      expect(other.has(id)).toBe(true);
+      expect(combined.has(id)).toBe(false);
+    }
+  } finally { done(); }
 });
 
 it("preserves the owner's reference phase without leaking it to other viewers", () => {
@@ -78,9 +113,9 @@ it("accepts a pause, resume and fresh step arriving in a single turn", () => {
   host.step(544);
   expect(results.map(result => result.reason)).toEqual(["paused", "ok", "ok", "ok"]);
   expect(hero.POSITION).toEqual({ x: 5, y: 1 });
-  expect(host.movementThisTick).toBe(true);
+  expect(host.urgentThisTick).toBe(true);
   host.step(578);
-  expect(host.movementThisTick).toBe(false);
+  expect(host.urgentThisTick).toBe(false);
 });
 
 it("bounds a burst of steps and consumes each only once on a native turn", () => {
@@ -908,7 +943,7 @@ it("publishes visible prism turns and retains steps since the viewer's last upda
     host.step();
     if (prism.POSITION.x === x) continue;
     const cell = prism.POSITION.x * world.metadata.gameEntity.LEVEL.size + prism.POSITION.y;
-    expect(host.movementThisTick).toBe(true);
+    expect(host.urgentThisTick).toBe(true);
     expect(host.nearbyActivity("watcher", host.tick - 1, [cell], true)).toBe(true);
     expect(host.nearbyActivity("watcher", host.tick - 1, [cell + 1], true)).toBe(false);
     steps.push([host.tick, id, cell]);
@@ -917,6 +952,30 @@ it("publishes visible prism turns and retains steps since the viewer's last upda
   expect(host.frame("watcher").waypoints).toBeUndefined();
   expect(host.frame("watcher", before).waypoints).toEqual(steps);
   expect(host.frame("watcher", steps[0][0]).waypoints).toEqual(steps.slice(1));
+});
+
+it.each(["dot", "spike"])("reports %s damage to observers of the hit cell", kind => {
+  const host = createHost();
+  const id = host.join("watcher");
+  const { world } = host;
+  const hero = world.assertByIdAndComponents(id, [POSITION, "AFFECTABLE", "STATS"]);
+  hero.STATS.hp = hero.STATS.maxHp = 20;
+  const { x, y } = hero.POSITION;
+  const cell = x * world.metadata.gameEntity.LEVEL.size + y;
+  const before = host.tick;
+  if (kind === "dot") hero.AFFECTABLE.dot++;
+  else {
+    const cactus = createCell(world, { x: x + 1, y }, "cactus", "visible", false).cell!;
+    world.addSystem(() => ({
+      onUpdate: () => stingEntity(world, world.assertComponents(cactus, [POSITION]), hero),
+    }));
+  }
+  for (let i = 0; i < 12 && hero.STATS.hp === 20; i++) host.step();
+  expect(hero.STATS.hp).toBeLessThan(20);
+  expect(host.urgentThisTick).toBe(true);
+  expect(host.frame("watcher", before).effects).toContainEqual(
+    expect.objectContaining({ effect: "impact", cells: [cell], targets: [id] })
+  );
 });
 
 it("publishes nearby effects promptly even when distant activity finishes the tick", () => {

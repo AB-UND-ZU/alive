@@ -20,12 +20,12 @@ import type {
 } from "./components/sequencable";
 import { isPresentationSequence } from "./presentation";
 import { SEQUENCABLE } from "./components/sequencable";
-import { isPrivatePopup } from "./components/popup";
+import { getInterfaceOwner } from "./players";
 import { LIQUID } from "./components/liquid";
 import { RENDERABLE } from "./components/renderable";
 import { REFERENCE } from "./components/reference";
 import createWorld, { World } from "./ecs";
-import type { Entity, TypedEntity } from "./entities";
+import { Entity, hasComponent, TypedEntity } from "./entities";
 import { LEVEL } from "./components/level";
 import { getSignContent } from "../bindings/creation";
 import { isAuthoredSignContent, signKeys } from "../game/assets/signContent";
@@ -355,8 +355,8 @@ export const createSnapshot = (
     const data = entity as TypedEntity;
     if (ecs.deferredRemovals.entities.has(entity) ||
         presentation?.omitted.has(id)) continue;
-    const owner = data.POPUP?.owner;
-    if (view && owner !== undefined && owner !== viewer && isPrivatePopup(data)) continue;
+    const owner = view && getInterfaceOwner(data);
+    if (owner !== undefined && owner !== viewer) continue;
 
     let row = capture?.common.get(id);
     if (!row && capture?.previous && !data.REFERENCE && !data.PLAYER && !data.SEQUENCABLE_ACTIVE) {
@@ -515,11 +515,22 @@ export const restoreSnapshot = (
           world.removeComponentFromEntity(entity, name as never, false);
     }
   }
+  // New components derive this marker in addComponentToEntity. Patches
+  // can also replace the states in place or remove the whole component.
+  const refreshSequences = (entity: TypedEntity) => {
+    if (entity[SEQUENCABLE] && hasStates(entity[SEQUENCABLE])) {
+      if (!entity[SEQUENCABLE_ACTIVE]) world.addComponentToEntity(entity, SEQUENCABLE_ACTIVE, true);
+    } else if (hasComponent(entity, SEQUENCABLE_ACTIVE)) {
+      world.removeComponentFromEntity(entity, SEQUENCABLE_ACTIVE, false);
+    }
+  };
   for (const [id, names] of removedComponents) {
     const entity = world.getEntityById(id);
     if (entity)
-      for (const name of names)
+      for (const name of names) {
         world.removeComponentFromEntity(entity, name as never, false);
+        if (name === SEQUENCABLE) refreshSequences(entity);
+      }
   }
   const copies = new Map<unknown, unknown>();
   const restored = snapshot.entities.map(
@@ -548,9 +559,10 @@ export const restoreSnapshot = (
         // the replica's populated grids, including known empty cells.
         const { map, initialized, walkable } = entity[LEVEL];
         Object.assign(entity[LEVEL], data, { map, initialized, walkable });
-      } else if (componentName in entity)
+      } else if (componentName in entity) {
         Object.assign(entity, { [componentName]: data });
-      else
+        if (componentName === SEQUENCABLE) refreshSequences(entity);
+      } else
         world.addComponentToEntity(
           entity,
           componentName as never,

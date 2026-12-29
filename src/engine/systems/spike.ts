@@ -1,3 +1,4 @@
+import { noteEffect } from "../effectEvents";
 import { recordPetOpponent } from "./petSkills";
 import { bumpEntity } from "../motion";
 import { requireComponent, hasComponent, TypedEntity } from "../entities";
@@ -85,11 +86,9 @@ export const stingEntity = (world: World, entity: TypedEntity<"POSITION">, targe
     displayedDamage = damage;
   }
 
-  const orientation = relativeOrientations(
-    world,
-    entity[POSITION],
-    requireComponent(target, POSITION)
-  )[0];
+  const position = requireComponent(target, POSITION);
+  noteEffect(world, "impact", world.getEntityId(entity), position, [world.getEntityId(target)]);
+  const orientation = relativeOrientations(world, entity[POSITION], position)[0];
   // animate sting hit
   createAmountMarker(world, target, -displayedDamage, orientation, "magic");
 

@@ -365,13 +365,13 @@ export const getRefillElement = (world: World, position: Position) => {
 };
 
 export const canPlant = (world: World, entity: TypedEntity<"POSITION">) => {
-  const farmable = getFarmable(world, entity[POSITION]);
   const toolEntity = world.getEntityByIdAndComponents(
     entity[EQUIPPABLE]?.tool,
     [ITEM]
   );
+  if (toolEntity?.[ITEM].tool !== "shovel") return false;
+  const farmable = getFarmable(world, entity[POSITION]);
   return (
-    toolEntity?.[ITEM].tool === "shovel" &&
     !!farmable &&
     !farmable[FARMABLE].planted &&
     !isInPopup(world, entity)

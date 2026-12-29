@@ -76,7 +76,7 @@ const play = (rtt: number) => {
     expect(text.length).toBeLessThanOrEqual(2 * 1024 * 1024);
     parts.forEach((data, part) => deliver({ type: "fullPart", view: 1, rev: 0, tick, part, parts: parts.length, bytes: text.length, data }));
     jest.advanceTimersByTime(rtt / 2 + 1);
-    expect(outbound).toEqual(["join", "applied"]);
+    expect(outbound).toEqual(["join", "ping", "applied"]);
     expect(connection.world.metadata.localPlayerId).toBe(actorId);
     const directions: Orientation[] = ["right", "left", "right", "up"];
     const step = (frame: number) => {

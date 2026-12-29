@@ -12,7 +12,7 @@ import { isRemote } from "../mode";
 import { signedDistance } from "../../game/math/std";
 import { captureSounds } from "../../game/sound/events";
 import type { World } from "../ecs";
-import { SEQUENCABLE, hasStates } from "../components/sequencable";
+import { SEQUENCABLE, SEQUENCABLE_ACTIVE } from "../components/sequencable";
 import {
   isPresentationSequence,
   getPresentations,
@@ -116,14 +116,14 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
       }
       if (!Object.keys(states).length) local.delete(id);
     }
-    for (const entity of world.getEntities([SEQUENCABLE, RENDERABLE])) {
-      if (!hasStates(entity[SEQUENCABLE])) continue;
+    for (const entity of world.getMarkedEntities([SEQUENCABLE, RENDERABLE], SEQUENCABLE_ACTIVE)) {
       const id = world.getEntityId(entity);
       for (const [type, playing] of Object.entries(
         entity[SEQUENCABLE].states
       )) {
         if (!playing || !isPresentationSequence(entity, playing)) continue;
         if (playing.name === "menuNpc" && !remoteMenu) continue;
+        if (playing.name === "pointerArrow" && id !== world.metadata.localPlayerId && entity.PLAYER) continue;
         if (
           playing.name === "displayPopup" &&
           (!entity.POPUP?.active ||

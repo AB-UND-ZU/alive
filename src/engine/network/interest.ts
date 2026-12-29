@@ -1,6 +1,5 @@
-import { isPrivatePopup } from "../components/popup";
 import type { World } from "../ecs";
-import { selectViewable } from "../players";
+import { getInterfaceOwner, selectViewable } from "../players";
 import { normalize, signedDistance } from "../../game/math/std";
 import { POSITION } from "../components/position";
 import { LEVEL } from "../components/level";
@@ -20,6 +19,7 @@ const anchors = new WeakMap<TypedEntity, Position[]>();
 
 export type NetworkRegion = {
   center: Position;
+  centers: Position[];
   entities: Set<number>;
   cells: Set<number>;
   privateIds: Map<number, number[]>;
@@ -70,11 +70,15 @@ export const selectNetworkView = (
     centers.length = 1;
   anchors.set(player, centers);
   const center = centers[0];
-  const shared = centers.length === 1 && regions?.find(region =>
-    region.center.x === center.x && region.center.y === center.y);
-  if (shared) return { viewer, ...shared };
   const width = Math.ceil(world.metadata.dimensions.renderedColumns / 2) + margin.x;
   const height = Math.ceil(world.metadata.dimensions.renderedRows / 2) + margin.y;
+  // A window covering the entire wrapped axis selects the same rows
+  // or columns at any center. Include a second camera in the comparison.
+  const shared = regions?.find(region => region.centers.length === centers.length &&
+    centers.every(({ x, y }, i) =>
+      (width * 2 >= size || region.centers[i].x === x) &&
+      (height * 2 >= size || region.centers[i].y === y)));
+  if (shared) return { ...shared, viewer, center, centers };
   const nearby = (position: Position) => {
     for (const center of centers)
       if (covers(center, position, width, height)) return true;
@@ -136,8 +140,8 @@ export const selectNetworkView = (
       id = world.getEntityId(entity);
     if (selected.has(id)) continue;
     selected.add(id);
-    const owner = entity.POPUP?.owner;
-    if (owner !== undefined && isPrivatePopup(entity)) {
+    const owner = getInterfaceOwner(entity);
+    if (owner !== undefined) {
       const ids = privateIds.get(owner) || [];
       ids.push(id);
       privateIds.set(owner, ids);
@@ -180,7 +184,7 @@ export const selectNetworkView = (
       }
   const sorted = [...cells].sort((a, b) => a - b);
   const visible = sorted.filter(cell => world.metadata.visibleCells.has(cell));
-  const region = { center, entities: selected, cells, privateIds, sorted, visible, distantPopups };
-  if (centers.length === 1) regions?.push(region);
+  const region = { center, centers, entities: selected, cells, privateIds, sorted, visible, distantPopups };
+  regions?.push(region);
   return { viewer, ...region };
 };

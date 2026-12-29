@@ -63,6 +63,17 @@ export const updateWalkable = (world: World, position: Position) => {
   }
 };
 
+// Replicas batch walkability and lighting updates after a whole frame.
+export const setCellEntity = (
+  cell: Record<string, TypedEntity<"POSITION">>,
+  id: string | number,
+  entity?: TypedEntity<"POSITION">
+) => {
+  if (entity) cell[id] = entity;
+  else delete cell[id];
+  cellEntities.delete(cell);
+};
+
 export const registerEntity = (world: World, entity: TypedEntity) => {
   if (!hasComponent(entity, POSITION)) {
     throw new Error(`Unable to register position for entity ${entity}!`);
@@ -77,8 +88,7 @@ export const registerEntity = (world: World, entity: TypedEntity) => {
   const column = (level.map[normalizedX] = level.map[normalizedX] || {});
   const cell = (column[normalizedY] = column[normalizedY] || {});
 
-  cell[world.getEntityId(entity)] = entity;
-  cellEntities.delete(cell);
+  setCellEntity(cell, world.getEntityId(entity), entity);
 
   // ensure position is normalized
   entity[POSITION].x = normalizedX;
@@ -126,8 +136,7 @@ export const unregisterEntity = (world: World, entity: TypedEntity) => {
   }
 
   if (matchingEntry) {
-    delete cell[matchingEntry[0]];
-    cellEntities.delete(cell);
+    setCellEntity(cell, matchingEntry[0]);
   } else {
     console.warn("Unable to unregister", entity, "at position", position, "!");
   }

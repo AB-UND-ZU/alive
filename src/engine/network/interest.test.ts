@@ -466,3 +466,35 @@ it("streams the next dungeon row on each step even without a multiplayer camera"
   moveEntity(world, hero, { x: 1, y: 127 });
   expect(cells()).toContain(128 + edge);
 });
+
+it("shares identical player and camera windows only while both match", () => {
+  const world = createAreaWorld("| ♀    |", { size: 128 });
+  const player = world.getEntityId(assertHero(world));
+  const camera = entities.createViewpoint(world, {
+    POSITION: { x: 60, y: 60 },
+    RENDERABLE: { generation: 1 },
+    VIEWABLE: { active: true, owner: player, priority: 90 },
+  });
+  registerEntity(world, camera);
+  const regions: NetworkRegion[] = [];
+  const view = () => selectNetworkView(world, player, false, regions);
+  const start = view();
+  expect(view().entities).toBe(start.entities);
+  moveEntity(world, camera, { x: 60, y: 70 });
+  expect(view().entities).not.toBe(start.entities);
+  camera.VIEWABLE.active = false;
+  expect(view().entities).not.toBe(start.entities);
+});
+
+it("shares whole rows across different horizontal centers", () => {
+  const world = createAreaWorld("| ♀    |", { size: 32 });
+  const hero = assertHero(world);
+  const regions: NetworkRegion[] = [];
+  const view = () => selectNetworkView(world, world.getEntityId(hero), false, regions);
+  const start = view();
+  moveEntity(world, hero, { x: 2, y: 0 });
+  expect(view().entities).toBe(start.entities);
+  expect(view().center).toEqual(hero.POSITION);
+  moveEntity(world, hero, { x: 2, y: 1 });
+  expect(view().entities).not.toBe(start.entities);
+});

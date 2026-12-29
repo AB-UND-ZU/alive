@@ -4,7 +4,7 @@ import { createSystems, preloadLevel } from "./ecs";
 import { createSnapshot, restoreSnapshot, WorldSnapshot } from "./snapshot";
 import { POSITION } from "./components/position";
 import { SPRITE } from "./components/sprite";
-import { SEQUENCABLE } from "./components/sequencable";
+import { SEQUENCABLE, SEQUENCABLE_ACTIVE } from "./components/sequencable";
 import { STATS } from "./components/stats";
 import { LEVEL } from "./components/level";
 import { getCellEntities } from "./systems/map";
@@ -28,6 +28,23 @@ const getEntityIds = (world: World) =>
   world.getEntities([]).map((entity) => world.getEntityId(entity));
 
 describe("world snapshot", () => {
+  it("tracks active sequences when a patch starts or stops an effect on an existing entity", () => {
+    const world = createTestWorld();
+    const [entity] = world.getEntities([SEQUENCABLE, SEQUENCABLE_ACTIVE]);
+    const id = world.getEntityId(entity);
+    const original = entity[SEQUENCABLE];
+    const snapshot = createSnapshot(world);
+    const patch = (value: typeof original) =>
+      restoreSnapshot({ ...snapshot, entities: [[id, { SEQUENCABLE: value }]] }, undefined, world, []);
+    const active = () => world.getEntities([SEQUENCABLE_ACTIVE]).includes(entity);
+    patch({ states: {} });
+    expect(active()).toBe(false);
+    patch(original);
+    expect(active()).toBe(true);
+    restoreSnapshot({ ...snapshot, entities: [] }, undefined, world, [], [[id, [SEQUENCABLE]]]);
+    expect(active()).toBe(false);
+  });
+
   it("restores all entities with their IDs and level", () => {
     const world = createTestWorld();
     walk(world, "down", 2);

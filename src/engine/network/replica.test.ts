@@ -1,7 +1,8 @@
 import { systemsFrame } from "../../renderers/interface/clock";
 import { createHost } from "./host";
+import { castAs } from "../../features/spells/helpers";
 import { createCell } from "../../bindings/creation";
-import { moveEntity, registerEntity } from "../systems/map";
+import { getCellEntities, moveEntity, registerEntity } from "../systems/map";
 import { initializeArea } from "../systems/initialize";
 import { getMotion, sampleMotion, getCameraMotion, getRenderedPosition } from "../motion";
 import { createReplica } from "./replica";
@@ -19,8 +20,8 @@ import {
   walk,
 } from "../../testing/harness";
 
-const setup = (now?: () => number) => {
-  const server = createAreaWorld("|          |\n| ♀        |\n|          |");
+const setup = (now?: () => number, size?: number) => {
+  const server = createAreaWorld("|          |\n| ♀        |\n|          |", { size });
   advance(server, 2500);
   const replica = createReplica(now, () => 10);
   const send = (sequence: number) =>
@@ -208,6 +209,7 @@ it("gives fresh frames a full motion budget after the server drops elapsed time"
   replica.render(1200);
   advance(server, systemsFrame);
   send(2);
+  expect(replica.render(0)).toBeCloseTo(server.metadata.elapsed);
   const { renderTime: start } = replica.world.metadata;
   replica.prediction.move(["right"]);
   for (let frame = 0; frame < 24; frame++) replica.render(systemsFrame / 2);
@@ -440,6 +442,10 @@ it("patches changed collision cells without replacing spatial grids or forgettin
     .getEntities(["POSITION", "COLLIDABLE"])
     .find((e) => e.POSITION.x === 6 && e.POSITION.y === 1)!;
   const id = server.getEntityId(wall);
+  const oldCell = map[6][1];
+  const before = getCellEntities(replica.world, wall.POSITION);
+  const replicaWall = replica.world.assertById(id);
+  expect(before).toContain(replicaWall);
   replica.receive({
     sequence: 2,
     serverTime: server.metadata.elapsed,
@@ -452,6 +458,10 @@ it("patches changed collision cells without replacing spatial grids or forgettin
   expect(level.initialized[2][1]).toBe(true);
   expect(level.walkable[3][1]).toBe(0);
   expect(level.walkable[6][1]).toBe(1);
+  expect(map[6][1]).toBe(oldCell);
+  expect(before).toContain(replicaWall);
+  expect(getCellEntities(replica.world, wall.POSITION)).not.toContain(replicaWall);
+  expect(getCellEntities(replica.world, { x: 3, y: 1 })).toContain(replicaWall);
   replica.receive({
     sequence: 3,
     serverTime: server.metadata.elapsed,
@@ -638,6 +648,26 @@ it("keeps cached shadows for render-only deltas and invalidates real occluder ch
   expect(revision()).toBe(start + 2);
   patch(5, {}, ["LIGHT"]);
   expect(revision()).toBe(start + 3);
+});
+
+it("animates the confirmed dash across its full range", () => {
+  const { server, replica, send } = setup(undefined, 32);
+  const hero = assertHero(server);
+  const actor = replica.world.assertByIdAndComponents(server.getEntityId(hero), [POSITION]);
+  const start = actor.POSITION.x;
+  castAs(server, hero, { spell: "dash", material: "wood" }, "right");
+  for (let i = 1; i <= 30 && actor.POSITION.x === start; i++) {
+    advance(server, systemsFrame);
+    send(i);
+    replica.render(systemsFrame);
+  }
+  expect(actor.POSITION.x).toBeGreaterThan(start + 2);
+  const motion = getMotion(actor)!;
+  expect(motion).toBeDefined();
+  const during = sampleMotion(motion, replica.world.metadata.renderTime + 50);
+  expect(during.x).toBeGreaterThan(start);
+  expect(during.x).toBeLessThan(actor.POSITION.x);
+  expect(motion.x).toBe(actor.POSITION.x);
 });
 
 it("buffers only remote positions and discards queued samples on teleport", () => {

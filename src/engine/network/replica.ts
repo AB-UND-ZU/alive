@@ -11,6 +11,8 @@ import { createPrediction } from "./prediction";
 import { actorTick } from "./axes";
 import { systemsFrame } from "../../renderers/interface/clock";
 import { advanceReference } from "../systems/tick";
+import { setCellEntity } from "../systems/map";
+import { getActiveSpell } from "../systems/magic";
 import { isWalkable } from "../systems/movement";
 import { rebaseAmbientWeather, renderPresentations } from "./presentation";
 import { presentations, projectedTurns } from "../presentation";
@@ -68,6 +70,8 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
   let sequence = -1;
   let serverTime = -1;
   let receivedAt = 0;
+  let projectedTime = 0;
+  let stalled = false;
   let localPlayerId: number | undefined;
   const receive = (frame: StateFrame, afterRestore?: () => void) => {
     if (
@@ -126,13 +130,14 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
           ownerMoved ||= id === world.metadata.localPlayerId;
           if (prediction.owns(id) || turns.owns(entity) || pets.owns(entity) || discs.owns(entity)) continue;
           if (entity.NPC && remote.pending(entity)) continue;
-          // A large player jump has no known path. Keep other entities'
-          // native animation, including projectiles and scripted movement.
+          // A dash removes MOVABLE while charging. Its confirmed landing
+          // still uses the native spring, even across several cells.
+          const dash = entity.PLAYER && !entity.MOVABLE && getActiveSpell(world, entity, "castDash");
           const snap = reset || (entity.PLAYER && (
             Math.abs(signedDistance(entity[POSITION].x, position.x, size)) +
-            Math.abs(signedDistance(entity[POSITION].y, position.y, size)) > 2
+            Math.abs(signedDistance(entity[POSITION].y, position.y, size)) > (dash ? dash.args.range : 2)
           ));
-          if (!snap && entity.PLAYER && world.metadata.localPlayerId !== undefined &&
+          if (!snap && !dash && entity.PLAYER && world.metadata.localPlayerId !== undefined &&
               id !== world.metadata.localPlayerId) {
             remote.sample(entity, position, frame.serverTime, size);
           } else {
@@ -186,10 +191,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       const position = { ...entity[POSITION] };
       mark(position);
       const cell = previousMap?.[position.x]?.[position.y];
-      if (cell) {
-        previousMap[position.x][position.y] = { ...cell };
-        delete previousMap[position.x][position.y][id];
-      }
+      if (cell) setCellEntity(cell, id);
     }
     const restorePopup = !reset && preservePopup(world);
     restoreSnapshot(
@@ -237,10 +239,8 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
     for (const entity of updated) {
       const x = normalize(entity[POSITION].x, level.size),
         y = normalize(entity[POSITION].y, level.size);
-      (level.map[x] ||= {})[y] = {
-        ...level.map[x][y],
-        [world.getEntityId(entity)]: entity,
-      };
+      const cell = ((level.map[x] ||= {})[y] ||= {});
+      setCellEntity(cell, world.getEntityId(entity), entity);
       mark({ x, y });
     }
     if (reset) knownCells = new Set();
@@ -269,7 +269,13 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
         }
     for (const { x, y } of collisions.values())
       level.walkable[x][y] = isWalkable(world, { x, y }) ? 1 : 0;
-    for (const entity of world.getEntities([PARTICLE])) updateParticleMotion(world, entity);
+    // Local effects update on the render clock. Only received particles
+    // can acquire a new origin or destination during installation.
+    for (const [id, components] of frame.snapshot.entities) {
+      if (!components[PARTICLE]) continue;
+      const entity = world.getEntityById(id);
+      if (entity) updateParticleMotion(world, entity);
+    }
     if (reset) world.metadata.visibleCells.clear();
     if (frame.visibleCells)
       world.metadata.visibleCells = new Set(frame.visibleCells);
@@ -293,7 +299,13 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
     world.metadata.initial = false;
     if (rebuild || changedOcclusion) world.metadata.occlusionGeneration += 1;
     sequence = frame.sequence;
-    if (reset || frame.serverTime > serverTime) receivedAt = presentationTime;
+    if (reset || frame.serverTime > serverTime) {
+      receivedAt = presentationTime;
+      // A partial confirmation can be behind an already displayed turn.
+      // Only restart the fallback clock after exhausting its prediction budget.
+      if (reset || stalled) projectedTime = frame.serverTime;
+      stalled = false;
+    }
     serverTime = frame.serverTime;
     localPlayerId = world.metadata.localPlayerId;
     for (const listener of Object.values(world.metadata.listeners))
@@ -350,8 +362,10 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       // still use the server's phase, independent of camera corrections.
       const through = timing ? Math.min(limit, Math.max(serverTime, timing.time))
         : world.metadata.network?.local ? world.metadata.renderTime + systemsFrame
-        : Math.min(limit, serverTime + world.metadata.renderTime - receivedAt);
-      prediction.render(world.metadata.renderTime === motionLimit, step, timing);
+        : Math.min(limit, Math.max(serverTime, projectedTime + step));
+      projectedTime = through;
+      stalled = world.metadata.renderTime === motionLimit;
+      prediction.render(stalled, step, timing);
       retargetedAt = undefined;
       remote.render(timing);
       incoming.render(serverTime, through, step);

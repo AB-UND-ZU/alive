@@ -33,6 +33,7 @@ import { STATS } from "../components/stats";
 import { VIEWABLE } from "../components/viewable";
 import { portalLight } from "../../game/assets/warp";
 import { LIGHT } from "../components/light";
+import { isFrozen } from "../systems/freeze";
 import { unmountVessel } from "../systems/vessel";
 import { createHero } from "../systems/fate";
 import {
@@ -166,7 +167,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
   const effects = new WeakMap<World, EffectEvent[]>();
   // Keep movement separate so a crowded room cannot evict impacts and sounds.
   const paths = new WeakMap<World, Waypoint[]>();
-  let lastMove = -1;
+  let lastUrgent = -1;
   const recordEffect = (world: World, tick: number, effect: Effect) => {
     if (effect.effect === "move") {
       if (effect.source === null) return;
@@ -174,9 +175,11 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       if (!path) paths.set(world, path = []);
       path.push([tick, effect.source, effect.cells[0]]);
       if (path.length > 256) path.shift();
-      lastMove = tick;
+      lastUrgent = tick;
       return;
     }
+    if (effect.effect === "impact" && effect.targets.some(id => world.getEntityById(id)?.PLAYER))
+      lastUrgent = tick;
     let events = effects.get(world);
     if (!events) effects.set(world, events = []);
     events.push({ kind: "effect", id: ++eventId, tick, ...effect });
@@ -538,7 +541,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     }
     for (const { input } of inputs.values()) {
       input.finishNative();
-      if (input.motion?.tick === tick && input.motion.result === "moved") lastMove = tick;
+      if (input.motion?.tick === tick && input.motion.result === "moved") lastUrgent = tick;
     }
     elapsed += systemsFrame;
     for (const transfer of transfers.values()) transferPlayer(transfer);
@@ -677,7 +680,9 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       const { world, player } = current;
       const { x, y } = player[POSITION];
       const cell = x * world.metadata.gameEntity[LEVEL].size + y;
-      // A local turn can also change the HUD or start a sequence without input.
+      const stats = player[STATS];
+      const visibility = player.SEQUENCABLE?.states.vision ? player[LIGHT]?.visibility : undefined;
+      // A quiet player still needs prompt status changes between world ticks.
       return {
         actor: world.getEntityId(player),
         state: local ? JSON.stringify([
@@ -685,10 +690,10 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
           player[MOVABLE]?.reference, player[PLAYER].quickItems, player[PLAYER].popup,
           player[STATS], local.metadata.interact.active, player.SEQUENCABLE?.states.message?.args.index,
           Object.values(player.SEQUENCABLE?.states ?? {}).map(state => state.reference),
-        ]) : player.SEQUENCABLE?.states.vision ? `${cell}:${player[LIGHT]?.visibility}` : cell,
+        ]) : `${cell}:${visibility}:${stats?.hp}:${stats?.mp}:${stats?.xp}:${stats?.level}:${isFrozen(world, player)}`,
       };
     },
-    get movementThisTick() { return lastMove === sequence; },
+    get urgentThisTick() { return lastUrgent === sequence; },
     nearbyActivity(accountId: string, since: number, cells: number[], lethalOnly = false) {
       const current = inputs.get(accountId);
       if (!current) return false;

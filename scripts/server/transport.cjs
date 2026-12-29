@@ -287,9 +287,8 @@ exports.createGameServer = async ({
         const start = clock();
         step();
         const ready = clock();
-        // Confirm player moves and NPC turns immediately when the
-        // publication budget allows it.
-        if (ready < budgetUntil || (ready < nextPublish && !simulation.movementThisTick)) return;
+        // Confirm movement and hits on players as soon as the budget allows.
+        if (ready < budgetUntil || (ready < nextPublish && !simulation.urgentThisTick)) return;
         // Let simulation catch up after a save, but keep publishing during a sustained stall.
         if ((behind || ready - start >= interval) && ready < nextPublish + worldTick / 2) return;
         publish(worldTick);

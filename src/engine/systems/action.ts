@@ -222,10 +222,27 @@ export default function setupAction(world: World) {
   return { onUpdate };
 }
 
+const findTargets = (world: World, adjacent: TypedEntity<"POSITION">[]) => {
+  let lockableEntity, warpableEntity, mountableEntity, adjacentPopup;
+  for (const target of adjacent) {
+    if (!lockableEntity && target[LOCKABLE]) lockableEntity = target;
+    if (!warpableEntity && target[WARPABLE]) warpableEntity = target;
+    if (!mountableEntity && target[MOUNTABLE]) mountableEntity = target;
+    if (!adjacentPopup && hasComponent(target, POPUP) && isPopupAvailable(world, target))
+      adjacentPopup = target;
+  }
+  return { lockableEntity, warpableEntity, mountableEntity, adjacentPopup };
+};
+
 export const updateActions = (
   world: World,
   entities: TypedEntity<"POSITION" | "ACTIONABLE" | "MOVABLE" | "RENDERABLE">[]
 ) => {
+  // Actors can share the same nine cells. Only the candidates are shared,
+  // and only until this pass ends. Eligibility depends on the actor.
+  const cells = entities.length > 1
+    ? new Map<TypedEntity<"POSITION">[], ReturnType<typeof findTargets>>()
+    : undefined;
   for (const entity of entities) {
     let action: TypedEntity | undefined = undefined;
     let warp: TypedEntity | undefined = undefined;
@@ -259,16 +276,14 @@ export const updateActions = (
           const delta = { x: offsetX, y: offsetY };
           const targetPosition = add(entity[POSITION], delta);
           const adjacent = getCellEntities(world, targetPosition);
-          if (!currentPopup && !adjacent.some(target =>
-            target[LOCKABLE] || target[WARPABLE] || target[MOUNTABLE] || target[POPUP]
-          )) continue;
-          const lockableEntity = adjacent.find((entity) => hasComponent(entity, LOCKABLE));
-          const warpableEntity = entity[PLAYER] && adjacent.find((entity) => hasComponent(entity, WARPABLE));
-          const mountableEntity = entity[PLAYER] && adjacent.find((entity) => hasComponent(entity, MOUNTABLE));
-          const adjacentPopup = entity[PLAYER] && adjacent.find(
-            (target): target is TypedEntity<"POSITION" | "POPUP"> => isPopupAvailable(world, target)
-          );
-          const popupEntity = currentPopup || (adjacentPopup === entity ? undefined : adjacentPopup);
+          let targets = cells?.get(adjacent);
+          if (!targets) {
+            targets = findTargets(world, adjacent);
+            cells?.set(adjacent, targets);
+          }
+          const { lockableEntity, warpableEntity, mountableEntity, adjacentPopup } = targets;
+          if (!currentPopup && !lockableEntity && !warpableEntity && !mountableEntity && !adjacentPopup) continue;
+          const popupEntity = currentPopup || (!entity[PLAYER] || adjacentPopup === entity ? undefined : adjacentPopup);
           const selections = popupEntity
             ? getTabSelections(world, popupEntity)
             : [];

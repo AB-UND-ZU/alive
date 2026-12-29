@@ -85,6 +85,25 @@ it("refuses an older dialog after the same entity has been reopened", () => {
   expect(applyPopupTarget(world, hero, { kind: "right", target })).toBe(false);
 });
 
+it("drops steps sampled while frozen and accepts a new direction after thawing", () => {
+  const { world, hero, input } = setup();
+  const affected = world.assertComponents(hero, [AFFECTABLE]);
+  const start = { ...hero[POSITION] };
+  const settle = jest.fn();
+  affected[AFFECTABLE].freeze = 20;
+  input.enqueueStep(["down"], 0, 1, Infinity, settle);
+  input.enqueueStep(["down"], 1, 2, Infinity, settle);
+  advance(world, 300);
+  expect(settle).toHaveBeenCalledTimes(2);
+  expect(settle).toHaveBeenCalledWith(expect.objectContaining({ status: "expired" }));
+  affected[AFFECTABLE].freeze = 0;
+  advance(world, 400);
+  expect(hero[POSITION]).toEqual(start);
+  input.enqueueStep(["left"], 2, 3, Infinity, settle);
+  advance(world, 100);
+  expect(hero[POSITION]).toEqual({ x: start.x - 1, y: start.y });
+});
+
 it("discards spell attempts made while frozen instead of casting them after thawing", () => {
   const { world, hero, input } = setup();
   giveItems(world, hero, [{ spell: "wave", material: "wood", amount: 1 }]);

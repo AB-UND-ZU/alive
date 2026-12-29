@@ -2,7 +2,7 @@ import { applyPopupTarget } from "./systems/popupInput";
 import { requestAction } from "./playerInput";
 import { setMovementOrientations } from "./systems/movement";
 import { getActiveSpell } from "./systems/magic";
-import { isActionable } from "./systems/freeze";
+import { isActionable, isFrozen } from "./systems/freeze";
 import { isDead } from "./systems/damage";
 import { POPUP } from "./components/popup";
 import { isStrikingAnvil } from "./systems/popup";
@@ -143,6 +143,8 @@ export const createPlayerInput = (world: World, playerId: number) => {
     }
     while (steps.length && (player.PLAYER.naming || commandNow >= steps[0].deadline))
       settle(steps.shift(), player.PLAYER.naming ? "invalid-target" : "cooldown");
+    // Frozen turns consume held input. Never walk old directions after thawing.
+    if (steps.length && isFrozen(world, player)) clearSteps("cooldown");
     const step = steps[0];
     // A later action must not take the turn of an earlier sampled step.
     if (step && !activeAction && isActionable(world, player) &&
