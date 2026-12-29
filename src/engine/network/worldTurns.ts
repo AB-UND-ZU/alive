@@ -12,9 +12,9 @@ import { tooltipDelay } from "../../game/assets/sequences";
 import { disposeParticles } from "../systems/map";
 import type { AuraSequence, DialogSequence, SequenceState } from "../components/sequencable";
 import { completedPresentations, notifyPresentations, predictedBarOffset, presentationSprites } from "../presentation";
-import { createTurnPreview, refresh } from "./turnPreview";
+import { createTurnPreview, previewPosition, refresh } from "./turnPreview";
 import { getLocalPlayer } from "../players";
-import { aim, getRenderedPosition, previewBump, setPredictedPosition, updateCameraMotion } from "../motion";
+import { aim, getRenderedPosition, previewBump, updateCameraMotion } from "../motion";
 import { getClickable } from "../systems/click";
 import { isFriendlyFire } from "../systems/damage";
 import { isFlyable, isWalkable, walkTarget } from "../systems/movement";
@@ -46,7 +46,7 @@ export const createWorldTurns = (world: World) => {
   let pendingPush: { hero: Actor; origin: Position; target: Position; at: number } | undefined;
   const show = (actor: Actor, target: Position, time: number) => {
     pending.set(actor, time);
-    setPredictedPosition(actor, target);
+    previewPosition(world, actor, target);
     aim(world, actor, target);
     if (actor.PLAYER) updateCameraMotion(world, true, world.metadata.renderTime);
   };
@@ -74,7 +74,7 @@ export const createWorldTurns = (world: World) => {
         pending.delete(actor);
         const posed = presentationSprites.delete(actor);
         if (predictedBarOffset.delete(actor) || posed) refresh(actor);
-        setPredictedPosition(actor);
+        previewPosition(world, actor);
         if (!reset && actor.POSITION) aim(world, actor, actor.POSITION);
       }
     },

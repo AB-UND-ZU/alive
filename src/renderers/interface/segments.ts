@@ -1,4 +1,4 @@
-import { customSprite, resolveSprite } from "../../game/assets/spriteIds";
+import { customSprite, resolveSprite, spriteRef } from "../../game/assets/spriteIds";
 import { ORIENTABLE } from "../../engine/components/orientable";
 import { POSITION } from "../../engine/components/position";
 import { Layer, Sprite, SPRITE } from "../../engine/components/sprite";
@@ -16,7 +16,9 @@ import { ENTERABLE } from "../../engine/components/enterable";
 import { PLAYER } from "../../engine/components/player";
 import { PROJECTILE } from "../../engine/components/projectile";
 import { ITEM } from "../../engine/components/item";
-import { isImmersible, isSwimming } from "../../engine/systems/immersion";
+import { getRenderedPosition } from "../../engine/motion";
+import { getOverlappingCell } from "../../game/math/matrix";
+import { isImmersible } from "../../engine/systems/immersion";
 import { SHADOWABLE } from "../../engine/components/shadowable";
 import { fogOfWar, none, shadow, snowCover, snowFogOfWar } from "../../game/assets/sprites";
 import { LIQUID } from "../../engine/components/liquid";
@@ -101,12 +103,22 @@ export const getLayerCount = (segments: Segment[]) =>
     0
   );
 
+export const getRenderedWater = (world: World, entity: TypedEntity) => {
+  if (!entity[POSITION] || (!entity.SWIMMABLE && !entity[SHADOWABLE])) return false;
+  const position = getRenderedPosition(world.assertComponents(entity, [POSITION]));
+  if (!getOverlappingCell(world.metadata.gameEntity.LEVEL.initialized, position.x, position.y))
+    return !!entity.SWIMMABLE?.swimming;
+  // A native move can reach water before the immersion system updates its flag.
+  return isImmersible(world, position) ||
+    (!world.metadata.network && position === entity[POSITION] && !!entity.SWIMMABLE?.swimming);
+};
+
 export const getSegments = <Props extends RenderLayerProps>(
   world: World,
   entity: TypedEntity,
   layerProps: Props,
   inside?: boolean,
-  inWater?: boolean
+  inWater = getRenderedWater(world, entity)
 ) => {
   const isPlayer = !!entity[PLAYER];
   const isAir = entity[FOG]?.type === "air";
@@ -117,7 +129,7 @@ export const getSegments = <Props extends RenderLayerProps>(
   const isHarvestable = !!entity[HARVESTABLE];
   const isOpaque = !!entity[LIGHT] && entity[LIGHT].darkness > 0;
   const isFixed = isFloat && requireComponent(entity, FOG).fixed;
-  const swimming = isSwimming(world, entity);
+  const swimming = !!entity.SWIMMABLE && inWater;
 
   const offsetZ = isFixed
     ? fixedHeight
@@ -149,7 +161,7 @@ export const getSegments = <Props extends RenderLayerProps>(
     footprint &&
     !swimming &&
     !(entity[NPC]?.type === "wormBoss" && entity[SPRITE]?.id === none.id) &&
-    !(inWater ?? (entity[POSITION] && isImmersible(world, entity[POSITION])));
+    !inWater;
   const addFootprint = (id: number, sprite: Sprite) => orderedSegments.push({
     id,
     sprite,
@@ -209,7 +221,9 @@ export const getSegments = <Props extends RenderLayerProps>(
   // 4. The slot silhouette sits directly behind the body.
   if (showFootprint && footprint.shape !== "ground") addFootprint(-3, slotShadow);
   const warning = entity[SEQUENCABLE]?.states.dispose && getSequence(world, entity, "dispose")?.args.warning;
-  const pose = warning ?? presentationSprites.get(entity) ?? requireComponent(entity, SPRITE);
+  const alternate = entity.SWIMMABLE?.sprite && swimming !== entity.SWIMMABLE.swimming
+    ? spriteRef(entity.SWIMMABLE.sprite) : undefined;
+  const pose = warning ?? presentationSprites.get(entity) ?? alternate ?? requireComponent(entity, SPRITE);
   const sprite = (inside && entity[ENTERABLE]?.sprite) || resolveSprite(pose);
   orderedSegments.push({
     id: world.getEntityId(entity),

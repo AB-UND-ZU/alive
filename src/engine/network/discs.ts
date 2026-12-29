@@ -13,7 +13,7 @@ import { systemsFrame } from "../../renderers/interface/clock";
 import { notifyPresentations, predictedHealth, presentationFacings, presentationSprites } from "../presentation";
 import { ilexTurn } from "../systems/ai";
 import { amountMessage, calculateDamage, getLimbs, getRoot, isFriendlyFire } from "../systems/damage";
-import { homingSprite } from "../systems/homing";
+import { homingSprite, isHomingOrbit } from "../systems/homing";
 import { getAffectables } from "../systems/magic";
 import { isFlyable } from "../systems/movement";
 import { createTurnPreview, refresh } from "./turnPreview";
@@ -64,10 +64,9 @@ const previewVolley = (
     return previewDiscs(world, actor, origins, phase === 11 ? "ironDisc" : phase === 21 ? "goldDisc" : "ilexTulip");
 };
 
-const previewImpact = (world: World, shot: Shot, position: Position) => {
+const previewImpact = (world: World, shot: Shot, victim: TypedEntity) => {
   if (!shot.CASTABLE.magic || shot.CASTABLE.retrigger) return;
   const caster = world.getEntityById(shot.CASTABLE.caster);
-  const victim = getAffectables(world, position).find(unit => !isFriendlyFire(world, shot, unit));
   if (!caster || !victim?.STATS || !victim.SEQUENCABLE || victim.STATS.hp <= 0 ||
       victim.FOG?.visibility !== "visible" || victim.FRAGMENT || victim.CONDITIONABLE?.block ||
       predictedHealth.has(victim) || victim.SEQUENCABLE.states.marker) return;
@@ -86,22 +85,80 @@ const previewImpact = (world: World, shot: Shot, position: Position) => {
   };
 };
 
+const discTypes = new Set(["ironDisc", "goldDisc", "ironOrbit", "ilexTulip", "rubyDisc", "fireDisc", "fireOrbit"]);
+
+// A snapshot can arrive just before or just after the host consumes a
+// waypoint. Advance a private cursor only when the disc reaches that cell.
+const discHeading = (world: World, { type, target, positions }: Shot["HOMING"]) => {
+  let index = 0;
+  return (position: Position): Orientation | undefined => {
+    if (target !== undefined) {
+      const goal = world.getEntityById(target)?.POSITION;
+      return goal && relativeOrientations(world, position, goal)[0];
+    }
+    const point = positions[index];
+    if (!point) return;
+    if (point.x === position.x && point.y === position.y) {
+      index++;
+      if (index === positions.length && isHomingOrbit(type)) index = 0;
+    }
+    return positions[index] && relativeOrientations(world, position, positions[index])[0];
+  };
+};
+
+type Leg = { at: number; from: Position; position: Position; heading?: Orientation };
+
+const matchesPath = (world: World, shot: TypedEntity, path: Leg[]) => {
+  if (!shot.HOMING || shot.HOMING.decayedGeneration !== undefined || !shot.CASTABLE ||
+      shot.FOG?.visibility !== "visible" || !shot.POSITION ||
+      (!shot.CASTABLE.retrigger && Object.keys(shot.CASTABLE.affected).length)) return false;
+  const heading = discHeading(world, shot.HOMING);
+  let position = shot.POSITION;
+  for (const leg of path) {
+    if (position.x !== leg.from.x || position.y !== leg.from.y ||
+        !world.metadata.gameEntity.LEVEL.initialized[leg.position.x]?.[leg.position.y]) return false;
+    if (shot.HOMING.target !== undefined) return true;
+    const facing = heading(position);
+    if (!facing) return false;
+    position = combine(world.metadata.gameEntity.LEVEL.size, position, orientationPoints[facing]);
+    if (position.x !== leg.position.x || position.y !== leg.position.y ||
+        !isFlyable(world, position)) return false;
+  }
+  return true;
+};
+
 export const createDiscTurns = (world: World) => {
-  const pending = new Map<TypedEntity, { at: number; hit?: boolean; sprout?: boolean; finish: (accepted: boolean) => void }>();
+  const pending = new Map<TypedEntity, {
+    at: number; hit?: boolean; sprout?: boolean; path?: Leg[];
+    finish: (accepted: boolean) => void;
+  }>();
   return {
     owns: (entity: TypedEntity) => pending.has(entity),
     receive(time: number, reset: boolean) {
-      for (const [shot, { at, finish }] of pending) {
-        if (!reset && time + 0.001 < at) continue;
+      for (const [shot, { at, finish, path }] of pending) {
+        if (!reset && time + 0.001 < at) {
+          if (!path) continue;
+          // A partial confirmation must not pull the spring back one leg.
+          while (path.length && path[0].at <= time + 0.001) path.shift();
+          if (matchesPath(world, shot, path)) continue;
+        }
         pending.delete(shot);
         finish(!reset);
       }
     },
-    render(through: number, generation: number, at: number) {
+    render(through: number, times: number[]) {
       const game = world.metadata.gameEntity;
+      const at = times[0];
+      const generation = game.RENDERABLE.generation + 1;
       const size = game.LEVEL.size;
       let changed = false;
-      if (generation === game.RENDERABLE.generation + 1)
+      const orient = (shot: Shot, heading?: Orientation) => {
+        if (!heading || (presentationFacings.get(shot) ?? shot.ORIENTABLE?.facing) === heading) return;
+        presentationFacings.set(shot, heading);
+        refresh(shot);
+        changed = true;
+      };
+      if (times.length)
         for (const actor of world.getEntities(["BEHAVIOUR", "NPC", "POSITION", "STATS", "SEQUENCABLE"])) {
           if ((actor.NPC.type !== "ilexElite" && actor.NPC.type !== "ilexTulip") || pending.has(actor)) continue;
           const finish = previewVolley(world, actor);
@@ -109,19 +166,16 @@ export const createDiscTurns = (world: World) => {
         }
       for (const shot of world.getEntities(["HOMING", "CASTABLE", "POSITION", "MOVABLE", "SPRITE"])) {
         const { type, target, positions, decayedGeneration } = shot.HOMING;
-        if (shot.FOG?.visibility !== "visible" ||
-            (type !== "goldDisc" && type !== "ironDisc" && type !== "ilexTulip" && type !== "ironOrbit")) continue;
+        if (shot.FOG?.visibility !== "visible" || !discTypes.has(type)) continue;
+        const turn = pending.get(shot);
+        const last = turn?.path?.at(-1);
         // A new untargeted disc turns to its first waypoint on the update
         // after launch, even when its movement clock has yet to advance.
-        if (target === undefined && !shot.ORIENTABLE?.facing && !presentationFacings.has(shot) && positions.length) {
-          const heading = relativeOrientations(world, shot.POSITION, positions[0])[0];
-          if (heading) {
-            presentationFacings.set(shot, heading);
-            refresh(shot);
-            changed = true;
-          }
-        } else if (shot.ORIENTABLE?.facing) presentationFacings.delete(shot);
-        const turn = pending.get(shot);
+        if (last && through + 0.001 >= last.at + systemsFrame) orient(shot, last.heading);
+        else if (!turn && target === undefined && !shot.ORIENTABLE?.facing &&
+            !presentationFacings.has(shot) && positions.length)
+          orient(shot, discHeading(world, shot.HOMING)(shot.POSITION));
+        else if (!turn && shot.ORIENTABLE?.facing) presentationFacings.delete(shot);
         if (turn?.sprout && through + 0.001 >= turn.at + systemsFrame) {
           presentationSprites.set(shot, spriteRef(unitDefinitions.ilexTulip.sprite));
           turn.sprout = false;
@@ -141,8 +195,8 @@ export const createDiscTurns = (world: World) => {
             changed = true;
           }
         }
-        if (generation !== game.RENDERABLE.generation + 1 || pending.has(shot) ||
-            shot.MOVABLE.lastInteraction === generation) continue;
+        if (!times.length || shot.MOVABLE.lastInteraction === generation) continue;
+        if (turn && (!turn.path || turn.hit || target !== undefined || turn.path.length >= times.length)) continue;
         // The tulip can disappear in the last snapshot before its orbit expires.
         const caster = world.getEntityById(shot.CASTABLE.caster);
         const orphan = type === "ironOrbit" && !caster &&
@@ -160,22 +214,36 @@ export const createDiscTurns = (world: World) => {
         }
         if (!caster || presentationSprites.get(caster)?.id === none.id ||
             predictedHealth.get(getRoot(world, caster)) === 0) continue;
-        if (shot.HOMING.ttl && generation - shot.HOMING.generation > shot.HOMING.ttl) continue;
-        const waypoint = target !== undefined ? world.getEntityById(target)?.POSITION :
-          positions.find(p => p.x !== shot.POSITION.x || p.y !== shot.POSITION.y);
-        if (!waypoint) continue;
-        const facing = relativeOrientations(world, shot.POSITION, waypoint)[0];
-        if (!facing) continue;
-        const next = combine(size, shot.POSITION, orientationPoints[facing]);
-        if (!isFlyable(world, next)) continue;
-        setPredictedPosition(shot, next);
-        aim(world, shot, next);
-        const impact = previewImpact(world, shot, next);
-        pending.set(shot, { at, hit: !!impact, finish: accepted => {
-          impact?.(accepted);
-          setPredictedPosition(shot);
-          if (accepted && shot.POSITION) aim(world, shot, shot.POSITION);
-        } });
+        const heading = discHeading(world, shot.HOMING);
+        const path = turn?.path ?? [];
+        let position = shot.POSITION;
+        let facing = heading(position);
+        for (const leg of path) {
+          position = leg.position;
+          facing = heading(position);
+        }
+        for (let i = path.length; facing && i < times.length; i++) {
+          const time = times[i];
+          if (shot.HOMING.ttl && generation + i - shot.HOMING.generation > shot.HOMING.ttl) break;
+          const next = combine(size, position, orientationPoints[facing]);
+          if (!game.LEVEL.initialized[next.x]?.[next.y] || !isFlyable(world, next)) break;
+          setPredictedPosition(shot, next);
+          aim(world, shot, next, shot.MOVABLE.spring, world.metadata.renderTime - (through - time));
+          const victim = !shot.CASTABLE.retrigger &&
+            getAffectables(world, next).find(unit => !isFriendlyFire(world, shot, unit));
+          const impact = victim && previewImpact(world, shot, victim);
+          if (target === undefined) orient(shot, facing);
+          facing = !victim && target === undefined ? heading(next) : undefined;
+          path.push({ at: time, from: position, position: next, heading: facing });
+          position = next;
+          if (through + 0.001 >= time + systemsFrame) orient(shot, facing);
+          pending.set(shot, { at: time, path, hit: !!victim, finish: accepted => {
+            if (impact) impact(accepted);
+            presentationFacings.delete(shot);
+            setPredictedPosition(shot);
+            if (accepted && shot.POSITION) aim(world, shot, shot.POSITION);
+          } });
+        }
       }
       if (changed) notifyPresentations(world);
     },

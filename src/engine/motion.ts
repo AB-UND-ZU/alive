@@ -282,13 +282,14 @@ export const moveMotion = (
 export const getMotion = (entity: TypedEntity) => motions.get(entity);
 
 export const aim = (
-  world: World, actor: TypedEntity<"POSITION">, target: Position, spring = actor.MOVABLE?.spring
+  world: World, actor: TypedEntity<"POSITION">, target: Position, spring = actor.MOVABLE?.spring,
+  time = world.metadata.renderTime
 ) => {
   const size = world.metadata.gameEntity.LEVEL.size;
   if (!getMotion(actor)) moveMotion(world, actor, actor.POSITION.x, actor.POSITION.y, size, true);
   const motion = getMotion(actor);
   if (motion) retargetMotion(motion, motion.x + signedDistance(motion.x, target.x, size),
-    motion.y + signedDistance(motion.y, target.y, size), world.metadata.renderTime, spring);
+    motion.y + signedDistance(motion.y, target.y, size), time, spring);
 };
 
 export const bumpEntity = (

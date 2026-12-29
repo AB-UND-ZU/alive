@@ -5,7 +5,7 @@ import type { DialogSequence } from "../components/sequencable";
 import type { Position } from "../components/position";
 import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
-import { aim, previewBump, setPredictedPosition } from "../motion";
+import { aim, previewBump } from "../motion";
 import { getLocalPlayer } from "../players";
 import { completedPresentations, predictedHealth } from "../presentation";
 import { getBurning } from "../systems/burn";
@@ -19,7 +19,7 @@ import { advanceReference } from "../systems/tick";
 import { previewDiscs } from "./discs";
 import { previewMelee } from "./melee";
 import { previewDrop, previewPickup } from "./pickup";
-import { createTurnPreview, refresh } from "./turnPreview";
+import { createTurnPreview, previewPosition, refresh } from "./turnPreview";
 
 type Pet = TypedEntity<"POSITION" | "TAMEABLE" | "INVENTORY" | "STATS" | "MOVABLE" | "SEQUENCABLE">;
 type Hero = TypedEntity<"POSITION" | "STATS">;
@@ -33,10 +33,10 @@ const previewPetTurn = (world: World, pet: Pet, hero: Hero, generation: number, 
     const directions = relativeOrientations(world, pet.POSITION, position, 1);
     const step = walkTarget(world, pet, pet.POSITION, directions);
     if (!step || getBurning(world, step.target)) return false;
-    setPredictedPosition(pet, step.target);
+    previewPosition(world, pet, step.target);
     aim(world, pet, step.target);
     move = () => {
-      setPredictedPosition(pet);
+      previewPosition(world, pet);
       if (pet.POSITION) aim(world, pet, pet.POSITION);
     };
     return true;

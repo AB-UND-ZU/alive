@@ -92,7 +92,7 @@ function Entity({
   // Each player has a personal light and darkness mask.
   const isBright = !!entity[LIGHT] && entity[LIGHT].brightness > 0 &&
     (!entity[PLAYER] || (ecs && entity === getLocalPlayer(ecs, [])));
-  const isSwimming = !!entity[SWIMMABLE]?.swimming;
+  const isSwimming = inWater ?? !!entity[SWIMMABLE]?.swimming;
   const isLiquid = !!entity[LIQUID];
   const isFlying = !!entity[MOVABLE]?.flying;
 

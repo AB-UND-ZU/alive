@@ -3,11 +3,24 @@ import type { TypedEntity } from "../entities";
 import type { Orientation } from "../components/orientable";
 import type { AuraSequence, SlashSequence, Message, SequenceState } from "../components/sequencable";
 import { systemsFrame } from "../../renderers/interface/clock";
-import { completedPresentations, getPresentations, presentationGenerations, previewSequences } from "../presentation";
+import type { Position } from "../components/position";
+import { getRenderedPosition, setPredictedPosition } from "../motion";
+import { isImmersible } from "../systems/immersion";
+import { notifyPresentations, completedPresentations, getPresentations, presentationGenerations, previewSequences } from "../presentation";
 import { disposeParticles } from "../systems/map";
 
 export const refresh = (entity: TypedEntity) =>
   presentationGenerations.set(entity, (presentationGenerations.get(entity) || 0) + 1);
+
+export const previewPosition = (world: World, entity: TypedEntity<"POSITION">, position?: Position) => {
+  const from = getRenderedPosition(entity);
+  const to = position ?? entity.POSITION;
+  setPredictedPosition(entity, position);
+  // A shoreline crossing between snapshots changes the actual sprite layers.
+  if ((entity.SWIMMABLE || entity.SHADOWABLE) && from && to &&
+      (from.x !== to.x || from.y !== to.y) && isImmersible(world, from) !== isImmersible(world, to))
+    notifyPresentations(world);
+};
 
 export const createTurnPreview = (world: World) => {
   const local = getPresentations(world);

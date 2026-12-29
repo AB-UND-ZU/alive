@@ -1,7 +1,8 @@
+import { previewPosition } from "./turnPreview";
 import type { World } from "../ecs";
 import type { ServerTiming } from "./serverClock";
 import { systemsFrame } from "../../renderers/interface/clock";
-import { getContactTarget } from "../systems/damage";
+import { getAttackables, getContactTarget } from "../systems/damage";
 import { orientationPoints } from "../components/orientable";
 import { arrivingMob, canContest, nextMobCell, onWorldClock } from "./contact";
 import type { StateFrame } from "./replica";
@@ -10,6 +11,7 @@ import { opensBuildMenu, previewHarvest, previewPlot, previewTool } from "./harv
 import { createSailing } from "./sailing";
 import { previewTouch } from "./worldTurns";
 import { previewPickup } from "./pickup";
+import { decayDelay, decayTime } from "../../game/assets/utils";
 import { previewMelee } from "./melee";
 import { notifyPresentations, predictedHealth } from "../presentation";
 import { usesMovementTurn } from "../systems/trigger";
@@ -28,7 +30,6 @@ import {
   previewBump,
   moveMotion,
   retargetMotion,
-  setPredictedPosition,
   updateCameraMotion,
   releaseCameraMotion,
   sampleMotion,
@@ -110,7 +111,7 @@ export const createPrediction = (
   };
   const display = (hero: NonNullable<ReturnType<typeof actor>>, position: Position, approach?: Position) => {
     const preview = !same(position, hero.POSITION);
-    setPredictedPosition(hero, preview ? position : undefined);
+    previewPosition(world, hero, preview ? position : undefined);
     const before = trackMotion(getCameraMotion(world));
     if (approach || preview || getMotion(hero)) targetMotion(hero, approach ?? position);
     const camera = getCameraMotion(world);
@@ -130,7 +131,7 @@ export const createPrediction = (
     confirmed = undefined;
     if (!hero) return;
     if (!snap) return display(hero, hero.POSITION);
-    setPredictedPosition(hero);
+    previewPosition(world, hero);
     snapHero(hero);
     releaseCameraMotion(world);
     rollback = undefined;
@@ -153,7 +154,7 @@ export const createPrediction = (
         const facing = step.dirs[0];
         const window = step.arrival && stepWindow(world, sequence, steps.slice(0, index + 1));
         const cell = combine(world.metadata.gameEntity.LEVEL.size, position, orientationPoints[facing]);
-        const target = window && getContactTarget(world, owner, cell);
+        const target = step.arrival && getContactTarget(world, owner, cell);
         // Damage precedes movement. A monster can vacate or enter the
         // attack cell only on a strictly earlier turn.
         const leaving = target && window?.moved && nextMobCell(world, target) && isWalkable(world, cell, target);
@@ -166,7 +167,16 @@ export const createPrediction = (
           step.preview.settle(false);
           step.preview = undefined;
         }
-        const next = leaving ? { target: cell } : walkTarget(world, owner, position, step.dirs);
+        // Beyond the monster forecast, arrival still bounds a fixed decay.
+        // Movement runs before removal, so the preceding update must clear it.
+        const earliest = step.tick ?? window?.earliest ?? step.arrival?.early;
+        const decay = target?.SEQUENCABLE?.states.decay;
+        const cleared = earliest !== undefined && target?.HARVESTABLE && target.DROPPABLE && target.STATS?.hp === 0 &&
+          decay?.name === "creatureDecay" && decay.started !== undefined &&
+          serverTime + (earliest - sequence - 1) * systemsFrame >
+            decay.started + decayDelay(decay.args.fast) + decayTime + 0.001 &&
+          isWalkable(world, cell, target) && getAttackables(world, cell).length === 1;
+        const next = leaving || cleared ? { target: cell } : walkTarget(world, owner, position, step.dirs);
         if (!next) continue;
         if (!leaving && step.tick === undefined && isContested(world, owner, next.target,
             unit => !window || canContest(world, unit, window.turns))) {

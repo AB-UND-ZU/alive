@@ -5,7 +5,7 @@ import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
 import type { SequenceState, XpSequence } from "../components/sequencable";
 import { getClosestPlayer, getLocalPlayer } from "../players";
-import { getPresentations, pendingPickups, pendingXp } from "../presentation";
+import { getPresentations, pendingPickups, pendingXp, xpRecipients } from "../presentation";
 import { advanceReference } from "../systems/tick";
 import { getSequence } from "../systems/sequence";
 import { disposeParticles } from "../systems/map";
@@ -84,10 +84,11 @@ export const displayXp = (world: World) => {
   if (!hero) return false;
   let amount = 0;
   for (const [id, states] of getPresentations(world)) {
-    if (!states.xp?.args.dots || states.xp.args.offering) continue;
+    if (!states.xp?.args.dots || states.xp.args.offering || xpRecipients.get(states.xp) !== hero) continue;
     const spell = world.getEntityByIdAndComponents(id, ["SEQUENCABLE", "POSITION"]);
     const dots = spell?.SEQUENCABLE.states.xp?.args.dots;
-    if (!spell || !dots || getClosestPlayer(world, spell.POSITION, []) !== hero) continue;
+    if (!spell || !dots || spell.SEQUENCABLE.states.xp?.started !== states.xp.started ||
+        getClosestPlayer(world, spell.POSITION, []) !== hero) continue;
     amount += Object.keys(dots).filter(key => !states.xp.args.dots[key]).length / 4;
   }
   if (amount === (pendingXp.get(hero) ?? 0)) return false;

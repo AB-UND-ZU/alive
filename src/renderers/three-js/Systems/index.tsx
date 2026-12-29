@@ -17,8 +17,7 @@ import { Renderable, RENDERABLE } from "../../../engine/components/renderable";
 import { useDimensions } from "../../../components/Dimensions";
 import { getEntityGeneration } from "../../../engine/systems/renderer";
 import { getCell } from "../../../engine/systems/map";
-import { isImmersible } from "../../../engine/systems/immersion";
-import { SHADOWABLE } from "../../../engine/components/shadowable";
+import { getRenderedWater } from "../../interface/segments";
 import { traceCircularVisiblity } from "../../../game/math/tracing";
 import { getDistance, random } from "../../../game/math/std";
 import { LEVEL } from "../../../engine/components/level";
@@ -203,7 +202,7 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
               ) < (brightness || Infinity)
             }
             castShadow={shadowCasters.has(Number(entityId))}
-            inWater={!!entity[SHADOWABLE] && isImmersible(ecs, entity[POSITION])}
+            inWater={getRenderedWater(ecs, entity)}
             outside={!inside && isOutside(ecs, entity, structure)}
             inside={inside}
             generation={getEntityGeneration(ecs, entity)}

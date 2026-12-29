@@ -18,7 +18,7 @@ import { bumpEntity, previewBump } from "../../engine/motion";
 import { carryPet, landPets } from "../../engine/systems/vessel";
 import { warnOn, warnOff } from "./sprites/particles";
 import { getMotion, getRenderedPosition, setParticleMotion } from "../../engine/motion";
-import { displayTurn, pendingPlots, pendingStrikes, predictedHealth, previewSequences, toolSwings } from "../../engine/presentation";
+import { displayTurn, pendingPlots, pendingStrikes, predictedHealth, previewSequences, toolSwings, xpRecipients } from "../../engine/presentation";
 import { displaySpriteBuilder } from "./spriteBuilder";
 import { completeChatCommand } from "./cheatCommands";
 import { NPC } from "../../engine/components/npc";
@@ -331,6 +331,7 @@ import {
 } from "../../engine/systems/consume";
 import {
   decayTime,
+  decayDelay,
   renderPopup,
   queueMessage,
   displayPopupView,
@@ -3175,21 +3176,19 @@ export const transientMessage: Sequence<MessageSequence> = (
   return { finished, updated };
 };
 
-const haltTime = 200;
-
 export const creatureDecay: Sequence<DecaySequence> = (
   world,
   entity,
   state
 ) => {
   let updated = false;
-  const decayDelay = state.args.fast ? 0 : haltTime;
+  const delay = decayDelay(state.args.fast);
   // An unconfirmed victim still anchors its predicted loot particles.
-  const finished = state.elapsed > decayDelay + decayTime &&
+  const finished = state.elapsed > delay + decayTime &&
     (!world.metadata.presentation || state.started !== undefined);
 
   // create decay particle
-  if (!world.metadata.headless && !state.particles.decay && state.elapsed > decayDelay && !finished) {
+  if (!world.metadata.headless && !state.particles.decay && state.elapsed > delay && !finished) {
     const decayParticle = entities.createParticle(world, {
       [PARTICLE]: {
         offsetX: 0,
@@ -3899,7 +3898,10 @@ export const acquireXp: Sequence<XpSequence, "POSITION"> = (world, entity, state
   // snapshot or credit a player while drawing an unconfirmed arrival.
   const destination = world.metadata.presentation ? getRenderedPosition(recipient) : recipient.POSITION;
   const confirmed = world.metadata.presentation && entity.SEQUENCABLE.states.xp;
+  const previous = confirmed && !offering && xpRecipients.get(state) === recipient
+    ? state.args.dots : undefined;
   if (confirmed) {
+    xpRecipients.set(state, recipient);
     state.args.generation = confirmed.args.generation;
     state.args.dots = confirmed.args.dots && { ...confirmed.args.dots };
   }
@@ -3939,6 +3941,11 @@ export const acquireXp: Sequence<XpSequence, "POSITION"> = (world, entity, state
     }
     state.args.generation = step;
     updated = !world.metadata.presentation;
+  }
+  // Moving the destination can change the replay of earlier steps. Keep
+  // arrivals for this recipient until the host removes each matching dot.
+  if (previous) {
+    for (const key of orientations) if (!previous[key]) delete dots[key];
   }
   if (finished && !offering && recipient[PLAYER]) recipient[PLAYER].receivedStats.xp += 1;
   if (world.metadata.headless) return { finished, updated };

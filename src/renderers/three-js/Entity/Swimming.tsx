@@ -1,12 +1,12 @@
 import { lightSprite } from "./CoveredLight";
 import { colors } from "../../../game/assets/colors";
-import { requireComponent, TypedEntity } from "../../../engine/entities";
+import { getRenderedPosition } from "../../../engine/motion";
+import { TypedEntity } from "../../../engine/entities";
 import { useDimensions } from "../../../components/Dimensions";
 import { useEffect, useRef, useState } from "react";
 import { animated, useSpring } from "@react-spring/three";
 import { immersibleHeight, stack, stackHeight } from "../../interface/segments";
 import { ORIENTABLE } from "../../../engine/components/orientable";
-import { POSITION } from "../../../engine/components/position";
 import { MOVABLE } from "../../../engine/components/movable";
 
 export default function Swimming({
@@ -15,12 +15,12 @@ export default function Swimming({
   isVisible,
 }: {
   active: boolean;
-  entity: TypedEntity;
+  entity: TypedEntity<"POSITION">;
   isVisible: boolean;
 }) {
   const dimensions = useDimensions();
   const facing = entity[ORIENTABLE]?.facing;
-  const { x, y } = requireComponent(entity, POSITION);
+  const { x, y } = getRenderedPosition(entity);
   const lastWaterCell = useRef({ x, y });
   const moved = lastWaterCell.current.x !== x || lastWaterCell.current.y !== y;
   const activeRef = useRef(false);

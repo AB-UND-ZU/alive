@@ -24,6 +24,13 @@ export const getDisplacable = (world: World, position: Position) =>
     isDisplacable(world, entity)
   ) as TypedEntity | undefined;
 
+export const getPushTarget = (world: World, position: Position) => {
+  const target = getDisplacable(world, position);
+  return target && isWalkable(world, requireComponent(target, POSITION), target)
+    ? target
+    : undefined;
+};
+
 export const pushEntity = (
   world: World,
   entity: TypedEntity,
@@ -103,13 +110,8 @@ export default function setupPush(world: World) {
 
       const delta = orientationPoints[targetOrientation];
       const targetPosition = add(entity[POSITION], delta);
-      const targetEntity = getDisplacable(world, targetPosition);
-
-      if (
-        !targetEntity ||
-        !isWalkable(world, requireComponent(targetEntity, POSITION), targetEntity)
-      )
-        continue;
+      const targetEntity = getPushTarget(world, targetPosition);
+      if (!targetEntity) continue;
 
       pushEntity(world, targetEntity, targetOrientation);
       if (entity[PLAYER]) requireComponent(targetEntity, DISPLACABLE).pushSound = true;

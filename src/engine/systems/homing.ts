@@ -90,6 +90,8 @@ const discConfig: Record<
   ironOrbit: { sprite: disc.iron.default, magic: 1, orbit: true },
 };
 
+export const isHomingOrbit = (type: Homing["type"]) => !!discConfig[type].orbit;
+
 const homingBlink = new Map<Homing["type"], [SpriteRef, SpriteRef]>();
 for (const [type, sprite] of [
   ["oakHedge", homing.default.earth],
@@ -207,7 +209,6 @@ export default function setupHoming(world: World) {
       const hasAffected = !!world.getEntityById(parseInt(affectedId));
 
       // register waypoint reaches
-      const { orbit } = discConfig[entity[HOMING].type];
       const nextPosition = entity[HOMING].positions[0];
       const destination = entity[HOMING].positions.length === 1;
       const reached =
@@ -229,7 +230,7 @@ export default function setupHoming(world: World) {
       ) {
         const reachedPosition = entity[HOMING].positions.shift();
 
-        if (orbit && reachedPosition) {
+        if (isHomingOrbit(entity[HOMING].type) && reachedPosition) {
           entity[HOMING].positions.push(reachedPosition);
         }
 

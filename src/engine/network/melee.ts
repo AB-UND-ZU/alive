@@ -18,6 +18,7 @@ import { previewDrop } from "./pickup";
 import { createTurnPreview, refresh } from "./turnPreview";
 import { actorTick } from "./axes";
 import { advanceReference } from "../systems/tick";
+import { getPushTarget } from "../systems/push";
 import { isControllable } from "../systems/freeze";
 import { invertOrientation } from "../../game/math/path";
 import { canAdvancePrism } from "../systems/ai";
@@ -38,6 +39,8 @@ export const previewMelee = (
       isFriendlyFire(world, hero, target) ||
       getLootable(world, position) || hero.CONDITIONABLE?.axe || hero.CONDITIONABLE?.pickaxe)
     return;
+  // Push consumes contact even if the box cannot move into the next cell.
+  if (hero.PUSHABLE && isControllable(world, hero) && getPushTarget(world, position)) return;
   const root = getRoot(world, target);
   const multipart = target.FRAGMENT || target.STRUCTURABLE;
   if (multipart && root?.NPC?.type !== "golem" && root?.NPC?.type !== "goldGolem" &&

@@ -46,6 +46,7 @@ import { getDistance, normalize, signedDistance } from "../../game/math/std";
 import { discovery, getFacingLayers } from "../../game/assets/ui";
 import { colors } from "../../game/assets/colors";
 import {
+  getRenderedWater,
   getSegments,
   getFogOverlay,
   dotsHeight,
@@ -291,12 +292,14 @@ export const getSceneFrame = (
       }
     }
     if (health === "only") continue;
+    const inWater = getRenderedWater(world, entity);
     if (!hidden || includeHidden) {
       const segments = getSegments(
         world,
         entity,
         { isTransparent: false, receiveShadow: false },
-        inside
+        inside,
+        inWater
       );
       // Compose silhouettes with the next layer so their pixel edges stay aligned.
       let footprint: Sprite | undefined;
@@ -329,11 +332,11 @@ export const getSceneFrame = (
     if (
       entity[SWIMMABLE] &&
       !entity[MOVABLE]?.flying &&
-      (entity[SWIMMABLE].swimming || includeHidden)
+      (inWater || includeHidden)
     ) {
       const entry = add(swimmingSprite, "swimming", immersibleHeight);
       entry.swimming = true;
-      entry.hidden = hidden || !entity[SWIMMABLE].swimming;
+      entry.hidden = hidden || !inWater;
     }
     const hasLoot = isLootable(world, entity) || isCollecting(world, entity);
     const lootVisible =

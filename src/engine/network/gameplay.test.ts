@@ -12,7 +12,7 @@ import {
 import { displayedStats } from "../systems/consume";
 import { placeDrop } from "../../features/items/helpers";
 import { getSceneFrame } from "../../renderers/interface/frame";
-import { getMotion, sampleMotion } from "../motion";
+import { getMotion, getRenderedPosition, sampleMotion } from "../motion";
 import { createCell } from "../../bindings/creation";
 import { getBrightness } from "../presentation";
 import { createSequence, getSequence } from "../systems/sequence";
@@ -379,4 +379,75 @@ it("animates light and fountain drops without revealing terrain or healing betwe
   replica.render(33);
   expect(actor.STATS.hp).toBe(hero.STATS.hp);
   expect(getBrightness(view, actor)).toBe(hero.LIGHT.brightness);
+});
+
+it("keeps collected quarters when movement changes the XP path before confirmation", () => {
+  const host = createAreaWorld("|         |\n| ♀       |\n|         |", { size: 32 });
+  const hero = assertHero(host);
+  advance(host, 1000);
+  host.metadata.headless = true;
+  placeDrop(host, { x: 2, y: 1 }, [{ stat: "xp", amount: 1 }]);
+  step(host, 25);
+  const id = host.getEntityId(hero);
+  const replica = createReplica(undefined, () => 1);
+  const view = replica.world;
+  view.metadata.localPlayerId = id;
+  const send = (sequence: number) => replica.receive({
+    sequence, serverTime: host.metadata.elapsed,
+    snapshot: createSnapshot(host, selectNetworkView(host, id)),
+  });
+  send(1);
+  const actor = view.assertByIdAndComponents(id, ["STATS", "POSITION"]);
+  const shown = () => displayedStats(actor, actor.STATS).xp;
+  replica.render(11 * FRAME);
+  expect(shown()).toBe(0.5);
+  replica.prediction.move(["right"]);
+  replica.render(FRAME);
+  expect(getRenderedPosition(actor).x).toBe(2);
+  expect(shown()).toBe(0.5);
+  expect(actor.STATS.xp).toBe(0);
+  replica.prediction.rejected(1);
+  step(host, 12);
+  send(2);
+  expect(shown()).toBe(0.5);
+  step(host, 24);
+  send(3);
+  expect(shown()).toBe(1);
+  expect(actor.STATS.xp).toBe(1);
+});
+
+it("draws the shoreline at the predicted cell on entry, rollback and exit", () => {
+  const host = createAreaWorld("|     |\n| ♀~  |\n|     |", { size: 32 });
+  advance(host, 1000);
+  const hero = assertHero(host);
+  const id = host.getEntityId(hero);
+  let seq = 0;
+  const replica = createReplica(undefined, () => ++seq);
+  const view = replica.world;
+  view.metadata.localPlayerId = id;
+  const send = (sequence: number) => {
+    const selection = selectNetworkView(host, id);
+    replica.receive({ sequence, serverTime: host.metadata.elapsed, cells: selection.sorted,
+      snapshot: createSnapshot(host, selection) });
+  };
+  send(1);
+  const actor = view.assertByIdAndComponents(id, ["SWIMMABLE", "POSITION"]);
+  const swimming = () => getSceneFrame(view, 11, 11).some(s => s.entity === actor && s.swimming && !s.hidden);
+  replica.prediction.move(["right"]);
+  replica.render(FRAME);
+  expect(swimming()).toBe(true);
+  expect(actor.SWIMMABLE.swimming).toBe(false);
+  replica.prediction.rejected(1);
+  expect(swimming()).toBe(false);
+  moveEntity(host, hero, { x: 2, y: 1 });
+  step(host, 12);
+  send(2);
+  expect(actor.SWIMMABLE.swimming).toBe(true);
+  expect(swimming()).toBe(true);
+  for (let i = 0; i < 15 && seq < 2; i++) replica.render(FRAME);
+  expect(getRenderedPosition(actor).x).toBe(3);
+  expect(swimming()).toBe(false);
+  expect(actor.SWIMMABLE.swimming).toBe(true);
+  replica.prediction.rejected(2);
+  expect(swimming()).toBe(true);
 });

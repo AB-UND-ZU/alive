@@ -126,13 +126,14 @@ export const stepWindow = (
         updateMovementInterval(world, hero, reference);
       }
       if (ready && (turn || input.tick === tick) && ++index === inputs.length)
-        return { before, turns };
+        return { before, turns, tick };
       if (turns === 2) return;
     }
   };
   const early = project("early"), late = project("late");
   if (!early || !late) return;
   return {
+    earliest: early.tick,
     turns: late.turns,
     inReach: late.before === 0,
     moved: early.before === 1 && late.before === 1,

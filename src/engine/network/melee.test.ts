@@ -3,7 +3,7 @@ import { getSceneFrame } from "../../renderers/interface/frame";
 import { amountMessage } from "../systems/damage";
 import { moveEntity } from "../systems/map";
 import { queueMessage } from "../../game/assets/utils";
-import { getBumpMotion, getMotion, sampleMotion } from "../motion";
+import { getBumpMotion, getMotion, getRenderedPosition, sampleMotion } from "../motion";
 import { predictedHealth } from "../presentation";
 import { connectLocal } from "../protocol/memory";
 import { createSnapshot } from "../snapshot";
@@ -209,4 +209,59 @@ it("acknowledges local melee and draws one uninterrupted item from launch throug
   } finally {
     connection.close();
   }
+});
+
+it.each(["sword", "spear", "wand"] as const)("pushes a box without a %s attack, even against a wall", weapon => {
+  const host = createAreaWorld("|     |\n| ♀■ █|\n|     |", { size: 32 });
+  const hero = assertHero(host);
+  giveItems(host, hero, [{ weapon, material: "wood", amount: 1 }]);
+  advance(host, 1000);
+  const box = host.getEntities(["DISPLACABLE", "STATS", "POSITION"])[0];
+  const id = host.getEntityId(hero);
+  const hp = box.STATS.hp;
+  for (const sequence of [1, 2]) {
+    const replica = createReplica(undefined, () => 1);
+    const view = replica.world;
+    view.metadata.localPlayerId = id;
+    replica.receive({ sequence, serverTime: host.metadata.elapsed,
+      snapshot: createSnapshot(host, selectNetworkView(host, id)) });
+    const target = view.assertById(host.getEntityId(box));
+    replica.prediction.move(["right"]);
+    replica.render(FRAME);
+    expect(predictedHealth.has(target)).toBe(false);
+    expect(getSequence(view, target, "marker")).toBeUndefined();
+    expect(getSequences(view, view.assertById(id)).some(s =>
+      ["chargeSpear", "castBolt1", "swordAttack"].includes(s.name))).toBe(false);
+    replica.prediction.rejected(1);
+    holdMove(host, ["right"]);
+    step(host);
+    holdMove(host, []);
+    step(host, 12);
+    expect(box.STATS.hp).toBe(hp);
+    expect(box.POSITION.x).toBe(3);
+  }
+});
+
+it.each([16, 17, 35])("matches movement on update %i after a lethal hedge hit with a stale snapshot", edge => {
+  const { host, hero, hedge, id } = setup();
+  hedge.INVENTORY.items = [];
+  holdMove(host, ["right"]);
+  step(host);
+  holdMove(host, []);
+  step(host, 13);
+  const replica = createReplica(undefined, () => 1);
+  const view = replica.world;
+  view.metadata.localPlayerId = id;
+  replica.receive({ sequence: 14, serverTime: host.metadata.elapsed,
+    snapshot: createSnapshot(host, selectNetworkView(host, id)) });
+  const actor = view.assertByIdAndComponents(id, ["POSITION"]);
+  const arrival = host.metadata.elapsed + (edge - 13.5) * FRAME;
+  replica.prediction.move(["right"]);
+  replica.render(FRAME, 0, { time: host.metadata.elapsed + FRAME, arrival, margin: 0 });
+  step(host, edge - 14);
+  holdMove(host, ["right"]);
+  step(host);
+  expect(hero.POSITION.x).toBe(edge === 16 ? 1 : 2);
+  expect(getRenderedPosition(actor)).toEqual(hero.POSITION);
+  expect(actor.POSITION.x).toBe(1);
 });

@@ -1,3 +1,4 @@
+import { previewPosition } from "./turnPreview";
 import type { Waypoint } from "./networkState";
 import { systemsFrame } from "../../renderers/interface/clock";
 import { worldTickMs } from "./axes";
@@ -5,7 +6,7 @@ import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
 import type { Position } from "../components/position";
 import { signedDistance } from "../../game/math/std";
-import { getMotion, moveMotion, retargetMotion, setPredictedPosition } from "../motion";
+import { getMotion, moveMotion, retargetMotion } from "../motion";
 
 type Sample = { time: number; at: number; position: Position };
 type Actor = TypedEntity<"POSITION">;
@@ -21,7 +22,7 @@ export const createRemoteMotion = (world: World) => {
     if (!track) {
       track = [];
       tracks.set(actor, track);
-      setPredictedPosition(actor, { ...actor.POSITION });
+      previewPosition(world, actor, { ...actor.POSITION });
       if (!getMotion(actor)) moveMotion(world, actor, actor.POSITION.x, actor.POSITION.y, size, true);
     }
     if (track.length >= 4) track.shift();
@@ -29,7 +30,7 @@ export const createRemoteMotion = (world: World) => {
   };
   const forget = (actor: Actor) => {
     tracks.delete(actor);
-    setPredictedPosition(actor);
+    previewPosition(world, actor);
   };
   return {
     clear() {
@@ -91,7 +92,7 @@ export const createRemoteMotion = (world: World) => {
           const { position, at } = track.shift()!;
           retargetMotion(motion, motion.x + signedDistance(motion.x, position.x, size),
             motion.y + signedDistance(motion.y, position.y, size), Math.max(motion.startedAt, at));
-          setPredictedPosition(actor, position);
+          previewPosition(world, actor, position);
         }
         if (!track.length) forget(actor);
       }

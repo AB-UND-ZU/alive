@@ -55,6 +55,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
   const world = createWorld();
   const remote = createRemoteMotion(world);
   const discs = createDiscTurns(world);
+  const turnTimes: number[] = [];
   const pets = createPetTurns(world);
   const incoming = createIncomingMelee(world);
   const xp = createXpPrediction(world);
@@ -352,18 +353,18 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       const ahead = through - serverTime;
       const projected = { ...clock };
       let generation = RENDERABLE.generation;
-      let turnAt = serverTime;
+      turnTimes.length = 0;
       for (let time = systemsFrame; time <= ahead + 0.001; time += systemsFrame) {
         if (!advanceReference(projected, systemsFrame)) continue;
         generation++;
-        turnAt = serverTime + time;
+        turnTimes.push(serverTime + time);
       }
       if (timing) projectedTurns.set(world, generation);
       else projectedTurns.delete(world);
       pets.render(serverTime, through, step);
-      discs.render(through, generation, turnAt);
+      discs.render(through, turnTimes);
       growth(generation);
-      turns.render(through, generation, prediction.owns(world.metadata.localPlayerId ?? -1), turnAt, !!timing);
+      turns.render(through, generation, prediction.owns(world.metadata.localPlayerId ?? -1), turnTimes.at(-1) ?? serverTime, !!timing);
       renderPresentations(world, limit, step, roundTrip, timing);
     },
     get sequence() {

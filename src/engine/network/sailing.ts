@@ -5,7 +5,7 @@ import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
 import { Orientation, orientationPoints } from "../components/orientable";
 import type { Position } from "../components/position";
-import { aim, getRenderedPosition, setPredictedPosition, updateCameraMotion } from "../motion";
+import { aim, getRenderedPosition, updateCameraMotion } from "../motion";
 import { riding } from "../presentation";
 import { advanceReference } from "../systems/tick";
 import { isFloatable, isWalkable } from "../systems/movement";
@@ -13,7 +13,7 @@ import { isImmersible } from "../systems/immersion";
 import { getClickable } from "../systems/click";
 import { getLootable } from "../systems/collect";
 import { getSpikable } from "../systems/spike";
-import { refresh } from "./turnPreview";
+import { previewPosition, refresh } from "./turnPreview";
 
 type Rider = TypedEntity<"POSITION" | "PLAYER" | "MOVABLE">;
 type Boat = TypedEntity<"POSITION" | "MOUNTABLE" | "MOVABLE">;
@@ -34,10 +34,10 @@ export const createSailing = (world: World) => {
   const show = (hero: Rider, boat: Boat, position: Position, landing = false) => {
     riding.set(hero, !landing);
     refresh(hero);
-    setPredictedPosition(hero, position);
+    previewPosition(world, hero, position);
     aim(world, hero, position, landing ? boat.MOUNTABLE.spring : boat.MOVABLE.spring);
     if (!landing) {
-      setPredictedPosition(boat, position);
+      previewPosition(world, boat, position);
       aim(world, boat, position);
     }
     updateCameraMotion(world, true, world.metadata.renderTime);
@@ -49,7 +49,7 @@ export const createSailing = (world: World) => {
     riding.delete(hero);
     refresh(hero);
     for (const actor of [hero, boat]) {
-      setPredictedPosition(actor);
+      previewPosition(world, actor);
       if (!reset && actor.POSITION) aim(world, actor, actor.POSITION);
     }
     if (!reset) updateCameraMotion(world, true, world.metadata.renderTime);

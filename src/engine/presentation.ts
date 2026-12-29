@@ -1,7 +1,7 @@
 import type { SpriteRef } from "./components/sprite";
 import type { TypedEntity } from "./entities";
 import type { World } from "./ecs";
-import type { SequenceState } from "./components/sequencable";
+import type { SequenceState, XpSequence } from "./components/sequencable";
 
 // Visual timers may cross a world turn between two snapshots. Keep the
 // projection separate from the generation used by gameplay and replay.
@@ -75,6 +75,7 @@ export const toolSwings = new WeakMap<object, {
   pending: boolean;
   cancel?: () => void;
 }>();
+export const xpRecipients = new WeakMap<SequenceState<XpSequence>, TypedEntity>();
 export const pendingXp = new WeakMap<TypedEntity, number>();
 export const pendingPickups = new WeakMap<TypedEntity, number>();
 export const predictedBarOffset = new WeakMap<TypedEntity, number>();

@@ -104,6 +104,7 @@ import {
 
 export const lootSpeed = 200;
 export const decayTime = 300;
+export const decayDelay = (fast: boolean) => fast ? 0 : 200;
 export const deathDropDelay = lootSpeed + decayTime / 2;
 export const hookSpeed = 100;
 
