@@ -28,20 +28,14 @@ export default function ThreeJsRenderer({
   const network = !!world.metadata.network;
   const remote = isRemote(world);
   const paused = pause && !remote;
-  const [foreground, setForeground] = useState(() => !document.hidden && (remote || document.hasFocus()));
+  const [hidden, setHidden] = useState(() => document.hidden);
   useEffect(() => {
     if (!network) return;
-    const update = () => setForeground(!document.hidden && (remote || document.hasFocus()));
+    const update = () => setHidden(document.hidden);
     update();
-    window.addEventListener("focus", update);
-    window.addEventListener("blur", update);
     document.addEventListener("visibilitychange", update);
-    return () => {
-      window.removeEventListener("focus", update);
-      window.removeEventListener("blur", update);
-      document.removeEventListener("visibilitychange", update);
-    };
-  }, [network, remote]);
+    return () => document.removeEventListener("visibilitychange", update);
+  }, [network]);
   const aspectRatio = cellWidth / cellHeight;
   const dimensions = {
     ...world.metadata.dimensions,
@@ -57,11 +51,11 @@ export default function ThreeJsRenderer({
   return (
     <WorldProvider value={{ ...context, ecs: world, paused }}>
       <DimensionsContext.Provider value={dimensions}>
-        {/* State still applies in an inactive view; it doesn't need a continuous draw loop. */}
+        {/* Frames drive the solo host even when a visible game lacks keyboard focus. */}
         <Canvas
           shadows={shadows ? "basic" : false}
           flat
-          frameloop={network && (paused || context.suspended || !foreground) ? "demand" : "always"}
+          frameloop={network && (paused || context.suspended || hidden) ? "demand" : "always"}
         >
           <LightingContext.Provider value={shadows}>
             <InstanceRoot />
