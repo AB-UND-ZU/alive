@@ -347,6 +347,8 @@ describe("World", () => {
       ["journey", "LEVEL_TUTORIAL"],
     ]);
     const arrival = ecs();
+    expect(arrival.metadata.network).toBeUndefined();
+    expect(arrival.metadata.headless).toBe(false);
     const position = { ...assertHero(arrival)[POSITION] };
     await act(async () => {
       await arrival.metadata.loadGame("journey");

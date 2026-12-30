@@ -1,3 +1,4 @@
+import { getDistance } from "../game/math/std";
 import { Fog, fogVisibility } from "./components/fog";
 import { hasStates, SEQUENCABLE_ACTIVE } from "./components/sequencable";
 import { BURNABLE_COMBUSTED } from "./components/burnable";
@@ -265,7 +266,7 @@ const projectPresentation = (
     ...(state.name === "trapAura" && { armed: !!spell.areas.length, memory: spell.memory }),
     ...(tornado && { radius: tornado.radius, amount: tornado.amount, inward: tornado.inward }),
     ...(weather && { position: weather.position, end: weather.end }),
-    ...(weather && weather.local && { drops: weather.drops }),
+    ...(weather && (weather.local || weather.type === "rain") && { drops: weather.drops }),
     ...(state.name === "dialogText" && { text: (state.args as DialogSequence).text }),
     ...(state.name === "discoveryIdle" ? { force: (state.args as DiscoverySequence).force } : {}),
     ...(state.name === "popupInteract" ? { active: (state.args as InteractSequence).active } : {}),
@@ -340,6 +341,17 @@ export function projectFog(world: World, snapshot: WorldSnapshot, player: TypedE
       if (!active) light.brightness = light.visibility = 0;
       row = [row[0], { ...row[1], LIGHT: light }];
     }
+    const states = entity.SEQUENCABLE?.states;
+    const label = states?.dialog?.args;
+    if (entity.POSITION && states && label && !label.overridden && !label.isIdle && !label.isDialog) {
+      const nearby = row[0] !== playerId && !player.PLAYER?.popup && !player.PLAYER?.ghost &&
+        player.POSITION && getDistance(player.POSITION, entity.POSITION, world.metadata.gameEntity.LEVEL.size, 1, false) <= 1;
+      if (variants) key += nearby ? "t" : "-";
+      if (!nearby) {
+        const { dialog, ...rest } = states;
+        row = [row[0], { ...row[1], SEQUENCABLE: { states: rest } }];
+      }
+    }
     const fog = entity.FOG;
     if (!fog || fog.fixed || !entity.POSITION) {
       entities.push(row);
@@ -352,9 +364,9 @@ export function projectFog(world: World, snapshot: WorldSnapshot, player: TypedE
       entities.push(row);
       continue;
     }
-    let states = fogRows.get(row);
-    if (!states) fogRows.set(row, states = {});
-    entities.push(states[visibility] ??= [row[0], { ...row[1], FOG: { ...fog, visibility } }]);
+    let variantsByFog = fogRows.get(row);
+    if (!variantsByFog) fogRows.set(row, variantsByFog = {});
+    entities.push(variantsByFog[visibility] ??= [row[0], { ...row[1], FOG: { ...fog, visibility } }]);
   }
   const same = variants?.get(key);
   if (same) return same;
@@ -365,7 +377,7 @@ export function projectFog(world: World, snapshot: WorldSnapshot, player: TypedE
 
 export const createSnapshot = (
   world: World,
-  view?: { viewer?: number; entities: Set<number>; distantPopups?: Set<number> },
+  view?: { viewer?: number; entities: Set<number>; cells?: Set<number>; distantPopups?: Set<number> },
   capture = view && createSnapshotCapture(world),
   serializing = false
 ): WorldSnapshot => {
@@ -494,6 +506,16 @@ export const createSnapshot = (
       components = { ...components, REFERENCE: { ...data.REFERENCE } };
     // Filter the captured messages even if the live queue changed between viewers.
     let sequences = components[SEQUENCABLE] as Sequencable | undefined;
+    const weather = sequences?.states.weather;
+    if (view?.cells && sequences && weather?.args.type === "rain" && !weather.args.local) {
+      // Only share rain that can land in this broadcast window.
+      const { cells } = view;
+      const size = world.metadata.gameEntity[LEVEL].size;
+      const drops = weather.args.drops.filter(({ position }) => cells.has(position.x * size + position.y));
+      const storm = { ...weather, args: { ...weather.args, drops } };
+      sequences = { states: { ...sequences.states, weather: storm } };
+      components = { ...components, [SEQUENCABLE]: sequences };
+    }
     if (view && viewer !== id && data.PLAYER && sequences?.states.portal) {
       // Only the traveler sees the loading dialog and destination.
       const { portal, dialog, ...states } = sequences.states;

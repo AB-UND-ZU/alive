@@ -1,4 +1,5 @@
 import { assertHero, createAreaWorld, FRAME, giveItems, step } from "../../testing/harness";
+import { getBumpMotion } from "../motion";
 import { connectLocal } from "../protocol/memory";
 import { createGrowthPrediction, previewHarvest } from "./harvest";
 import { renderPresentations } from "./presentation";
@@ -43,6 +44,26 @@ it.each([["axe", "#"], ["pickaxe", "█"]] as const)(
     expect(outcomes.slice(0, 4)).toEqual(Array(4).fill("applied"));
   }
 );
+
+it("swings at a dormant plant without previewing a touch during logging or decay", () => {
+  const host = createAreaWorld("|       |\n| ♀P    |\n|       |", { size: 32, legend: { P: "rose" } });
+  const hero = assertHero(host);
+  const plant = host.getEntities(["NPC", "HARVESTABLE"]).find(e => e.NPC.type === "rose")!;
+  giveItems(host, hero, [{ tool: "axe", material: "iron", amount: 1 }]);
+  step(host, 64);
+  const client = connectLocal(host);
+  const actor = client.world.assertById(host.getEntityId(hero));
+  client.render(0);
+  requestAction(client.world, actor, { kind: "skill" });
+  for (let frame = 1; frame <= 45; frame++) {
+    if (frame === 15) client.move(["right"]);
+    client.render(FRAME);
+    expect(getBumpMotion(actor)).toBeUndefined();
+  }
+  expect(plant.HARVESTABLE.amount).toBe(0);
+  expect(getSequence(host, plant, "decay")).toBeDefined();
+  client.close();
+});
 
 it("counts pending pickaxe blows even when the swing finishes before confirmation", () => {
   const host = createAreaWorld("|       |\n| ♀█    |\n|       |", { size: 32 });

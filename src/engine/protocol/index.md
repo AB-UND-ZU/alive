@@ -8,7 +8,8 @@ The [client](../network/client.md) sends JSON through `Channel`. A `Receiver` ha
 
 Both use `createMessageReader` to validate input, `createPeer` to process commands and publish state, and `createClient` to apply replies to a separate [replica](../network/replica.md). The renderer only reads the replica and its local presentation. Predicted movement and popup cursors never write to the simulation.
 
-- In solo play, the browser or terminal runs one host with one player. The memory channel queues replies until the sender has recorded its command or revision. It passes detached state directly to the same validation and restore steps used for network messages. Recording a protocol trace uses the WebSocket encoding so the trace can be replayed. Pausing stops the local clock. The device saves the simulation.
+- Offline play uses the same world for input, simulation and rendering. Pausing stops its clock. The device saves that world. It does not create a peer or predict actions.
+- In protocol tests, the memory channel queues replies until the sender has recorded its command or revision. It passes detached state directly to the same validation and restore steps used for network messages. Recording a protocol trace uses the WebSocket encoding so the trace can be replayed.
 - In multiplayer, the server authenticates each player and runs the clock. WebSockets carry the same messages. Heartbeats detect a stalled connection. Pausing releases that player's input while the world keeps running. The server saves the simulation.
 
 ## Messages
@@ -495,7 +496,7 @@ Five sequences only change the world. The view interpolates arrow positions, fol
 
 - Authority - Resolve landings and terrain
 - Local playback - Draw precipitation
-- Data - Weather, region and time
+- Data - Weather, region, time and active rain or targeted landing cells
 
 `bubbleSplash`
 

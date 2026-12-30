@@ -3545,8 +3545,9 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
     state.particles[name] = world.getEntityId(particle);
     return particle;
   };
-  // create drops
-  if (!(local && world.metadata.presentation) && generation !== state.args.generation && generation < state.args.end) {
+  // Rain and targeted storms use the same landing cells as their impacts.
+  const confirmedDrops = world.metadata.presentation && (local || state.args.type === "rain");
+  if (!confirmedDrops && generation !== state.args.generation && generation < state.args.end) {
     for (const center of viewables) {
       if (!center) continue;
       const owner = !local && world.metadata.warpPlayer
@@ -3588,9 +3589,8 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
     state.args.generation = generation;
   }
 
-  // Targeted storms share landing cells and times, never a queue of future
-  // targets. Discard drops that have landed since the last presentation.
-  if (local && world.metadata.presentation) {
+  // Discard drops that landed since the last presentation.
+  if (confirmedDrops) {
     const active = new Set(state.args.drops.map(drop => drop.particle));
     for (const [name, id] of Object.entries(state.particles)) {
       if (active.has(name)) continue;
@@ -3905,8 +3905,11 @@ export const acquireXp: Sequence<XpSequence, "POSITION"> = (world, entity, state
     ? state.args.dots : undefined;
   if (confirmed) {
     xpRecipients.set(state, recipient);
-    state.args.generation = confirmed.args.generation;
-    state.args.dots = confirmed.args.dots && { ...confirmed.args.dots };
+    // A turn already drawn must not be rerouted by a later player input.
+    if (!previous || confirmed.args.generation > state.args.generation) {
+      state.args.generation = confirmed.args.generation;
+      state.args.dots = confirmed.args.dots && { ...confirmed.args.dots };
+    }
   }
   if (!state.args.dots) {
     state.args.dots = {};
@@ -3921,9 +3924,6 @@ export const acquireXp: Sequence<XpSequence, "POSITION"> = (world, entity, state
   const generation = Math.floor(state.elapsed / xpTime);
   const first = Math.max(3, state.args.generation + 1, world.metadata.presentation ? 0 : generation);
   for (let step = first; step <= generation; step++) {
-    // All viewers share the burst time. A fresh stream per step makes a
-    // missed frame independent of sounds and of other simultaneous bursts.
-    const rng = createRng(Math.round(state.started ?? 0) ^ (step * 0x9e3779b1));
     for (const key of orientations) {
       const offset = dots[key];
       if (!offset) continue;
@@ -3937,18 +3937,16 @@ export const acquireXp: Sequence<XpSequence, "POSITION"> = (world, entity, state
         }
         delete dots[key];
       } else {
-        const choices = relativeOrientations(world, position, destination);
-        const direction = choices[Math.floor(rng() * choices.length)];
+        const [direction] = relativeOrientations(world, position, destination);
         dots[key] = add(offset, orientationPoints[direction]);
       }
     }
     state.args.generation = step;
     updated = !world.metadata.presentation;
   }
-  // Moving the destination can change the replay of earlier steps. Keep
-  // arrivals for this recipient until the host removes each matching dot.
-  if (previous) {
-    for (const key of orientations) if (!previous[key]) delete dots[key];
+  // Never bring back a quarter already collected on either side.
+  if (previous && confirmed && confirmed.args.dots) {
+    for (const key of orientations) if (!previous[key] || !confirmed.args.dots[key]) delete dots[key];
   }
   if (finished && !offering && recipient[PLAYER]) recipient[PLAYER].receivedStats.xp += 1;
   if (world.metadata.headless) return { finished, updated };
@@ -8679,7 +8677,12 @@ export const itemCollect: Sequence<CollectSequence & { destination?: Position },
 
   // The host lands on the sequence clock even if the first paint was late.
   if (landing && state.particles.loot && state.elapsed >= delay + lootDelay) {
-    const fibre = world.assertById(state.particles.loot);
+    const fibre = world.assertByIdAndComponents(state.particles.loot, [PARTICLE]);
+    if (!destination && !state.args.landed) {
+      state.args = { ...state.args, landed: true };
+      fibre[PARTICLE].offsetZ = lootHeight;
+      updated = true;
+    }
     const motion = getMotion(fibre);
     if (motion && motion.config.duration === lootDelay)
       motion.startedAt = Math.min(motion.startedAt, world.metadata.renderTime - lootDelay);
@@ -9596,6 +9599,7 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
   );
   const tooltipOrientation = tooltipCorner?.[ORIENTABLE].facing;
   if (
+    targetLength > 0 &&
     !world.metadata.headless &&
     !state.args.isDialog &&
     !state.args.isIdle &&
@@ -9649,18 +9653,13 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
   // or auto advance dialog
   if (
     !active &&
-    currentLength === 0 &&
+    targetLength === 0 &&
     (world.metadata.headless || Object.keys(state.particles).length > 0) &&
     !state.particles.idle
   ) {
-    for (const particleName in state.particles) {
-      disposeEntity(world, world.assertById(state.particles[particleName]));
-      delete state.particles[particleName];
-    }
-
-    if (bubbleParticle) {
-      disposeEntity(world, bubbleParticle);
-      delete state.particles.bubble;
+    if (!world.metadata.headless) {
+      disposeParticles(world, state);
+      updated = true;
     }
 
     if (!world.metadata.presentation) entity[TOOLTIP].changed = undefined;
@@ -9686,7 +9685,7 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
   }
 
   if (
-    currentLength === 0 &&
+    targetLength === 0 &&
     ((!expired && !active) ||
       (expired && (!isCloseBy || entity[TOOLTIP].changed)))
   ) {

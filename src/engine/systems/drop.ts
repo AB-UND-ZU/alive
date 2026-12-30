@@ -151,7 +151,8 @@ export const placeRemains = (
   const remains = entity[REMAINABLE]?.cell;
 
   if (remains && !isImmersible(world, position)) {
-    createCell(world, position, remains, "hidden");
+    // Replacing an object does not create a new unexplored cell.
+    createCell(world, position, remains, entity[FOG]?.visibility ?? "hidden", false);
   }
 };
 
@@ -809,7 +810,7 @@ export default function setupDrop(world: World) {
 
       if (rootEntity && !hasComponent(rootEntity, HARVESTABLE)) continue;
 
-      if (!rootEntity || isDecayed(world, entity)) {
+      if (!rootEntity || isDecayed(world, rootEntity) || isDecayed(world, entity)) {
         disposeEntity(world, entity);
       }
     }

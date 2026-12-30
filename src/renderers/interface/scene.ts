@@ -97,8 +97,8 @@ export const collectScene = (
         // A companion under a closed facade is hidden along with its bar and particles.
         if (entity[TAMEABLE] && entity[LAYER]?.structure && !inside) continue;
 
-        // The next snapshot may still contain the corpse after its last frame.
-        if (entity.DROPPABLE && entity.STATS?.hp === 0 && entity.SEQUENCABLE?.states.decay &&
+        // The next snapshot can still contain a corpse, resource or fragment.
+        if (entity.SEQUENCABLE?.states.decay?.name === "creatureDecay" &&
             completedPresentations.has(getSequence(world, entity, "decay")!)) continue;
 
         // render anchored spells separately

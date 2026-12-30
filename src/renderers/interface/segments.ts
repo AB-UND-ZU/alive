@@ -19,7 +19,7 @@ import { ITEM } from "../../engine/components/item";
 import { getRenderedPosition } from "../../engine/motion";
 import { getOverlappingCell } from "../../game/math/matrix";
 import { isImmersible } from "../../engine/systems/immersion";
-import { SHADOWABLE } from "../../engine/components/shadowable";
+import { groundShadow, SHADOWABLE } from "../../engine/components/shadowable";
 import { fogOfWar, none, shadow, snowCover, snowFogOfWar } from "../../game/assets/sprites";
 import { LIQUID } from "../../engine/components/liquid";
 import {
@@ -105,6 +105,8 @@ export const getLayerCount = (segments: Segment[]) =>
 
 export const getRenderedWater = (world: World, entity: TypedEntity) => {
   if (!entity[POSITION] || (!entity.SWIMMABLE && !entity[SHADOWABLE])) return false;
+  const flight = entity.LOOTABLE && getSequence(world, entity, "collect")?.args;
+  if (flight?.drop && !flight.landed) return false;
   const position = getRenderedPosition(world.assertComponents(entity, [POSITION]));
   if (!getOverlappingCell(world.metadata.gameEntity.LEVEL.initialized, position.x, position.y))
     return !!entity.SWIMMABLE?.swimming;
@@ -156,7 +158,8 @@ export const getSegments = <Props extends RenderLayerProps>(
   // from back to front: shadow, backdrop, offhand, body, weapon
   const orderedSegments: Segment<Props>[] = [];
 
-  const footprint = entity[SHADOWABLE];
+  const footprint = entity[SHADOWABLE] ??
+    (entity.LOOTABLE && getSequence(world, entity, "collect")?.args.landed ? groundShadow : undefined);
   const showFootprint =
     footprint &&
     !swimming &&

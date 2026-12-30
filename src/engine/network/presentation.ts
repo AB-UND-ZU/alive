@@ -164,7 +164,7 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
           const weather = playing.args as WeatherSequence;
           state.args.position = weather.position;
           state.args.end = weather.end;
-          if (weather.local) state.args.drops = weather.drops;
+          if (weather.local || weather.type === "rain") state.args.drops = weather.drops;
         }
         const fields = liveFields[playing.name];
         if (fields) {

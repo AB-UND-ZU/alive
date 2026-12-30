@@ -629,6 +629,8 @@ it("follows a moving storm when the island script turns rain on after creation",
   weather.args.position = { x: 1, y: 1 };
   for (let frame = 0; frame < 12; frame++) render();
   expect(getSequence(replica.world, local, "weather")?.args.position).toEqual(weather.args.position);
+  const drops = getSequence(replica.world, local, "weather")!.args.drops;
+  expect(drops.map(d => d.position)).toEqual(weather.args.drops.map(d => d.position));
   const drop = getParticles(replica.world, local)[0];
   const y = drop.PARTICLE.offsetY;
   replica.render(16);
@@ -683,13 +685,14 @@ it("can reveal the same tooltip to a second player who walks up later", () => {
   own.world.metadata.localPlayerId = first;
   own.receive(host.frame("first"));
   own.render(240);
-  expect(getSequence(own.world, own.world.assertById(first), "dialog")!.particles).toEqual({});
+  expect(getSequence(own.world, own.world.assertById(first), "dialog")).toBeUndefined();
 
   const replica = createReplica();
   replica.world.metadata.localPlayerId = second;
   replica.receive(host.frame("second"));
   const local = replica.world.assertById(first);
-  const visible = () => Object.entries(getSequence(replica.world, local, "dialog")!.particles)
+  expect(local.SEQUENCABLE?.states.dialog).toBeUndefined();
+  const visible = () => Object.entries(getSequence(replica.world, local, "dialog")?.particles ?? {})
     .filter(([name, id]) => name.startsWith("char-") && replica.world.assertById(id).SPRITE?.id !== none.id);
   for (let frame = 0; frame < 60; frame++) replica.render(34);
   expect(visible()).toHaveLength(0);
@@ -698,8 +701,8 @@ it("can reveal the same tooltip to a second player who walks up later", () => {
   expect(replica.receive(host.frame("second"))).toBe(true);
   for (let frame = 0; frame < 8; frame++) replica.render(34);
   expect(visible()).toHaveLength(5);
-  for (let frame = 0; frame < 50; frame++) replica.render(34);
-  expect(visible()).toHaveLength(0);
+  for (let frame = 0; frame < 50 && visible().length; frame++) replica.render(34);
+  expect(getSequence(replica.world, local, "dialog")!.particles).toEqual({});
   moveEntity(world, hero, { x: 6, y: 0 });
   host.step();
   replica.receive(host.frame("second"));

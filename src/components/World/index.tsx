@@ -1,4 +1,3 @@
-import { connectLocal } from "../../engine/protocol/memory";
 import { createDialog } from "../../game/assets/ui";
 import { createServerSession, getResumeError } from "../../engine/network/servers";
 import { connectServer, ConnectionStatus } from "../../engine/network/client";
@@ -85,7 +84,6 @@ export default function World({
   const [flipped, setFlipped] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>();
   const [serverStatus, setServerStatus] = useState<ConnectionStatus>();
-  const localRef = useRef<ReturnType<typeof connectLocal>>();
   const serverStatusRef = useRef<ConnectionStatus>();
   const pauseRef = useRef(paused);
   const pendingSave = useRef<() => void>();
@@ -127,8 +125,6 @@ export default function World({
 
     // switching worlds remounts all children to drop old entity references
     const showWorld = (world: WorldType, boot = false) => {
-      localRef.current?.close();
-      localRef.current = !boot && !world.metadata.network ? connectLocal(world) : undefined;
       setCurrent((previous) => ({
         ecs: world,
         key: previous.key + 1,
@@ -163,7 +159,6 @@ export default function World({
     ) => {
       connectWorld(world);
       world.metadata.initial = initial;
-      world.metadata.headless = true;
       createSystems(world);
       preloadLevel(world);
       prepare?.(world);
@@ -284,19 +279,18 @@ export default function World({
     return { ecs: world, key: 0, boot: false };
   });
   const { ecs } = current;
-  const view = localRef.current?.world ?? ecs;
   // A hosted warp replaces the level inside the same replica. Drop the
   // previous scene's entity references just as we do for a local load.
-  const level = view.metadata.gameEntity.LEVEL.name;
-  const transfer = view.metadata.network?.loading;
+  const level = ecs.metadata.gameEntity.LEVEL.name;
+  const transfer = ecs.metadata.network?.loading;
   const refreshLevel = useCallback((reset?: boolean) => {
-    const changed = reset && view.metadata.gameEntity.LEVEL.name !== level;
-    if (changed || transfer !== view.metadata.network?.loading)
-      setCurrent((previous) => previous.ecs === view
+    const changed = reset && ecs.metadata.gameEntity.LEVEL.name !== level;
+    if (changed || transfer !== ecs.metadata.network?.loading)
+      setCurrent((previous) => previous.ecs === ecs
         ? { ...previous, key: previous.key + (changed ? 1 : 0) }
         : previous);
-  }, [view, level, transfer]);
-  useWorldListener(view, ecs.metadata.network ? refreshLevel : undefined);
+  }, [ecs, level, transfer]);
+  useWorldListener(ecs, ecs.metadata.network ? refreshLevel : undefined);
 
   useEffect(() => {
     if (!current.boot) return;
@@ -379,7 +373,7 @@ export default function World({
         suspendedRef.current || getResumeError(activeWorld.current, serverStatusRef.current)
       )) return;
       ecs.metadata.initial = false;
-      view.metadata.network?.pause(newPause);
+      ecs.metadata.network?.pause(newPause);
 
       // toggle sound and save when pausing
       if (newPause) {
@@ -393,7 +387,7 @@ export default function World({
       setPaused(newPause);
       pauseRef.current = newPause;
     },
-    [setPaused, pauseRef, ecs, view, saveGame]
+    [setPaused, pauseRef, ecs, saveGame]
   );
 
   const openMenu = useCallback(() => {
@@ -404,7 +398,7 @@ export default function World({
 
   const context = useMemo(
     () => ({
-      ecs: view,
+      ecs,
       suspended: suspended || !!transfer,
       setSuspended,
       paused,
@@ -420,7 +414,7 @@ export default function World({
       serverStatus,
     }),
     [
-      view,
+      ecs,
       transfer,
       suspended,
       setSuspended,
@@ -455,15 +449,14 @@ export default function World({
   useEffect(
     () => () => {
       actions.disconnectServer();
-      localRef.current?.close();
     },
     [actions]
   );
 
   // expose utilities to world metadata
   useEffect(() => {
-    ecs.metadata.dimensions = view.metadata.dimensions = dimensions;
-  }, [ecs.metadata, view.metadata, dimensions]);
+    ecs.metadata.dimensions = dimensions;
+  }, [ecs.metadata, dimensions]);
 
   return (
     <WorldProvider value={context}>

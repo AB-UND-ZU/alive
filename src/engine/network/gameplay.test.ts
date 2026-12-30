@@ -12,11 +12,14 @@ import {
 import { displayedStats } from "../systems/consume";
 import { placeDrop } from "../../features/items/helpers";
 import { getSceneFrame } from "../../renderers/interface/frame";
-import { getMotion, getRenderedPosition, sampleMotion } from "../motion";
+import { getMotion, getRenderedPosition, sampleMotion, setPredictedPosition } from "../motion";
 import { createCell } from "../../bindings/creation";
 import { getBrightness } from "../presentation";
 import { createSequence, getSequence } from "../systems/sequence";
-import { dropEntity, planDrops } from "../systems/drop";
+import { harvestResource } from "../systems/harvest";
+import { getLimbs } from "../systems/damage";
+import { lootHeight } from "../../renderers/interface/segments";
+import { dropBagItem, dropEntity, planDrops } from "../systems/drop";
 import { createHero } from "../systems/fate";
 import { registerEntity, moveEntity } from "../systems/map";
 import { ensurePlayerInterface } from "../../bindings/interface";
@@ -62,6 +65,88 @@ it("previews only the selected ground stack and restores it when the host refuse
   expect(getSequence(view, actor, "message")).toBeUndefined();
 });
 
+it("keeps diagonal XP in flight until the first world turn after landing", () => {
+  const host = createAreaWorld("|        |\n|  ♀     |\n|        |", { size: 32 });
+  host.metadata.headless = true;
+  step(host, 4);
+  const ground = placeDrop(host, { x: 4, y: 2 }, [{ stat: "xp", amount: 1 }]);
+  const itemId = ground.INVENTORY.items.pop()!;
+  createSequence(host, ground, "collect", "itemCollect", {
+    origin: { x: 3, y: 1 }, drop: true, itemId, amount: 1, delay: 125,
+  });
+  const id = host.getEntityId(assertHero(host));
+  const replica = createReplica();
+  const view = replica.world;
+  view.metadata.localPlayerId = id;
+  replica.receive({ sequence: 1, serverTime: host.metadata.elapsed,
+    snapshot: createSnapshot(host, selectNetworkView(host, id)) });
+  const copy = view.assertById(host.getEntityId(ground));
+  for (let frame = 0; frame < 10; frame++) replica.render(FRAME);
+  expect(getSequence(view, copy, "xp")).toBeUndefined();
+  for (let frame = 0; frame < 10; frame++) replica.render(FRAME);
+  expect(Object.keys(getSequence(view, copy, "xp")!.particles)).toHaveLength(4);
+});
+
+it("keeps the same burst when the flight frame retires on a world turn", () => {
+  const host = createAreaWorld("|        |\n|  ♀     |\n|        |", { size: 32 });
+  step(host, 41);
+  host.metadata.headless = true;
+  const ground = placeDrop(host, { x: 4, y: 2 }, [{ stat: "xp", amount: 1 }]);
+  createSequence(host, ground, "collect", "itemCollect", {
+    origin: { x: 3, y: 1 }, drop: true, itemId: ground.INVENTORY.items.pop()!, amount: 1, delay: 125,
+  });
+  const id = host.getEntityId(assertHero(host));
+  const replica = createReplica();
+  const view = replica.world;
+  view.metadata.localPlayerId = id;
+  const send = (sequence: number) => replica.receive({ sequence, serverTime: host.metadata.elapsed,
+    snapshot: createSnapshot(host, selectNetworkView(host, id)) });
+  send(1);
+  const copy = view.assertById(host.getEntityId(ground));
+  for (let frame = 1; frame < 20; frame++) {
+    step(host);
+    if (frame === 10) send(2);
+    replica.render(FRAME);
+  }
+  const particles = getSequence(view, copy, "xp")!.particles;
+  expect(Object.keys(particles)).toHaveLength(4);
+  send(3);
+  replica.render(FRAME);
+  const spell = view.getEntities(["CASTABLE", "SEQUENCABLE"]).find(e => e.SEQUENCABLE.states.xp)!;
+  expect(getSequence(view, spell, "xp")?.particles).toBe(particles);
+});
+
+it("does not replay a dot step when the recipient moves between snapshots", () => {
+  const host = createAreaWorld("|         |\n| ♀       |\n|         |", { size: 32 });
+  const hero = assertHero(host);
+  advance(host, 1000);
+  host.metadata.headless = true;
+  placeDrop(host, { x: 3, y: 1 }, [{ stat: "xp", amount: 1 }]);
+  step(host, 12);
+  const id = host.getEntityId(hero);
+  const replica = createReplica(undefined, () => 1);
+  const view = replica.world;
+  view.metadata.localPlayerId = id;
+  replica.receive({ sequence: 1, serverTime: host.metadata.elapsed,
+    snapshot: createSnapshot(host, selectNetworkView(host, id)) });
+  const spell = view.getEntities(["CASTABLE", "SEQUENCABLE"]).find(e => e.SEQUENCABLE.states.xp)!;
+  const dots = () => getSequence(view, spell, "xp")!.args.dots;
+  const elapsed = host.metadata.elapsed - spell.SEQUENCABLE.states.xp!.started!;
+  replica.render(570 - elapsed);
+  const before = { ...dots() };
+  setPredictedPosition(view.assertById(id), { x: 2, y: 1 });
+  replica.render(1);
+  expect(dots()).toEqual(before);
+  step(host, Math.ceil((570 - elapsed) / FRAME));
+  expect(host.assertById(view.getEntityId(spell)).SEQUENCABLE!.states.xp!.args.dots).toEqual(before);
+  expect(before.up).toEqual({ x: 1, y: -2 });
+  expect(before.right).toEqual({ x: 1, y: 2 });
+  setPredictedPosition(view.assertById(id));
+  replica.render(180);
+  expect(dots()?.up).toEqual({ x: 1, y: -1 });
+  expect(dots()?.right).toEqual({ x: 1, y: 1 });
+});
+
 it("animates XP between snapshots and exchanges each predicted quarter for real credit once", () => {
   const host = createAreaWorld("|       |\n| ♀     |\n|       |", { size: 32 });
   const hero = assertHero(host);
@@ -104,6 +189,34 @@ it("animates XP between snapshots and exchanges each predicted quarter for real 
   expect(shown()).toBe(1);
 });
 
+it.each([false, true])("draws the landing before inventory confirmation (water: %s)", water => {
+  const host = createAreaWorld(`|     |\n| ♀${water ? "~" : " "}  |\n|     |`, { size: 32 });
+  const hero = assertHero(host);
+  giveItems(host, hero, [{ stackable: "stick", amount: 1 }]);
+  advance(host, 1000);
+  host.metadata.headless = true;
+  const item = host.getEntities(["ITEM", "SPRITE"]).find(e => e.ITEM.stackable === "stick")!;
+  const ground = dropBagItem(host, hero, item, { x: 2, y: 1 });
+  step(host);
+  const replica = createReplica();
+  const view = replica.world;
+  const selection = selectNetworkView(host, host.getEntityId(hero));
+  view.metadata.localPlayerId = selection.viewer;
+  replica.receive({ sequence: 1, serverTime: host.metadata.elapsed, cells: selection.sorted,
+    snapshot: createSnapshot(host, selection) });
+  const copy = view.assertById(host.getEntityId(ground));
+  const draw = () => getSceneFrame(view, 11, 11).filter(s => s.entity === copy && !s.hidden);
+  const shadow = () => draw().some(s => !s.particle && !s.swimming && s.layers.length > 0);
+  replica.render(10);
+  expect(shadow()).toBe(false);
+  expect(draw().some(s => s.swimming)).toBe(false);
+  replica.render(140);
+  expect(shadow()).toBe(!water);
+  expect(draw().some(s => s.swimming)).toBe(water);
+  expect(draw().find(s => s.particle)?.z).toBe(lootHeight);
+  expect(copy.INVENTORY?.items).toEqual([]);
+});
+
 it("plans the same spread from a replica's collision grid before the host drops inventory", () => {
   const world = createAreaWorld("|     |\n| ♀ß  |\n|     |", { size: 32 });
   advance(world, 1000);
@@ -128,6 +241,35 @@ it("plans the same spread from a replica's collision grid before the host drops 
     itemId: drop.SEQUENCABLE.states.collect?.args.itemId,
     position: drop.POSITION,
   }))).toEqual(plan);
+});
+
+it("retires both oak cells together without replacing visible ground with fog", () => {
+  const world = createAreaWorld("|     |\n| ♀T  |\n|     |", { size: 32, legend: { T: "stem" } });
+  advance(world, 1000);
+  const oak = world.getEntities(["HARVESTABLE"]).find(e => e.HARVESTABLE.resource === "oak")!;
+  const ids = getLimbs(world, oak).map(part => world.getEntityId(part));
+  expect(ids).toHaveLength(2);
+  harvestResource(world, oak, oak.HARVESTABLE.amount);
+  step(world);
+  const id = world.getEntityId(assertHero(world));
+  const replica = createReplica();
+  const view = replica.world;
+  view.metadata.localPlayerId = id;
+  replica.receive({ sequence: 1, serverTime: world.metadata.elapsed,
+    snapshot: createSnapshot(world, selectNetworkView(world, id)) });
+  const drawn = () => getSceneFrame(view, 11, 11).filter(s =>
+    s.entity && ids.includes(view.getEntityId(s.entity)));
+  replica.render(300);
+  expect(drawn().filter(s => s.sprite.id === "decay")).toHaveLength(2);
+  replica.render(300);
+  expect(drawn().length).toBe(0);
+  expect(getSceneFrame(world, 11, 11).some(s => s.sprite.id === "fog" &&
+    s.entity?.POSITION?.x === 2 && s.entity.POSITION.y === 1)).toBe(false);
+  for (let frame = 0; frame < 20; frame++) {
+    step(world);
+    expect(!!world.getEntityById(ids[0])).toBe(!!world.getEntityById(ids[1]));
+  }
+  expect(world.getEntityById(ids[0])).toBeUndefined();
 });
 
 it("hides the expired corpse and keeps landed loot visible until the cleanup snapshot", () => {

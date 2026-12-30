@@ -41,7 +41,7 @@ export default function Swimming({
         (!active && moved && facing === "down") || !entity[MOVABLE]
           ? { duration: 0 }
           : entity[MOVABLE].spring,
-      delay: active ? 100 : 0,
+      delay: active && !entity.LOOTABLE ? 100 : 0,
       onRest: (result) => {
         setBlack(result.value.opacity === 0 || result.value.scaleY === 0);
       },

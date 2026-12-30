@@ -1,4 +1,3 @@
-import { connectLocal } from "../../engine/protocol/memory";
 import { isRemote } from "../../engine/mode";
 import { createServerSession } from "../../engine/network/servers";
 import { connectTerminalServer, createServerStorage } from "./network";
@@ -91,8 +90,6 @@ export const runTerminal = async () => {
     (name) => name.toLowerCase().replace("level_", "") === levelArg
   ) as LevelName | undefined;
   let world = createWorld();
-  let local: ReturnType<typeof connectLocal> | undefined;
-  let authority = world;
   createLevel(world, "LEVEL_MENU", levelConfig.LEVEL_MENU.size);
   let loading: Sprite[] | undefined;
   let flipped = false;
@@ -143,11 +140,11 @@ export const runTerminal = async () => {
   };
   const save = (snapshot?: WorldSnapshot) => {
     saveAt = 0;
-    if (isRemote(world) || !canSave(authority)) return;
+    if (isRemote(world) || !canSave(world)) return;
     try {
-      checkUnlocks(authority);
-      saved = createSave(authority, undefined, snapshot);
-      authority.metadata.saveId = saved.id;
+      checkUnlocks(world);
+      saved = createSave(world, undefined, snapshot);
+      world.metadata.saveId = saved.id;
       mkdirSync(dirname(savePath()), { recursive: true });
       writeFileSync(savePath(), serialize(saved));
       setSaveSummaries([getSummary(saved)]);
@@ -158,8 +155,7 @@ export const runTerminal = async () => {
   };
   const attach = (next: World) => {
     input.stop();
-    local?.close();
-    authority = world = next;
+    world = next;
     remotePaused = undefined;
     state = { castableQuadrants: {} };
     world.metadata.connectServer = (address, username) => servers.join(world, address, username);
@@ -188,7 +184,6 @@ export const runTerminal = async () => {
       restored.metadata.initial = false;
       checkUnlocks(restored);
       createSystems(restored);
-      restored.metadata.headless = true;
       preloadLevel(restored);
       attach(restored);
       suspended = false;
@@ -198,8 +193,6 @@ export const runTerminal = async () => {
       rmSync(savePath(), { force: true });
       setSaveSummaries([]);
     };
-    local = !next.metadata.network && next.getEntity([PLAYER]) ? connectLocal(next) : undefined;
-    world = local?.world ?? next;
     input = createTerminalInput(world, openTerminalLink);
     clock = createGameClock(world);
   };
@@ -263,7 +256,6 @@ export const runTerminal = async () => {
       next.metadata.initial = false;
       if (source) next.metadata.saveId = world.metadata.saveId;
       createSystems(next);
-      next.metadata.headless = true;
       preloadLevel(next);
       attach(next);
       if (frameArg === -1 && destination.level !== "LEVEL_MENU") save(snapshot);
@@ -290,7 +282,6 @@ export const runTerminal = async () => {
       (colored ? frameToAnsi(frame) : frameToText(frame)) + "\n"
     );
     servers.disconnect();
-    local?.close();
     return;
   }
   if (!process.stdin.isTTY || !process.stdout.isTTY)
@@ -364,7 +355,6 @@ export const runTerminal = async () => {
     input.stop();
     if (!suspended) save();
     servers.disconnect();
-    local?.close();
     root.unmount();
     process.stdin.off("keypress", keypress);
     process.stdout.off("resize", render);

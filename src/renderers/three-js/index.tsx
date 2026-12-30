@@ -25,17 +25,15 @@ export default function ThreeJsRenderer({
   onReady,
 }: RendererProps) {
   const context = useWorld();
-  const network = !!world.metadata.network;
   const remote = isRemote(world);
   const paused = pause && !remote;
   const [hidden, setHidden] = useState(() => document.hidden);
   useEffect(() => {
-    if (!network) return;
     const update = () => setHidden(document.hidden);
     update();
     document.addEventListener("visibilitychange", update);
     return () => document.removeEventListener("visibilitychange", update);
-  }, [network]);
+  }, []);
   const aspectRatio = cellWidth / cellHeight;
   const dimensions = {
     ...world.metadata.dimensions,
@@ -55,7 +53,7 @@ export default function ThreeJsRenderer({
         <Canvas
           shadows={shadows ? "basic" : false}
           flat
-          frameloop={network && (paused || context.suspended || hidden) ? "demand" : "always"}
+          frameloop={paused || context.suspended || hidden ? "demand" : "always"}
         >
           <LightingContext.Provider value={shadows}>
             <InstanceRoot />

@@ -2,7 +2,6 @@ import { act, create } from "@react-three/test-renderer";
 import ThreeJsRenderer from ".";
 import { createWorld } from "../../engine";
 import { connectServer } from "../../engine/network/client";
-import { connectLocal } from "../../engine/protocol/memory";
 import { createTestWorld } from "../../testing/harness";
 
 jest.mock("@react-three/fiber", () => ({
@@ -58,12 +57,12 @@ it("supplies the requested world and viewport to the Three.js scene without an o
 });
 
 it("keeps the solo clock running without keyboard focus after resume", async () => {
-  const connection = connectLocal(createTestWorld());
+  const world = createTestWorld();
   const hidden = jest.spyOn(document, "hidden", "get").mockReturnValue(false);
   const focus = jest.spyOn(document, "hasFocus").mockReturnValue(false);
   const scene = (paused: boolean) => (
     <ThreeJsRenderer
-      world={connection.world}
+      world={world}
       columns={17}
       rows={13}
       cellWidth={18}
@@ -87,7 +86,6 @@ it("keeps the solo clock running without keyboard focus after resume", async () 
   } finally {
     focus.mockRestore();
     hidden.mockRestore();
-    connection.close();
     await renderer.unmount();
   }
 });

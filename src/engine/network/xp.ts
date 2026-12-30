@@ -32,7 +32,7 @@ export const createXpPrediction = (world: World) => {
           if (!itemId) continue;
           const item = world.getEntityById(itemId)?.ITEM;
           if (item?.stat !== "xp" || item.amount !== 1) continue;
-          if (collect && collect.elapsed + time - serverTime < (collect.args.delay ?? 0) +
+          if (collect && time - (collect.started ?? serverTime) < (collect.args.delay ?? 0) +
               getLootDelay(world, drop, getDistance(drop.POSITION, collect.args.origin, size))) continue;
           const player = getClosestPlayer(world, drop.POSITION, []);
           if (!player || getDistance(player.POSITION, drop.POSITION, size, 1) > 4) continue;

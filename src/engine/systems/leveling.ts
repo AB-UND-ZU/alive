@@ -164,7 +164,9 @@ export default function setupLeveling(world: World) {
       .getEntities([RENDERABLE, REFERENCE])
       .reduce((total, entity) => entity[RENDERABLE].generation + total, 0);
 
-    if (referencesGeneration === generation) return;
+    // A retiring sequence can cancel the world tick in the reference sum.
+    const currentWorldGeneration = world.metadata.gameEntity[RENDERABLE].generation;
+    if (referencesGeneration === generation && currentWorldGeneration === worldGeneration) return;
 
     referencesGeneration = generation;
 
@@ -226,8 +228,6 @@ export default function setupLeveling(world: World) {
 
     // animate XP collection
     const hero = world.getEntity([PLAYER, POSITION]);
-    const currentWorldGeneration =
-      world.metadata.gameEntity[RENDERABLE].generation;
 
     if (
       (!world.metadata.warpPlayer &&

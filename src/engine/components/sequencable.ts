@@ -134,6 +134,7 @@ export type CollectSequence = {
   origin: Position;
   itemId: number;
   drop: boolean;
+  landed?: boolean; // visual contact before the next inventory update
   delay?: number;
   amount: number;
 };

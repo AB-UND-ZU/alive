@@ -745,7 +745,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
         // Equal camera bounds alone do not imply equal fog.
         let region = capture.shared.get(view.entities);
         if (!region) {
-          region = { base: createSnapshot(world, { entities: view.entities }, capture), variants: new Map() };
+          region = { base: createSnapshot(world, { entities: view.entities, cells: view.cells }, capture), variants: new Map() };
           capture.shared.set(view.entities, region);
         }
         shared = projectFog(world, region.base, player, region.variants, view.visible);

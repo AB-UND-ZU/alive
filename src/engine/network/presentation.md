@@ -2,7 +2,7 @@
 
 The replica keeps cosmetic sequence state outside authoritative components. Snapshot patches maintain the active sequence marker so each render visits only entities with running sequences. It creates existing stacked-sprite particles with negative IDs, preserving the server's positive ID space and allocation counter. Snapshot patches leave these particles alone; stop, actor changes and world changes dispose them. No movement, combat, AI or quest system runs on a client.
 
-Smoke, weather, portal dots, highlights, splash phases, fire, confirmed hit markers and audited read-only popup builders animate using server start times and local presentation time. Weather cannot alter terrain here; fire cannot deal damage. Each client spawns ambient weather near its own player while keeping falling particles over their world cells, independent of the player's interpolated pose. Popup particles remain private to their reader.
+Smoke, weather, portal dots, highlights, splash phases, fire, confirmed hit markers and audited read-only popup builders animate using server start times and local presentation time. Weather cannot alter terrain here; fire cannot deal damage. Clients generate ambient snow locally. Rain uses the host’s active drops in the broadcast window so each streak lands on its splash cell. Popup particles remain private to their reader.
 
 The client uses the confirmed origin, destination and start time to animate a respawning soul between updates. The same camera follows the player through death and revival in one realm. Only the host moves the ghost on the map and decides when to revive the hero.
 
