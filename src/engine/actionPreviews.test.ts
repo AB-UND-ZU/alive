@@ -29,6 +29,19 @@ const setup = () => {
   return { host, world, replica, hero, previews: createActionPreviews(world) };
 };
 
+it("draws the personal menu on the input frame and clears it on rejection", () => {
+  const { replica, world, hero, previews } = setup();
+  expect(previews.start({ kind: "stats" }, 1)).toBe(true);
+  const view = world.assertByIdAndComponents(hero.PLAYER.popup, ["SEQUENCABLE"]);
+  replica.render(16);
+  const particle = getSequence(world, view, "popup")?.particles["popup-tab-0"];
+  expect(world.getEntityById(particle)?.PARTICLE).toBeDefined();
+  previews.outcome(1, null);
+  replica.render(16);
+  expect(world.getEntityById(particle)).toBeUndefined();
+  expect(view.SEQUENCABLE_ACTIVE).toBeUndefined();
+});
+
 it("keeps a draft while opening and binds early confirmation to the real dialog", () => {
   const { host, replica, world, hero, previews } = setup();
   expect(previews.start({ kind: "chat" }, 1)).toBe(true);

@@ -1,3 +1,4 @@
+import { hasComponent } from "./entities";
 import type { World } from "./ecs";
 import type { InputAction } from "./network/input";
 import { getLocalPlayer, getPlayerInterface, selectViewable } from "./players";
@@ -8,6 +9,7 @@ import { getRenderedPosition, previewBump, updateCameraMotion } from "./motion";
 import { getItemConsumption, isFull, pendingUses } from "./systems/consume";
 import { disposeParticles, moveEntity } from "./systems/map";
 import { getQuickItems, pendingQuickItems, popupArgs, setQuickItem } from "./systems/popup";
+import { SEQUENCABLE_ACTIVE } from "./components/sequencable";
 import type { PopupSequence, SequenceState, SpellSequence, SlashSequence } from "./components/sequencable";
 import type { Orientation } from "./components/orientable";
 import { castableSkill, castableSpell, getSkillSlot } from "./systems/action";
@@ -119,13 +121,17 @@ const previewPopup = (world: World, action: InputAction) => {
         moveEntity(world, view, { x: center.x, y: center.y + (frameHeight + 1) / 2 }, false);
       }
       const previousStates = view.SEQUENCABLE.states;
+      const active = view[SEQUENCABLE_ACTIVE];
       view.SEQUENCABLE.states = { ...previousStates, popup: state };
+      if (!active) world.addComponentToEntity(view, SEQUENCABLE_ACTIVE, true);
       view.POPUP = popup;
       hero.PLAYER.popup = id;
       undo = () => {
         delete hero.PLAYER.popup;
         view.POPUP = previous;
         view.SEQUENCABLE.states = previousStates;
+        if (!active && hasComponent(view, SEQUENCABLE_ACTIVE))
+          world.removeComponentFromEntity(view, SEQUENCABLE_ACTIVE, false);
         if (camera && original) camera.VIEWABLE = original;
         if (!shared) moveEntity(world, view, position, false);
       };
