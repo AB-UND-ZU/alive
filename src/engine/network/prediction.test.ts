@@ -78,6 +78,54 @@ it("keeps the wrapped camera when a moving dash takes the movement clock", () =>
   expect(camera.x).toBe(-1);
 });
 
+it("does not count the time before pressing a direction toward a second step", () => {
+  let now = 0;
+  const { replica, actor } = setup(() => now);
+  now = 293;
+  replica.prediction.move(["right"]);
+  now = 300;
+  replica.render(300);
+  expect(getRenderedPosition(actor).x).toBe(2);
+  now = 400;
+  replica.render(100);
+  expect(getRenderedPosition(actor).x).toBe(2);
+  now = 440;
+  replica.prediction.move([]);
+  now = 600;
+  replica.render(200);
+  expect(getRenderedPosition(actor).x).toBe(2);
+});
+
+it("finishes an idle cooldown during a missed paint without banking more steps", () => {
+  const { replica } = setup();
+  const steering = createSteering(replica.world);
+  steering.move(["down"]);
+  expect(steering.sample(systemsFrame)).toEqual(["down"]);
+  steering.move([]);
+  expect(steering.sample(1150)).toBeUndefined();
+  steering.move(["right"]);
+  steering.move([]);
+  expect(steering.sample(650)).toEqual(["right"]);
+  expect(steering.sample(systemsFrame)).toBeUndefined();
+});
+
+it.each([true, false])("only accepts a tap across a long paint if the host progressed: %s", (fresh) => {
+  let now = 0;
+  const { replica, actor, server, send } = setup(() => now);
+  now = 1000;
+  replica.render(1000);
+  now = 2100;
+  if (fresh) {
+    advance(server, 350);
+    send(2);
+  }
+  replica.prediction.move(["right"]);
+  now = 2250;
+  replica.prediction.move([]);
+  replica.render(1250);
+  expect(getRenderedPosition(actor).x).toBe(fresh ? 2 : 1);
+});
+
 it("keeps the next turn on time when a paint spans the previous turn", () => {
   const { replica } = setup();
   const turns = (stall: boolean) => {

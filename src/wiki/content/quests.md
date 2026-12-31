@@ -19,7 +19,7 @@ Talk to [[unit:earthChief]] and complete these stages in order.
 | Task | Result |
 | --- | --- |
 | First conversation | [[item:compass iron]]<br>[[stat:xp]] |
-| Bring [[item:1 wood]] | Tool choice<br>[[item:bucket iron]]<br>[[stat:xp]] |
+| Bring [[item:1 wood]] | Tool choice<br>[[item:key iron]]<br>[[stat:xp]] |
 | Bring to [[unit:earthDruid]], as requested:<br>[[item:5 potion wood hp]]<br>or [[item:5 potion wood mp]] | [[item:iron]]<br>[[stat:xp]]<br>[Brewing](brewing.md) becomes available through [[unit:earthDruid]] |
 | Bring [[item:5 sapling]] | Equipment choice<br>[[item:iron]]<br>[[stat:xp]] |
 | Defeat [[unit:ilexElite]] | [[item:key gold]]<br>[[item:iron]]<br>[[stat:xp]]<br>Skill choice |

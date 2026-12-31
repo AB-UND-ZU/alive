@@ -72,6 +72,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
   let sequence = -1;
   let serverTime = -1;
   let receivedAt = 0;
+  let lastProgressAt = 0;
   let projectedTime = 0;
   let stalled = false;
   let localPlayerId: number | undefined;
@@ -319,6 +320,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
     sequence = frame.sequence;
     if (reset || frame.serverTime > serverTime) {
       receivedAt = presentationTime;
+      lastProgressAt = now?.() ?? 0;
       // A partial confirmation can be behind an already displayed turn.
       // Only restart the fallback clock after exhausting its prediction budget.
       if (reset || stalled) projectedTime = frame.serverTime;
@@ -382,7 +384,8 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
         : world.metadata.network?.local ? world.metadata.renderTime + systemsFrame
         : Math.min(limit, Math.max(serverTime, projectedTime + step));
       projectedTime = through;
-      stalled = world.metadata.renderTime === motionLimit;
+      // A late paint can hit the animation cap even with a recent host update.
+      stalled = world.metadata.renderTime === motionLimit && (!now || now() - lastProgressAt >= budget);
       prediction.render(stalled, step, timing);
       retargetedAt = undefined;
       remote.render(timing);

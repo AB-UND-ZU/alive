@@ -70,7 +70,7 @@ export const createPrediction = (
 ) => {
   let nextActionAt = 0;
   let sequence = 0, serverTime = 0;
-  const steering = createSteering(world);
+  const steering = createSteering(world, now);
   const sailing = createSailing(world);
   let rollback: {
     actor: NonNullable<ReturnType<typeof actor>>;

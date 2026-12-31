@@ -23,6 +23,23 @@ it.each([1, 3, 6, 7, 8, 9, 15, 30])("matches native press and release timing for
   }
 });
 
+it("keeps the same hold cadence after an idle paint gap as after regular updates", () => {
+  const world = createAreaWorld("|          |\n|    ♀     |\n|          |");
+  advance(world, 2500);
+  world.metadata.localPlayerId = world.getEntityId(assertHero(world));
+  const turns = (missed: boolean) => {
+    const steering = createSteering(world);
+    steering.move(["down"]);
+    steering.sample(systemsFrame);
+    steering.move([]);
+    if (missed) steering.sample(36 * systemsFrame);
+    else for (let i = 0; i < 36; i++) steering.sample(systemsFrame);
+    steering.move(["right"]);
+    return Array.from({ length: 20 }, () => steering.sample(systemsFrame));
+  };
+  expect(turns(true)).toEqual(turns(false));
+});
+
 it("keeps the native stride phase after waking a suspended clock with an action", () => {
   const world = createAreaWorld("|          |\n|    ♀     |\n|          |");
   const actor = assertHero(world);

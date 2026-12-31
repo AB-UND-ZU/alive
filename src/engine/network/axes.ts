@@ -14,7 +14,7 @@ export const actorTick = (world: World, id = world.metadata.localPlayerId) => {
   return tick && tick > 10 ? tick : worldTickMs;
 };
 
-export const createSteering = (world: World) => {
+export const createSteering = (world: World, now?: () => number) => {
   const start = (ahead = 0) => {
     const hero = getLocalPlayer(world, ["POSITION", "MOVABLE", "PLAYER"]);
     const frame = hero && world.getEntityById(hero.MOVABLE.reference);
@@ -36,6 +36,7 @@ export const createSteering = (world: World) => {
       popup: !!hero.PLAYER.popup,
       worldClock,
       elapsed: 0,
+      pressedAt: undefined as number | undefined,
     };
   };
   let clock: ReturnType<typeof start>;
@@ -64,14 +65,25 @@ export const createSteering = (world: World) => {
       const { hero, movement, reference } = clock;
       if (hero.PLAYER.popup && dirs.length && !movement.orientations.length)
         reference.delta = reference.tick;
+      if (dirs.length && !movement.orientations.length && reference.delta >= reference.tick)
+        clock.pressedAt = now?.();
       steer(movement, reference, [...dirs], true, !!actions.length);
     },
     sample(delta: number) {
       if (!clock) return;
       const { hero, movement, reference, worldClock } = clock;
       if (!hero.MOVABLE) return;
-      // A suspended tab cannot supply turns for the missed frames.
-      clock.elapsed = delta > 2 * reference.tick ? systemsFrame : clock.elapsed + delta;
+      // A ready press can spend one turn immediately, not the idle time before it.
+      if (clock.pressedAt !== undefined && now) {
+        delta = Math.min(delta, Math.max(systemsFrame, now() - clock.pressedAt));
+        clock.pressedAt = undefined;
+      }
+      // Finish an idle cooldown across a missed paint, but never replay held input.
+      if (delta > 2 * reference.tick) {
+        clock.elapsed = reference.suspensionCounter === 0
+          ? Math.ceil(reference.tick / systemsFrame) * systemsFrame
+          : systemsFrame;
+      } else clock.elapsed += delta;
       while (clock.elapsed + 0.001 >= systemsFrame) {
         clock.elapsed -= systemsFrame;
         const turn = advanceReference(reference, systemsFrame);

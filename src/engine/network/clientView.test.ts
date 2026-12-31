@@ -710,8 +710,8 @@ it("keeps the transport open for five taps awaiting a 400 ms round trip", () => 
     for (let i = 0; i < 5; i++) {
       connection.move(["right"]);
       connection.move([]);
-      connection.render(75);
       jest.advanceTimersByTime(75);
+      connection.render(75);
     }
     expect(socket.messages.filter(m => m.type === "cmd")).toHaveLength(2);
     expect(socket.readyState).toBe(1);
