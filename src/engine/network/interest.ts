@@ -1,3 +1,5 @@
+import { roomSize } from "../../game/levels/tutorial/areas";
+import { maxPendingAxes } from "../protocol";
 import { seesCell } from "../components/fog";
 import type { World } from "../ecs";
 import { getInterfaceOwner, selectViewable } from "../players";
@@ -66,22 +68,32 @@ export const selectNetworkView = (
     }
     return { x: Math.floor(position.x), y: Math.floor(position.y) };
   });
+  // The expanded player window already contains the entire room camera.
+  const roomCameraId = dungeon && !local && player.PLAYER.interface?.camera;
   const cameraMargin = local || sharedWindow ? { x: radius, y: radius } : margin;
-  if (camera && covers(centers[0], camera.POSITION, cameraMargin.x, cameraMargin.y))
+  if (camera && ((roomCameraId && world.getEntityId(camera) === roomCameraId) ||
+      covers(centers[0], camera.POSITION, cameraMargin.x, cameraMargin.y)))
     centers.length = 1;
   anchors.set(player, centers);
   const center = centers[0];
-  const width = Math.ceil(world.metadata.dimensions.renderedColumns / 2) + margin.x;
-  const height = Math.ceil(world.metadata.dimensions.renderedRows / 2) + margin.y;
+  // Send the far wall before a predicted doorway step can move the room camera.
+  const width = Math.max(Math.ceil(world.metadata.dimensions.renderedColumns / 2) + margin.x,
+    roomCameraId ? roomSize.x + maxPendingAxes : 0);
+  const height = Math.max(Math.ceil(world.metadata.dimensions.renderedRows / 2) + margin.y,
+    roomCameraId ? roomSize.y + maxPendingAxes : 0);
   // A window covering the entire wrapped axis selects the same rows
   // or columns at any center. Include a second camera in the comparison.
   const shared = regions?.find(region => region.centers.length === centers.length &&
     centers.every(({ x, y }, i) =>
-      (width * 2 >= size || region.centers[i].x === x) &&
-      (height * 2 >= size || region.centers[i].y === y)));
-  const visible = (sorted: number[]) =>
-    sorted.filter(index => seesCell(world, index, player));
-  if (shared) return { ...shared, viewer, center, centers, visible: visible(shared.sorted) };
+      (width * 2 + 1 >= size || region.centers[i].x === x) &&
+      (height * 2 + 1 >= size || region.centers[i].y === y)));
+  // Sight usually covers only a small part of the window. Numeric object
+  // keys enumerate in cell order, as required by the sight delta.
+  const visible = (cells: Set<number>, sorted: number[]) =>
+    world.metadata.warpPlayer
+      ? Object.keys(player.PLAYER.sight || {}).map(Number).filter(index => cells.has(index))
+      : sorted.filter(index => seesCell(world, index, player));
+  if (shared) return { ...shared, viewer, center, centers, visible: visible(shared.cells, shared.sorted) };
   const nearby = (position: Position) => {
     for (const center of centers)
       if (covers(center, position, width, height)) return true;
@@ -178,15 +190,25 @@ export const selectNetworkView = (
   }
   const cells = new Set<number>();
   const initialized = world.metadata.gameEntity[LEVEL].initialized;
-  for (const center of centers)
-    for (let dx = -width; dx <= width; dx++)
-      for (let dy = -height; dy <= height; dy++) {
-        const x = normalize(center.x + dx, size),
-          y = normalize(center.y + dy, size);
-        if (initialized[x]?.[y]) cells.add(x * size + y);
-      }
-  const sorted = [...cells].sort((a, b) => a - b);
+  // Visit each wrapped row and column only once, in map order.
+  const axis = (center: number, radius: number) => {
+    const length = Math.min(size, radius * 2 + 1);
+    const start = length === size ? 0 : normalize(center - radius, size);
+    const points = Array.from({ length }, (_, i) => (start + i) % size);
+    if (start + length > size) points.sort((a, b) => a - b);
+    return points;
+  };
+  for (const center of centers) {
+    const rows = axis(center.y, height);
+    for (const x of axis(center.x, width)) {
+      const column = initialized[x];
+      if (!column) continue;
+      for (const y of rows) if (column[y]) cells.add(x * size + y);
+    }
+  }
+  const sorted = [...cells];
+  if (centers.length > 1) sorted.sort((a, b) => a - b);
   const region = { center, centers, entities: selected, cells, privateIds, sorted, distantPopups };
   regions?.push(region);
-  return { viewer, ...region, visible: visible(sorted) };
+  return { viewer, ...region, visible: visible(cells, sorted) };
 };

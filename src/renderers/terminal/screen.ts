@@ -124,6 +124,7 @@ export const getTerminalFrame = (
       popup[POPUP].verticalIndezes[index] || 0
     ];
     for (const entry of scene) {
+      if (!entry.particle) continue;
       if (
         entry.particleName?.startsWith("popup-content-") &&
         tabs[selected] === "map" &&

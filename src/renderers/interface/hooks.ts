@@ -1,5 +1,5 @@
 import type { Sprite } from "../../engine/components/sprite";
-import { cameraSpring, getCameraMotion, Motion } from "../../engine/motion";
+import { cameraSpring, getCameraMotion, getRenderedPosition, Motion } from "../../engine/motion";
 import type { ConnectionStatus } from "../../engine/network/client";
 import { selectViewable } from "../../engine/players";
 import {
@@ -206,8 +206,10 @@ export const useViewpoint = () => {
   const previous = committed.current;
   const jump =
     !previous || previous.level !== level || previous.camera !== camera;
-  const x = viewable?.[POSITION].x;
-  const y = viewable?.[POSITION].y;
+  // Cull around the same target the camera spring follows.
+  const rendered = viewable && getRenderedPosition(viewable);
+  const x = rendered?.x;
+  const y = rendered?.y;
   let position = previous?.position || { x: 0, y: 0 };
 
   if (ecs && x !== undefined && y !== undefined) {

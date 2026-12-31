@@ -148,7 +148,7 @@ import { matrixFactory } from "../math/matrix";
 import { drawArtilleryTrail, getSequence } from "../../engine/systems/sequence";
 import { presentationSprites } from "../../engine/presentation";
 import { IDENTIFIABLE } from "../../engine/components/identifiable";
-import { roomSize, tutorialRooms } from "../levels/tutorial/areas";
+import { getTutorialRoom, roomSize, tutorialRooms } from "../levels/tutorial/areas";
 import { isGhost, isRespawning } from "../../engine/systems/fate";
 import { MOVABLE } from "../../engine/components/movable";
 import { requireComponent, hasComponent, TypedEntity } from "../../engine/entities";
@@ -664,15 +664,12 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
     const playerRooms = (state.args.memory.playerRooms ||= {});
     for (const player of world.getEntities([PLAYER, POSITION])) {
       if (player[PLAYER].connected === false || isDead(world, player)) continue;
-      const room = tutorialRooms.find(({ offsetX, offsetY }) =>
-        within(
-          { x: offsetX - roomSize.x / 2, y: offsetY - roomSize.y / 2 },
-          { x: offsetX + roomSize.x / 2, y: offsetY + roomSize.y / 2 },
-          player[POSITION],
-          size
-        )
-      );
       const playerId = player[PLAYER].accountId || world.getEntityId(player);
+      const last = playerRooms[playerId];
+      const position = player[POSITION];
+      const room = last && last.x === position.x && last.y === position.y
+        ? tutorialRooms.find(room => room.name === last.name)
+        : getTutorialRoom(position, size, last);
       const camera = world.assertByIdAndComponents(
         ensurePlayerInterface(world, player).camera,
         [VIEWABLE, POSITION]
@@ -686,8 +683,10 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
         moveEntity(world, camera, { x: room.offsetX, y: room.offsetY });
         rerenderEntity(world, camera);
       }
-      if (!room || playerRooms[playerId] === room.name) continue;
-      playerRooms[playerId] = room.name;
+      if (!room) continue;
+      if (last?.x !== position.x || last?.y !== position.y)
+        playerRooms[playerId] = { ...position, name: room.name };
+      if (last?.name === room.name) continue;
       revealRoom(world,
         { x: room.offsetX - roomSize.x / 2, y: room.offsetY - roomSize.y / 2 },
         { x: room.offsetX + roomSize.x / 2, y: room.offsetY + roomSize.y / 2 },

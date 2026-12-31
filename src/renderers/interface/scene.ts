@@ -1,3 +1,4 @@
+import { getTutorialRoom, roomSize } from "../../game/levels/tutorial/areas";
 import type { World } from "../../engine";
 import { Position, POSITION } from "../../engine/components/position";
 import { LEVEL } from "../../engine/components/level";
@@ -21,6 +22,9 @@ import { normalize, signedDistance } from "../../game/math/std";
 import { getClosestQuadrant } from "../../game/math/path";
 import { SEQUENCABLE } from "../../engine/components/sequencable";
 import { PARTICLE } from "../../engine/components/particle";
+import { traceCircularVisiblity } from "../../game/math/tracing";
+import { getRenderedPosition } from "../../engine/motion";
+import { aspectRatio } from "./dimensions";
 import { completedPresentations } from "../../engine/presentation";
 import { getSequence } from "../../engine/systems/sequence";
 
@@ -42,6 +46,7 @@ export type SceneViewport = {
   viewable?: { MOVABLE?: { flying?: boolean } } | null;
   structure?: number;
   fragmentHealth?: boolean;
+  roomCover?: string;
 };
 
 export const hasHealthBar = (
@@ -55,6 +60,44 @@ const isAnchoredSpell = (entity: TypedEntity, id: number) =>
   !entity[DISPLACABLE] &&
   entity[CASTABLE].caster !== id;
 
+// Trace the local step without changing the host's sight or exploration record.
+export const getPreviewSight = (world: World, hero?: TypedEntity<"POSITION"> | null) => {
+  if (!hero || world.getEntityId(hero) !== world.metadata.localPlayerId) return;
+  const position = getRenderedPosition(hero);
+  const radius = hero.LIGHT?.visibility ?? 0;
+  if (radius < aspectRatio || (position.x === hero.POSITION.x && position.y === hero.POSITION.y)) return;
+
+  const { size, initialized } = world.metadata.gameEntity[LEVEL];
+  const cells = new Set<number>();
+  // Dungeon covers hide whole rooms. Preview only their static terrain until
+  // the host publishes the player's own sight and room discovery.
+  if (world.metadata.gameEntity.LEVEL.name === "LEVEL_TUTORIAL" && hero.PLAYER?.interface?.camera) {
+    const room = getTutorialRoom(position, size, hero.POSITION);
+    if (room) {
+      for (let dx = -roomSize.x / 2; dx <= roomSize.x / 2; dx++)
+        for (let dy = -roomSize.y / 2; dy <= roomSize.y / 2; dy++) {
+          const x = normalize(room.offsetX + dx, size);
+          const y = normalize(room.offsetY + dy, size);
+          if (initialized[x]?.[y]) cells.add(x * size + y);
+        }
+      return { cells, roomCover: room.name + ":float" };
+    }
+  }
+  for (const { x, y } of traceCircularVisiblity(world, position, radius)) {
+    // A missing cell could contain an obstruction.
+    if (!initialized[x]?.[y]) return;
+    cells.add(x * size + y);
+  }
+  return { cells };
+};
+
+export const previewsTerrain = (entity: TypedEntity<"POSITION">, cells: Set<number> | undefined, size: number) => {
+  const fog = entity.FOG;
+  return !!cells && !!fog && fog.visibility !== "visible" && !fog.fixed && !entity.LOOTABLE && !entity.NPC &&
+    (fog.type === "air" || fog.type === "terrain" || fog.type === "object") &&
+    cells.has(entity.POSITION.x * size + entity.POSITION.y);
+};
+
 export const collectScene = (
   world: World,
   {
@@ -66,6 +109,7 @@ export const collectScene = (
     viewable,
     structure,
     fragmentHealth,
+    roomCover,
   }: SceneViewport,
   castableQuadrants: Record<number, Position>
 ): SceneEntity[] => {
@@ -94,10 +138,12 @@ export const collectScene = (
       for (const entityId in cell) {
         const entity = cell[entityId] as TypedEntity<"POSITION">;
 
+        if (roomCover && entity.IDENTIFIABLE?.name === roomCover) continue;
         // A companion under a closed facade is hidden along with its bar and particles.
         if (entity[TAMEABLE] && entity[LAYER]?.structure && !inside) continue;
 
-        // The next snapshot can still contain a corpse, resource or fragment.
+        // A snapshot can retain an expired effect or corpse until the host publishes its removal.
+        if (entity.LIQUID && completedPresentations.has(getSequence(world, entity, "splash")!)) continue;
         if (entity.SEQUENCABLE?.states.decay?.name === "creatureDecay" &&
             completedPresentations.has(getSequence(world, entity, "decay")!)) continue;
 

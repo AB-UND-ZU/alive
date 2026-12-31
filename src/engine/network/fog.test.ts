@@ -1,3 +1,5 @@
+import { getSceneFrame } from "../../renderers/interface/frame";
+import { getRenderedPosition } from "../motion";
 import { resolveSprite } from "../../game/assets/spriteIds";
 import { createCell } from "../../bindings/creation";
 import { ensurePlayerInterface } from "../../bindings/interface";
@@ -73,6 +75,46 @@ function setup(area = "|            |\n| ♀    █     |\n|            |") {
   host.step();
   return { host, world, a, b, add, target, targetId };
 }
+
+it.each([false, true])("previews only the moving player's terrain and respects walls (wall %s)", wall => {
+  const { host, world, a, b, targetId } = setup(wall
+    ? undefined
+    : "|            |\n| ♀          |\n|            |");
+  moveEntity(world, b, at(7));
+  for (let i = 0; i < 20; i++) host.step();
+  a.LIGHT.visibility = 1.5;
+  forgetCell(world, index(7));
+  host.step();
+  const replica = createReplica(undefined, () => 1);
+  const view = replica.world;
+  const id = world.getEntityId(a);
+  view.metadata.localPlayerId = id;
+  replica.receive(host.frame("0"));
+  const actor = view.assertByIdAndComponents(id, ["POSITION"]);
+  const target = view.assertByIdAndComponents(targetId, ["FOG"]);
+  const visible = (entityId: number) => getSceneFrame(view, 21, 11)
+    .some(sprite => sprite.entity === view.getEntityById(entityId) && !sprite.hidden && !sprite.fog);
+  expect(visible(targetId)).toBe(false);
+
+  replica.prediction.move(["right"]);
+  for (let i = 0; i < 12 && getRenderedPosition(actor).x === 4; i++) replica.render(34);
+  expect(getRenderedPosition(actor)).toEqual(at(5));
+  expect(visible(targetId)).toBe(!wall);
+  expect(visible(world.getEntityId(b))).toBe(false);
+  expect(target.FOG.visibility).toBe("hidden");
+  expect(view.metadata.visibleCells.has(index(7))).toBe(false);
+  expect(a.PLAYER.sight?.[index(7)]).toBeUndefined();
+
+  // An unloaded cell between the player and the bush might hide a wall.
+  const level = view.metadata.gameEntity.LEVEL;
+  level.initialized[6][1] = false;
+  expect(visible(targetId)).toBe(false);
+  level.initialized[6][1] = true;
+  expect(visible(targetId)).toBe(!wall);
+
+  replica.prediction.rejected(1);
+  expect(visible(targetId)).toBe(false);
+});
 
 it("separates live sight, remembered terrain and unseen cells even inside one broadcast window", () => {
   const { host, world, a, b, target, targetId } = setup();

@@ -1022,21 +1022,27 @@ test("keeps the native Dungeon room crossing in the current view", async () => {
       await peer.delivered();
       return engine.decodeFrame(delta.data);
     };
-    for (let y = wrap(hero.POSITION.y - 1);; y = wrap(y - 1)) {
+    const oldRoom = { ...camera.POSITION };
+    for (let y = wrap(hero.POSITION.y - 1); y !== door.POSITION.y; y = wrap(y - 1)) {
       await step({ x: door.POSITION.x, y });
-      if (y === door.POSITION.y) break;
+      assert.deepEqual(camera.POSITION, oldRoom);
       assert.ok(rev < size);
     }
-    const oldRoom = { ...camera.POSITION };
-    const next = { x: door.POSITION.x, y: wrap(door.POSITION.y - 1) };
-    const body = await step(next);
-    assert.notDeepEqual(camera.POSITION, oldRoom);
-    assert.deepEqual(new Map(body.snapshot.entities).get(reset.actor).POSITION, next);
+    const body = await step({ ...door.POSITION });
+    const newRoom = { ...camera.POSITION };
+    assert.notDeepEqual(newRoom, oldRoom);
+    const crossing = new Map(body.snapshot.entities);
+    assert.deepEqual(crossing.get(cameraId).POSITION, newRoom);
+    assert.deepEqual(crossing.get(reset.actor).POSITION, door.POSITION);
     const cells = new Set(body.cells);
     const { renderedColumns, renderedRows } = world.metadata.dimensions;
     for (let dx = -Math.ceil(renderedColumns / 2); dx <= Math.ceil(renderedColumns / 2); dx++)
       for (let dy = -Math.ceil(renderedRows / 2); dy <= Math.ceil(renderedRows / 2); dy++)
         assert.ok(cells.has(wrap(camera.POSITION.x + dx) * size + wrap(camera.POSITION.y + dy)));
+    const next = { x: door.POSITION.x, y: wrap(door.POSITION.y - 1) };
+    const inside = await step(next);
+    assert.deepEqual(camera.POSITION, newRoom);
+    assert.deepEqual(new Map(inside.snapshot.entities).get(reset.actor).POSITION, next);
   } finally { await server.close(); }
 });
 

@@ -1,7 +1,7 @@
 import { getUnitShadow } from "../../engine/components/shadowable";
 import { customSprite, resolveSprite } from "../../game/assets/spriteIds";
 import { getLocalPlayer, selectViewable } from "../../engine/players";
-import { collectScene as collectEntities, hasHealthBar } from "./scene";
+import { collectScene as collectEntities, getPreviewSight, hasHealthBar, previewsTerrain } from "./scene";
 import { TypedEntity } from "../../engine/entities";
 import { World } from "../../engine";
 import { Layer, Sprite, SPRITE } from "../../engine/components/sprite";
@@ -107,6 +107,7 @@ export const getSceneFrame = (
   const size = world.metadata.gameEntity[LEVEL].size;
   const hero = getLocalPlayer(world, [POSITION]);
   const radius = getBrightness(world, hero) || Infinity;
+  const preview = getPreviewSight(world, hero);
   const heroCell = hero && { x: normalize(hero[POSITION].x, size), y: normalize(hero[POSITION].y, size) };
   const viewable = selectViewable(
     world.getEntities([VIEWABLE, POSITION]),
@@ -148,7 +149,8 @@ export const getSceneFrame = (
           entity: world.metadata.gameEntity,
           fog:
             !(instant && heroCell?.x === mapX && heroCell?.y === mapY) &&
-            !world.metadata.visibleCells.has(mapX * size + mapY),
+            !world.metadata.visibleCells.has(mapX * size + mapY) &&
+            !preview?.cells.has(mapX * size + mapY),
         });
       }
   }
@@ -169,13 +171,14 @@ export const getSceneFrame = (
       rows: rows + 4,
       viewable,
       structure,
+      roomCover: preview?.roomCover,
       fragmentHealth: !instant,
     },
     state.castableQuadrants
   );
   for (const [x, y, inside, , entity, health] of entities) {
     const id = world.getEntityId(entity);
-    const visibility = entity[FOG]?.visibility;
+    const visibility = previewsTerrain(entity, preview?.cells, size) ? "visible" : entity[FOG]?.visibility;
     const air = entity[FOG]?.type === "air";
     const ownCell =
       instant &&

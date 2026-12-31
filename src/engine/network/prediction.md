@@ -6,6 +6,8 @@ The client advances a private copy of the player and world clocks. Terrain and a
 
 Each walking turn sends one numbered step and previews the same direction. A reply never restarts the local clock. The client keeps up to three unconfirmed steps. When a frame arrives, it removes the steps the host processed and replays the rest from the confirmed cell. This also works when two opposite steps return to the same cell.
 
+During a predicted step, the renderer traces the local player's view from the displayed cell. It clears fog over terrain immediately if the whole trace is loaded. A refused step restores the confirmed view. The host still controls exploration, room discovery and visibility of other players, creatures and loot.
+
 When a delayed update confirms three strides at the predicted destination, the client keeps the movement spring and held direction. During a stall the client waits at the third predicted tile while the player holds the key. It sends no extra turns for missed frames. A committed step stays visible until the corresponding position arrives. A genuine teleport still clears the prediction.
 
 On a WebSocket connection the client estimates when a step will reach the host. It advances copies of the world and player clocks for the earliest and latest likely arrival, including earlier steps still waiting for a turn. A receipt replaces that range with the first update that can process the input. The player may still be on cooldown. A receipt for a pending step restarts the preview timeout so the host has time to play the queued turns after a network stall.

@@ -18,7 +18,7 @@ import { moveEntity, registerEntity } from "../systems/map";
 import { none } from "../../game/assets/sprites";
 import { getParticles, getSequence } from "../systems/sequence";
 import { getEntityGeneration } from "../systems/renderer";
-import { getCameraMotion, getMotion, sampleMotion } from "../motion";
+import { getCameraMotion, getMotion, sampleMotion, setPredictedPosition } from "../motion";
 import { getSceneFrame } from "../../renderers/interface/frame";
 import { normalize, signedDistance } from "../../game/math/std";
 
@@ -791,8 +791,22 @@ it("can reveal the same tooltip to a second player who walks up later", () => {
   expect(replica.receive(host.frame("second"))).toBe(true);
   for (let frame = 0; frame < 8; frame++) replica.render(34);
   expect(visible()).toHaveLength(5);
-  for (let frame = 0; frame < 50 && visible().length; frame++) replica.render(34);
+  for (let frame = 0; frame < 50; frame++) replica.render(34);
+  expect(visible()).toHaveLength(0);
   expect(getSequence(replica.world, local, "dialog")!.particles).toEqual({});
+
+  // The hero and a pushed neighbor stay adjacent while awaiting a snapshot.
+  const viewer = replica.world.assertById(second);
+  const target = replica.world.assertById(first);
+  setPredictedPosition(viewer, { ...hero.POSITION, x: hero.POSITION.x - 1 });
+  setPredictedPosition(target, { ...neighbor.POSITION, x: neighbor.POSITION.x - 1 });
+  for (let frame = 0; frame < 8; frame++) replica.render(34);
+  expect(visible()).toHaveLength(0);
+  setPredictedPosition(viewer);
+  setPredictedPosition(target);
+  for (let frame = 0; frame < 8; frame++) replica.render(34);
+  expect(visible()).toHaveLength(0);
+
   moveEntity(world, hero, { x: 6, y: 0 });
   host.step();
   replica.receive(host.frame("second"));

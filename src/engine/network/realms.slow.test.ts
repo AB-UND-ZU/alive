@@ -22,7 +22,9 @@ import { EQUIPPABLE } from "../components/equippable";
 import { ITEM } from "../components/item";
 import { petKnockout } from "../systems/petCare";
 import { getEntityVision } from "../systems/visibility";
-import { initiateWarp } from "../systems/trigger";
+import { getPreviewSight } from "../../renderers/interface/scene";
+import { getCameraMotion, getRenderedPosition } from "../motion";
+import { initiateWarp, openDoor } from "../systems/trigger";
 import { levelConfig } from "../../game/levels";
 import { seedRandom } from "../../testing/env";
 import { giveItems, getItems } from "../../testing/harness";
@@ -277,6 +279,52 @@ it("brings a late teammate to the shared checkpoint without copying personal kil
   expect(arriving[PLAYER].defeatedUnits.banditKnight).toBeUndefined();
   expect(arriving[PLAYER].defeatedUnits.giantBoss).toBeUndefined();
   expect(world.metadata.gameEntity.LEVEL.defeatedBosses?.giantBoss).toBe(true);
+});
+
+it("tracks a predicted dungeon doorway in both directions only for the crossing player", () => {
+  const host = createHost();
+  for (const name of ["first", "second"]) {
+    host.join(name);
+    warp(host, name, "LEVEL_TUTORIAL");
+  }
+  const level = host.worldFor("first")!;
+  openDoor(level, getIdentifier(level, "center:door")!);
+  const hero = player(host, "first");
+  const camera = (name: string) =>
+    level.assertByIdAndComponents(player(host, name).PLAYER.interface!.camera, [POSITION]);
+  const stand = (y: number) => {
+    moveEntity(level, hero, { x: 0, y });
+    for (let i = 0; i < 12; i++) host.step();
+  };
+  stand(67);
+  expect(camera("first").POSITION.y).toBe(0);
+  const replica = createReplica(undefined, () => 1);
+  replica.world.metadata.localPlayerId = host.actorId("first");
+  replica.receive(host.frame("first"));
+  const view = replica.world.assertByIdAndComponents(hero.PLAYER.interface!.camera, [POSITION]);
+  const local = replica.world.assertByIdAndComponents(host.actorId("first"), [POSITION]);
+  expect(getPreviewSight(replica.world, local)).toBeUndefined();
+  replica.prediction.move(["up"]);
+  replica.render(systemsFrame);
+  expect(getRenderedPosition(local).y).toBe(66);
+  const preview = getPreviewSight(replica.world, local);
+  expect(preview?.roomCover).toBe("north1:float");
+  expect(preview?.cells.has(54)).toBe(true);
+  expect(hero.PLAYER.explored?.LEVEL_TUTORIAL?.rooms.north1).toBeUndefined();
+  expect(getRenderedPosition(view).y).toBe(60);
+  expect(getCameraMotion(replica.world)?.y).toBe(-12);
+  expect(view.POSITION.y).toBe(0);
+  replica.prediction.rejected(1);
+  expect(getPreviewSight(replica.world, local)).toBeUndefined();
+  expect(getRenderedPosition(view).y).toBe(0);
+
+  stand(66);
+  expect(camera("first").POSITION.y).toBe(60);
+  expect(camera("second").POSITION.y).toBe(0);
+  stand(65);
+  stand(66);
+  expect(camera("first").POSITION.y).toBe(0);
+  expect(player(host, "second").PLAYER.explored?.LEVEL_TUTORIAL?.rooms.north1).toBeUndefined();
 });
 
 it("reconnects a saved ghost and restores its owned camera and interfaces after native revival", () => {

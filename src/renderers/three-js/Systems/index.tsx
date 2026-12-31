@@ -25,7 +25,7 @@ import { PLAYER } from "../../../engine/components/player";
 import { isOutside } from "../../../engine/systems/enter";
 import { useEffect, useMemo, useRef } from "react";
 import { createGameClock } from "../../../game/music/clock";
-import { collectScene } from "../../interface/scene";
+import { collectScene, getPreviewSight, previewsTerrain } from "../../interface/scene";
 import { LAYER } from "../../../engine/components/layer";
 import { displayTurn, getBrightness } from "../../../engine/presentation";
 import { LIGHT } from "../../../engine/components/light";
@@ -159,6 +159,7 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
   if (!ecs || !game || suspended) return null;
 
   const size = ecs.metadata.gameEntity[LEVEL].size;
+  const preview = getPreviewSight(ecs, hero);
   const renderableEntities = collectScene(
     ecs,
     {
@@ -169,6 +170,7 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
       rows: dimensions.renderedRows,
       viewable,
       structure,
+      roomCover: preview?.roomCover,
       fragmentHealth: true,
     },
     castableQuadrants.current
@@ -201,6 +203,7 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
                 size
               ) < (brightness || Infinity)
             }
+            revealTerrain={previewsTerrain(entity, preview?.cells, size)}
             castShadow={shadowCasters.has(Number(entityId))}
             inWater={getRenderedWater(ecs, entity)}
             outside={!inside && isOutside(ecs, entity, structure)}

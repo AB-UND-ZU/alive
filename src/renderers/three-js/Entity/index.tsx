@@ -55,6 +55,7 @@ function Entity({
   outside,
   castShadow,
   inWater,
+  revealTerrain,
   health,
 }: {
   entity: TypedEntity<"POSITION" | "SPRITE" | "RENDERABLE">;
@@ -66,6 +67,7 @@ function Entity({
   outside: boolean;
   castShadow?: boolean;
   inWater?: boolean;
+  revealTerrain?: boolean;
   health?: SceneEntity[5];
 }) {
   const dimensions = useDimensions();
@@ -75,7 +77,7 @@ function Entity({
   const isBumpable = !!entity[BUMPABLE];
   const Container = config || isBumpable ? Animated : "group";
 
-  const visibility = entity[FOG]?.visibility;
+  const visibility = revealTerrain ? "visible" : entity[FOG]?.visibility;
   const isAir = entity[FOG]?.type === "air";
   const isFloat = entity[FOG]?.type === "float";
   const isObject = entity[FOG]?.type === "object";
@@ -127,7 +129,7 @@ function Entity({
 
   const [opacity, setOpacity] = useState(layerProps.isTransparent ? 0 : 1);
 
-  if (!ecs) return null;
+  if (!ecs || (isAir && revealTerrain)) return null;
 
   const containerProps = Container === Animated
     ? { entity }
@@ -290,6 +292,7 @@ export default React.memo(
     prev.inRadius === next.inRadius &&
     prev.inside === next.inside &&
     prev.inWater === next.inWater &&
+    prev.revealTerrain === next.revealTerrain &&
     prev.castShadow === next.castShadow &&
     prev.health === next.health &&
     prev.outside === next.outside

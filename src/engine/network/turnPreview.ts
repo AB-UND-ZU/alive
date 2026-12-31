@@ -1,3 +1,5 @@
+import { getTutorialRoom } from "../../game/levels/tutorial/areas";
+import { normalize } from "../../game/math/std";
 import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
 import type { Orientation } from "../components/orientable";
@@ -16,9 +18,20 @@ export const previewPosition = (world: World, entity: TypedEntity<"POSITION">, p
   const from = getRenderedPosition(entity);
   const to = position ?? entity.POSITION;
   setPredictedPosition(entity, position);
-  // A shoreline crossing between snapshots changes the actual sprite layers.
-  if ((entity.SWIMMABLE || entity.SHADOWABLE) && from && to &&
-      (from.x !== to.x || from.y !== to.y) && isImmersible(world, from) !== isImmersible(world, to))
+  if (entity.PLAYER?.interface?.camera && world.getEntityId(entity) === world.metadata.localPlayerId &&
+      world.metadata.gameEntity.LEVEL.name === "LEVEL_TUTORIAL") {
+    const camera = world.getEntityById(entity.PLAYER.interface.camera);
+    const size = world.metadata.gameEntity.LEVEL.size;
+    const room = position && getTutorialRoom(position, size, entity.POSITION);
+    if (camera) setPredictedPosition(camera, room && {
+      x: normalize(room.offsetX, size),
+      y: normalize(room.offsetY, size),
+    });
+  }
+  if (!from || !to || (from.x === to.x && from.y === to.y)) return;
+  // A local step changes the fog boundary even on uninterrupted dry land.
+  if ((entity.PLAYER && world.getEntityId(entity) === world.metadata.localPlayerId) ||
+      ((entity.SWIMMABLE || entity.SHADOWABLE) && isImmersible(world, from) !== isImmersible(world, to)))
     notifyPresentations(world);
 };
 

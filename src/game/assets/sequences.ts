@@ -9263,10 +9263,11 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
   // display if located in any adjacent cell
   const size = world.metadata.gameEntity[LEVEL].size;
   const position = world.metadata.presentation ? getRenderedPosition(entity) : entity[POSITION];
-  const delta = heroEntity &&
+  const viewer = heroEntity && (world.metadata.presentation ? getRenderedPosition(heroEntity) : heroEntity[POSITION]);
+  const delta = heroEntity && viewer &&
     !isDead(world, heroEntity) && {
-      x: signedDistance(heroEntity[POSITION].x, position.x, size),
-      y: signedDistance(heroEntity[POSITION].y, position.y, size),
+      x: signedDistance(viewer.x, position.x, size),
+      y: signedDistance(viewer.y, position.y, size),
     };
   const isAdjacent =
     !!delta && Math.abs(delta.x) <= 1 && Math.abs(delta.y) <= 1;
@@ -9307,9 +9308,7 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
       (delta.y > 0 ? "down" : delta.y < 0 && "up")) ||
     state.args.orientation ||
     (state.args.isDialog || state.args.isIdle ? "up" : "down");
-  const heroOrientation =
-    heroEntity &&
-    relativeOrientations(world, heroEntity[POSITION], entity[POSITION])[0];
+  const heroOrientation = viewer && relativeOrientations(world, viewer, position)[0];
   const bubbleOrientation =
     heroOrientation === orientation
       ? heroOrientation
