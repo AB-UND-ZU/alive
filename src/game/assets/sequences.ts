@@ -18,7 +18,7 @@ import { bumpEntity, previewBump } from "../../engine/motion";
 import { carryPet, landPets } from "../../engine/systems/vessel";
 import { warnOn, warnOff } from "./sprites/particles";
 import { systemsFrame } from "../../renderers/interface/clock";
-import { aim, getMotion, getRenderedPosition, setParticleMotion, updateCameraMotion } from "../../engine/motion";
+import { aim, getMotion, getRenderedPosition, sampleMotion, setParticleMotion, updateCameraMotion } from "../../engine/motion";
 import { displayTurn, pendingPlots, pendingStrikes, predictedHealth, previewSequences, toolSwings, xpRecipients } from "../../engine/presentation";
 import { displaySpriteBuilder } from "./spriteBuilder";
 import { completeChatCommand } from "./cheatCommands";
@@ -2434,7 +2434,7 @@ export const trapAura: Sequence<AuraSequence, "CASTABLE" | "POSITION"> = (world,
 };
 
 const dashRemain = 2;
-const dashTime = 50;
+export const dashTime = 50;
 
 export const castDash: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POSITION"> = (world, entity, state) => {
   const casterEntity = world.getEntityByIdAndComponents(
@@ -2794,7 +2794,17 @@ export const castBlast: Sequence<SpellSequence, "ORIENTABLE" | "POSITION"> = (wo
       syncSpellMotion(world, world.assertByIdAndComponents(id, [PARTICLE]), state.elapsed - speed / 2);
   }
 
-  if (world.metadata.presentation) return { finished, updated };
+  if (world.metadata.presentation) {
+    // Recheck the viewer's fog when the moving band crosses a cell.
+    const motion = getMotion(world.assertById(state.particles.blast));
+    if (motion) {
+      const point = sampleMotion(motion, world.metadata.renderTime);
+      const cell = Math.round(point.x) + Math.round(point.y);
+      if (state.args.progress !== cell) updated = true;
+      state.args.progress = cell;
+    }
+    return { finished, updated };
+  }
   // create effect areas
   for (
     let aoeProgress = state.args.progress;

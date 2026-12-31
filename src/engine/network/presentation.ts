@@ -24,6 +24,7 @@ import {
 import { displayXp } from "./xp";
 import { updateParticleMotions } from "../motion";
 import { disposeParticles } from "../systems/map";
+import { castSightChanged } from "../systems/sequence";
 import { rerenderEntity } from "../systems/renderer";
 import { RENDERABLE } from "../components/renderable";
 import { PARTICLE } from "../components/particle";
@@ -246,7 +247,7 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
             changed = true;
           }
         }
-        if (changed) {
+        if (changed || (entity.CASTABLE && isRemote(world) && castSightChanged(world, entity, state, delta))) {
           rerenderEntity(world, entity);
           updated = true;
         }

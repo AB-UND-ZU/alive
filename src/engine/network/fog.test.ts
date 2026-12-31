@@ -12,21 +12,28 @@ import { disposeEntity, moveEntity, registerEntity } from "../systems/map";
 import { hasCompletedTargets } from "../systems/popup";
 import setupVisibility, { forgetCell, revealRoom } from "../systems/visibility";
 import { setIdentifier } from "../utils";
-import { getParticles } from "../systems/sequence";
+import { castSpell } from "../systems/trigger";
+import { getEntityGeneration } from "../systems/renderer";
+import { getParticles, getSequence } from "../systems/sequence";
 import { createReplica } from "./replica";
 import { createHost } from "./host";
 
 const at = (x: number, y = 1) => ({ x, y });
 const index = (x: number, y = 1) => x * 32 + y;
 
-function renderView(host: ReturnType<typeof createHost>, account: string) {
+function createObserver(host: ReturnType<typeof createHost>, account: string) {
   const replica = createReplica();
   const view = replica.world;
   view.metadata.localPlayerId = host.actorId(account);
   view.metadata.network = { move: jest.fn(), action: jest.fn(), pause: jest.fn(), render: jest.fn() };
+  return replica;
+}
+
+function renderView(host: ReturnType<typeof createHost>, account: string) {
+  const replica = createObserver(host, account);
   replica.receive(host.frame(account));
   replica.render(33);
-  return view;
+  return replica.world;
 }
 
 function setup(area = "|            |\n| ♀    █     |\n|            |") {
@@ -223,6 +230,24 @@ it("draws only the visible part of an XP burst and hides the entire burst behind
     expect(cells.has(index(7 + PARTICLE.offsetX, (33 + PARTICLE.offsetY) % 32))).toBe(true);
 });
 
+it("clips a moving blast at its current cell for both viewers, including late arrivals", () => {
+  const { host, world, a } = setup();
+  const blast = castSpell(world, a, {
+    ITEM: { carrier: world.getEntityId(a), bound: true, amount: 1, spell: "blast", material: "gold" },
+  }, "right");
+  const id = world.getEntityId(blast);
+  const visible = (account: string) => {
+    const view = renderView(host, account);
+    return getParticles(view, view.assertById(id)).some(p => p.PARTICLE.amount === 3);
+  };
+  for (let tick = 0; tick < 16; tick++) host.step();
+  expect(visible("0")).toBe(true);
+  expect(visible("1")).toBe(false);
+  for (let tick = 0; tick < 84; tick++) host.step();
+  expect(visible("0")).toBe(false);
+  expect(visible("1")).toBe(true);
+});
+
 it("chases the visible player when a nearer player is behind a wall", () => {
   const { host, world, a, b, add } = setup();
   moveEntity(world, a, at(5));
@@ -265,4 +290,87 @@ it("shows a fishing line only up to the observer's own sight boundary", () => {
   expect(line("0")).toContain(bait.POSITION.x);
   expect(line("1")).not.toContain(bait.POSITION.x);
   expect(line("1")).toContain(1);
+});
+
+it.each(["beam", "wave", "bolt", "dash"] as const)(
+  "shows a visible %s in full without revealing terrain or a hidden caster",
+  spell => {
+    const { host, world, a, b } = setup();
+    // A close observer can see the launch but not the far end of the spell.
+    b.LIGHT.visibility = 1.6;
+    moveEntity(world, b, at(3));
+    const effect = castSpell(world, a, {
+      ITEM: { carrier: world.getEntityId(a), bound: true, amount: 1, spell, material: "iron" },
+    }, "up");
+    const id = world.getEntityId(effect);
+    const replica = createObserver(host, "1");
+    const view = replica.world;
+    for (let frame = 0; frame < (spell === "dash" ? 8 : 27); frame++) {
+      host.step();
+      replica.receive(host.frame("1"));
+      replica.render(1000 / 30);
+    }
+    const anchor = view.assertById(id);
+    const state = getSequence(view, anchor, spell === "bolt" ? "aura" : "spell")!;
+    expect(view.metadata.visibleCells.has(index(4))).toBe(true);
+    expect(view.metadata.visibleCells.has(index(4, 29))).toBe(false);
+    const particles = Object.values(state.particles);
+    expect(particles.length).toBeGreaterThan(0);
+    expect(getParticles(view, anchor).map(p => view.getEntityId(p))).toEqual(particles);
+
+    // A spectator joining now should see the same rings and bolts as one
+    // who watched the cast from the start.
+    const spectator = createObserver(host, "1");
+    spectator.receive(host.frame("1"));
+    spectator.render(1000 / 30);
+    const joined = spectator.world.assertById(id);
+    const replay = getSequence(spectator.world, joined, spell === "bolt" ? "aura" : "spell")!;
+    expect(Object.keys(replay.particles)).toEqual(Object.keys(state.particles));
+    expect(getParticles(spectator.world, joined).map(p => p.SPRITE.id))
+      .toEqual(getParticles(view, anchor).map(p => p.SPRITE.id));
+
+    moveEntity(world, b, at(18));
+    host.step();
+    replica.receive(host.frame("1"));
+    replica.render(33);
+    expect(getParticles(view, anchor)).toHaveLength(0);
+  }
+);
+
+it("resumes an incoming beam in flight when the caster is outside sight", () => {
+  const { host, world, a, b } = setup();
+  moveEntity(world, b, at(4, 8));
+  const beam = castSpell(world, b, {
+    ITEM: { carrier: world.getEntityId(b), bound: true, amount: 1, spell: "beam", material: "iron" },
+  }, "up");
+  for (let tick = 0; tick < 32; tick++) host.step();
+  const view = renderView(host, "0");
+  const anchor = view.assertById(world.getEntityId(beam));
+  expect(view.metadata.visibleCells.has(index(4, 8))).toBe(false);
+  expect(view.metadata.visibleCells.has(index(4, 28))).toBe(false);
+  const state = getSequence(view, anchor, "spell")!;
+  const visible = getParticles(view, anchor);
+  expect(visible.some(p => p.PARTICLE.amount === 2)).toBe(true);
+  expect(visible.length).toBeLessThan(Object.keys(state.particles).length);
+  expect(a.POSITION).toEqual(at(4));
+});
+
+it("redraws a bolt entering sight between snapshots without showing its caster", () => {
+  const { host, world, b } = setup();
+  moveEntity(world, b, at(4, 8));
+  const bolt = castSpell(world, b, {
+    ITEM: { carrier: world.getEntityId(b), bound: true, amount: 1, spell: "bolt", material: "iron" },
+  }, "up");
+  for (let tick = 0; tick < 19; tick++) host.step();
+  const replica = createObserver(host, "0");
+  replica.receive(host.frame("0"));
+  replica.render(0);
+  const view = replica.world;
+  const anchor = view.assertById(world.getEntityId(bolt));
+  const generation = getEntityGeneration(view, anchor);
+  expect(getParticles(view, anchor)).toHaveLength(0);
+  replica.render(200);
+  expect(getParticles(view, anchor)).toHaveLength(1);
+  expect(getEntityGeneration(view, anchor)).toBeGreaterThan(generation);
+  expect(view.metadata.visibleCells.has(index(4, 8))).toBe(false);
 });

@@ -525,6 +525,9 @@ it.each(["slash", "spear", "beam", "wave", "wand", "blast"] as const)(
     });
     const local = view.assertByIdAndComponents(world.getEntityId(spell), ["SEQUENCABLE"]);
     expect(local.SEQUENCABLE.states[slot]?.particles).toEqual({});
+    const time = world.metadata.elapsed;
+    replica.render(0, 0, { time, arrival: time, margin: 0 });
+    expect(getSequence(view, local, slot)!.elapsed).toBeCloseTo(spell.SEQUENCABLE.states[slot]!.elapsed);
     const areas = () => view.getEntities(["EXERTABLE"]).map(e => view.getEntityId(e));
     const before = areas();
     const confirmed = JSON.stringify(local.SEQUENCABLE);

@@ -6,6 +6,8 @@ Smoke, weather, portal dots, highlights, splash phases, fire, confirmed hit mark
 
 The client uses the confirmed origin, destination and start time to animate a respawning soul between updates. The same camera follows the player through death and revival in one realm. Only the host moves the ghost on the map and decides when to revive the hero.
 
+A player sees the full beam, wave, bolt, dash or weapon swing when the launch cell is visible or the player cast it. For an unseen source, only the parts currently moving through the viewer’s sight appear. Neither case reveals terrain. A late view rebuilds the active beam bolts and wave rings from the cast clock.
+
 A dropped or collected item first drawn partway through its flight starts at the corresponding point on its path. Its landing still follows the sequence clock.
 
 When a potion starts, the host spends one dose and sends the potion type, material, stat and start time to nearby clients. Each client animates the flask rising and the stat symbol returning, even after the last dose has left the inventory. Only the host restores health or mana and confirms the gain.

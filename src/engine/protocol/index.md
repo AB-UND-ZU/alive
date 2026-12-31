@@ -440,9 +440,13 @@ Five sequences only change the world. The view interpolates arrow positions, fol
 
 `castDash`
 
-- Authority - Lock, move and release actor
-- Local playback - Show trail
-- Data - Path and resulting position
+- Authority - Reserve the destination, move the caster and apply damage
+- Local playback - Show the trail and start the local landing motion on the reserved turn
+- Data - Origin, direction, start time, duration and reserved distance
+
+`dashTime`
+
+- Shared timing - Each dash phase lasts 50 ms. The caster lands on the first update in the last phase.
 
 `castBolt1`
 

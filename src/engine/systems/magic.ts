@@ -851,6 +851,7 @@ export default function setupMagic(world: World) {
 
         if (statName === "hp" || statName === "mp") {
           showStatGain(world, entity, statName, pendingStat);
+          if (entity[POSITION]) noteEffect(world, "presentation", world.getEntityId(entity), entity[POSITION]);
         } else if (["maxHp", "maxMp"].includes(statName)) {
           const statSprite = getStatSprite(statName);
           const statColor = getStatColor(statName);

@@ -51,7 +51,8 @@ export const createTurnPreview = (world: World) => {
     return adopt;
   };
 
-  // The committed turn distinguishes consecutive casts in the same direction.
+  // Contact precedes the sequence update, so the first frame ends on the
+  // committed turn. Match that turn even for repeated casts in one direction.
   const settleCast = (caster: TypedEntity, key: string, state: SequenceState<AuraSequence | SlashSequence>,
     facing: Orientation, accepted: boolean, tick?: number) => {
     const id = world.getEntityId(caster);
@@ -62,7 +63,7 @@ export const createTurnPreview = (world: World) => {
       const live = entity.SEQUENCABLE.states[type];
       return entity.CASTABLE.caster === id && entity.ORIENTABLE.facing === facing &&
         live?.name === state.name && (tick === undefined ||
-          (live.started !== undefined && Math.round(live.started / systemsFrame) === tick)) &&
+          (live.started !== undefined && Math.round(live.started / systemsFrame) + 1 === tick)) &&
         live.args.material === state.args.material &&
         live.args.element === state.args.element && !local.get(world.getEntityId(entity))?.[type];
     });

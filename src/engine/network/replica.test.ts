@@ -728,6 +728,41 @@ it("removes the worm mouth while its head is underground", () => {
   expect(draw(3)).toBeGreaterThan(0);
 });
 
+it.each([2, 6])("starts a reserved %i-cell dash on its landing tick before the next snapshot", distance => {
+  const { server, replica } = setup(undefined, 32);
+  const hero = assertHero(server);
+  const id = server.getEntityId(hero);
+  const actor = replica.world.assertByIdAndComponents(id, [POSITION]);
+  replica.world.metadata.localPlayerId = id;
+  // A network view sends the reserved distance in place of the spell's maximum.
+  const send = (sequence: number) => replica.receive({
+    sequence, serverTime: server.metadata.elapsed,
+    snapshot: createSnapshot(server, selectNetworkView(server, id)),
+  });
+  const start = actor.POSITION.x;
+  if (distance === 2)
+    registerEntity(server, createCell(server, { x: start + 3, y: actor.POSITION.y }, "mountain", "visible", false).cell);
+  castAs(server, hero, { spell: "dash", material: "wood" }, "right");
+  advance(server, systemsFrame);
+  send(1);
+  replica.render(0);
+  for (let i = 0; i < 20 && hero.POSITION.x === start; i++) {
+    expect(getRenderedPosition(actor).x).toBe(start);
+    advance(server, systemsFrame);
+    replica.render(systemsFrame);
+  }
+  expect(hero.POSITION.x).toBe(start + distance);
+  expect(actor.POSITION.x).toBe(start);
+  expect(getRenderedPosition(actor)).toEqual(hero.POSITION);
+  const motion = getMotion(actor)!;
+  const began = motion.startedAt;
+  replica.render(systemsFrame);
+  expect(sampleMotion(motion, replica.world.metadata.renderTime).x).toBeGreaterThan(start);
+  send(2);
+  expect(getRenderedPosition(actor)).toBe(actor.POSITION);
+  expect(getMotion(actor)?.startedAt).toBe(began);
+});
+
 it("animates the confirmed dash across its full range", () => {
   const { server, replica, send } = setup(undefined, 32);
   const hero = assertHero(server);

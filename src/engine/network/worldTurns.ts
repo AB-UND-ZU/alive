@@ -8,7 +8,7 @@ import { golemPose, roseEscape } from "../systems/ai";
 import { nextMobCell } from "./contact";
 import { getAbilityStats } from "../../game/balancing/abilities";
 import { rage } from "../../game/assets/ui";
-import { tooltipDelay } from "../../game/assets/sequences";
+import { dashTime, tooltipDelay } from "../../game/assets/sequences";
 import { disposeParticles } from "../systems/map";
 import type { AuraSequence, DialogSequence, SequenceState } from "../components/sequencable";
 import { completedPresentations, notifyPresentations, predictedBarOffset, presentationSprites } from "../presentation";
@@ -46,10 +46,10 @@ export const createWorldTurns = (world: World) => {
   const bolts = new Map<Actor, { at: number; facing: Orientation; state: SequenceState<AuraSequence> }>();
   let last = -Infinity;
   let pendingPush: { hero: Actor; origin: Position; target: Position; at: number } | undefined;
-  const show = (actor: Actor, target: Position, time: number) => {
+  const show = (actor: Actor, target: Position, time: number, spring = actor.MOVABLE?.spring) => {
     pending.set(actor, time);
     previewPosition(world, actor, target);
-    aim(world, actor, target);
+    aim(world, actor, target, spring);
     if (actor.PLAYER) updateCameraMotion(world, true, world.metadata.renderTime);
   };
   return {
@@ -88,6 +88,27 @@ export const createWorldTurns = (world: World) => {
           show(hero, target, at);
       }
       const game = world.metadata.gameEntity;
+      // The host has already reserved the landing cell and sent the
+      // unobstructed distance. The caster cannot steer until it lands.
+      const caster = !moving && getLocalPlayer(world, ["POSITION", "STATS"]);
+      if (caster && !caster.MOVABLE && caster.STATS.hp > 0 && !pending.has(caster)) {
+        for (const spell of world.getEntities(["CASTABLE", "SEQUENCABLE", "POSITION", "ORIENTABLE"])) {
+          const dash = spell.SEQUENCABLE.states.spell;
+          if (spell.CASTABLE.caster !== world.getEntityId(caster) || dash?.name !== "castDash" ||
+              dash.started === undefined || !dash.args.range ||
+              spell.POSITION.x !== caster.POSITION.x || spell.POSITION.y !== caster.POSITION.y) continue;
+          // castDash lands on the first update strictly past the preceding phase.
+          const ticks = Math.floor((dash.args.duration - 1) * dashTime / systemsFrame) + 1;
+          const landing = dash.started + ticks * systemsFrame;
+          if (through + 0.001 < landing) break;
+          const delta = orientationPoints[spell.ORIENTABLE.facing || "up"];
+          // A dash uses the default spring even after a faster walk.
+          show(caster, combine(game.LEVEL.size, caster.POSITION, {
+            x: delta.x * dash.args.range, y: delta.y * dash.args.range,
+          }), landing, {});
+          break;
+        }
+      }
       if (generation <= game.RENDERABLE.generation || generation <= last) return;
       last = generation;
       if (generation !== game.RENDERABLE.generation + 1) return;
