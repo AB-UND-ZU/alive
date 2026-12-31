@@ -4,6 +4,8 @@
 
 A position change updates just the affected entries in each cell. The [map](../systems/map.md) invalidates its cached entity list so existing readers can finish iterating and the next query sees all arrivals and departures. The replica recalculates collisions after installing the full set of changes.
 
+When the hero becomes a ghost or revives in the same realm, the client keeps its render clock and applies the actor change against the last confirmed view. If the client lacks that view it requests a full snapshot. A repair in the same realm keeps the camera on the nearest copy of the wrapped map.
+
 The owner and camera follow [visual prediction](prediction.md). In the Dungeon the owner's camera and visible room change together on the predicted doorway step. Other players use a short queue of confirmed positions. Playback buffers one simulation step on a stable low-latency connection. The buffer grows to 100 ms on a slower or more variable link so consecutive turns keep their spacing after a burst. A teleport clears the queue.
 
 Between snapshots the replica uses the server clock for world turns, including monster attacks, pet movement, crop growth, XP, projectiles and weather. It keeps the exact scheduled update even if a missed paint crosses the turn. Popup timers, brewing progress and earthquake expiry read the projected turn without changing the saved world or granting rewards.

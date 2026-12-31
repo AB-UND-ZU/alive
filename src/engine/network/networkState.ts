@@ -27,7 +27,7 @@ const components = new Set<keyof Entity>([...realms,
 ]);
 const known = (key: string) => components.has(key as keyof Entity);
 
-export type Reset = { view: number; scope: number; actor: number; realm: LevelName; tick: number };
+export type Reset = { view: number; scope: number; actor: number; realm: LevelName; tick: number; baseTick?: number };
 export type EffectEvent = { kind: "effect"; id: number; tick: number } & Effect;
 export type ViewEvent = { kind: "sound"; id: number; tick: number; event: SoundEvent } | EffectEvent;
 export type NetworkSnapshot = Omit<WorldSnapshot, "entities"> & { entities: [number, TypedEntity][] };

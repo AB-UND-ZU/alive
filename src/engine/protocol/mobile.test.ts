@@ -23,6 +23,7 @@ const mobile = (lowLatency = false) => {
   const clock = () => performance.now();
   const outcomes: CommandOutcome[] = [];
   const sent: string[] = [];
+  const resets: { reason: string; baseTick?: number }[] = [];
   const losses: string[] = [];
   let conn = 0, view = 0;
   let peer: ReturnType<typeof createPeer> | undefined;
@@ -56,7 +57,9 @@ const mobile = (lowLatency = false) => {
       get open() { return open; },
       bufferedAmount: 0,
       send(data, compress, done) {
-        down(JSON.parse(data).type, () => receiver.message(data));
+        const message = JSON.parse(data);
+        if (message.type === "reset") resets.push(message);
+        down(message.type, () => receiver.message(data));
         setTimeout(done, 1);
       },
       close: code => down("close", () => close(code)),
@@ -93,7 +96,7 @@ const mobile = (lowLatency = false) => {
     }
   };
   return {
-    host, client, sent, outcomes, advance, losses,
+    host, client, sent, outcomes, advance, losses, resets,
     hostHero: host.world.assertByIdAndComponents(actor, ["PLAYER", "POSITION", "STATS", "INVENTORY"]),
     hero: () => client.world.assertByIdAndComponents(actor, ["PLAYER", "POSITION", "STATS", "INVENTORY"]),
     stall(ms: number) { stalledUntil = clock() + ms; },
@@ -102,6 +105,27 @@ const mobile = (lowLatency = false) => {
 
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
+
+it("reuses the previous scene when a player becomes a ghost and comes back", () => {
+  const { client, host, advance, hostHero, resets, sent } = mobile(true);
+  try {
+    advance(1200);
+    hostHero.STATS.hp = 0;
+    const local = () => client.world.assertByIdAndComponents(client.world.metadata.localPlayerId, ["PLAYER", "POSITION"]);
+    for (let tick = 0; tick < 180 && !local().ACTIONABLE?.spawn; tick++) advance(34);
+    expect(local().ACTIONABLE?.spawn).toBeDefined();
+    expect(local().PLAYER.ghost).toBe(true);
+    expect(resets.at(-1)).toMatchObject({ reason: "transfer", baseTick: expect.any(Number) });
+    requestAction(client.world, local(), { kind: "interact" });
+    for (let tick = 0; tick < 240 && local().PLAYER.ghost; tick++) advance(34);
+    expect(local().PLAYER.ghost).toBe(false);
+    expect(client.world.metadata.localPlayerId).toBe(host.actorId("mobile"));
+    expect(local().POSITION).toEqual(host.world.assertById(host.actorId("mobile")).POSITION);
+    expect(resets.map(reset => reset.reason)).toEqual(["join", "transfer", "transfer"]);
+    expect(resets.at(-1)?.baseTick).toBeGreaterThan(resets[1].baseTick!);
+    expect(sent).not.toContain("resync");
+  } finally { client.close(); }
+});
 
 it("recovers a lost full acknowledgment and a missing delta without replacing the connection", () => {
   const { client, advance, losses, hero, hostHero, sent, stall } = mobile();

@@ -169,6 +169,26 @@ it("keeps the owner's native interaction available without sending account bindi
   } finally { connection.close(); }
 });
 
+it("requests a full repair when the last update before a halo transfer is missing", () => {
+  const { connection, socket, ready, actor, reset, full } = setup();
+  try {
+    ready();
+    const realm = connection.world.metadata.gameEntity.LEVEL.name;
+    // The replica has tick 20. The replacement depends on the lost tick 21.
+    socket.receive({ type: "reset", view: 2, scope: 2, actor: actor + 1, realm,
+      tick: 22, baseTick: 21, reason: "transfer" });
+    expect(socket.messages.at(-1)).toEqual({ type: "resync", view: 2, rev: null });
+    full(socket, 2);
+    connection.action({ kind: "stats" });
+    expect(connection.world.metadata.localPlayerId).toBeUndefined();
+    expect(socket.messages.at(-1)).toEqual({ type: "resync", view: 2, rev: null });
+    reset(socket, 3, 2, "repair");
+    full(socket, 3);
+    expect(connection.world.metadata.localPlayerId).toBe(actor);
+    expect(socket.messages.at(-1)).toEqual({ type: "applied", view: 3, rev: 0 });
+  } finally { connection.close(); }
+});
+
 it("starts controls only after applying a complete full, and repairs a gap without ACKing it", () => {
   const { connection, socket, actor, ready, reset, full, body, onReady, onStatus } = setup();
   try {

@@ -185,7 +185,7 @@ export const createClient = (
     let pending: InputAction[] | undefined;
     try {
       previews.beforeFrame();
-      const frame = readNetworkFrame(data, replica.world, reset, at, revision === 0, local);
+      const frame = readNetworkFrame(data, replica.world, reset, at, revision === 0 && reset.baseTick === undefined, local);
       // Only our local actor gets the account binding already known from welcome.
       const owner = frame.snapshot.entities.find(([id]) => id === reset?.actor)?.[1];
       if (!options.local && claim && owner && record(owner.PLAYER)) owner.PLAYER = { ...owner.PLAYER, accountId: claim.id };
@@ -197,6 +197,7 @@ export const createClient = (
         const previous = localPlayerId !== undefined && replica.world.getEntityById(localPlayerId)?.PLAYER;
         const replacement = previous && localPlayerId !== reset.actor && gameEntity.LEVEL.name === reset.realm &&
           frame.sequence > replica.sequence && owner && record(owner.PLAYER) && previous.ghost !== owner.PLAYER.ghost;
+        if (reset.baseTick !== undefined && !replacement) throw Error("Invalid actor replacement");
         if (!replacement) replica.detach();
       }
       replica.world.metadata.localPlayerId = reset.actor;
@@ -303,7 +304,8 @@ export const createClient = (
           return cut();
         if (conn === undefined) return cut(1002);
         if (message.type === "reset") {
-          if (!wireFields(message, "type", "view", "scope", "actor", "realm", "tick", "reason") ||
+          if (!wireFields(message, "type", "view", "scope", "actor", "realm", "tick", "reason", "baseTick") ||
+            (message.baseTick !== undefined && (!uint(message.baseTick) || message.reason !== "transfer")) ||
             !uint(message.view) || !uint(message.scope) || !uint(message.actor) ||
             !isRealm(message.realm) || !uint(message.tick) ||
             !["join", "resume", "transfer", "repair"].includes(String(message.reason))) return cut(1002);
@@ -312,10 +314,14 @@ export const createClient = (
             showLoading(message.realm);
           clearView(message.reason === "repair" && reset?.scope === message.scope &&
             reset.actor === message.actor && reset.realm === message.realm);
-          reset = { view: message.view, scope: message.scope, actor: message.actor, realm: message.realm, tick: message.tick };
+          // A missed final delta must be repaired before installing a replacement actor.
+          const missingBase = message.baseTick !== undefined &&
+            (!reset || rev === null || reset.realm !== message.realm || message.baseTick !== tick || repairAt !== undefined);
+          reset = { view: message.view, scope: message.scope, actor: message.actor, realm: message.realm, tick: message.tick, baseTick: message.baseTick };
           rev = null;
           tick = message.tick;
           repairAt = undefined;
+          if (missingBase) return repair(false);
           lastState = Date.now();
         } else if (message.type === "fullPart" || message.type === "deltaPart") {
           if (!reset || message.view !== reset.view || repairAt !== undefined) return;

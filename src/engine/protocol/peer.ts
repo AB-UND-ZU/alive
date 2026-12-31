@@ -398,7 +398,13 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
         if (channel.bufferedAmount >= beforeStateBytes) return;
         const frame = simulation.frame(id, -1, true);
         const number = nextView();
-        const full = localState ? undefined : splitBody(encodeFrame(frame, compared), {
+        // A halo changes the controlled actor, but not the surrounding world.
+        // Keep the new command scope and compare against the last sent scene.
+        const base = !localState && pendingReset === "transfer" && view && view.applied >= 0 &&
+          view.previous.realm === frame.realm && view.feedback.actor !== feedback.actor &&
+          view.previous.sequence < frame.sequence
+          ? view.previous : undefined;
+        const full = localState ? undefined : splitBody(encodeFrame(frame, compared, base), {
           type: "fullPart", view: number, rev: 0, tick: frame.sequence,
         });
         if (!full && !localState) return fail("full");
@@ -406,7 +412,7 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
           parts: full, previous: frame, applied: -1, sent: 0,
           unapplied: [{ rev: 0, at: now }], mapRev: 0 };
         send({ type: "reset", view: number, scope: view.scope, actor: feedback.actor,
-          realm: frame.realm, tick: frame.sequence, reason: pendingReset });
+          realm: frame.realm, tick: frame.sequence, reason: pendingReset, baseTick: base?.sequence });
         pendingReset = undefined;
         if (localState) {
           ownerChanged = true;

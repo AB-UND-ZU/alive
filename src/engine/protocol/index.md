@@ -20,7 +20,7 @@ A WebSocket client sends a numbered ping as soon as it receives the welcome, the
 
 The host expires movement commands while a character is frozen. Holding a direction sends fresh steps after thawing.
 
-A reset binds the view to an actor and level. On the wire, the first state arrives in parts. Deltas name their base revision and include entity and component changes, removals, visibility, clocks, movement and ordered effects. The client acknowledges installed revisions and requests repair on a gap. Explored terrain and visible landmarks travel separately when a map is equipped. A reconnect can query outstanding decisions. It cannot replay them.
+A reset binds the view to an actor and level. On the wire, the first state arrives in parts. Deltas name their base revision and include entity and component changes, removals, visibility, clocks, movement and ordered effects. When a hero dies or revives in the same level, the host changes the actor and command scope. It can send just the changes since the previous scene by naming its tick in `baseTick`. A client missing that scene requests a complete replacement before accepting input. The client acknowledges installed revisions and requests repair on a gap. Explored terrain and visible landmarks travel separately when a map is equipped. A reconnect can query outstanding decisions. It cannot replay them.
 
 A visible monster step can trigger an early update within the server's snapshot budget. A multiplayer delta can include up to one second of recent steps as `[tick, actor, cell]` entries since the previous revision. The replica uses them for animation only. A full update starts from the current positions.
 

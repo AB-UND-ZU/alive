@@ -405,6 +405,41 @@ it("snaps a remote actor after a large confirmed displacement", () => {
   expect(getMotion(remote)).toBeUndefined();
 });
 
+it("keeps the camera on the same wrapped map copy across a repair", () => {
+  const { server, replica, send } = setup(undefined, 64);
+  const hero = assertHero(server);
+  moveEntity(server, hero, { x: 63, y: 63 });
+  send(1);
+  expect(getCameraMotion(replica.world)).toMatchObject({ x: -1, y: -1 });
+  replica.detach();
+  replica.detach();
+  moveEntity(server, hero, { x: 62, y: 63 });
+  send(2);
+  expect(getCameraMotion(replica.world)).toMatchObject({ x: -2, y: -1, fromX: -2, fromY: -1 });
+});
+
+it("keeps the spring clock advancing when the local hero becomes a halo", () => {
+  const { server, replica, send } = setup();
+  const hero = assertHero(server);
+  replica.world.metadata.localPlayerId = server.getEntityId(hero);
+  send(1);
+  moveEntity(server, hero, { x: 2, y: 1 });
+  advance(server, systemsFrame);
+  replica.world.metadata.renderTime += 33000;
+  send(2);
+  replica.render(850);
+  const { renderTime } = replica.world.metadata;
+  const camera = getCameraMotion(replica.world)!;
+  expect(sampleMotion(camera, renderTime).x).toBeCloseTo(2, 1);
+  hero.STATS.hp = 0;
+  advance(server, 4500);
+  const halo = server.getEntities([PLAYER]).find(actor => actor.PLAYER.ghost)!;
+  replica.world.metadata.localPlayerId = server.getEntityId(halo);
+  send(3);
+  expect(replica.world.metadata.renderTime).toBe(renderTime);
+  expect(sampleMotion(getCameraMotion(replica.world)!, renderTime).x).toBeCloseTo(2, 1);
+});
+
 it("drops old presentation clocks when an authenticated connection starts a new snapshot epoch", () => {
   const { server, replica, send } = setup();
   walk(server, "right", 1);

@@ -76,6 +76,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
   let projectedTime = 0;
   let stalled = false;
   let localPlayerId: number | undefined;
+  let detachedCamera: (Position & { level: LevelName }) | undefined;
   const receive = (frame: StateFrame, afterRestore?: () => void) => {
     if (
       !Number.isSafeInteger(frame.sequence) ||
@@ -85,13 +86,11 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       frame.serverTime < 0
     )
       return false;
-    const reset =
-      sequence < 0 ||
-      localPlayerId !== world.metadata.localPlayerId ||
-      (frame.realm !== undefined &&
-        frame.realm !== world.metadata.gameEntity[LEVEL]?.name);
-    // Applying a late snapshot must not jump every in-flight animation.
-    const presentationTime = reset ? frame.serverTime : world.metadata.renderTime;
+    const changeRealm = frame.realm !== undefined && frame.realm !== world.metadata.gameEntity[LEVEL]?.name;
+    const restart = sequence < 0 || changeRealm;
+    const reset = restart || localPlayerId !== world.metadata.localPlayerId;
+    // A halo inherits the camera and springs. Keep their independent clock.
+    const presentationTime = restart ? frame.serverTime : world.metadata.renderTime;
     world.metadata.elapsed = presentationTime;
     world.metadata.renderTime = presentationTime;
     if (reset) {
@@ -105,11 +104,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
           }
       presentations.delete(world);
     }
-    if (
-      frame.realm &&
-      world.metadata.gameEntity[LEVEL]?.name &&
-      frame.realm !== world.metadata.gameEntity[LEVEL].name
-    ) {
+    if (changeRealm && world.metadata.gameEntity[LEVEL]) {
       for (const entity of [...world.getEntities([])])
         world.removeEntity(entity, false);
       releaseCameraMotion(world);
@@ -254,7 +249,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       setCellEntity(cell, world.getEntityId(entity), entity);
       mark({ x, y });
     }
-    if (reset) knownCells = new Set();
+    if (reset && !frame.removed) knownCells = new Set();
     if (frame.cells) {
       const next = new Set(frame.cells);
       for (const cell of knownCells)
@@ -287,7 +282,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       const entity = world.getEntityById(id);
       if (entity) updateParticleMotion(world, entity);
     }
-    if (reset) world.metadata.visibleCells.clear();
+    if (reset && !frame.removed) world.metadata.visibleCells.clear();
     if (frame.visibleCells) {
       world.metadata.visibleCells = new Set(frame.visibleCells);
       // A stationary spell can gain or lose visible particles with no entity delta.
@@ -311,6 +306,13 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
     growth(reset ? -1 : world.metadata.gameEntity.RENDERABLE.generation, true);
     displayXp(world);
     const target = updateCameraMotion(world, true);
+    // The previous scene stays mounted until the renderer commits the repair.
+    // Place the new camera on the same wrapped copy of the map.
+    if (target && detachedCamera?.level === level.name) {
+      target.x = target.fromX = detachedCamera.x + signedDistance(detachedCamera.x, target.x, level.size);
+      target.y = target.fromY = detachedCamera.y + signedDistance(detachedCamera.y, target.y, level.size);
+    }
+    detachedCamera = undefined;
     if (reset || target !== camera) retargetedAt = undefined;
     else if (target && (target.x !== oldX || target.y !== oldY))
       retargetedAt = ownerMoved ? now?.() : undefined;
@@ -352,6 +354,8 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       world.metadata.renderTime = 0;
       projectedTurns.delete(world);
       remote.clear();
+      const camera = getCameraMotion(world);
+      if (camera) detachedCamera = { x: camera.x, y: camera.y, level: world.metadata.gameEntity.LEVEL.name };
       resetMotions(world);
       if (discard) {
         for (const entity of [...world.getEntities([])]) world.removeEntity(entity, false);
