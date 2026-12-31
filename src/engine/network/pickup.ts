@@ -1,29 +1,45 @@
-import { lootSpeed } from "../../game/assets/utils";
-import { combine, signedDistance } from "../../game/math/std";
+import { getLootDelay, lootSpeed } from "../../game/assets/utils";
+import { combine, getDistance, signedDistance } from "../../game/math/std";
 import { Orientation, orientationPoints } from "../components/orientable";
 import type { Position } from "../components/position";
 import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
 import { getMotion, previewBump, sampleMotion, setParticleMotion } from "../motion";
 import { pendingPickups, presentations, previewSequences } from "../presentation";
-import { findPickup, getLootable, pickupMessage } from "../systems/collect";
+import { findPickup, getCollecting, getLootable, pickupMessage } from "../systems/collect";
 import { createTurnPreview, refresh } from "./turnPreview";
 
 export const previewPickup = (
-  world: World, hero: TypedEntity<"POSITION">, origin: Position, facing: Orientation, selected?: number
+  world: World, hero: TypedEntity<"POSITION">, origin: Position, facing: Orientation,
+  selected?: number, turn?: { before: number; elapsed: number }
 ) => {
-  if ((!hero.COLLECTABLE && !hero.TAMEABLE) || !hero.SEQUENCABLE || hero.SEQUENCABLE.states.collect) return;
-  const position = combine(world.metadata.gameEntity.LEVEL.size, origin, orientationPoints[facing]);
-  const target = getLootable(world, position);
-  if (!target || target.FOG?.visibility !== "visible" || pendingPickups.has(target)) return;
-  const item = findPickup(world, target, hero, selected);
+  if ((!hero.COLLECTABLE && !hero.TAMEABLE) || !hero.SEQUENCABLE) return;
+  const size = world.metadata.gameEntity.LEVEL.size;
+  const landed = (entity: TypedEntity<"POSITION">) => {
+    const state = entity.SEQUENCABLE?.states.collect;
+    if (!turn || !state || state.started === undefined) return false;
+    const distance = getDistance(entity.POSITION, state.args.origin, size);
+    return turn.before + 0.001 >= state.started + (state.args.delay || 0) + getLootDelay(world, entity, distance);
+  };
+  if (hero.SEQUENCABLE.states.collect && !landed(hero)) return;
+  const position = combine(size, origin, orientationPoints[facing]);
+  const ground = getLootable(world, position);
+  const target = ground ?? getCollecting(world, position);
+  if (!target || target.LOOTABLE.offering || target.FOG?.visibility !== "visible" || pendingPickups.has(target)) return;
+  const flight = target.SEQUENCABLE?.states.collect?.args;
+  // Apply the usual pickup rules without changing the confirmed inventory.
+  const source = ground ?? (flight?.drop && landed(target) && world.getEntityById(flight.itemId)?.ITEM
+    ? { INVENTORY: { items: [flight.itemId] } } : undefined);
+  const item = source && findPickup(world, source, hero, selected);
   if (!item || !Number.isFinite(item.ITEM.amount)) return;
   const itemId = world.getEntityId(item);
   const amount = item.ITEM.amount;
   const { local, start, settle, announce } = createTurnPreview(world);
   const bump = !hero.TAMEABLE && previewBump(world, hero, facing);
-  const collect = start(hero, "collect", "itemCollect", { origin: position, itemId, amount, drop: false });
+  const elapsed = turn?.elapsed ?? 0;
+  const collect = start(hero, "collect", "itemCollect", { origin: position, itemId, amount, drop: false }, elapsed);
   const line = !hero.TAMEABLE && pickupMessage(world, hero, item.ITEM, amount);
+  if (line) line.delay -= elapsed;
   const finishMessage = line && announce(hero, line);
   pendingPickups.set(target, itemId);
   refresh(target);
@@ -31,8 +47,11 @@ export const previewPickup = (
   return {
     target,
     replay(from: Position) {
-      return from.x === origin.x && from.y === origin.y && getLootable(world, position) === target &&
-        target.INVENTORY.items.includes(itemId);
+      if (from.x !== origin.x || from.y !== origin.y) return false;
+      const current = getLootable(world, position);
+      if (current) return current === target && target.INVENTORY.items.includes(itemId);
+      return !ground && getCollecting(world, position) === target &&
+        target.SEQUENCABLE?.states.collect?.args.itemId === itemId;
     },
     settle(confirmed: boolean) {
       const current = hero.SEQUENCABLE?.states.collect;

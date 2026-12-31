@@ -8559,9 +8559,11 @@ export const itemCollect: Sequence<CollectSequence & { destination?: Position },
 
   // create loot particle
   if (!world.metadata.headless && !lootId && state.elapsed >= delay && !finished) {
+    // The pickup travels relative to the collector, who may be ahead of the snapshot.
+    const anchor = state.args.drop ? entity[POSITION] : getRenderedPosition(entity);
     const delta = {
-      x: signedDistance(entity[POSITION].x, state.args.origin.x, size),
-      y: signedDistance(entity[POSITION].y, state.args.origin.y, size),
+      x: signedDistance(anchor.x, state.args.origin.x, size),
+      y: signedDistance(anchor.y, state.args.origin.y, size),
     };
     const lootParticle = entities.createFibre(world, {
       [ORIENTABLE]: { facing: itemEntity[ORIENTABLE]?.facing },
@@ -8577,8 +8579,10 @@ export const itemCollect: Sequence<CollectSequence & { destination?: Position },
       [SPRITE]: getItemBaseSprite(itemEntity[ITEM]),
     });
     state.particles.loot = world.getEntityId(lootParticle);
-    // A delayed first paint must start at the current point along the path.
-    const motion = world.metadata.presentation && getMotion(lootParticle);
+    // A fresh pickup starts at the item, just as on the native turn.
+    // Backdate only a flight already in progress when first painted.
+    const motion = world.metadata.presentation && (state.args.drop || !previewSequences.has(state)) &&
+      getMotion(lootParticle);
     if (motion) motion.startedAt -= Math.min(lootDelay, state.elapsed - delay);
     updated = true;
   }

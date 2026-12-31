@@ -167,9 +167,10 @@ export const disposeFrame = (
   frame: TypedEntity<"RENDERABLE">,
   deferredRemoval?: boolean
 ) => {
-  // persist last generation in frame and entities to allow safely removing frame immediately and ensuring proper rendering
-  const lastGeneration = frame[RENDERABLE].generation;
-  world.metadata.sequenceEntity[RENDERABLE].generation += lastGeneration;
+  // A deferred frame is still in reference queries until cleanup. Counting
+  // its generation twice can mask the next turn when it disappears.
+  world.metadata.sequenceEntity[RENDERABLE].generation += frame[RENDERABLE].generation;
+  frame[RENDERABLE].generation = 0;
   disposeEntity(world, frame, deferredRemoval);
 };
 

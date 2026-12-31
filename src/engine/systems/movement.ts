@@ -270,7 +270,8 @@ export const isContested = (
   orientations.some(direction => {
     const neighbor = combine(world.metadata.gameEntity[LEVEL].size, target, orientationPoints[direction]);
     return getAttackables(world, neighbor).some(unit =>
-      unit[MOVABLE] && !unit[PLAYER] && !isDead(world, unit) && !isCooperating(world, entity, unit) &&
+      unit[MOVABLE] && !unit[PLAYER] && !isDead(world, unit) &&
+      (!isCooperating(world, entity, unit) || unit[BEHAVIOUR]?.patterns.some(p => p.name === "tumbleweed")) &&
       (!canMove || canMove(unit))
     );
   });

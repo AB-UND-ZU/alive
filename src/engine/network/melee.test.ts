@@ -235,16 +235,23 @@ it.each(["sword", "spear", "wand"] as const)("pushes a box without a %s attack, 
     const replica = createReplica(undefined, () => 1);
     const view = replica.world;
     view.metadata.localPlayerId = id;
-    replica.receive({ sequence, serverTime: host.metadata.elapsed,
-      snapshot: createSnapshot(host, selectNetworkView(host, id)) });
+    const selection = selectNetworkView(host, id);
+    replica.receive({ sequence, serverTime: host.metadata.elapsed, cells: selection.sorted,
+      snapshot: createSnapshot(host, selection) });
     const target = view.assertById(host.getEntityId(box));
     replica.prediction.move(["right"]);
     replica.render(FRAME);
+    const player = view.assertById(id);
+    expect(getRenderedPosition(player)).toEqual({ x: 2, y: 1 });
+    expect(getRenderedPosition(target)).toEqual({ x: 3, y: 1 });
+    expect(target.POSITION).toEqual(box.POSITION);
     expect(predictedHealth.has(target)).toBe(false);
     expect(getSequence(view, target, "marker")).toBeUndefined();
-    expect(getSequences(view, view.assertById(id)).some(s =>
+    expect(getSequences(view, player).some(s =>
       ["chargeSpear", "castBolt1", "swordAttack"].includes(s.name))).toBe(false);
     replica.prediction.rejected(1);
+    expect(getRenderedPosition(target)).toEqual(box.POSITION);
+    expect(getRenderedPosition(player)).toEqual(hero.POSITION);
     holdMove(host, ["right"]);
     step(host);
     holdMove(host, []);
@@ -268,12 +275,78 @@ it.each([16, 17, 35])("matches movement on update %i after a lethal hedge hit wi
     snapshot: createSnapshot(host, selectNetworkView(host, id)) });
   const actor = view.assertByIdAndComponents(id, ["POSITION"]);
   const arrival = host.metadata.elapsed + (edge - 13.5) * FRAME;
-  replica.prediction.move(["right"]);
+  replica.prediction.move(["right", "up"]);
   replica.render(FRAME, 0, { time: host.metadata.elapsed + FRAME, arrival, margin: 0 });
   step(host, edge - 14);
-  holdMove(host, ["right"]);
+  holdMove(host, ["right", "up"]);
   step(host);
   expect(hero.POSITION.x).toBe(edge === 16 ? 1 : 2);
   expect(getRenderedPosition(actor)).toEqual(hero.POSITION);
   expect(actor.POSITION.x).toBe(1);
+});
+
+it("acknowledges contact during decay and keeps the held attack, pickup and walking cadence", () => {
+  const { host, hero, id } = setup();
+  const solo = setup();
+  // Let the sword equip message finish before comparing the pickup.
+  advance(host, 1000);
+  advance(solo.host, 1000);
+  const outcomes: string[] = [];
+  const connection = connectLocal(host, (_, json) => {
+    const message = JSON.parse(json);
+    if (message.type === "outcome") outcomes.push(message.status);
+  });
+  try {
+    connection.render(0);
+    step(solo.host);
+    connection.move(["right"]);
+    holdMove(solo.host, ["right"]);
+    const actor = connection.world.assertByIdAndComponents(id, ["POSITION"]);
+    for (let frame = 0; frame < 84; frame++) {
+      if (frame % 2) step(solo.host);
+      connection.render(FRAME / 2);
+      expect(hero.POSITION).toEqual(solo.hero.POSITION);
+      expect(getRenderedPosition(actor)).toEqual(hero.POSITION);
+      expect(!!getSequence(connection.world, actor, "collect")?.particles.loot)
+        .toBe(!!getSequence(solo.host, solo.hero, "collect")?.particles.loot);
+      expect(Object.keys(getSequence(connection.world, actor, "message")?.particles ?? {}))
+        .toEqual(Object.keys(getSequence(solo.host, solo.hero, "message")?.particles ?? {}));
+      expect(hero.MELEE?.hits).toEqual(solo.hero.MELEE?.hits);
+      expect(!!hero.SEQUENCABLE?.states.collect).toBe(!!solo.hero.SEQUENCABLE?.states.collect);
+    }
+    expect(hero.POSITION.x).toBeGreaterThan(2);
+    expect(hero.MELEE?.hits).toBe(1);
+    expect(outcomes).toEqual(["applied", "applied", "applied", "applied", "applied"]);
+  } finally {
+    connection.close();
+  }
+});
+
+it.each([false, true])("predicts a falling leaf only if it lands before collection (landed: %s)", landed => {
+  const { host, hero, hedge, id } = setup();
+  const itemId = hedge.INVENTORY.items[0];
+  holdMove(host, ["right"]);
+  step(host);
+  holdMove(host, []);
+  step(host, 11);
+  const ground = host.assertByIdAndComponents(host.assertById(itemId).ITEM!.carrier, ["POSITION", "SEQUENCABLE"]);
+  expect(ground.SEQUENCABLE.states.collect?.args.drop).toBe(true);
+  moveEntity(host, hero, { x: ground.POSITION.x, y: ground.POSITION.y - 1 });
+  step(host);
+  const replica = createReplica(undefined, () => 1);
+  const view = replica.world;
+  view.metadata.localPlayerId = id;
+  replica.receive({ sequence: 13, serverTime: host.metadata.elapsed,
+    snapshot: createSnapshot(host, selectNetworkView(host, id)) });
+  const actor = view.assertByIdAndComponents(id, ["POSITION"]);
+  const updates = landed ? 2 : 0;
+  const arrival = host.metadata.elapsed + (updates + 0.5) * FRAME;
+  replica.prediction.move(["down"]);
+  replica.render(FRAME, 0, { time: host.metadata.elapsed + FRAME, arrival, margin: 0 });
+  if (updates) step(host, updates);
+  holdMove(host, ["down"]);
+  step(host);
+  expect(hero.SEQUENCABLE?.states.collect?.args.itemId).toBe(landed ? itemId : undefined);
+  expect(getSequence(view, actor, "collect")?.args.itemId).toBe(landed ? itemId : undefined);
+  expect(getRenderedPosition(actor)).toEqual(hero.POSITION);
 });

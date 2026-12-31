@@ -1093,10 +1093,11 @@ export default function setupDamage(world: World) {
         // mark as interacted
         entity[MOVABLE].pendingOrientation = undefined;
         entity[MOVABLE].lastInteraction = entityGeneration;
+        // A dead target consumes the turn too. Movement cannot acknowledge it again.
+        reportNativeMotion(world, entity, entityGeneration, attacked ? "idle" : "blocked");
       }
 
       if (attacked) {
-        reportNativeMotion(world, entity, entityGeneration, "idle");
         // perform bump
         entity[MELEE].facing = targetOrientation;
         entity[MELEE].hits += 1;

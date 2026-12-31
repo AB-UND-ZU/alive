@@ -30,12 +30,18 @@ export const createSteering = (world: World, now?: () => number) => {
       advanceReference(reference, systemsFrame);
       if (advanceReference(worldClock, systemsFrame)) updateMovementInterval(world, hero, reference);
     }
+    // A key can arrive partway through the fixed update. Starting a new
+    // interval here delays every stride by the same fraction of a frame.
+    const time = world.metadata.renderTime;
+    const update = Math.floor((time + 0.001) / systemsFrame);
     return {
       hero, movement: { orientations: [] as Orientation[], pendingOrientation: undefined },
       reference,
       popup: !!hero.PLAYER.popup,
       worldClock,
-      elapsed: 0,
+      elapsed: Math.max(0, time - update * systemsFrame),
+      slide: undefined as number | undefined,
+      forced: false,
       pressedAt: undefined as number | undefined,
     };
   };
@@ -43,6 +49,7 @@ export const createSteering = (world: World, now?: () => number) => {
   const actions: number[] = [];
   return {
     get direction() { return clock?.movement.orientations[0]; },
+    get remainder() { return Math.max(0, clock?.elapsed ?? 0); },
     clear() {
       clock = undefined;
       actions.length = 0;
@@ -69,10 +76,17 @@ export const createSteering = (world: World, now?: () => number) => {
         clock.pressedAt = now?.();
       steer(movement, reference, [...dirs], true, !!actions.length);
     },
-    sample(delta: number) {
+    sample(delta: number, maxRemainder = Infinity) {
       if (!clock) return;
       const { hero, movement, reference, worldClock } = clock;
       if (!hero.MOVABLE) return;
+      // The landing packet can clear momentum just before the local clock
+      // reaches that turn. Reserve it once for each door or ice cell.
+      const slide = hero.MOVABLE.momentum
+        ? hero.POSITION.x * world.metadata.gameEntity.LEVEL.size + hero.POSITION.y
+        : undefined;
+      if (slide !== undefined && slide !== clock.slide) clock.forced = true;
+      clock.slide = slide;
       // A ready press can spend one turn immediately, not the idle time before it.
       if (clock.pressedAt !== undefined && now) {
         delta = Math.min(delta, Math.max(systemsFrame, now() - clock.pressedAt));
@@ -100,10 +114,16 @@ export const createSteering = (world: World, now?: () => number) => {
         const dirs = movement.orientations.length ? movement.orientations :
           movement.pendingOrientation ? [movement.pendingOrientation] : [];
         movement.pendingOrientation = undefined;
+        if (clock.forced) {
+          clock.forced = false;
+          // An unconfirmed landing still needs a preview, without sending input.
+          if (hero.MOVABLE.momentum) return [hero.MOVABLE.momentum];
+          continue;
+        }
         if (actions.shift() !== undefined) continue;
         if (dirs.length) {
           // Keep the remaining fixed updates after a missed paint, but never bank a second turn.
-          clock.elapsed = Math.min(clock.elapsed, Math.max(0, reference.tick - systemsFrame));
+          clock.elapsed = Math.min(clock.elapsed, maxRemainder, Math.max(0, reference.tick - systemsFrame));
           // A single press sets the vessel's course until the next turn or shore.
           if (hero.PLAYER.mount) movement.orientations = [];
           return dirs;

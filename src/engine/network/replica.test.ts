@@ -291,6 +291,23 @@ it.each(["local", "confirmed"])("does not spend a missed paint on a late %s step
       .toBeCloseTo(sampleMotion(motion, start + 16).x, 6);
 });
 
+it("does not bank a second stride before a late keydown", () => {
+  let now = 0;
+  const { replica, send } = setup(() => now);
+  const actor = assertHero(replica.world);
+  replica.world.metadata.localPlayerId = replica.world.getEntityId(actor);
+  send(1);
+  now = 288;
+  replica.prediction.move(["right"]);
+  now += 16;
+  replica.render(now);
+  const first = getRenderedPosition(actor).x;
+  now += 100;
+  replica.render(100);
+  expect(getRenderedPosition(actor).x).toBe(first);
+  expect(sampleMotion(getMotion(actor)!, replica.world.metadata.renderTime).x).toBeGreaterThan(actor.POSITION.x);
+});
+
 it("does not fast-forward a new camera target by the preceding missed frames", () => {
   let now = 0;
   const { server, replica, send } = setup(() => now);

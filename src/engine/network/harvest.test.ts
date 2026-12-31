@@ -1,5 +1,5 @@
 import { assertHero, createAreaWorld, FRAME, giveItems, step } from "../../testing/harness";
-import { getBumpMotion } from "../motion";
+import { getBumpMotion, getRenderedPosition } from "../motion";
 import { connectLocal } from "../protocol/memory";
 import { createGrowthPrediction, previewHarvest } from "./harvest";
 import { renderPresentations } from "./presentation";
@@ -8,6 +8,32 @@ import { requestAction } from "../playerInput";
 import { plantSeed } from "../systems/harvest";
 import { moveEntity } from "../systems/map";
 import { getSequence } from "../systems/sequence";
+
+it("aims a fishing line without briefly walking into the casting cell", () => {
+  const host = createAreaWorld("|♀  ≈≈≈≈≈≈≈|", { size: 32 });
+  const hero = assertHero(host);
+  giveItems(host, hero, [
+    { tool: "hook", material: "wood", amount: 1 },
+    { stackable: "worm", amount: 2 },
+  ]);
+  step(host, 64);
+  const outcomes: string[] = [];
+  const client = connectLocal(host, (_, data) => {
+    const message = JSON.parse(data);
+    if (message.type === "outcome") outcomes.push(message.status);
+  });
+  client.render(0);
+  const actor = client.world.assertByIdAndComponents(host.getEntityId(hero), ["POSITION"]);
+  const origin = { ...actor.POSITION };
+  requestAction(client.world, actor, { kind: "skill" });
+  for (let frame = 0; frame < 32; frame++) {
+    if (frame === 15) client.move(["right"]);
+    client.render(FRAME);
+    expect(getRenderedPosition(actor)).toEqual(origin);
+  }
+  expect(hero.CONDITIONABLE?.hook?.orientation).toBe("right");
+  expect(outcomes.slice(0, 3)).toEqual(["applied", "applied", "applied"]);
+});
 
 it.each([["axe", "#"], ["pickaxe", "█"]] as const)(
   "matches three %s impacts on the native clock and stops at depletion",

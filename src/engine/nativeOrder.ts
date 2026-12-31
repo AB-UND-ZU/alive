@@ -24,8 +24,9 @@ export const prepareNativeOrder = (world: World) => {
 
 export const reportNativeMotion = (world: World, entity: TypedEntity<"MOVABLE">, nativeRef: number, result: Motion["result"]) => {
   const ranks = nativeOrder.get(world)?.ranks;
-  if (!ranks || entity.MOVABLE.momentum) return;
-  const order = ranks.get(world.getEntityId(entity));
+  // Forced motion has no intent. A push adds momentum after the player
+  // reserved a turn, so it still needs to acknowledge that intent.
+  const order = ranks?.get(world.getEntityId(entity));
   const resolve = order?.motion;
   if (order && resolve) {
     order.motion = undefined;

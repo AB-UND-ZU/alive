@@ -74,6 +74,33 @@ it.each([
   expect(view.getEntityById(id)).toBeUndefined();
 });
 
+it("starts a pickup at the ground stack after turning before the previous step is confirmed", () => {
+  const host = createAreaWorld("|     |\n| ♀   |\n|     |", { size: 32 });
+  const id = host.getEntityId(assertHero(host));
+  placeDrop(host, { x: 2, y: 2 }, [{ stackable: "coin", amount: 1 }]);
+  advance(host, 1000);
+  let next = 1;
+  const replica = createReplica(undefined, () => next++);
+  const view = replica.world;
+  view.metadata.localPlayerId = id;
+  const selection = selectNetworkView(host, id);
+  replica.receive({
+    sequence: 1, serverTime: host.metadata.elapsed, cells: selection.sorted,
+    visibleCells: selection.visible, snapshot: createSnapshot(host, selection),
+  });
+  const actor = view.assertByIdAndComponents(id, ["POSITION"]);
+  replica.prediction.move(["right"]);
+  replica.render(FRAME);
+  replica.prediction.move(["down"]);
+  for (let i = 0; i < 15 && !getSequence(view, actor, "collect"); i++) replica.render(FRAME);
+
+  expect(actor.POSITION).toEqual({ x: 1, y: 1 });
+  expect(getRenderedPosition(actor)).toEqual({ x: 2, y: 1 });
+  const flight = getSequence(view, actor, "collect")!;
+  const particle = view.assertById(flight.particles.loot);
+  expect(getMotion(particle)).toMatchObject({ fromX: 0, fromY: 1 });
+});
+
 it("previews only the selected ground stack and restores it when the host refuses the pickup", () => {
   const host = createAreaWorld("| ♀  |", { size: 32 });
   const hero = assertHero(host);

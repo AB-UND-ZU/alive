@@ -126,6 +126,15 @@ it.each([true, false])("only accepts a tap across a long paint if the host progr
   expect(getRenderedPosition(actor).x).toBe(fresh ? 2 : 1);
 });
 
+it("starts the first stride on the next fixed update after an idle half frame", () => {
+  const { replica, actor } = setup();
+  replica.render(systemsFrame / 2);
+  replica.prediction.move(["right"]);
+  replica.render(systemsFrame / 2);
+  expect(getRenderedPosition(actor).x).toBe(2);
+  expect(actor.POSITION.x).toBe(1);
+});
+
 it("keeps the next turn on time when a paint spans the previous turn", () => {
   const { replica } = setup();
   const turns = (stall: boolean) => {
@@ -158,6 +167,23 @@ it("does not revive a canceled tap when a later menu action is confirmed between
   steering.reserve(11);
   steering.retire(11);
   expect(steering.sample(systemsFrame)).toBeUndefined();
+});
+
+it.each([[0, 15], [0, 52], [24, 66]])("keeps a partial stride after %i ms idle and a paint %i ms past the turn", (idle, delay) => {
+  const sample = (frames: number[]) => {
+    const { replica, actor } = setup();
+    if (idle) replica.render(idle);
+    replica.prediction.move(["right"]);
+    for (const ms of frames) replica.render(ms);
+    return [getMotion(actor)!, getCameraMotion(replica.world)!].map(motion =>
+      sampleMotion(motion, replica.world.metadata.renderTime).x
+    );
+  };
+  const expected = sample([systemsFrame - idle, delay]);
+  expect(expected[0]).toBeGreaterThan(1);
+  const delayed = sample([systemsFrame - idle + delay]);
+  expect(delayed[0]).toBeCloseTo(expected[0]);
+  expect(delayed[1]).toBeCloseTo(expected[1]);
 });
 
 it("starts a contested step without committing the tile and reverses on rejection", () => {
@@ -776,6 +802,24 @@ it.each([false, true])("resumes a hold after walking through a door unless relea
   expect(getRenderedPosition(actor).x).toBe(released ? 3 : 4);
 });
 
+it("counts a doorway landing received just before the local turn as that turn", () => {
+  const { server, replica, send, actor } = setup();
+  const hero = assertHero(server);
+  replica.prediction.move(["right"]);
+  replica.render(systemsFrame);
+  walk(server, "right");
+  hero.MOVABLE.momentum = "right";
+  send(2, 10);
+  replica.render(200);
+  hero.MOVABLE.momentum = undefined;
+  walk(server, "right");
+  send(10, 10, "moved", 2);
+  replica.render(100);
+  expect(getRenderedPosition(actor).x).toBe(3);
+  replica.render(300);
+  expect(getRenderedPosition(actor).x).toBe(4);
+});
+
 it("does not reuse a stride confirmation after unrelated authoritative motion", () => {
   const { server, replica, send, actor } = setup();
   replica.prediction.move(["right"]);
@@ -1328,6 +1372,70 @@ it.each([0, 1])("uses synchronized world time across a late paint and respects a
   send(5);
   expect(getRenderedPosition(target)).toBe(target.POSITION);
   expect(target.POSITION).toEqual(mob.POSITION);
+});
+
+it.each([false, true])("matches an adjacent orb before impact when stationary is %s", stationary => {
+  const { server, replica, send, actor } = setup();
+  const hero = assertHero(server);
+  giveItems(server, hero, [{ weapon: "sword", material: "wood", amount: 1 }]);
+  const unit = createCell(server, { x: 2, y: 1 }, "orb", "visible", false).cell!;
+  registerEntity(server, unit);
+  unit.BEHAVIOUR!.patterns = [{ name: "orb", memory: { stationary } }];
+  unit.ORIENTABLE!.facing = undefined;
+  const clock = server.metadata.gameEntity.REFERENCE;
+  clock.delta = clock.tick - FRAME / 2;
+  send(2);
+  const time = server.metadata.elapsed;
+  replica.prediction.move(["right"]);
+  replica.render(FRAME, 0, { time, arrival: time + 1.5 * FRAME, margin: 12 });
+  step(server);
+  holdMove(server, ["right"]);
+  step(server);
+  expect(hero.POSITION.x).toBe(stationary ? 1 : 2);
+  expect(getRenderedPosition(actor)).toEqual(hero.POSITION);
+  expect(!!getSequence(replica.world, actor, "melee")).toBe(stationary);
+});
+
+it.each(["dummy", "orb", "banditKnight", "fairy", "tumbleweed"] as const)("checks the next %s turn before entering its neighboring cell", type => {
+  const { server, replica, send, actor } = setup();
+  const unit = createCell(server, { x: 3, y: 1 }, type, "visible", false).cell!;
+  registerEntity(server, unit);
+  unit.BEHAVIOUR!.patterns = unit.BEHAVIOUR!.patterns.filter(p => p.name !== "wait");
+  unit.ORIENTABLE!.facing = "right";
+  const pattern = unit.BEHAVIOUR!.patterns[0];
+  if (pattern.name === "tumbleweed") {
+    pattern.memory.hidden = true;
+    unit.FOG!.visibility = "hidden";
+  }
+  const clock = server.metadata.gameEntity.REFERENCE;
+  clock.delta = clock.tick - FRAME / 2;
+  send(2);
+  const time = server.metadata.elapsed;
+  replica.prediction.move(["right"]);
+  replica.render(FRAME, 0, { time, arrival: time + FRAME, margin: 12 });
+  const expected = type === "tumbleweed" ? 1 : 2;
+  expect(getRenderedPosition(actor).x).toBe(expected);
+  step(server);
+  holdMove(server, ["right"]);
+  step(server);
+  expect(assertHero(server).POSITION.x).toBe(expected);
+  expect(type === "fairy" ? [3, 4] : [expected + 1]).toContain(unit.POSITION!.x);
+});
+
+it("keeps the approach tentative when a fairy is following an escape path", () => {
+  const { server, replica, send, actor } = setup();
+  const fairy = createCell(server, { x: 3, y: 1 }, "fairy", "visible", false).cell!;
+  registerEntity(server, fairy);
+  fairy.BEHAVIOUR!.patterns = [{ name: "fairy", memory: { escape: [{ x: 2, y: 1 }] } }];
+  const clock = server.metadata.gameEntity.REFERENCE;
+  clock.delta = clock.tick - FRAME / 2;
+  send(2);
+  const time = server.metadata.elapsed;
+  replica.prediction.move(["right"]);
+  replica.render(FRAME, 0, { time, arrival: time + FRAME, margin: 12 });
+  expect(getRenderedPosition(actor).x).toBe(1);
+  step(server);
+  expect(fairy.POSITION!.x).toBe(2);
 });
 
 it("anticipates a waiting neighbor staying out of the landing cell", () => {

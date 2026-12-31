@@ -1,3 +1,4 @@
+import { reportNativeMotion } from "../nativeOrder";
 import { bumpEntity } from "../motion";
 import { hasComponent, TypedEntity } from "../entities";
 import { World } from "../ecs";
@@ -46,6 +47,12 @@ export const isWireTossable = (world: World, position: Position) =>
   getHookable(world, position) ||
   isSubmerged(world, position);
 
+export const aimedHook = (world: World, entity: TypedEntity, origin: Position, direction: Orientation) => {
+  const hook = entity[CONDITIONABLE]?.hook;
+  if (hook && isControllable(world, entity) && !isSnowy(world, add(origin, orientationPoints[direction])))
+    return hook;
+};
+
 export default function setupFishing(world: World) {
   let referenceGenerations = -1;
   const entityReferences: Record<string, number> = {};
@@ -80,14 +87,12 @@ export default function setupFishing(world: World) {
 
       entityReferences[entityId] = entityReference;
 
-      // skip if not fishing or already tossing
-      const condition = entity[CONDITIONABLE].hook;
-      if (!isControllable(world, entity) || !condition) continue;
-
       const targetOrientation: Orientation | null =
         entity[MOVABLE].pendingOrientation || entity[MOVABLE].orientations[0];
 
-      if (!targetOrientation || isSnowy(world, add(entity[POSITION], orientationPoints[targetOrientation]))) continue;
+      if (!targetOrientation) continue;
+      const condition = aimedHook(world, entity, entity[POSITION], targetOrientation);
+      if (!condition) continue;
 
       if (!condition.orientation) {
         condition.orientation = targetOrientation;
@@ -96,6 +101,7 @@ export default function setupFishing(world: World) {
 
       // mark as interacted but keep pending movement
       entity[MOVABLE].lastInteraction = entityReference;
+      reportNativeMotion(world, entity, entityReference, "idle");
     }
 
     // handle catching targets in baits

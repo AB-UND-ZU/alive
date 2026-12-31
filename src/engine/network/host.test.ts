@@ -416,6 +416,7 @@ it.each(["first", "second"])(
     for (let frame = 0; frame < 20 && box.POSITION.x === x && box.POSITION.y === y; frame++)
       host.step();
     expect(box.POSITION).toEqual(winner === "first" ? { x: x + 1, y } : { x, y: y - 1 });
+    expect(host.motion(winner)).toMatchObject({ axisSeq: 0, result: "moved" });
   }
 );
 

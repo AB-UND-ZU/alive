@@ -2,7 +2,7 @@ import { previewPosition } from "./turnPreview";
 import type { World } from "../ecs";
 import type { ServerTiming } from "./serverClock";
 import { systemsFrame } from "../../renderers/interface/clock";
-import { getAttackables, getContactTarget } from "../systems/damage";
+import { getAttackables, getContactTarget, isFriendlyFire } from "../systems/damage";
 import { orientationPoints } from "../components/orientable";
 import { arrivingMob, canContest, nextMobCell, onWorldClock } from "./contact";
 import type { StateFrame } from "./replica";
@@ -19,11 +19,15 @@ import { Position } from "../components/position";
 import { maxPendingAxes } from "../protocol";
 import { getLocalPlayer } from "../players";
 import { getActiveSpell } from "../systems/magic";
-import { isActionable } from "../systems/freeze";
+import { isActionable, isControllable } from "../systems/freeze";
+import { aimedHook } from "../systems/fishing";
+import { getPushTarget } from "../systems/push";
+import type { TypedEntity } from "../entities";
 import { isContested, isWalkable, walkTarget } from "../systems/movement";
 import { combine, signedDistance } from "../../game/math/std";
 import { actorTick, Arrival, createSteering, stepWindow, worldTickMs } from "./axes";
 import {
+  aim,
   getCameraMotion,
   getMotion,
   getRenderedPosition,
@@ -80,6 +84,7 @@ export const createPrediction = (
   } | undefined;
   const steps: Input[] = [];
   let deadline = 0;
+  let pressedAt: number | undefined;
   let owner: ReturnType<typeof actor>;
   let confirmed: Position | undefined;
   const actor = () => getLocalPlayer(world, ["POSITION", "MOVABLE", "PLAYER"]);
@@ -90,7 +95,8 @@ export const createPrediction = (
     isActionable(world, hero);
   const targetMotion = (
     entity: NonNullable<ReturnType<typeof actor>>,
-    position: Position
+    position: Position,
+    time: number
   ) => {
     const size = world.metadata.gameEntity.LEVEL.size;
     if (!getMotion(entity))
@@ -99,22 +105,22 @@ export const createPrediction = (
     if (motion) {
       const x = motion.x + signedDistance(motion.x, position.x, size);
       const y = motion.y + signedDistance(motion.y, position.y, size);
-      retargetMotion(motion, x, y, world.metadata.renderTime, entity.MOVABLE.spring ?? motion.config, true);
+      retargetMotion(motion, x, y, time, entity.MOVABLE.spring ?? motion.config, true);
     }
     const camera = getCameraMotion(world);
     const x = camera?.x, y = camera?.y;
-    const target = updateCameraMotion(world, true, world.metadata.renderTime);
+    const target = updateCameraMotion(world, true, time);
     if (target !== camera || target?.x !== x || target?.y !== y) onCameraRetarget();
   };
   const snapHero = (hero: NonNullable<ReturnType<typeof actor>>) => {
     moveMotion(world, hero, hero.POSITION.x, hero.POSITION.y,
       world.metadata.gameEntity.LEVEL.size, false);
   };
-  const display = (hero: NonNullable<ReturnType<typeof actor>>, position: Position, approach?: Position) => {
+  const display = (hero: NonNullable<ReturnType<typeof actor>>, position: Position, approach?: Position, time = world.metadata.renderTime) => {
     const preview = !same(position, hero.POSITION);
     previewPosition(world, hero, preview ? position : undefined);
     const before = trackMotion(getCameraMotion(world));
-    if (approach || preview || getMotion(hero)) targetMotion(hero, approach ?? position);
+    if (approach || preview || getMotion(hero)) targetMotion(hero, approach ?? position, time);
     const camera = getCameraMotion(world);
     rollback = preview || approach ? undefined : {
       actor: hero, position: { ...position }, hero: trackMotion(getMotion(hero)),
@@ -122,9 +128,25 @@ export const createPrediction = (
         before.y !== camera.y) ? trackMotion(camera) : undefined,
     };
   };
+  let pushed: TypedEntity<"POSITION"> | undefined;
+  const displayPush = (box?: TypedEntity<"POSITION">, destination?: Position, time = world.metadata.renderTime) => {
+    if (pushed && pushed !== box && pushed.POSITION) {
+      previewPosition(world, pushed);
+      aim(world, pushed, pushed.POSITION);
+    }
+    pushed = box;
+    if (box && destination) {
+      previewPosition(world, box, destination);
+      aim(world, box, destination, box.MOVABLE?.spring, time);
+    }
+  };
   const clear = (snap = false, keepHeld = false) => {
-    if (!keepHeld) steering.clear();
+    if (!keepHeld) {
+      steering.clear();
+      pressedAt = undefined;
+    }
     sailing.clear(snap);
+    displayPush();
     for (const step of steps) step.preview?.settle(false);
     steps.length = 0;
     const hero = owner;
@@ -142,6 +164,8 @@ export const createPrediction = (
     if (!owner) return;
     let position = owner.POSITION;
     let approach: Position | undefined;
+    let box: TypedEntity<"POSITION"> | undefined;
+    let destination: Position | undefined;
     const allowed = canPreviewStep(owner) && !owner.MOVABLE.momentum;
     for (const step of steps) {
       if (!step.preview) continue;
@@ -156,7 +180,35 @@ export const createPrediction = (
         const facing = step.dirs[0];
         const window = step.arrival && stepWindow(world, sequence, steps.slice(0, index + 1));
         const cell = combine(world.metadata.gameEntity.LEVEL.size, position, orientationPoints[facing]);
-        const target = step.arrival && getContactTarget(world, owner, cell);
+        if (aimedHook(world, owner, position, facing)) continue;
+        // Collection and movement both run before Sequence. Only the previous
+        // update can have landed the item or removed its former carrier.
+        const earliest = step.tick ?? window?.earliest ?? step.arrival?.early;
+        const before = earliest === undefined ? serverTime : serverTime + (earliest - sequence - 1) * systemsFrame;
+        if (step === fresh && !step.preview)
+          step.preview = previewTouch(world, owner, position, facing) ??
+            previewPickup(world, owner, position, facing, undefined, {
+              before,
+              // Collect precedes Sequence, so its first paint includes a full fixed update.
+              elapsed: delta ? systemsFrame - delta + Math.min(delta, steering.remainder) + 0.001 : 0,
+            }) ??
+            previewHarvest(world, owner, position, facing);
+        // Push runs before melee and moves the box before its owner. Replay
+        // queued pushes from the last preview without changing map occupancy.
+        if (owner.PUSHABLE && isControllable(world, owner)) {
+          const candidate = destination && same(destination, cell) ? box : getPushTarget(world, cell);
+          if (candidate?.POSITION && candidate.MOVABLE && !candidate.MOUNTABLE &&
+              !candidate.MOVABLE.momentum && candidate.FOG?.visibility === "visible") {
+            const next = walkTarget(world, candidate, cell, [facing]);
+            if (next && (!box || candidate === box)) {
+              box = world.assertComponents(candidate, ["POSITION"]);
+              destination = next.target;
+              position = cell;
+            }
+            continue;
+          }
+        }
+        const target = getContactTarget(world, owner, cell);
         // Damage precedes movement. A monster can vacate or enter the
         // attack cell only on a strictly earlier turn.
         const leaving = target && window?.moved && nextMobCell(world, target) && isWalkable(world, cell, target);
@@ -169,19 +221,19 @@ export const createPrediction = (
           step.preview.settle(false);
           step.preview = undefined;
         }
-        // Beyond the monster forecast, arrival still bounds a fixed decay.
-        // Movement runs before removal, so the preceding update must clear it.
-        const earliest = step.tick ?? window?.earliest ?? step.arrival?.early;
         const decay = target?.SEQUENCABLE?.states.decay;
-        const cleared = earliest !== undefined && target?.HARVESTABLE && target.DROPPABLE && target.STATS?.hp === 0 &&
-          decay?.name === "creatureDecay" && decay.started !== undefined &&
-          serverTime + (earliest - sequence - 1) * systemsFrame >
-            decay.started + decayDelay(decay.args.fast) + decayTime + 0.001 &&
-          isWalkable(world, cell, target) && getAttackables(world, cell).length === 1;
+        const dying = target?.DROPPABLE && target.STATS?.hp === 0 && decay?.name === "creatureDecay";
+        const removed = dying && !target.PLAYER && !target.FRAGMENT && !target.STRUCTURABLE &&
+          !target.BURNABLE?.combusted && decay.started !== undefined &&
+          before > decay.started + decayDelay(decay.args.fast) + decayTime + 0.001;
+        // Weapon contact spends this turn even when a second direction is open.
+        if (dying && !removed && owner.MELEE && owner.EQUIPPABLE?.weapon &&
+            isControllable(world, owner) && !isFriendlyFire(world, owner, target)) continue;
+        const cleared = removed && isWalkable(world, cell, target) && getAttackables(world, cell).length === 1;
         const next = leaving || cleared ? { target: cell } : walkTarget(world, owner, position, step.dirs);
         if (!next) continue;
         if (!leaving && step.tick === undefined && isContested(world, owner, next.target,
-            unit => !window || canContest(world, unit, window.turns))) {
+            unit => canContest(world, unit, next.target, window?.turns))) {
           // A monster acts first. Start the spring without entering a cell it may occupy.
           const size = world.metadata.gameEntity.LEVEL.size;
           approach = {
@@ -193,12 +245,19 @@ export const createPrediction = (
         position = next.target;
       }
     }
-    display(owner, position, approach);
+    // Match the native fixed step between paints. Only a fresh input can
+    // use the fraction of this paint following its turn, never a correction.
+    const time = world.metadata.renderTime - (fresh ? Math.min(delta, steering.remainder) : 0);
+    displayPush(box, destination, time);
+    display(owner, position, approach, time);
     if (!steps.length && !steering.direction) owner = undefined;
   };
   return {
     get direction() { return steering.direction; },
-    move: steering.move,
+    move(dirs: Orientation[], ahead = 0) {
+      if (dirs.length && !steering.direction) pressedAt = now();
+      steering.move(dirs, ahead);
+    },
     assigned(seq: number, tick: number) {
       const step = steps.find(entry => entry.seq === seq);
       if (!step || step.tick !== undefined) return;
@@ -283,7 +342,7 @@ export const createPrediction = (
       return steps.some(step => step.seq > seq && step.preview);
     },
     owns(id: number) {
-      return sailing.owns(id) || (!!owner && world.getEntityId(owner) === id);
+      return sailing.owns(id) || (!!pushed && world.getEntityId(pushed) === id) || (!!owner && world.getEntityId(owner) === id);
     },
     render(stalled: boolean, delta: number, timing?: ServerTiming) {
       // When the stream stops, hold the bounded preview until an update
@@ -295,7 +354,12 @@ export const createPrediction = (
         if (!waiting && steps[0].tick === undefined) clear(false, held);
       }
       sailing.render(delta, timing?.time);
-      const dirs = steering.sample(delta);
+      // A released tap still earns the full cooldown. A new hold cannot
+      // bank a second stride from the time before keydown during a stall.
+      const held = pressedAt !== undefined && steering.direction ? now() - pressedAt : delta;
+      const maxRemainder = delta - held > 2 * systemsFrame ? Math.max(0, held - systemsFrame) : undefined;
+      pressedAt = undefined;
+      const dirs = steering.sample(delta, maxRemainder);
       const hero = dirs && actor();
       if (hero && dirs && hero.MOVABLE.momentum) {
         // The host spends this turn automatically. Show the landing on its
@@ -310,17 +374,11 @@ export const createPrediction = (
           if (dirs.length && hero.PLAYER.mount && sailing.steer(hero, dirs[0], seq)) return;
           owner = hero;
           confirmed = { ...hero.POSITION };
-          const origin = getRenderedPosition(hero);
-          const preview = canPreviewStep(hero) && dirs.length
-            ? previewTouch(world, hero, origin, dirs[0]) ??
-              previewPickup(world, hero, origin, dirs[0]) ??
-              previewHarvest(world, hero, origin, dirs[0])
-            : undefined;
           const cutoff = (time: number) => sequence + 1 + Math.max(0, Math.floor((time - serverTime) / systemsFrame));
           const arrival = timing && {
             early: cutoff(timing.arrival - timing.margin), late: cutoff(timing.arrival + timing.margin),
           };
-          const step = { seq, dirs, preview, arrival };
+          const step = { seq, dirs, arrival };
           steps.push(step);
           deadline = now() + Math.max(1000, maxPendingAxes * actorTick(world));
           replay(step, delta);
