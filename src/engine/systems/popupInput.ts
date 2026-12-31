@@ -13,6 +13,8 @@ import {
   canOpenMap, clearChat, gearSlots, getPopupLength, getQuickOptions, getQuickSlot, quickMenuAction,
   getTab, isChatInput, getTabSelections, getVerticalIndex, navigatePopup, navigateQuickMenu, pickAppearance, updatePopupSelection,
 } from "./popup";
+import { getMotion } from "../motion";
+import { getSequence } from "./sequence";
 import { presentationTabs } from "../presentation";
 import { displayedClasses, hairColors } from "../../game/assets/pixels";
 import { hasUnlock } from "../../game/unlocks";
@@ -56,7 +58,16 @@ const selection = (world: World, hero: TypedEntity, view: View, tab: number, row
 export const popupTarget = (world: World, hero: TypedEntity, view: View): PopupTarget => {
   const tab = view.POPUP.horizontalIndex;
   const row = getTab(world, view) === "chat" ? 0 : getVerticalIndex(world, view);
+  const hammer = world.metadata.localPlayerId !== undefined && view.FORGABLE?.lastAction === "swing" &&
+    world.getEntityById(getSequence(world, view, "popup")?.particles.hammer);
+  const motion = hammer && getMotion(hammer);
+  // A return stroke starts one duration after the right edge.
+  const swing = motion && motion.pingPong && motion.config.duration ? {
+    start: motion.startedAt - (motion.fromX < motion.x ? motion.config.duration : 0),
+    hit: world.metadata.renderTime,
+  } : undefined;
   return {
+    ...(swing && { swing }),
     popup: world.getEntityId(view),
     reference: view.SEQUENCABLE?.states.popup?.reference ?? 0,
     revision: view.POPUP.sourceRevision ?? view.POPUP.revision ?? 0,
@@ -68,7 +79,7 @@ const same = (a: number[], b: number[]) =>
   a.length === b.length && a.every((value, i) => value === b[i]);
 
 // Validate at the native turn, after waiting for cooldown and before resolving
-// conflicts. Only a cursor and a complete chat line can come from the client.
+// conflicts. Forge timing selects a cell, never the outcome or turn order.
 export const applyPopupTarget = (world: World, hero: TypedEntity<"PLAYER">, action: InputAction) => {
   const { target, indices } = action;
   if (action.kind === "interact" && action.focus !== undefined)
@@ -88,6 +99,8 @@ export const applyPopupTarget = (world: World, hero: TypedEntity<"PLAYER">, acti
   const popup = view.POPUP;
   const name = popup.tabs[tab];
   if (!name || (hero.PLAYER.naming && name !== "chat")) return false;
+  if (target.swing && action.kind === "right" && (name !== "forge" || view.FORGABLE?.lastAction !== "swing"))
+    return false;
   if (popup.source !== undefined) {
     const source = world.getEntityByIdAndComponents(popup.source, ["POPUP", "POSITION"]);
     if (!source || source.POPUP.revision !== target.revision) return false;
@@ -130,6 +143,7 @@ export const applyPopupTarget = (world: World, hero: TypedEntity<"PLAYER">, acti
     popup.selections[popup.tabs.indexOf("class")] = [target.path[0]];
     popup.selections[popup.tabs.indexOf("style")] = [target.path[1]];
   }
+  if (action.kind === "right" && target.swing) hero.PLAYER.offsetTriggered = target.swing.hit - target.swing.start;
   if (indices) popup.selections[tab] = [...indices];
   popup.verticalIndezes[tab] = row;
   if (previous !== tab) updateMovementInterval(world, hero);

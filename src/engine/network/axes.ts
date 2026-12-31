@@ -89,7 +89,7 @@ export const createSteering = (world: World) => {
           movement.pendingOrientation ? [movement.pendingOrientation] : [];
         movement.pendingOrientation = undefined;
         if (actions.shift() !== undefined) continue;
-        if (dirs.length && !hero.MOVABLE.momentum) {
+        if (dirs.length) {
           // Keep the remaining fixed updates after a missed paint, but never bank a second turn.
           clock.elapsed = Math.min(clock.elapsed, Math.max(0, reference.tick - systemsFrame));
           // A single press sets the vessel's course until the next turn or shore.

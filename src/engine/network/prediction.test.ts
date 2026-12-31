@@ -8,6 +8,7 @@ import {
   step,
   walk,
 } from "../../testing/harness";
+import { castAs } from "../../features/spells/helpers";
 import setupVisibility from "../systems/visibility";
 import { createHero } from "../systems/fate";
 import { getSequence } from "../systems/sequence";
@@ -59,6 +60,23 @@ const setup = (now?: () => number) => {
     ]),
   };
 };
+
+it("keeps the wrapped camera when a moving dash takes the movement clock", () => {
+  const { server, replica, send } = setup();
+  const hero = assertHero(server);
+  replica.prediction.move(["left"]);
+  moveEntity(server, hero, { x: 31, y: 1 });
+  step(server);
+  send(2, 10);
+  replica.render(FRAME);
+  const camera = getCameraMotion(replica.world)!;
+  expect(camera.x).toBeLessThan(0);
+  castAs(server, hero, { spell: "dash", material: "wood" }, "right");
+  step(server);
+  send(3, 10);
+  expect(getCameraMotion(replica.world)).toBe(camera);
+  expect(camera.x).toBe(-1);
+});
 
 it("keeps the next turn on time when a paint spans the previous turn", () => {
   const { replica } = setup();
@@ -696,7 +714,10 @@ it.each([false, true])("resumes a hold after walking through a door unless relea
   hero.MOVABLE.momentum = "right";
   send(2, 10);
   replica.render(300);
-  expect(getRenderedPosition(actor).x).toBe(2);
+  // Momentum owns this turn, even when its confirmation and the next
+  // held input will arrive in the same paint.
+  expect(getRenderedPosition(actor).x).toBe(3);
+  expect(actor.POSITION.x).toBe(2);
   if (released) replica.prediction.move([]);
   // Momentum moves the actor without generating a new input result.
   hero.MOVABLE.momentum = undefined;

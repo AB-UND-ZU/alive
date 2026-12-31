@@ -63,12 +63,11 @@ import {
 import { getItemSellPrice } from "../../game/balancing/trading";
 import {
   chooseForgeTarget,
-  forgeTicks,
+  forgeHitIndex,
   forgingCompleted,
   forgingFailed,
   getForgeStatus,
   getForgingSteps,
-  hittingWidth,
 } from "../../game/balancing/forging";
 import { getCraftingDeal } from "../../game/balancing/crafting";
 import {
@@ -1982,20 +1981,12 @@ export default function setupPopup(world: World) {
         } else if (useEntity && useEntity[FORGABLE]) {
           const popupSequence = getSequence(world, useEntity, "popup");
           if (useEntity[FORGABLE].lastAction === "swing" && popupSequence) {
-            // calculate hammer position from animation offset
-            const tick = world.metadata.gameEntity[REFERENCE].tick;
-            const delta =
-              popupSequence.elapsed - useEntity[FORGABLE].lastElapsed;
-            useEntity[FORGABLE].lastElapsed = popupSequence.elapsed;
-            useEntity[FORGABLE].lastAction = "trigger";
-            const offset = delta % (tick * forgeTicks);
-            const distance =
-              Math.floor(delta / tick) % (forgeTicks * 2) < forgeTicks
-                ? tick * forgeTicks - offset
-                : offset;
-            useEntity[FORGABLE].hitIndex = Math.round(
-              (distance / (tick * forgeTicks)) * (hittingWidth - 1)
-            );
+            const forge = useEntity[FORGABLE];
+            const elapsed = player.offsetTriggered ?? (popupSequence.elapsed - forge.lastElapsed);
+            forge.hitIndex = forgeHitIndex(elapsed, world.metadata.gameEntity[REFERENCE].tick);
+            forge.lastElapsed = popupSequence.elapsed;
+            forge.lastAction = "trigger";
+
             rerenderEntity(world, useEntity);
             committed();
           }

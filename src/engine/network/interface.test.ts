@@ -3,6 +3,8 @@ import { leverOff, leverOn, popupSelection } from "../../game/assets/sprites";
 import { createCell } from "../../bindings/creation";
 import { sendHostCommand } from "../../testing/hostCommands";
 import { popupTarget } from "../systems/popupInput";
+import { applySnow } from "../systems/freeze";
+import { createActionPreviews } from "../actionPreviews";
 import { createReplica } from "./replica";
 import { createHost } from "./host";
 import { requestAction } from "../playerInput";
@@ -17,7 +19,7 @@ import {
   step,
 } from "../../testing/harness";
 import { createHero } from "../systems/fate";
-import { registerEntity, moveEntity } from "../systems/map";
+import { getCell, registerEntity, moveEntity, unregisterEntity } from "../systems/map";
 import { ensurePlayerInterface } from "../../bindings/interface";
 import { createPlayerInput } from "../actorInput";
 import { getInteraction, assertPlayerInterface } from "../players";
@@ -26,9 +28,67 @@ import { VIEWABLE } from "../components/viewable";
 import { POSITION } from "../components/position";
 import { POPUP } from "../components/popup";
 import { SEQUENCABLE } from "../components/sequencable";
+import { getMotion, sampleMotion } from "../motion";
 import { getParticles, getSequence } from "../systems/sequence";
 import { PARTICLE } from "../components/particle";
 import { createSnapshot, restoreSnapshot } from "../snapshot";
+
+import { brewingRecipes } from "../../game/balancing/brewing";
+import { harvestResource, queueBrew } from "../systems/harvest";
+import { collectItem } from "../systems/collect";
+
+it("shows only each brewer's pickups across shared and cached publications", () => {
+  const host = createHost();
+  const { world } = host;
+  const first = host.join("first");
+  host.join("second");
+  const hero = world.assertByIdAndComponents(first, ["INVENTORY", POSITION]);
+  const kettle = world.assertComponents(
+    createCell(world, { x: 2, y: 1 }, "kettle", "visible", false).cell,
+    ["BREWABLE", "INVENTORY", POSITION]
+  );
+  registerEntity(world, kettle);
+  const recipe = brewingRecipes[0];
+  giveItems(world, hero, recipe.options[0]);
+  queueBrew(world, hero, kettle, recipe, 0);
+  const queued = host.frame("second").snapshot.entities.find(([id]) => id === world.getEntityId(kettle))!;
+  expect(queued[1].BREWABLE).toBeDefined();
+  for (let i = 0; i < 900 && kettle.BREWABLE.queue.length; i++) host.step();
+  const [result] = kettle.INVENTORY.items;
+  expect(result).toBeDefined();
+  for (const split of [true, true, false]) {
+    const end = host.beginPublication();
+    for (const name of ["second", "first"]) {
+      const rows = host.frame(name, -1, split).snapshot.entities;
+      const item = rows.find(([id]) => id === result)![1].ITEM;
+      expect(item).toMatchObject({ bound: name === "second" });
+      expect(item).not.toHaveProperty("brewer");
+    }
+    end();
+  }
+  expect(queued[1].BREWABLE).not.toHaveProperty("queue.0.item.brewer");
+});
+
+it("keeps identical brews separate and discards unclaimed results with the kettle", () => {
+  const { world, first, second } = setup();
+  const kettle = world.assertComponents(
+    createCell(world, { x: 2, y: 1 }, "kettle", "visible", false).cell,
+    ["BREWABLE", "INVENTORY", "POSITION"]
+  );
+  const recipe = brewingRecipes[0];
+  for (const player of [first, second]) {
+    giveItems(world, player, recipe.options[0]);
+    queueBrew(world, player, kettle, recipe, 0);
+  }
+  advanceUntil(world, () => !kettle.BREWABLE.queue.length, 30000);
+  const [a, b] = kettle.INVENTORY.items;
+  expect(collectItem(world, second, kettle, "left", a)).toBe(false);
+  expect(collectItem(world, first, kettle, "right")).toBe(true);
+  expect(kettle.INVENTORY.items).toEqual([b]);
+  harvestResource(world, kettle, 99);
+  step(world, 40);
+  expect(world.getEntityById(b)).toBeUndefined();
+});
 
 const setup = () => {
   const world = createAreaWorld(
@@ -138,6 +198,36 @@ it("maintains independent nearby interaction targets and hides foreign prompts",
   expect(getParticles(world, prompts[1])).toEqual([]);
 });
 
+it.each(["dialog", "map"] as const)("dismisses %s and its camera without a movement or server frame", tab => {
+  const host = createHost();
+  const id = host.join("reader");
+  const actor = host.world.assertByIdAndComponents(id, [PLAYER]);
+  const sign = host.world.getEntities([POPUP]).find(e => e.POPUP.tabs.includes("info"))!;
+  createPopup(host.world, sign, { tabs: [tab], dialogs: [{ title: "Guide", content: [] }] });
+  openPopup(host.world, actor, sign);
+  for (let frame = 0; frame < 20; frame++) host.step();
+  const replica = createReplica();
+  const { world } = replica;
+  world.metadata.localPlayerId = id;
+  replica.receive(host.frame("reader"));
+  replica.render(500);
+  const hero = world.assertByIdAndComponents(id, [PLAYER]);
+  const view = world.assertByIdAndComponents(hero.PLAYER.popup, [POPUP]);
+  const camera = world.assertByIdAndComponents(view.POPUP.viewpoint, [VIEWABLE]);
+  const previews = createActionPreviews(world);
+  const count = getParticles(world, view).length;
+  expect(count).toBeGreaterThan(0);
+  const redraw = jest.fn();
+  world.metadata.listeners[1] = redraw;
+  previews.start({ kind: "close", target: popupTarget(world, hero, view) }, 1);
+  expect(camera.VIEWABLE.active).toBe(false);
+  expect(getParticles(world, view)).toHaveLength(0);
+  expect(redraw).toHaveBeenCalled();
+  previews.outcome(1, null);
+  expect(camera.VIEWABLE.active).toBe(true);
+  expect(getParticles(world, view)).toHaveLength(count);
+});
+
 it("never targets a private reader after closing a shared popup", () => {
   const host = createHost();
   const { world } = host;
@@ -231,6 +321,47 @@ it("drops a removed reader from the source without disturbing a teammate", () =>
   expect(source.POPUP.owner).toBe(second);
 });
 
+it("reopens the hammer menu when its replica reader is no longer in the old cell", () => {
+  const host = createHost();
+  const id = host.join("builder");
+  giveItems(host.world, host.world.assertByIdAndComponents(id, ["INVENTORY", POSITION]), [
+    { tool: "hammer", material: "iron", amount: 1 },
+  ]);
+  for (let i = 0; i < 36; i++) host.step();
+  const replica = createReplica();
+  const { world } = replica;
+  world.metadata.localPlayerId = id;
+  replica.receive(host.frame("builder"));
+  const hero = world.assertByIdAndComponents(id, [PLAYER]);
+  const reader = assertPlayerInterface(world, hero, "use", [POSITION, POPUP]);
+  unregisterEntity(world, reader);
+  const previews = createActionPreviews(world);
+  expect(previews.start({ kind: "skill" }, 1)).toBe(true);
+  expect(reader.POPUP.tabs[reader.POPUP.horizontalIndex]).toBe("build");
+  expect(getCell(world, reader.POSITION)[world.getEntityId(reader)]).toBe(reader);
+});
+
+it("moves a USE preview without writing the replica collision grid", () => {
+  const host = createHost();
+  const id = host.join("walker");
+  const actor = host.world.assertByIdAndComponents(id, [POSITION]);
+  for (let i = 0; i < 30; i++) host.step();
+  const snow = applySnow(host.world, { x: actor.POSITION.x + 1, y: actor.POSITION.y + 6 });
+  registerEntity(host.world, snow);
+  host.step();
+  const replica = createReplica(undefined, () => 1);
+  const { world } = replica;
+  world.metadata.localPlayerId = id;
+  replica.receive(host.frame("walker"));
+  replica.prediction.move(["right"]);
+  replica.render(34);
+  const previews = createActionPreviews(world);
+  const before = world.metadata.gameEntity.LEVEL.walkable.map(column => [...column]);
+  expect(previews.start({ kind: "use" }, 2)).toBe(true);
+  previews.beforeFrame();
+  expect(world.metadata.gameEntity.LEVEL.walkable).toEqual(before);
+});
+
 it("keeps local readers on their own row when shared stock changes", () => {
   const host = createHost();
   const ids = ["first", "second"].map(name => host.join(name));
@@ -320,7 +451,14 @@ it("renders an anvil locally while only the host resolves its hit", () => {
   confirm(12);
   expect(local.FORGABLE.lastAction).toBe("swing");
   expect(getSequence(world, local, "popup")!.particles.hammer).toBeLessThan(0);
-  confirm(5);
+  const hammer = world.assertById(getSequence(world, local, "popup")!.particles.hammer);
+  const shown = Math.round(sampleMotion(getMotion(hammer)!, world.metadata.renderTime).x + 8);
+  const target = popupTarget(world, hero, local);
+  stepHost(7);
+  sendHostCommand(host, "smith", { kind: "right", target });
+  stepHost(5);
+  receive();
+  expect(view.FORGABLE.hitIndex).toBe(shown);
   expect(view.FORGABLE.lastAction).toBe("trigger");
   const before = JSON.stringify(local.FORGABLE);
   replica.render(1000);

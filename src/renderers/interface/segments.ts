@@ -4,7 +4,7 @@ import { POSITION } from "../../engine/components/position";
 import { Layer, Sprite, SPRITE } from "../../engine/components/sprite";
 import { World } from "../../engine";
 import { requireComponent, TypedEntity } from "../../engine/entities";
-import { presentationFacings, presentationSprites, riding } from "../../engine/presentation";
+import { pendingPickups, presentationFacings, presentationSprites, riding } from "../../engine/presentation";
 import { getSequence } from "../../engine/systems/sequence";
 import { SEQUENCABLE } from "../../engine/components/sequencable";
 import { EQUIPPABLE } from "../../engine/components/equippable";
@@ -102,6 +102,14 @@ export const getLayerCount = (segments: Segment[]) =>
       getFacingLayers(segment.sprite, segment.facing, segment.amount).length,
     0
   );
+
+// Show a landed drop through the same loot layers as its confirmation.
+export const getRenderedLoot = (world: World, entity: TypedEntity) => {
+  const items = entity.INVENTORY?.items || [];
+  const flight = getSequence(world, entity, "collect")?.args;
+  const ids = !items.length && flight?.landed ? [flight.itemId] : items;
+  return ids.filter(id => id !== pendingPickups.get(entity));
+};
 
 export const getRenderedWater = (world: World, entity: TypedEntity) => {
   if (!entity[POSITION] || (!entity.SWIMMABLE && !entity[SHADOWABLE])) return false;

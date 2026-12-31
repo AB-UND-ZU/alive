@@ -35,7 +35,8 @@ export const updateWalkable = (world: World, position: Position) => {
   // update walkable map after initialization
   const level = world.metadata.gameEntity[LEVEL];
 
-  if (level.walkable.length > 0) {
+  // Only the simulation owns a doubled path grid. Replicas install collisions per frame.
+  if (level.walkable.length === level.size * 2) {
     for (let x = -1; x <= 1; x += 1) {
       for (let y = -1; y <= 1; y += 1) {
         const target = add(position, { x, y });
@@ -115,6 +116,8 @@ export const unregisterEntity = (world: World, entity: TypedEntity) => {
   if (!matchingEntry) {
     // traverse entire map from entity center to try recovering
     const level = world.metadata.gameEntity[LEVEL];
+    // A replica has no terrain matrix to search for a detached reader.
+    if (!level.cells.length) return;
     iterateMatrixFromCenter(level.cells, position, (x, y) => {
       cell = getCell(world, { x, y });
 

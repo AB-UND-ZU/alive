@@ -10,11 +10,10 @@ import { FOG } from "../../engine/components/fog";
 import { LEVEL } from "../../engine/components/level";
 import { VIEWABLE } from "../../engine/components/viewable";
 import { LAYER } from "../../engine/components/layer";
-import { getBrightness, pendingPickups, predictedBarOffset, predictedHealth } from "../../engine/presentation";
+import { getBrightness, predictedBarOffset, predictedHealth } from "../../engine/presentation";
 import { LIGHT } from "../../engine/components/light";
 import { LIQUID } from "../../engine/components/liquid";
 import { PROJECTILE } from "../../engine/components/projectile";
-import { INVENTORY } from "../../engine/components/inventory";
 import { ITEM } from "../../engine/components/item";
 import { Orientation, ORIENTABLE } from "../../engine/components/orientable";
 import { HOMING } from "../../engine/components/homing";
@@ -47,6 +46,7 @@ import { discovery, getFacingLayers } from "../../game/assets/ui";
 import { colors } from "../../game/assets/colors";
 import {
   getRenderedWater,
+  getRenderedLoot,
   getSegments,
   getFogOverlay,
   dotsHeight,
@@ -342,8 +342,7 @@ export const getSceneFrame = (
     const lootVisible =
       hasLoot && !hidden && (opaque ? inRadius : visible) && !outside;
     if (hasLoot && (lootVisible || includeHidden)) {
-      const items = (entity[INVENTORY]?.items || [])
-        .filter(itemId => pendingPickups.get(entity) !== itemId)
+      const items = getRenderedLoot(world, entity)
         .map((itemId: number) =>
           world.getEntityByIdAndComponents(itemId, [ITEM, SPRITE])
         )

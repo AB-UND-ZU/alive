@@ -1,4 +1,5 @@
 import { systemsFrame } from "../../renderers/interface/clock";
+import { getSequence } from "../systems/sequence";
 import { reviveEntity } from "../systems/fate";
 import { createHost } from "./host";
 import { castAs } from "../../features/spells/helpers";
@@ -674,6 +675,57 @@ it("keeps cached shadows for render-only deltas and invalidates real occluder ch
   expect(revision()).toBe(start + 2);
   patch(5, {}, ["LIGHT"]);
   expect(revision()).toBe(start + 3);
+});
+
+it.each(["wave", "beam", "blast", "bolt", "dash", "trap"] as const)(
+  "draws the same %s after skipped paints", spell => {
+    const { server } = setup(undefined, 32);
+    const entity = castAs(server, assertHero(server), { spell, material: "wood" }, "right");
+    const id = server.getEntityId(assertHero(server));
+    advance(server, systemsFrame);
+    const draw = (frames: number[]) => {
+      const replica = createReplica();
+      replica.world.metadata.localPlayerId = id;
+      replica.receive({
+        sequence: 1, serverTime: server.metadata.elapsed,
+        snapshot: createSnapshot(server, selectNetworkView(server, id)),
+      });
+      for (const delta of frames) replica.render(delta);
+      const { world } = replica;
+      const copy = world.assertById(server.getEntityId(entity));
+      const state = getSequence(world, copy, "spell") || getSequence(world, copy, "aura")!;
+      return Object.entries(state.particles).map(([name, id]) => {
+        const particle = world.assertByIdAndComponents(id, [SPRITE]);
+        const motion = getMotion(particle);
+        const point = motion && sampleMotion(motion, world.metadata.renderTime);
+        return [name, particle.SPRITE.id, point?.x.toFixed(5), point?.y.toFixed(5)];
+      });
+    };
+    const elapsed = spell === "trap" ? 200 : spell === "dash" ? 440 : 580;
+    const late = draw([elapsed]);
+    expect(late.length).toBeGreaterThan(0);
+    expect(late).toEqual(draw(Array(elapsed / 20).fill(20)));
+  }
+);
+
+it("removes the worm mouth while its head is underground", () => {
+  const { server, replica, send } = setup(undefined, 32);
+  const head = server.assertComponents(createCell(server, { x: 4, y: 1 }, "worm_boss", "visible").cell!,
+    ["ORIENTABLE", "BEHAVIOUR"]);
+  head.BEHAVIOUR.patterns = [];
+  head.ORIENTABLE.facing = "up";
+  const draw = (tick: number) => {
+    advance(server, systemsFrame);
+    send(tick);
+    replica.render(systemsFrame);
+    const copy = replica.world.assertById(server.getEntityId(head));
+    return Object.keys(getSequence(replica.world, copy, "limb")!.particles).length;
+  };
+  expect(draw(1)).toBeGreaterThan(0);
+  head.ORIENTABLE.facing = undefined;
+  expect(draw(2)).toBe(0);
+  head.ORIENTABLE.facing = "up";
+  expect(draw(3)).toBeGreaterThan(0);
 });
 
 it("animates the confirmed dash across its full range", () => {

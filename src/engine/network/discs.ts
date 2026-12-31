@@ -85,8 +85,6 @@ const previewImpact = (world: World, shot: Shot, victim: TypedEntity) => {
   };
 };
 
-const discTypes = new Set(["ironDisc", "goldDisc", "ironOrbit", "ilexTulip", "rubyDisc", "fireDisc", "fireOrbit"]);
-
 // A snapshot can arrive just before or just after the host consumes a
 // waypoint. Advance a private cursor only when the disc reaches that cell.
 const discHeading = (world: World, { type, target, positions }: Shot["HOMING"]) => {
@@ -166,7 +164,7 @@ export const createDiscTurns = (world: World) => {
         }
       for (const shot of world.getEntities(["HOMING", "CASTABLE", "POSITION", "MOVABLE", "SPRITE"])) {
         const { type, target, positions, decayedGeneration } = shot.HOMING;
-        if (shot.FOG?.visibility !== "visible" || !discTypes.has(type)) continue;
+        if (shot.FOG?.visibility !== "visible") continue;
         const turn = pending.get(shot);
         const last = turn?.path?.at(-1);
         // A new untargeted disc turns to its first waypoint on the update

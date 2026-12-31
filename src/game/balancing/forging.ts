@@ -310,6 +310,11 @@ export const hittingOffset = 2;
 export const hittingWidth = 15;
 export const hittingArea = 6;
 
+export const forgeHitIndex = (elapsed: number, tick: number) => {
+  const phase = elapsed / (tick * forgeTicks);
+  return Math.round(Math.abs((phase % 2) - 1) * (hittingWidth - 1));
+};
+
 const stepWidths: Record<Element | Material, number> = {
   wood: 5,
   iron: 4,

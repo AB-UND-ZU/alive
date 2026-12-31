@@ -18,6 +18,7 @@ import { usesMovementTurn } from "../systems/trigger";
 import { Position } from "../components/position";
 import { maxPendingAxes } from "../protocol";
 import { getLocalPlayer } from "../players";
+import { getActiveSpell } from "../systems/magic";
 import { isActionable } from "../systems/freeze";
 import { isContested, isWalkable, walkTarget } from "../systems/movement";
 import { combine, signedDistance } from "../../game/math/std";
@@ -133,7 +134,8 @@ export const createPrediction = (
     if (!snap) return display(hero, hero.POSITION);
     previewPosition(world, hero);
     snapHero(hero);
-    releaseCameraMotion(world);
+    // Dash borrows MOVABLE, not the camera. Keep its continuous map coordinates.
+    if (!getActiveSpell(world, hero, "castDash")) releaseCameraMotion(world);
     rollback = undefined;
   };
   const replay = (fresh?: Input, delta = 0) => {
@@ -295,7 +297,14 @@ export const createPrediction = (
       sailing.render(delta, timing?.time);
       const dirs = steering.sample(delta);
       const hero = dirs && actor();
-      if (hero && dirs && !stalled && steps.length < maxPendingAxes) {
+      if (hero && dirs && hero.MOVABLE.momentum) {
+        // The host spends this turn automatically. Show the landing on its
+        // own stride rather than combining it with the next held step.
+        if (!stalled && owner === hero && !hero.PLAYER.popup && !hero.PLAYER.mount) {
+          const next = walkTarget(world, hero, hero.POSITION, [hero.MOVABLE.momentum]);
+          if (next) display(hero, next.target);
+        }
+      } else if (hero && dirs && !stalled && steps.length < maxPendingAxes) {
         const seq = sendStep?.(dirs);
         if (seq !== undefined) {
           if (dirs.length && hero.PLAYER.mount && sailing.steer(hero, dirs[0], seq)) return;

@@ -1,9 +1,10 @@
 import type { World } from "./ecs";
 import type { InputAction } from "./network/input";
 import { getLocalPlayer, getPlayerInterface, selectViewable } from "./players";
-import { getPresentations, previewSequences, pendingStrikes, presentations, presentationGenerations, presentationTabs } from "./presentation";
+import { notifyPresentations, getPresentations, previewSequences, pendingStrikes, presentations, presentationGenerations, presentationTabs } from "./presentation";
 import { frameHeight } from "../game/assets/utils";
-import { getMotion, getRenderedPosition, previewBump, sampleMotion, updateCameraMotion } from "./motion";
+import { forgeHitIndex, hittingWidth } from "../game/balancing/forging";
+import { getRenderedPosition, previewBump, updateCameraMotion } from "./motion";
 import { getItemConsumption, isFull, pendingUses } from "./systems/consume";
 import { disposeParticles, moveEntity } from "./systems/map";
 import { getQuickItems, pendingQuickItems, popupArgs, setQuickItem } from "./systems/popup";
@@ -184,6 +185,11 @@ export const createActionPreviews = (world: World) => {
     afterRender?: () => void;
     finish: (rejected?: boolean, effectId?: number) => void;
   }>();
+  const redrawPopup = (id: number) => {
+    const view = world.getEntityById(id);
+    if (view) refreshPreview(view);
+    notifyPresentations(world);
+  };
   let closing: { seq: number; tick?: number; id: number; reference: number; undo?: () => void } | undefined;
   let opening: { seq: number; tick?: number; view: NonNullable<ReturnType<typeof previewPopup>>;
     pending: InputAction[] } | undefined;
@@ -195,6 +201,7 @@ export const createActionPreviews = (world: World) => {
       if (action.kind === "close") {
         opening.view.hide();
         updateCameraMotion(world, true, world.metadata.renderTime);
+        redrawPopup(opening.view.id);
       }
       return true;
     },
@@ -236,6 +243,7 @@ export const createActionPreviews = (world: World) => {
       if ((action.kind === "close" || selected) && action.target && !closing) {
         const { popup: id, reference } = action.target;
         closing = { seq, id, reference, undo: previewClose(world, id, reference) };
+        redrawPopup(id);
         return true;
       }
       if (animation) {
@@ -255,10 +263,10 @@ export const createActionPreviews = (world: World) => {
         const { popup } = action.target;
         const anvil = world.getEntityByIdAndComponents(popup, ["FORGABLE"]);
         if (anvil?.FORGABLE.lastAction === "swing" && !pendingStrikes.has(anvil)) {
-          const hammer = world.getEntityById(presentations.get(world)?.get(popup)?.popup?.particles.hammer);
-          const motion = hammer && getMotion(hammer);
-          if (motion?.pingPong) {
-            pendingStrikes.set(anvil, Math.round(sampleMotion(motion, world.metadata.renderTime).x));
+          const { swing } = action.target;
+          if (swing) {
+            const cell = forgeHitIndex(swing.hit - swing.start, world.metadata.gameEntity.REFERENCE.tick);
+            pendingStrikes.set(anvil, cell - (hittingWidth + 1) / 2);
             effects.set(seq, { finish: () => pendingStrikes.delete(anvil) });
             return true;
           }
@@ -324,6 +332,7 @@ export const createActionPreviews = (world: World) => {
         if (tick === null) {
           closing.undo?.();
           updateCameraMotion(world, true, world.metadata.renderTime);
+          redrawPopup(closing.id);
           closing = undefined;
         } else closing.tick = tick;
       }

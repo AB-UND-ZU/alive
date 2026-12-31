@@ -90,6 +90,7 @@ export const getStackable = (world: World, entity: TypedEntity, item: Item) => {
     const inventoryItem = world.assertByIdAndComponents(itemId, [ITEM]);
     return (
       (!carriesLoot(entity) || !inventoryItem[ITEM].bound) &&
+      inventoryItem[ITEM].brewer === item.brewer &&
       inventoryItem[ITEM].stackable === item.stackable &&
       inventoryItem[ITEM].stat === item.stat &&
       inventoryItem[ITEM].consume === item.consume &&
@@ -129,7 +130,8 @@ export const isEmpty = (world: World, entity: TypedEntity) =>
 const makesSword = (entity: TypedEntity, stackable: Item["stackable"]) =>
   stackable === "stick" && entity[MELEE] && !entity[TAMEABLE] && !entity[EQUIPPABLE]?.weapon;
 
-export const findPickup = (world: World, target: TypedEntity, selected?: number) => {
+export const findPickup = (world: World, target: TypedEntity, collector: TypedEntity, selected?: number) => {
+  if (target.BREWABLE && !collector.PLAYER) return;
   // handle pick up
   for (
     let itemIndex = requireComponent(target, INVENTORY).items.length - 1;
@@ -143,6 +145,7 @@ export const findPickup = (world: World, target: TypedEntity, selected?: number)
     // skip bound items and XP
     if (
       itemEntity[ITEM].bound ||
+      (itemEntity.ITEM.brewer !== undefined && itemEntity.ITEM.brewer !== collector.PLAYER?.accountId) ||
       (itemEntity[ITEM].stat === "xp" && !itemEntity[ITEM].material)
     )
       continue;
@@ -191,8 +194,9 @@ export const collectItem = (
 ) => {
   const carried = carriesLoot(entity);
   if (carried && getSequence(world, entity, "collect")) return false;
-  const itemEntity = findPickup(world, target, selected);
+  const itemEntity = findPickup(world, target, entity, selected);
   if (!itemEntity) return false;
+  if (target.BREWABLE) delete itemEntity.ITEM.brewer;
   const itemId = world.getEntityId(itemEntity);
   // reduce counter items
   const stat = itemEntity[ITEM].stat;

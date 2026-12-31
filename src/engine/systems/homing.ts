@@ -1,5 +1,6 @@
 import { requireComponent, TypedEntity } from "../entities";
 import { World } from "../ecs";
+import { systemsFrame } from "../../renderers/interface/clock";
 import { POSITION } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
 import {
@@ -145,7 +146,8 @@ export const shootHoming = (
       orientations: [],
       reference: world.getEntityId(world.metadata.gameEntity),
       lastInteraction: 0,
-      spring: { duration: world.metadata.gameEntity[REFERENCE].tick },
+      // Finish the leg even on the shorter of two alternating fixed-step turns.
+      spring: { duration: Math.floor(world.metadata.gameEntity[REFERENCE].tick / systemsFrame) * systemsFrame },
       flying: true,
       swimming: false,
     },

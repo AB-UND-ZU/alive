@@ -192,11 +192,11 @@ it("animates XP between snapshots and exchanges each predicted quarter for real 
 it.each([false, true])("draws the landing before inventory confirmation (water: %s)", water => {
   const host = createAreaWorld(`|     |\n| ♀${water ? "~" : " "}  |\n|     |`, { size: 32 });
   const hero = assertHero(host);
-  giveItems(host, hero, [{ stackable: "stick", amount: 1 }]);
+  giveItems(host, hero, [{ stackable: "stick", amount: 6 }]);
   advance(host, 1000);
   host.metadata.headless = true;
   const item = host.getEntities(["ITEM", "SPRITE"]).find(e => e.ITEM.stackable === "stick")!;
-  const ground = dropBagItem(host, hero, item, { x: 2, y: 1 });
+  const ground = dropBagItem(host, hero, item, { x: 2, y: 1 }, 6);
   step(host);
   const replica = createReplica();
   const view = replica.world;
@@ -206,14 +206,16 @@ it.each([false, true])("draws the landing before inventory confirmation (water: 
     snapshot: createSnapshot(host, selection) });
   const copy = view.assertById(host.getEntityId(ground));
   const draw = () => getSceneFrame(view, 11, 11).filter(s => s.entity === copy && !s.hidden);
-  const shadow = () => draw().some(s => !s.particle && !s.swimming && s.layers.length > 0);
+  const shadow = () => draw().some(s => !s.loot && !s.particle && !s.swimming && s.layers.length > 0);
   replica.render(10);
   expect(shadow()).toBe(false);
-  expect(draw().some(s => s.swimming)).toBe(false);
+  expect(draw().some(s => s.swimming || s.dots)).toBe(false);
   replica.render(140);
   expect(shadow()).toBe(!water);
   expect(draw().some(s => s.swimming)).toBe(water);
-  expect(draw().find(s => s.particle)?.z).toBe(lootHeight);
+  expect(draw().filter(s => s.dots).map(s => s.dots)).toEqual([6]);
+  expect(draw().filter(s => s.z === lootHeight)).toHaveLength(1);
+  expect(draw().some(s => s.particle)).toBe(false);
   expect(copy.INVENTORY?.items).toEqual([]);
 });
 
@@ -241,6 +243,33 @@ it("plans the same spread from a replica's collision grid before the host drops 
     itemId: drop.SEQUENCABLE.states.collect?.args.itemId,
     position: drop.POSITION,
   }))).toEqual(plan);
+});
+
+it("keeps the golem covered until the vanished sprite is confirmed", () => {
+  const world = createAreaWorld("|       |\n|   G   |\n|       |\n|       |\n|   ♀   |", {
+    size: 32, legend: { G: "golem" },
+  });
+  advance(world, 1000);
+  const golem = world.getEntities(["NPC", "STATS"]).find(e => e.NPC.type === "golem")!;
+  golem.STATS.hp = 0;
+  step(world, 5);
+  const id = world.getEntityId(assertHero(world));
+  const replica = createReplica();
+  replica.world.metadata.localPlayerId = id;
+  const send = (sequence: number) => replica.receive({ sequence, serverTime: world.metadata.elapsed,
+    snapshot: createSnapshot(world, selectNetworkView(world, id)) });
+  send(1);
+  const drawn = () => getSceneFrame(replica.world, 11, 11).map(s => s.sprite.id);
+  replica.render(FRAME);
+  expect(drawn()).toContain("decay");
+  replica.render(350);
+  expect(drawn()).toContain("decay");
+  // Other limbs can start decaying while the head is already gone.
+  step(world, 45);
+  expect(world.getEntities(["NPC"]).some(e => e.NPC.type === "golem")).toBe(false);
+  send(2);
+  replica.render(FRAME);
+  expect(drawn()).not.toContain("decay");
 });
 
 it("retires both oak cells together without replacing visible ground with fog", () => {

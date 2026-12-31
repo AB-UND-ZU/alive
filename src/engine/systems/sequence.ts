@@ -137,10 +137,11 @@ export const getParticles = (world: World, entity: TypedEntity) => {
       world.getEntityId(entity) !== world.metadata.localPlayerId &&
       !entity.SEQUENCABLE?.states.weather) return particles;
   for (const sequence of getSequences(world, entity)) {
+    if (sequence.name === "displayPopup" && !entity[POPUP]?.active && presentations.has(world)) continue;
     // A local snapshot can land the item between presentation and paint.
     if (sequence.name === "itemCollect" && entity[LOOTABLE]) {
-      const { drop, itemId } = sequence.args as CollectSequence;
-      if (drop && (entity.INVENTORY?.items.includes(itemId) || pendingPickups.get(entity) === itemId)) continue;
+      const { drop, itemId, landed } = sequence.args as CollectSequence;
+      if (drop && (landed || entity.INVENTORY?.items.includes(itemId) || pendingPickups.get(entity) === itemId)) continue;
     }
     const burst = sequence.name === "acquireXp";
     if (remote && burst && entity.POSITION &&

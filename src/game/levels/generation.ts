@@ -121,9 +121,6 @@ function* generateArrival(
       if (!portal[SEQUENCABLE].states.portal) continue;
       // The worker receives its snapshot before the departure sequence finishes.
       disposeSequence(world, portal, "portal");
-      portal.TOOLTIP.dialogs = [];
-      delete portal.TOOLTIP.override;
-      portal.TOOLTIP.changed = true;
     }
   }
   if (focusEntity.FOCUSABLE) focusEntity.FOCUSABLE = {};

@@ -321,6 +321,33 @@ describe("World", () => {
     expect(context.saveStatus).toBeUndefined();
   });
 
+  it("clears the portal label if the offline generation chunk cannot load", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    renderGame();
+    const world = ecs();
+    const portal = world.assertComponents(
+      createCell(world, { x: 3, y: 1 }, "portal", "visible").cell, [POSITION, "TOOLTIP", "SEQUENCABLE"]
+    );
+    registerEntity(world, portal);
+    const missing = new Error("Missing level chunk");
+    jest.spyOn(generation, "runGeneration").mockImplementationOnce(() => { throw missing; });
+    act(() => {
+      enterPortal(world, portal, assertHero(world), { level: "LEVEL_ISLAND" }, worldLoading("Island"));
+      step(world, 60);
+    });
+    expect(portal.TOOLTIP.override).toBe("visible");
+    act(() => step(world, 31));
+    await flush();
+    expect(error).toHaveBeenCalledWith("Loading failed:", missing);
+    expect(ecs()).toBe(world);
+    expect(context.suspended).toBe(false);
+    expect(portal.TOOLTIP.dialogs).toEqual([]);
+    expect(portal.TOOLTIP.override).toBeUndefined();
+    act(() => step(world, 40));
+    expect(portal.SEQUENCABLE.states.dialog?.args.overridden).not.toBe(true);
+    expect(assertHero(world).MOVABLE).toBeDefined();
+  });
+
   it("doesn't save in the main menu", async () => {
     renderTinyMenu();
     await generateMenu();

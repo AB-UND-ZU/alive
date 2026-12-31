@@ -79,7 +79,7 @@ it("shows a tulip at the end of its seed flight without creating a combatant", (
   expect(presentationSprites.has(seed)).toBe(false);
 });
 
-it.each(["ironDisc", "fireOrbit", "rubyDisc"] as const)(
+it.each(["ironDisc", "fireOrbit", "rubyDisc", "oakLily"] as const)(
   "follows %s corners across a missed paint and a partial confirmation", type => {
     const world = createAreaWorld("|         |\n| ♀       |\n|         |\n|         |", { size: 32 });
     const hero = assertHero(world);
@@ -104,6 +104,7 @@ it.each(["ironDisc", "fireOrbit", "rubyDisc"] as const)(
     expect(getRenderedPosition(copy)).toEqual(positions[1]);
     expect(copy.POSITION).toEqual(origin);
     expect(copy.HOMING.positions).toEqual(positions);
+    expect(getMotion(copy)!.fromX).toBeCloseTo(positions[0].x);
     const start = getMotion(copy)!.startedAt;
     step(world, 3);
     expect(shot.POSITION).toEqual(positions[0]);
@@ -115,6 +116,7 @@ it.each(["ironDisc", "fireOrbit", "rubyDisc"] as const)(
     expect(presentationFacings.get(copy)).toBe(shot.ORIENTABLE?.facing);
     step(world, 9);
     replica.render(9 * FRAME);
+    expect(getMotion(copy)!.fromY).toBeCloseTo(positions[1].y);
     expect(getRenderedPosition(copy)).toEqual(shot.POSITION);
     expect(getMotion(copy)!.startedAt).toBeCloseTo(world.metadata.elapsed);
     send(3);

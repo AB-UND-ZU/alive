@@ -1,3 +1,7 @@
+import { getIdentifier } from "../utils";
+import { getFragment } from "../systems/enter";
+import { createSequence } from "../systems/sequence";
+import { BranchSequence } from "../components/sequencable";
 import { queueMessage } from "../../game/assets/utils";
 import { createText } from "../../game/assets/ui";
 import { displayedStats } from "../systems/consume";
@@ -460,6 +464,32 @@ it("rolls back a predicted quick use when the host changes the quick slot", () =
     connection.render(systemsFrame);
     expect(slot().amount).toBe(amount);
     expect(getQuickSlot(local, actor, 1).amount).toBe(amount);
+  } finally { connection.close(); }
+});
+
+it("shows the oak arm one segment per change in both directions", () => {
+  const world = createAreaWorld(Array.from({ length: 14 }, (_, y) =>
+    `|       ${y === 2 ? "O" : y === 11 ? "♀" : " "}       |`).join("\n"), { size: 48 });
+  step(world, 35);
+  const oak = world.assertComponents(getIdentifier(world, "oak_boss")!, ["BEHAVIOUR", "STATS"]);
+  oak.BEHAVIOUR.patterns = [];
+  const stem = getFragment(world, { x: 7, y: 4 })!;
+  createSequence<"branch", BranchSequence>(world, stem, "branch", "oakBranch", {
+    grow: true, limbs: [], threshold: oak.STATS.hp - 5,
+  });
+  const connection = connectLocal(world);
+  const counts: number[] = [];
+  try {
+    for (let frame = 1; frame <= 45; frame++) {
+      if (frame === 18) oak.STATS.hp -= 6;
+      connection.render(systemsFrame);
+      const count = connection.world.getEntities(["FRAGMENT", "FOG"]).filter(part =>
+        part.FRAGMENT.structure === world.getEntityId(oak) && part.FOG.visibility === "visible").length;
+      if (count !== counts.at(-1)) counts.push(count);
+    }
+    expect(Math.max(...counts)).toBeGreaterThan(counts[0] + 3);
+    expect(counts.at(-1)).toBe(counts[0]);
+    counts.slice(1).forEach((value, i) => expect(Math.abs(value - counts[i])).toBe(1));
   } finally { connection.close(); }
 });
 

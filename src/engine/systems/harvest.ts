@@ -278,7 +278,13 @@ export const harvestResource = (
 ) => {
   const harvestable = requireComponent(target, HARVESTABLE);
   harvestable.amount = Math.max(0, harvestable.amount - amount);
-  if (!harvestable.amount) world.addComponentToEntity(target, DROPPABLE_PENDING, true);
+  if (!harvestable.amount) {
+    if (target.BREWABLE && target.INVENTORY) {
+      target.BREWABLE.queue.length = 0;
+      for (const id of target.INVENTORY.items.splice(0)) disposeEntity(world, world.assertById(id));
+    }
+    world.addComponentToEntity(target, DROPPABLE_PENDING, true);
+  }
   rerenderEntity(world, target);
 
   const farmable = getFarmable(world, requireComponent(target, POSITION));
@@ -647,7 +653,7 @@ export const queueBrew = (
   }
 
   (brewing[BREWABLE] as Brewable).queue.push({
-    item: deal.item,
+    item: { ...deal.item, brewer: entity.PLAYER?.accountId },
     duration: recipe.duration,
   });
 

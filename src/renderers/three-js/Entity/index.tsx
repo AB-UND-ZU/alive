@@ -16,6 +16,7 @@ import CoveredLight, { LightingContext } from "./CoveredLight";
 import { useWorld } from "../../interface/hooks";
 import {
   getLayerCount,
+  getRenderedLoot,
   getSegments,
   lootHeight,
   oreHeight,
@@ -29,8 +30,7 @@ import { PARTICLE } from "../../../engine/components/particle";
 import Swimming from "./Swimming";
 import Bar from "./Bar";
 import { LayerProps } from "./Layer";
-import { getBrightness, pendingPickups } from "../../../engine/presentation";
-import { INVENTORY } from "../../../engine/components/inventory";
+import { getBrightness } from "../../../engine/presentation";
 import { isCollecting, isLootable } from "../../../engine/systems/collect";
 import { ITEM } from "../../../engine/components/item";
 import { TypedEntity } from "../../../engine/entities";
@@ -179,8 +179,7 @@ function Entity({
   const lootSegments: Segment[] = [];
   let lootAmountOverride: number | undefined;
   if (hasLoot) {
-    for (const itemId of entity[INVENTORY]!.items) {
-      if (pendingPickups.get(entity) === itemId) continue;
+    for (const itemId of getRenderedLoot(ecs, entity)) {
       const item = ecs.getEntityByIdAndComponents(itemId, [SPRITE, ITEM]);
 
       // skip if item has just been collected

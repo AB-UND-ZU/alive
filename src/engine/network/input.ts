@@ -31,6 +31,7 @@ export type PopupTarget = {
   row: number;
   path: number[];
   items: number[];
+  swing?: { start: number; hit: number };
 };
 
 export type InputAction = {
@@ -66,7 +67,13 @@ const keyIndex = (value: unknown) =>
 const validTarget = (value: unknown) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const target = value as Record<string, unknown>;
-  return keys(target, "popup", "reference", "revision", "tab", "row", "path", "items") &&
+  if (target.swing !== undefined) {
+    if (!target.swing || typeof target.swing !== "object" || Array.isArray(target.swing)) return false;
+    const swing = target.swing as Record<string, unknown>;
+    if (!keys(swing, "start", "hit") || typeof swing.start !== "number" || typeof swing.hit !== "number" ||
+        !Number.isFinite(swing.hit - swing.start) || swing.hit < swing.start) return false;
+  }
+  return keys(target, "popup", "reference", "revision", "tab", "row", "path", "items", "swing") &&
     [target.popup, target.reference, target.revision, target.tab, target.row].every(v => integer(v)) &&
     [target.path, target.items].every(list => Array.isArray(list) && list.length <= 8 && list.every(v => integer(v)));
 };

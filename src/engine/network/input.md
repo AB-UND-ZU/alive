@@ -8,6 +8,8 @@ The client samples held directions and swipes on the local player clock. Only th
 
 The host accepts up to three outstanding steps per player. Each step needs its own turn. An unused step expires after 750 ms. Pause, disconnect and transfer clear the queue.
 
+For an anvil strike, the client sends the swing start and hit times on its render clock. Both sides use their difference for the hammer cell. The host resolves the result in normal command order.
+
 The client keeps the cursor and chat draft for each open popup. While a dialog opens, the client holds submissions in order until the host confirms the same dialog. Each confirmation identifies the view, tab, row, transaction step and selected items. The host checks these against the current view and inventory before running the action. Closing applies only to that opening of the dialog. Chat submits one complete line. Equipping a map brings in explored terrain and visible landmarks. Opening the personal menu refreshes them. Tabs, scrolling and zoom stay local.
 
 <!-- source-types -->
@@ -23,6 +25,7 @@ export type PopupTarget = {
   row: number;
   path: number[];
   items: number[];
+  swing?: { start: number; hit: number };
 };
 ```
 

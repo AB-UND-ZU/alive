@@ -334,6 +334,13 @@ export function projectFog(world: World, snapshot: WorldSnapshot, player: TypedE
   const playerId = world.getEntityId(player);
   for (let row of snapshot.entities) {
     const entity = row[1] as TypedEntity;
+    // Ownership is private to the viewer, not the shared broadcast window.
+    if (entity.ITEM?.brewer !== undefined) {
+      const { brewer, ...item } = entity.ITEM;
+      const bound = brewer !== player.PLAYER?.accountId;
+      if (variants) key += bound ? "b" : "-";
+      row = [row[0], { ...row[1], ITEM: { ...item, bound } }];
+    }
     if (entity.LIGHT?.viewers) {
       const { viewers, ...light } = entity.LIGHT;
       const active = viewers.includes(playerId);
@@ -448,6 +455,10 @@ export const createSnapshot = (
               ...player, popup: undefined, interface: undefined, interact: undefined,
               quickItems: {}, chatHistory: [], naming: undefined, nameError: undefined,
             };
+          }
+          if (componentName === "BREWABLE" && data.BREWABLE?.queue.length) {
+            value = { queue: data.BREWABLE.queue.map(({ item: { brewer, ...item }, ...entry }) =>
+              ({ ...entry, item })) };
           }
           if (componentName === "POPUP" && data.POPUP?.viewers) {
             const { viewers, ...popup } = data.POPUP;

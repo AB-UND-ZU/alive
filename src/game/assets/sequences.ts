@@ -2102,10 +2102,23 @@ export const chargeSpear: Sequence<SlashSequence> = (world, entity, state) => {
   return { finished, updated };
 };
 
+// A late paint samples the current spell phase, not a new flight from the caster.
+const syncSpellMotion = (world: World, entity: TypedEntity<"PARTICLE">, elapsed: number) => {
+  const { animatedOrigin, duration, offsetX, offsetY } = entity[PARTICLE];
+  if (!animatedOrigin || !duration) return;
+  const start = (world.metadata.presentation ? world.metadata.renderTime : world.metadata.elapsed) - elapsed;
+  const motion = getMotion(entity);
+  if (motion && motion.x === offsetX && motion.y === offsetY && motion.config.duration === duration) {
+    motion.startedAt = start;
+  } else {
+    setParticleMotion(entity, animatedOrigin.x, animatedOrigin.y, start, duration);
+  }
+};
+
 export const castBeam1: Sequence<SpellSequence, "ORIENTABLE" | "POSITION"> = (world, entity, state) => {
   const entityId = world.getEntityId(entity);
   const size = world.metadata.gameEntity[LEVEL].size;
-  const progress = Math.ceil(state.elapsed / beamSpeed);
+  const progress = Math.ceil((state.elapsed - 0.001) / beamSpeed);
   const orientation = (state.args.memory?.orientation || entity[ORIENTABLE].facing || "up") as Orientation;
   const delta = orientationPoints[orientation];
   const material = state.args.material || "default";
@@ -2206,12 +2219,10 @@ export const castBeam1: Sequence<SpellSequence, "ORIENTABLE" | "POSITION"> = (wo
     }
   }
 
-  if (!world.metadata.headless && state.args.progress !== progress && progress > 3) {
-    // create bolts
-    if (
-      progress <= state.args.duration - state.args.range &&
-      (progress - 1) % beamSpacing === 0
-    ) {
+  if (!world.metadata.headless) {
+    // Include bolts launched between paints.
+    for (let launch = state.args.progress + 1; launch <= Math.min(progress, state.args.duration - state.args.range); launch++) {
+      if (launch <= 3 || (launch - 1) % beamSpacing !== 0) continue;
       const boltParticle = entities.createParticle(world, {
         [PARTICLE]: {
           offsetX: limit.x,
@@ -2225,14 +2236,10 @@ export const castBeam1: Sequence<SpellSequence, "ORIENTABLE" | "POSITION"> = (wo
         [SPRITE]: bolt[material][element],
       });
 
-      state.particles[`bolt-${progress}`] = world.getEntityId(boltParticle);
+      state.particles[`bolt-${launch}`] = world.getEntityId(boltParticle);
+      updated = true;
     }
 
-    updated = true;
-  }
-
-  // move particles
-  if (state.args.progress !== progress) {
     for (const particleName in state.particles) {
       const particleEntity = world.assertByIdAndComponents(
         state.particles[particleName],
@@ -2261,12 +2268,16 @@ export const castBeam1: Sequence<SpellSequence, "ORIENTABLE" | "POSITION"> = (wo
         particleEntity[PARTICLE].offsetX = limit.x;
         particleEntity[PARTICLE].offsetY = limit.y;
         particleEntity[PARTICLE].duration = beamSpeed * (state.args.range - 1);
+        particleEntity[PARTICLE].animatedOrigin = copy(delta);
         updated = true;
       }
+      const start = particleName === "end"
+        ? (progress > state.args.duration - state.args.range ? state.args.duration - state.args.range : 0)
+        : particleProgress ? progress - particleProgress : 0;
+      syncSpellMotion(world, particleEntity, state.elapsed - start * beamSpeed);
     }
-
-    state.args.progress = progress;
   }
+  state.args.progress = progress;
 
   // dispose particles and areas
   if (finished) {
@@ -2414,6 +2425,8 @@ export const trapAura: Sequence<AuraSequence, "CASTABLE" | "POSITION"> = (world,
     }
   }
 
+  if (burstTime >= 0) for (const id of Object.values(state.particles))
+    syncSpellMotion(world, world.assertByIdAndComponents(id, [PARTICLE]), burstTime);
   return { finished, updated };
 };
 
@@ -2440,7 +2453,7 @@ export const castDash: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POSI
   let updated = false;
 
   // create dash particles and teleport anchor
-  if (!state.args.memory?.position && progress < teleportTicks) {
+  if (!state.args.memory?.position && (world.metadata.presentation ? !finished : progress < teleportTicks)) {
     const target = world.metadata.presentation ? state.args.range : getDashDistance(world, entity, state.args.range);
     let offset = 0;
     let position = { x: 0, y: 0 };
@@ -2632,6 +2645,8 @@ export const castBolt1: Sequence<SpellSequence, "ORIENTABLE" | "POSITION"> = (wo
     state.particles.bolt = world.getEntityId(boltParticle);
     updated = true;
   }
+  if (state.particles.bolt)
+    syncSpellMotion(world, world.assertByIdAndComponents(state.particles.bolt, [PARTICLE]), state.elapsed);
   if (world.metadata.presentation) return { finished, updated };
 
   // create effect areas
@@ -2772,6 +2787,8 @@ export const castBlast: Sequence<SpellSequence, "ORIENTABLE" | "POSITION"> = (wo
 
       updated = true;
     }
+    if (progress > 0) for (const id of Object.values(state.particles))
+      syncSpellMotion(world, world.assertByIdAndComponents(id, [PARTICLE]), state.elapsed - speed / 2);
   }
 
   if (world.metadata.presentation) return { finished, updated };
@@ -3397,8 +3414,10 @@ export const creatureVanish: Sequence<VanishSequence, "POSITION" | "TOOLTIP" | "
 
   for (const [limbId, limb] of Object.entries(limbs)) {
     const { delta, generation } = limb;
-    const progress = vanishGeneration - generation;
-    if (progress < 0) continue;
+    if (vanishGeneration < generation) continue;
+    // Keep the single decay frame until the same snapshot retires the body.
+    const progress = world.metadata.presentation && state.args.type === "evaporate"
+      ? Number(limb.decayed) : vanishGeneration - generation;
     const vanished = progress >= grow + config.shrink.length;
     const rising = !!config.evaporate && progress >= grow && progress < grow + evaporateTicks;
 
@@ -7473,7 +7492,7 @@ export const castWave1: Sequence<SpellSequence, "CASTABLE" | "POSITION"> = (worl
       : waveCorner;
 
   // create wave sides, initial corners and AoE
-  if (state.args.progress === 0) {
+  if (state.args.progress === 0 && !state.particles["side-up"]) {
     if (!world.metadata.headless) for (const orientation of orientations) {
       const waveParticle = entities.createFibre(world, {
         [ORIENTABLE]: { facing: orientation },
@@ -7503,186 +7522,64 @@ export const castWave1: Sequence<SpellSequence, "CASTABLE" | "POSITION"> = (worl
     updated = true;
   }
 
-  if (outerRadius !== state.args.progress && outerRadius < state.args.range) {
-    // move all existing particles in their respective orientation
-    for (const particleName in state.particles) {
-      const waveParticle = world.assertByIdAndComponents(
-        state.particles[particleName],
-        [PARTICLE, ORIENTABLE]
-      );
-      const orientation = particleName.split("-").slice(-1)[0] as Orientation;
-      const delta = orientationPoints[orientation];
-      waveParticle[PARTICLE].offsetX += delta.x;
-      waveParticle[PARTICLE].offsetY += delta.y;
-    }
-
-    // create new set of hidden inner corner pairs
-    if (!world.metadata.headless && outerRadius > 0 && outerRadius % 2 === 0) {
-      const cornerDistance = outerRadius / 2;
-      for (const iteration of iterations) {
-        const rotatedOrientation =
-          orientations[(orientations.indexOf(iteration.orientation) + 1) % 4];
-        const leftDelta = {
-          x:
-            iteration.direction.x * cornerDistance -
-            iteration.normal.x * cornerDistance,
-          y:
-            iteration.direction.y * cornerDistance -
-            iteration.normal.y * cornerDistance,
-        };
-        const leftParticle = entities.createFibre(world, {
-          [ORIENTABLE]: { facing: rotatedOrientation },
-          [PARTICLE]: {
-            offsetX: leftDelta.x,
-            offsetY: leftDelta.y,
-            offsetZ: particleHeight,
-            amount: 1,
-            duration: waveSpeed,
-            animatedOrigin: {
-              x:
-                iteration.direction.x * cornerDistance -
-                iteration.normal.x * cornerDistance,
-              y:
-                iteration.direction.y * cornerDistance -
-                iteration.normal.y * cornerDistance,
-            },
-          },
-          [RENDERABLE]: { generation: 1 },
-          [SPRITE]: none,
-        });
-        state.particles[`inner-${innerRadius}-left-${iteration.orientation}`] =
-          world.getEntityId(leftParticle);
-
-        const rightDelta = {
-          x:
-            iteration.direction.x * cornerDistance +
-            iteration.normal.x * cornerDistance,
-          y:
-            iteration.direction.y * cornerDistance +
-            iteration.normal.y * cornerDistance,
-        };
-        const rightParticle = entities.createFibre(world, {
-          [ORIENTABLE]: { facing: invertOrientation(iteration.orientation) },
-          [PARTICLE]: {
-            offsetX: rightDelta.x,
-            offsetY: rightDelta.y,
-            offsetZ: particleHeight,
-            amount: 1,
-            duration: waveSpeed,
-            animatedOrigin: {
-              x:
-                iteration.direction.x * cornerDistance +
-                iteration.normal.x * cornerDistance,
-              y:
-                iteration.direction.y * cornerDistance +
-                iteration.normal.y * cornerDistance,
-            },
-          },
-          [RENDERABLE]: { generation: 1 },
-          [SPRITE]: none,
-        });
-        state.particles[`inner-${innerRadius}-right-${iteration.orientation}`] =
-          world.getEntityId(rightParticle);
-      }
-    }
-
-    // create new set of hidden outer corner pairs
-    if (!world.metadata.headless && outerRadius % 2 === 1) {
-      const cornerDistance = Math.ceil(outerRadius / 2);
-      for (const iteration of iterations) {
-        const rotatedOrientation =
-          orientations[(orientations.indexOf(iteration.orientation) + 3) % 4];
-        const leftDelta = {
-          x:
-            iteration.direction.x * cornerDistance -
-            iteration.normal.x * cornerDistance,
-          y:
-            iteration.direction.y * cornerDistance -
-            iteration.normal.y * cornerDistance,
-        };
-        const leftParticle = entities.createFibre(world, {
-          [ORIENTABLE]: { facing: rotatedOrientation },
-          [PARTICLE]: {
-            offsetX: leftDelta.x,
-            offsetY: leftDelta.y,
-            offsetZ: particleHeight,
-            amount: 1,
-            duration: waveSpeed,
-            animatedOrigin: {
-              x:
-                iteration.direction.x * (cornerDistance - 1) -
-                iteration.normal.x * (cornerDistance - 1),
-              y:
-                iteration.direction.y * (cornerDistance - 1) -
-                iteration.normal.y * (cornerDistance - 1),
-            },
-          },
-          [RENDERABLE]: { generation: 1 },
-          [SPRITE]: none,
-        });
-        state.particles[`outer-${outerRadius}-left-${iteration.orientation}`] =
-          world.getEntityId(leftParticle);
-
-        const rightDelta = {
-          x:
-            iteration.direction.x * cornerDistance +
-            iteration.normal.x * cornerDistance,
-          y:
-            iteration.direction.y * cornerDistance +
-            iteration.normal.y * cornerDistance,
-        };
-        const rightParticle = entities.createFibre(world, {
-          [ORIENTABLE]: { facing: iteration.orientation },
-          [PARTICLE]: {
-            offsetX: rightDelta.x,
-            offsetY: rightDelta.y,
-            offsetZ: particleHeight,
-            amount: 1,
-            duration: waveSpeed,
-            animatedOrigin: {
-              x:
-                iteration.direction.x * (cornerDistance - 1) +
-                iteration.normal.x * (cornerDistance - 1),
-              y:
-                iteration.direction.y * (cornerDistance - 1) +
-                iteration.normal.y * (cornerDistance - 1),
-            },
-          },
-          [RENDERABLE]: { generation: 1 },
-          [SPRITE]: none,
-        });
-        state.particles[`outer-${outerRadius}-right-${iteration.orientation}`] =
-          world.getEntityId(rightParticle);
-      }
-    }
-
-    state.args.progress = outerRadius;
+  // A single render can cross several radii. Build every intervening corner
+  // pair, then sample the last step at its actual position in the sequence.
+  const radius = Math.min(outerRadius, state.args.range - 1);
+  while (state.args.progress < radius) {
+    const ring = ++state.args.progress;
     updated = true;
+    if (world.metadata.headless) continue;
+    for (const [name, id] of Object.entries(state.particles)) {
+      const particle = world.assertByIdAndComponents(id, [PARTICLE])[PARTICLE];
+      const delta = orientationPoints[name.split("-").slice(-1)[0] as Orientation];
+      particle.animatedOrigin = { x: particle.offsetX, y: particle.offsetY };
+      particle.offsetX += delta.x;
+      particle.offsetY += delta.y;
+    }
+
+    const inner = ring % 2 === 0;
+    const distance = Math.ceil(ring / 2);
+    const from = inner ? distance : distance - 1;
+    for (const { orientation, direction, normal } of iterations) {
+      for (const side of [-1, 1]) {
+        const x = direction.x + side * normal.x;
+        const y = direction.y + side * normal.y;
+        const facing = side < 0
+          ? rotateOrientation(orientation, inner ? 1 : -1)
+          : inner ? invertOrientation(orientation) : orientation;
+        const corner = entities.createFibre(world, {
+          [ORIENTABLE]: { facing },
+          [PARTICLE]: {
+            offsetX: x * distance,
+            offsetY: y * distance,
+            offsetZ: particleHeight,
+            amount: 1,
+            duration: waveSpeed,
+            animatedOrigin: { x: x * from, y: y * from },
+          },
+          [RENDERABLE]: { generation: 1 },
+          [SPRITE]: none,
+        });
+        const name = `${inner ? "inner" : "outer"}-${ring}-${side < 0 ? "left" : "right"}-${orientation}`;
+        state.particles[name] = world.getEntityId(corner);
+      }
+    }
+  }
+
+  for (const [name, id] of Object.entries(state.particles)) {
+    const waveParticle = world.assertByIdAndComponents(id, [PARTICLE, SPRITE]);
+    syncSpellMotion(world, waveParticle, state.elapsed - (radius - 1) * waveSpeed);
+    if (innerRadius === state.args.memory.innerRadius || name.startsWith("side") ||
+        Number(name.split("-")[1]) > innerRadius) continue;
+    const cornerSprite = cornerTemplate[material][
+      name.startsWith("inner") || material === "default" ? element : "default"
+    ];
+    if (waveParticle[SPRITE].id === cornerSprite.id) continue;
+    waveParticle[SPRITE] = spriteRef(cornerSprite);
+    rerenderEntity(world, waveParticle);
   }
 
   if (innerRadius !== state.args.memory.innerRadius) {
-    // make inner corners visible after passing half block width
-    for (const particleName in state.particles) {
-      if (particleName.startsWith("side")) continue;
-
-      const waveParticle = world.assertByIdAndComponents(
-        state.particles[particleName],
-        [SPRITE]
-      );
-
-      // only show elements on inner corners
-      const cornerSprite =
-        cornerTemplate[material][
-          particleName.startsWith("inner") || material === "default"
-            ? element
-            : "default"
-        ];
-      if (waveParticle[SPRITE].id === cornerSprite.id) continue;
-
-      waveParticle[SPRITE] = spriteRef(cornerSprite);
-      rerenderEntity(world, waveParticle);
-    }
-
     // create AoE
     if (!world.metadata.presentation) for (const iteration of iterations) {
       const aoeSide = entities.createAoe(world, {
@@ -7759,21 +7656,13 @@ export const castWave1: Sequence<SpellSequence, "CASTABLE" | "POSITION"> = (worl
       (state.elapsed / waveSpeed + 1 + waveDissolve - state.args.range) /
       (state.args.duration - state.args.range + waveDissolve);
     const totalParticles = (state.args.range * 2 - 1) * 4;
-    const dissolvingCount =
-      particles.length - totalParticles * (1 - dissolvePercentage);
-
-    if (dissolvingCount > 0) {
-      shuffle(particles)
-        .slice(0, dissolvingCount)
-        .forEach((particleName) => {
-          const particleEntity = world.assertByIdAndComponents(
-            state.particles[particleName],
-            [PARTICLE]
-          );
-
-          disposeEntity(world, particleEntity);
-          delete state.particles[particleName];
-        });
+    // Remove the same parts even if several disappear in one paint.
+    const remain = Math.max(0, Math.ceil(totalParticles * (1 - dissolvePercentage) - 0.00001));
+    while (particles.length > remain) {
+      const rng = createRng(Math.round(state.started ?? 0) ^ particles.length);
+      const [name] = particles.splice(Math.floor(rng() * particles.length), 1);
+      disposeEntity(world, world.assertById(state.particles[name]));
+      delete state.particles[name];
       updated = true;
     }
   } else if (outerRadius >= state.args.duration) {
@@ -8355,7 +8244,8 @@ const unlockTime = 500;
 
 export const doorUnlock: Sequence<UnlockSequence, "POSITION"> = (world, entity, state) => {
   let updated = false;
-  const finished = state.elapsed > unlockTime;
+  // On replicas the opening snapshot retires the keyhole with the lock.
+  const finished = !world.metadata.presentation && state.elapsed > unlockTime;
   // create key particle
   if (!world.metadata.headless && !state.particles.key && !state.particles.hole && !finished) {
     const size = world.metadata.gameEntity[LEVEL].size;
@@ -8396,7 +8286,7 @@ export const doorUnlock: Sequence<UnlockSequence, "POSITION"> = (world, entity, 
     updated = true;
   }
 
-  if (finished && !world.metadata.presentation) {
+  if (finished) {
     openDoor(world, entity);
     play(world, entity, "door");
   }
@@ -8408,7 +8298,14 @@ export const enterPortal: Sequence<PortalSequence, "VIEWABLE"> = (world, portal,
   if (state.elapsed < portalDuration) return { finished: false, updated: false };
 
   const { traveler, movable, destination } = state.args;
-  if (!world.metadata.warpPlayer) world.removeComponentFromEntity(portal, VIEWABLE, false);
+  if (!world.metadata.warpPlayer) {
+    world.removeComponentFromEntity(portal, VIEWABLE, false);
+    // End the source label even when the destination worker cannot load.
+    const tooltip = requireComponent(portal, TOOLTIP);
+    tooltip.dialogs = [];
+    delete tooltip.override;
+    tooltip.changed = true;
+  }
   const player = world.assertById(traveler);
   world.addComponentToEntity(player, MOVABLE, movable);
   if (world.metadata.warpPlayer && "level" in destination) {
@@ -8680,7 +8577,6 @@ export const itemCollect: Sequence<CollectSequence & { destination?: Position },
     const fibre = world.assertByIdAndComponents(state.particles.loot, [PARTICLE]);
     if (!destination && !state.args.landed) {
       state.args = { ...state.args, landed: true };
-      fibre[PARTICLE].offsetZ = lootHeight;
       updated = true;
     }
     const motion = getMotion(fibre);
@@ -10258,6 +10154,7 @@ export const oakBranch: Sequence<BranchSequence, "ORIENTABLE"> = (world, entity,
         [SPRITE]: oakBranchEnd,
       });
       state.args.limbs.push(world.getEntityId(limbEntity));
+      noteEffect(world, "terrain", world.getEntityId(oakEntity), limbPosition);
     }
   } else if (state.args.shrink) {
     updated = true;
@@ -10269,6 +10166,7 @@ export const oakBranch: Sequence<BranchSequence, "ORIENTABLE"> = (world, entity,
 
       if (!limbEntity) break;
 
+      noteEffect(world, "terrain", world.getEntityId(oakEntity), limbEntity[POSITION]);
       // find any overlapping limbs
       const fragments = getFragments(world, limbEntity[POSITION]);
       for (const fragmentEntity of fragments) {
@@ -10383,7 +10281,7 @@ export const unitLimbs: Sequence<LimbSequence, "ORIENTABLE" | "POSITION"> = (wor
   const limbs = !type ? [] : golden ? goldFist : limbConfig[type];
   const { offsets } = state.args;
 
-  if (!orientation || finished) {
+  if (!orientation || finished || (world.metadata.presentation && !offsets)) {
     if (!world.metadata.presentation && finished && entity[NPC]?.type === "wormBoss") {
       offsets?.forEach((offset, index) => {
         const part = limbs[index];
@@ -10401,7 +10299,7 @@ export const unitLimbs: Sequence<LimbSequence, "ORIENTABLE" | "POSITION"> = (wor
         registerEntity(world, fragment);
       });
     }
-    const updated = !!offsets || !!state.particles.limb;
+    const updated = !!offsets || Object.keys(state.particles).length > 0;
     disposeParticles(world, state);
     if (!world.metadata.presentation) {
       for (const id of state.args.areas) disposeEntity(world, world.assertById(id));

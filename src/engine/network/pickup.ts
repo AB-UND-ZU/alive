@@ -16,7 +16,7 @@ export const previewPickup = (
   const position = combine(world.metadata.gameEntity.LEVEL.size, origin, orientationPoints[facing]);
   const target = getLootable(world, position);
   if (!target || target.FOG?.visibility !== "visible" || pendingPickups.has(target)) return;
-  const item = findPickup(world, target, selected);
+  const item = findPickup(world, target, hero, selected);
   if (!item || !Number.isFinite(item.ITEM.amount)) return;
   const itemId = world.getEntityId(item);
   const amount = item.ITEM.amount;
