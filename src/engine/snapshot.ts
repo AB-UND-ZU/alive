@@ -58,6 +58,14 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> => {
   return !prototype || !Object.getPrototypeOf(prototype);
 };
 
+const isLeafRecord = (value: Record<string, unknown>) => {
+  for (const key in value) {
+    const field = value[key];
+    if (field !== null && typeof field === "object") return false;
+  }
+  return true;
+};
+
 const copyValue = (
   value: unknown,
   replace: (value: object) => unknown,
@@ -74,16 +82,7 @@ const copyValue = (
 
   // The synchronous server serializer detaches leaf records itself. Only
   // nested components can still contain references that need replacing.
-  if (serializing) {
-    let leaf = true;
-    for (const key in value) {
-      if (value[key] !== null && typeof value[key] === "object") {
-        leaf = false;
-        break;
-      }
-    }
-    if (leaf) return value;
-  }
+  if (serializing && isLeafRecord(value)) return value;
   const copy = (Array.isArray(value) ? [] : {}) as Record<string, unknown>;
   copies.set(value, copy);
 
@@ -428,9 +427,13 @@ export const createSnapshot = (
   // server restarts so opening the release history never exceeds a delta.
   const hostedValue = (value: object) => signKeys.get(value) ?? replace(value);
   const presentation = capture?.presentation;
-  const copyComponent = (value: unknown) => capture
-    ? copyNetworkValue(value, replace, capture.copies)
-    : copyValue(value, world.metadata.warpPlayer ? hostedValue : replace, copies, serializing);
+  const copyComponent = (value: unknown) => {
+    if (capture) return copyNetworkValue(value, replace, capture.copies);
+    // A scalar component cannot contain an entity or sign reference. Skip
+    // the graph lookups for these common terrain records during autosave.
+    if (serializing && isLocalRecord(value) && isLeafRecord(value)) return value;
+    return copyValue(value, world.metadata.warpPlayer ? hostedValue : replace, copies, serializing);
+  };
   const entities: WorldSnapshot["entities"] = [];
   const ownerClock = viewer === undefined ? undefined : world.getEntityById(viewer)?.MOVABLE?.reference;
   for (const member of view?.entities ?? ecs.entities) {

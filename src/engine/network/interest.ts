@@ -112,9 +112,10 @@ export const selectNetworkView = (
         if (compact && entity.ITEM?.carrier && !entity.IDENTIFIABLE) return false;
         return !entity.PARTICLE;
       }
+      if (nearby(entity.POSITION)) return true;
       const weather = entity.SEQUENCABLE?.states.weather?.args;
       const name = entity.IDENTIFIABLE?.name;
-      if (compact && name && !entity.VIEWABLE && !nearby(entity.POSITION)) {
+      if (compact && name && !entity.VIEWABLE) {
         // Hundreds of dungeon cover tiles share each identifier. Keep a
         // representative for command completion and every tile in view.
         if (coversSeen && name.endsWith(":float")) {
@@ -129,7 +130,6 @@ export const selectNetworkView = (
         entity.IDENTIFIABLE ||
         entity.VIEWABLE ||
         (weather && !weather.local) ||
-        nearby(entity.POSITION) ||
         // A retained view may cover a landing cell but not the storm's origin.
         weather?.drops.some((drop) => nearby(drop.position))
       );
