@@ -1,10 +1,9 @@
 import { selectViewable } from "../../engine/players";
 import { PLAYER } from "../../engine/components/player";
-import { LEVEL } from "../../engine/components/level";
 import { INVENTORY } from "../../engine/components/inventory";
 import { ITEM } from "../../engine/components/item";
 import { EQUIPPABLE } from "../../engine/components/equippable";
-import { collectItem } from "../../engine/systems/collect";
+import { collectItem, getLootable } from "../../engine/systems/collect";
 import { World } from "../../engine";
 import { BEHAVIOUR } from "../../engine/components/behaviour";
 import { CLICKABLE } from "../../engine/components/clickable";
@@ -28,6 +27,7 @@ import {
   advance,
   advanceUntil,
   assertHero,
+  countItems,
   createTestWorld,
   getHero,
   step,
@@ -208,9 +208,7 @@ it("keeps the tutorial starter stick as shared ground loot, without giving teamm
   expect(swords(teammate)).toHaveLength(0);
   expect(hero[EQUIPPABLE]!.weapon).not.toBe(teammate[EQUIPPABLE].weapon);
   expect(collectItem(world, hero, source)).toBe(false);
-  expect(world.metadata.gameEntity[LEVEL].cooperativeRewards).toBeUndefined();
   const arriving = createHero(world, hero);
-  arriving.PLAYER!.rewardOffsets = {};
   registerEntity(world, arriving);
   advance(world, 1500);
   expect(swords(arriving)).toHaveLength(0);
@@ -227,7 +225,6 @@ it("keeps the single-player starter pickup as one ordinary wooden sword", () => 
   expect(world.assertByIdAndComponents(items[0], [ITEM])[ITEM].weapon).toBe(
     "sword"
   );
-  expect(world.metadata.gameEntity[LEVEL].cooperativeRewards).toBeUndefined();
 });
 
 it("keeps dungeon quests stable while teammates occupy different rooms", () => {
@@ -304,4 +301,21 @@ it("keeps dungeon cameras in each player's own room", () => {
   expect(first).not.toBe(second);
   expect(first?.[POSITION]).toEqual({ x: 0, y: 72 - roomSize.y });
   expect(second?.[POSITION]).toEqual({ x: 0, y: 0 });
+});
+
+it("lets a second visitor collect the dungeon key while the first still holds it", () => {
+  const { world, hero } = setupTutorial();
+  world.metadata.warpPlayer = () => {};
+  const second = createHero(world, hero);
+  registerEntity(world, second);
+  const key = assertIdentifierAndComponents(world, "spawn_key", [INVENTORY, POSITION]);
+  for (const actor of [hero, second]) {
+    expect(getLootable(world, key.POSITION, actor)).toBe(key);
+    expect(collectItem(world, actor, key)).toBe(true);
+    advance(world, 800);
+    expect(getLootable(world, key.POSITION, actor)).toBeUndefined();
+    expect(countItems(world, world.assertComponents(actor, [INVENTORY]), {
+      consume: "key", material: "iron",
+    })).toBe(1);
+  }
 });

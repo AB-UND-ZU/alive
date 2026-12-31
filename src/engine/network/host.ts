@@ -227,11 +227,15 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       if (player) return { world: realm.world, player };
     }
   };
+  // The Water Chief is on the Island and the giant is in the Glacier.
+  const defeatedBosses: NonNullable<World["metadata"]["gameEntity"]["LEVEL"]["defeatedBosses"]> = {};
   const startRealm = (realm: Realm) => {
     const { world } = realm;
     world.metadata.serverCommand = (...args) => serverCommand?.(...args);
     world.metadata.chooseUsername = (...args) => chooseUsername?.(...args);
-    world.metadata.gameEntity[LEVEL].serverPlayers = roster;
+    const level = world.metadata.gameEntity[LEVEL];
+    level.defeatedBosses = Object.assign(defeatedBosses, level.defeatedBosses);
+    level.serverPlayers = roster;
     world.metadata.warpPlayer = (
       id,
       level,
@@ -384,9 +388,6 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       };
       if (!transfer?.resetClass) player[STATS] = { ...donor[STATS] };
     }
-    player[PLAYER].defeatedUnits = {
-      ...world.metadata.gameEntity[LEVEL].cooperativeDefeated,
-    };
     player[PLAYER].accountId = accountId;
     player[PLAYER].connected = donor?.[PLAYER].connected !== false;
     player[VIEWABLE].active = true;

@@ -1,3 +1,4 @@
+import type { QuestId } from "./popup";
 import type { EntityId, TypedEntity } from "../entities";
 import { World } from "../ecs";
 import type { ClassKey } from "../../game/balancing/classes";
@@ -31,7 +32,8 @@ export type Player = {
   admin?: boolean;
   naming?: boolean;
   nameError?: string;
-  rewardOffsets?: Partial<Record<LevelName, number>>;
+  questDrops?: Partial<Record<LevelName, Record<number, true>>>;
+  completedQuests?: Partial<Record<QuestId, true>>;
   connected?: boolean;
   interface?: {
     use: number;
@@ -50,7 +52,7 @@ export type Player = {
     number
   >;
   defeatedUnits: Partial<Record<UnitKey, number>>;
-  // totals of the whole game, unlike defeated units of current level
+  // Total kills and deaths across all levels.
   kills: number;
   deaths: number;
   popup?: EntityId<TypedEntity<"POPUP">>;

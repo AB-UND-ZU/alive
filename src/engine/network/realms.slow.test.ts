@@ -1,5 +1,6 @@
 import { portalDuration, portalLight } from "../../game/assets/warp";
 import { systemsFrame } from "../../renderers/interface/clock";
+import { recordDefeat } from "../systems/cooperation";
 import { openPopup } from "../systems/popup";
 import { popupTarget } from "../systems/popupInput";
 import { sendHostCommand } from "../../testing/hostCommands";
@@ -259,7 +260,7 @@ it("replaces colliding replica IDs when changing realms while keeping increasing
   expect(replica.world.getEntities([PLAYER])).toHaveLength(1);
 });
 
-it("brings a late teammate to the shared checkpoint with current quest kill progress", () => {
+it("brings a late teammate to the shared checkpoint without copying personal kills", () => {
   const host = createHost();
   host.join("first");
   host.join("second");
@@ -267,11 +268,15 @@ it("brings a late teammate to the shared checkpoint with current quest kill prog
   const world = host.worldFor("first")!;
   const spawn = getIdentifier(world, "spawn")!;
   spawn.POSITION = { x: 0, y: 71 };
-  world.metadata.gameEntity[LEVEL].cooperativeDefeated = { banditKnight: 4 };
+  player(host, "first")[PLAYER].defeatedUnits.banditKnight = 4;
+  recordDefeat(world, "giantBoss");
+  expect(host.worldFor("second")!.metadata.gameEntity.LEVEL.defeatedBosses?.giantBoss).toBe(true);
   warp(host, "second", "LEVEL_TUTORIAL");
   const arriving = player(host, "second");
   expect(arriving[POSITION]).toEqual({ x: 0, y: 71 });
-  expect(arriving[PLAYER].defeatedUnits.banditKnight).toBe(4);
+  expect(arriving[PLAYER].defeatedUnits.banditKnight).toBeUndefined();
+  expect(arriving[PLAYER].defeatedUnits.giantBoss).toBeUndefined();
+  expect(world.metadata.gameEntity.LEVEL.defeatedBosses?.giantBoss).toBe(true);
 });
 
 it("reconnects a saved ghost and restores its owned camera and interfaces after native revival", () => {
@@ -285,6 +290,8 @@ it("reconnects a saved ghost and restores its owned camera and interfaces after 
   for (let frame = 0; frame < 5; frame++) host.step();
   expect(player(host, "first").PLAYER.explored?.LEVEL_TUTORIAL?.rooms.north1).toBe(true);
   expect(player(host, "second").PLAYER.explored?.LEVEL_TUTORIAL?.rooms.north1).toBeUndefined();
+  player(host, "first").PLAYER.completedQuests = { compass: true };
+  player(host, "first").PLAYER.questDrops = { LEVEL_TUTORIAL: { 55: true } };
   player(host, "first")[STATS].hp = 0;
   const until = (predicate: () => boolean) => {
     for (let frame = 0; frame < 600 && !predicate(); frame++) host.step();
@@ -309,6 +316,8 @@ it("reconnects a saved ghost and restores its owned camera and interfaces after 
   until(() => !actor()[PLAYER].ghost);
   const revived = actor(),
     owner = world.getEntityId(revived);
+  expect(revived.PLAYER.completedQuests).toEqual({ compass: true });
+  expect(revived.PLAYER.questDrops?.LEVEL_TUTORIAL?.[55]).toBe(true);
   expect(revived.PLAYER.explored?.LEVEL_TUTORIAL?.rooms.north1).toBe(true);
   expect(player(host, "second").PLAYER.explored?.LEVEL_TUTORIAL?.rooms.north1).toBeUndefined();
   expect(revived.VIEWABLE!.owner).toBe(owner);
@@ -353,6 +362,11 @@ it("lets the second player buy the dungeon key from the freshly generated Guide"
   expect(player(host, "first")[PLAYER].popup).toBeUndefined();
   sendHostCommand(host, "second", { kind: "right", target: popupTarget(world, shopper, view) });
   for (let frame = 0; frame < 30; frame++) host.step();
+  expect(view.POPUP.deals[0].stock).toBe(0);
+  expect(guide.POPUP.deals[0].stock).toBe(1);
+  const first = player(host, "first");
+  openPopup(world, first, guide, true);
+  expect(world.assertByIdAndComponents(first.PLAYER.popup, [POPUP]).POPUP.deals[0].stock).toBe(1);
   expect(getItems(world, shopper)).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ consume: "key", material: "iron", amount: 1 }),

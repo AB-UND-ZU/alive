@@ -1,6 +1,7 @@
 import { createRng } from "../../game/math/rng";
 import { getClosestPlayer, getScriptPlayer } from "../players";
 import { PLAYER } from "../components/player";
+import { unitDefinitions } from "../../game/balancing/units";
 import { recordDefeat } from "./cooperation";
 import { RENDERABLE } from "../components/renderable";
 import { World } from "../ecs";
@@ -550,6 +551,22 @@ export const dropEntity = (
       isCentered ? [itemId] : [], isCentered
     );
 
+    // Only original, finite quest sources are personal. Dropping or losing
+    // an item already in a bag must never make another copy of it.
+    const { stackable, consume } = itemEntity.ITEM;
+    if (world.metadata.warpPlayer && (
+      (stackable === "book" && entity.SPRITE?.id === unitDefinitions.goldChest.sprite.id) ||
+      (stackable === "golem" && (entity.NPC?.type === "golem" || entity.NPC?.type === "goldGolem")) ||
+      (stackable === "schema" && identifier === "nomadChest") ||
+      (world.metadata.gameEntity.LEVEL.name === "LEVEL_TUTORIAL" && (
+        (identifier === "dummy" && stackable === "coin") ||
+        ((identifier === "fruit_chest" || identifier === "potion_chest") && consume === "key")
+      ))
+    )) {
+      containerEntity.LOOTABLE.personal = true;
+      world.removeComponentFromEntity(containerEntity, HOOKABLE);
+    }
+
     if (itemEntity[POPUP]) {
       const { viewpoint, ...popup } = itemEntity[POPUP];
       createPopup(world, containerEntity, popup);
@@ -704,7 +721,7 @@ export default function setupDrop(world: World) {
         disposeEntity(world, entity, true, false);
 
         const unitKey = entity[NPC]?.type;
-        if (unitKey) recordDefeat(world, unitKey);
+        if (unitKey) recordDefeat(world, unitKey, entity.ATTACKABLE?.lastAttacker);
 
         // create spawns and remains for vanished units
         const size = world.metadata.gameEntity[LEVEL].size;
@@ -831,7 +848,7 @@ export default function setupDrop(world: World) {
         animateEvaporate(world, entity, giant ? { sprite: ghost, fast: false } : undefined);
 
         if (unitKey && entity === rootEntity) {
-          recordDefeat(world, unitKey);
+          recordDefeat(world, unitKey, entity.ATTACKABLE?.lastAttacker);
           if (unitKey === "tutorialBoss" && !world.metadata.warpPlayer)
             checkUnlocks(world);
         }

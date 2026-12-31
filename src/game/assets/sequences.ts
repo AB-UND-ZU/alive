@@ -74,6 +74,7 @@ import { isUnlocked } from "../../engine/systems/action";
 import {
   addToInventory,
   carriesLoot,
+  collectedDrop,
   isEmpty,
 } from "../../engine/systems/collect";
 import {
@@ -8539,7 +8540,7 @@ export const itemCollect: Sequence<CollectSequence & { destination?: Position },
 
       world.addComponentToEntity(entity, SHADOWABLE, groundShadow);
       rerenderEntity(world, entity);
-    } else if (!carriesLoot(entity)) {
+    } else if (!carriesLoot(entity) && !collectedDrop(world, entity, itemEntity.ITEM.carrier)) {
       addToInventory(world, entity, itemEntity, state.args.amount);
     }
 
@@ -9252,7 +9253,7 @@ export const discoveryIdle: Sequence<DiscoverySequence, "POSITION"> = (
   const visibleSprite = !!interactSequence
     ? none
     : isAdjacent && state.elapsed > state.args.timestamp
-    ? state.args.idle
+    ? entity.POPUP?.questId ? popupIdles.quest : state.args.idle
     : discovery;
 
   // hide or reveal

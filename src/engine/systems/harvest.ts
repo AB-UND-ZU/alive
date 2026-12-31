@@ -153,7 +153,7 @@ export const getHarvestTarget = (
     ? add(entity[POSITION], orientationPoints[orientation])
     : entity[POSITION];
   const harvestable = getHarvestable(world, target);
-  const lootable = getLootable(world, target);
+  const lootable = getLootable(world, target, entity);
 
   const toolName =
     harvestable &&
@@ -924,7 +924,7 @@ export default function setupHarvest(world: World) {
         targetOrientation
       );
       const walkable = isLimbWalkable(world, entity, targetPosition);
-      const lootable = getLootable(world, targetPosition);
+      const lootable = getLootable(world, targetPosition, entity);
       const spikable = getSpikable(world, targetPosition);
 
       if (targetEntity) {

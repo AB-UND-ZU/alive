@@ -21,7 +21,7 @@ This mode prints a loopback address that only clients on this computer can use. 
 
 The server runs movement, combat, enemies and quests. Players send actions and see the server's results.
 
-Players share the world, ground loot and quest progress. Everyone receives completed quest rewards. Each player has their own character, equipment and dialog selections. Stock and brewing queues are shared. Pausing one game leaves the world running.
+Players share the world, ordinary ground loot, shop stock and brewing queues. Each character tracks quests, pays for requests and chooses rewards independently. Defeated bosses and finished workstations count for everyone. Pausing one game leaves the world running.
 
 ## Savegames
 

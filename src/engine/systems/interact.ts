@@ -1,3 +1,4 @@
+import { playerPopup } from "./cooperation";
 import { World } from "../ecs";
 import { POSITION } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
@@ -97,7 +98,7 @@ export default function setupInteract(world: World) {
       const isAdjacent =
         !isMounting(world, heroEntity) &&
         (!entity[POPUP] ||
-          (entity[POPUP] && isCooperating(world, heroEntity, entity))) &&
+          (entity[POPUP] && (!world.metadata.warpPlayer || !!playerPopup(entity[POPUP], heroEntity)) && isCooperating(world, heroEntity, entity))) &&
         (!entity[MOUNTABLE] ||
           (entity[MOUNTABLE] && canMount(world, heroEntity, entity))) &&
         (entity[REVIVABLE]
@@ -161,7 +162,7 @@ export default function setupInteract(world: World) {
           ? "SPAWN"
           : entity[MOUNTABLE]
           ? "BOAT"
-          : getPopupAction(world, entity);
+          : getPopupAction(world, entity, heroEntity);
         const targetPosition = combine(
           size,
           entity[POSITION],
@@ -212,7 +213,7 @@ export default function setupInteract(world: World) {
             ? farming
             : entity[MOUNTABLE]
             ? none
-            : popupIdles[getDiscoveryTab(world, entity)];
+            : popupIdles[getDiscoveryTab(world, entity, heroEntity)];
           createSequence<"interact", InteractSequence>(
             world,
             prompt || entity,

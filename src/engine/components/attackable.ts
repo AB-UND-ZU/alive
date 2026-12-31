@@ -2,6 +2,7 @@ import type { TypedEntity } from "../entities";
 import { World } from "../ecs";
 
 export type Attackable = {
+  lastAttacker?: number;
   scratchColor?: string;
 };
 

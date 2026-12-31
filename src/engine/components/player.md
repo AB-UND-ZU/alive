@@ -12,7 +12,9 @@ Quick slots store item attributes. A slot with `type: "drop"` drops one item. Sl
 | --------------- | -------------------------------------------------------------- |
 | `kills`         | Whole-game kill count used by save summaries.                  |
 | `deaths`        | Whole-game death count used by save summaries.                 |
-| `defeatedUnits` | Per-level totals used by quests.                               |
+| `completedQuests` | Stages this character has turned in. |
+| `questDrops` | Limited pickups collected by this character in each level. |
+| `defeatedUnits` | Personal totals used by quests.                               |
 | `receivedStats` | Cumulative received amounts observed by effects and UI caches. |
 
 The optional `accountId` is a public server-owned account binding, not a reconnect secret. It survives ghost and hero replacement. Only authenticated server code assigns it; client input messages cannot set player identity.
@@ -52,7 +54,8 @@ export type Player = {
   admin?: boolean;
   naming?: boolean;
   nameError?: string;
-  rewardOffsets?: Partial<Record<LevelName, number>>;
+  questDrops?: Partial<Record<LevelName, Record<number, true>>>;
+  completedQuests?: Partial<Record<QuestId, true>>;
   connected?: boolean;
   interface?: {
     use: number;
@@ -71,7 +74,7 @@ export type Player = {
     number
   >;
   defeatedUnits: Partial<Record<UnitKey, number>>;
-  // totals of the whole game, unlike defeated units of current level
+  // Total kills and deaths across all levels.
   kills: number;
   deaths: number;
   popup?: EntityId<TypedEntity<"POPUP">>;

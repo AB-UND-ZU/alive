@@ -1,5 +1,4 @@
 import type { TypedEntity } from "../entities";
-import type { Item } from "./item";
 import type { UnitKey } from "../../game/balancing/units";
 import { World } from "../ecs";
 import { Matrix } from "../../game/math/matrix";
@@ -29,8 +28,7 @@ export type Level = {
     status: "online" | "offline" | "banned";
     admin: boolean;
   }[];
-  cooperativeRewards?: Omit<Item, "carrier" | "bound">[][];
-  cooperativeDefeated?: Partial<Record<UnitKey, number>>;
+  defeatedBosses?: Partial<Record<UnitKey, true>>;
   // map[x][y][entityId] = entity
   map: Record<number, Record<number, Record<string, TypedEntity<"POSITION">>>>;
   walkable: Matrix<0 | 1>;

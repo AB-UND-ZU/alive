@@ -9,6 +9,7 @@ import { QuestSequence, Sequence } from "../../engine/components/sequencable";
 import { Spawnable, SPAWNABLE } from "../../engine/components/spawnable";
 import { TOOLTIP } from "../../engine/components/tooltip";
 import { WARPABLE } from "../../engine/components/warpable";
+import { collectedDrop } from "../../engine/systems/collect";
 import { getLockable, isUnlocked } from "../../engine/systems/action";
 import { disposeSequence, getCell, getCellEntities } from "../../engine/systems/map";
 import { getActivePopup, hasReadSign, isInPopup } from "../../engine/systems/popup";
@@ -123,7 +124,8 @@ export const centerQuest: Sequence<QuestSequence, "POSITION"> = (world, entity, 
     POSITION,
   ]);
   const spawnSign = getIdentifierAndComponents(world, "spawn_sign", [POSITION]);
-  const spawnKey = getIdentifierAndComponents(world, "spawn_key", [POSITION]);
+  const key = getIdentifierAndComponents(world, "spawn_key", [POSITION]);
+  const spawnKey = key && !collectedDrop(world, entity, world.getEntityId(key)) ? key : undefined;
 
   // save hero position to update highlight
   if (!state.args.memory.savedPosition) {
@@ -295,7 +297,8 @@ export const north1Quest: Sequence<QuestSequence, "EQUIPPABLE" | "POSITION"> = (
       setHighlight(world, "quest", carrierEntity, undefined, entity);
       return true;
     },
-    isCompleted: () => coinDrop?.[ITEM].carrier === entityId,
+    isCompleted: () => coinDrop?.[ITEM].carrier === entityId ||
+      (!!coinDrop?.ITEM.carrier && collectedDrop(world, entity, coinDrop.ITEM.carrier)),
     onLeave: () => "shop",
   });
 

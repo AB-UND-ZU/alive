@@ -8,6 +8,12 @@ Read [[unit:sign]] for nearby instructions. Approach a character when [[button:Q
 
 [[key:Enter]] Open the nearby quest.
 
+## Multiplayer
+
+Each player pays for their own requests and chooses their own rewards. A defeated boss or a finished workstation counts for everyone. Regular enemy hunts count your own kills, including your pet’s. Each player can collect the books, golem parts and dungeon keys they need, even if someone else reached them first.
+
+If the Nomad dies or his chest is destroyed, use the sign at his home to finish his requests.
+
 ## Dungeon
 
 The tutorial [[unit:sign]] leads through movement, conversations, keys, doors and combat. Read each [[unit:sign]] and follow its highlighted target to open the next route. Finishing the Dungeon leads to the Island.

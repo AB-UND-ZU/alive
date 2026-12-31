@@ -1,3 +1,5 @@
+import { unitDefinitions } from "../balancing/units";
+import { hasPendingPopup } from "../../engine/systems/cooperation";
 import { bringPetsToHero, createRoomBarrier } from "../levels/tutorial/barrier";
 import { forgetCell, revealRoom } from "../../engine/systems/visibility";
 import { resolveSprite, spriteRef } from "./spriteIds";
@@ -1174,11 +1176,12 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
             createText("of your screen."),
           ],
         ],
+        questId: "compass",
         tabs: ["quest"],
       });
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => "wood",
   });
 
@@ -1243,6 +1246,7 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
             ...toolGuide(),
           ],
         ],
+        questId: "wood",
         tabs: ["quest"],
       });
 
@@ -1337,6 +1341,7 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
               createText("next to me."),
             ],
           ],
+          questId: "earthDruid",
           tabs: ["quest"],
         });
         npcSequence(world, druidEntity, "earthDruidNpc", {});
@@ -1344,7 +1349,7 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
 
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => "plants",
   });
 
@@ -1409,12 +1414,13 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
             ],
           ],
         ],
+        questId: "plants",
         tabs: ["quest"],
       });
 
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => "ilex",
   });
 
@@ -1492,6 +1498,7 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
             ],
           ],
         ],
+        questId: "ilex",
         tabs: ["quest"],
       });
 
@@ -1553,13 +1560,14 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
               [...createItemText(questItem), ...createText(".")],
             ],
           ],
+          questId: "earthSmith",
           tabs: ["quest"],
         });
         npcSequence(world, smithEntity, "earthSmithNpc", {});
       }
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => "oak",
   });
 
@@ -1651,11 +1659,12 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
             [...createText("Good luck! "), parseSprite("\x0a\u0102")],
           ],
         ],
+        questId: "oak",
         tabs: ["quest"],
       });
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => "haven",
   });
 
@@ -1687,6 +1696,7 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
             createText("report the news."),
           ],
         ],
+        questId: "haven",
         tabs: ["quest"],
       });
       return true;
@@ -1699,9 +1709,9 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
   step({
     stage,
     name: "guard",
-    isCompleted: () => !fireGateGuardEntity || !fireGateGuardEntity[POPUP],
+    isCompleted: () => !hasPendingPopup(fireGateGuardEntity),
     onLeave: () => {
-      removePopup(world, entity);
+      if (!world.metadata.warpPlayer) removePopup(world, entity);
       return END_STEP;
     },
   });
@@ -1738,7 +1748,7 @@ export const earthDruidNpc: Sequence<NpcSequence> = (world, entity, state) => {
   step({
     stage,
     name: "quest",
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => {
       createPopup(world, entity, {
         lines: [
@@ -1912,7 +1922,7 @@ export const earthSmithNpc: Sequence<NpcSequence> = (world, entity, state) => {
   step({
     stage,
     name: START_STEP,
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => {
       if (anvilEntity) {
         createPopup(world, anvilEntity, {
@@ -2024,7 +2034,7 @@ export const earthSmithNpc: Sequence<NpcSequence> = (world, entity, state) => {
 
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => END_STEP,
   });
 
@@ -2086,6 +2096,7 @@ export const waterChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
     name: START_STEP,
     onEnter: () => {
       createPopup(world, entity, {
+        questId: "welcome",
         tabs: ["quest"],
         deals: questRewards(5, [{ stackable: "letter", amount: 1 }], false),
         choices: [
@@ -2108,7 +2119,7 @@ export const waterChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
       });
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => "books",
   });
   step({
@@ -2116,6 +2127,7 @@ export const waterChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
     name: "books",
     onEnter: () => {
       createPopup(world, entity, {
+        questId: "books",
         tabs: ["quest"],
         deals: questRewards(10, [{ stackable: "book", amount: 3 }]),
         choices: [
@@ -2159,7 +2171,7 @@ export const waterChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
       });
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => "walls",
   });
   step({
@@ -2167,6 +2179,7 @@ export const waterChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
     name: "walls",
     onEnter: () => {
       createPopup(world, entity, {
+        questId: "walls",
         tabs: ["quest"],
         deals: [
           ...questRewards(10, [
@@ -2203,7 +2216,7 @@ export const waterChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
       });
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => {
       startGiantQuest(world, entity);
       return END_STEP;
@@ -2213,7 +2226,7 @@ export const waterChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
 };
 
 export const waterTraderNpc: Sequence<NpcSequence> = (world, entity, state) => {
-  if (entity[POPUP]) return { finished: false, updated: false };
+  if (hasPendingPopup(entity)) return { finished: false, updated: false };
   createPopup(world, entity, {
     tabs: ["buy", "sell"],
     deals: state.args.memory.traderDeals ?? getTraderDeals(),
@@ -2315,12 +2328,13 @@ export const fireChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
             ],
           ],
         ],
+        questId: "golem",
         tabs: ["quest"],
       });
 
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => "nomad",
   });
 
@@ -2389,12 +2403,13 @@ export const fireChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
             createText("welcoming though."),
           ],
         ],
+        questId: "nomad",
         tabs: ["quest"],
       });
 
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => "worm",
   });
 
@@ -2447,11 +2462,12 @@ export const fireChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
             createText("this monster!"),
           ],
         ],
+        questId: "worm",
         tabs: ["quest"],
       });
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => "boat",
   });
 
@@ -2508,11 +2524,12 @@ export const fireChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
             [...createUnitName("waterChief"), ...createText(".")],
           ],
         ],
+        questId: "boat",
         tabs: ["quest"],
       });
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => {
       return END_STEP;
     },
@@ -2645,12 +2662,13 @@ export const fireGateGuardNpc: Sequence<NpcSequence> = (
             createText("help us too?"),
           ],
         ],
+        questId: "fireGateGuard",
         tabs: ["quest"],
       });
 
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => END_STEP,
   });
 
@@ -2731,12 +2749,13 @@ export const fireSmithNpc: Sequence<NpcSequence> = (world, entity, state) => {
             createText("claim the reward."),
           ],
         ],
+        questId: "fireSmith",
         tabs: ["quest"],
       });
 
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => END_STEP,
   });
 
@@ -2863,12 +2882,13 @@ export const fireDruidNpc: Sequence<NpcSequence> = (world, entity, state) => {
                 ]),
           ],
         ],
+        questId: "fireDruid",
         tabs: ["quest"],
       });
 
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => END_STEP,
   });
 
@@ -2887,6 +2907,26 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
   const size = world.metadata.gameEntity[LEVEL].size;
   const generation = world.metadata.gameEntity[RENDERABLE].generation;
   const nomadChest = getIdentifierAndComponents(world, "nomadChest", [STATS]);
+  // A hostile or dead Nomad can no longer take deliveries. Leave his
+  // original request at home, including a crop already chosen for this world.
+  const memory = state.args.memory;
+  if (world.metadata.warpPlayer && !memory.orders && (!nomadChest || isDead(world, entity))) {
+    const orders = entities.createFloor(world, {
+      FOG: { type: "object", visibility: "hidden" },
+      LAYER: {},
+      POSITION: copy(memory.origin),
+      RENDERABLE: { generation: 0 },
+      SPRITE: unitDefinitions.sign.sprite,
+    });
+    world.addComponentToEntity(orders, SEQUENCABLE, { states: {} });
+    registerEntity(world, orders);
+    memory.orders = world.getEntityId(orders);
+    npcSequence(world, orders, "nomadOrdersNpc", {
+      crop: memory.crop,
+      previous: entity.POPUP?.previousQuests,
+    });
+    removePopup(world, entity);
+  }
   const heroEntity = getScriptPlayer(world, entity, [POSITION]);
   const inArea =
     !!heroEntity &&
@@ -2921,7 +2961,7 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
     onEnter: () => {
       if (!heroEntity) return false;
 
-      if (entity[POPUP]) {
+      if (!world.metadata.warpPlayer && entity[POPUP]) {
         removePopup(world, entity);
       }
       state.args.memory.warned = true;
@@ -2974,7 +3014,7 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
     onEnter: () => {
       if (!heroEntity) return false;
 
-      if (entity[POPUP]) {
+      if (!world.metadata.warpPlayer && entity[POPUP]) {
         removePopup(world, entity);
       }
       state.args.memory.chasing = true;
@@ -3052,11 +3092,36 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
     },
   });
 
+  if (!memory.orders) nomadOrders(stage);
+
+  step({
+    stage,
+    name: "wait",
+  });
+
+  return { finished: stage.finished, updated: stage.updated };
+};
+
+export const nomadOrdersNpc: Sequence<NpcSequence> = (world, entity, state) => {
+  const stage = { world, entity, state, finished: false, updated: false };
+  const previous = state.args.memory.previous;
+  if (state.args.step === START_STEP) state.args.step = previous?.length ? "schema" : "farm";
+  nomadOrders(stage);
+  if (previous && entity.POPUP) {
+    entity.POPUP.previousQuests = previous;
+    delete state.args.memory.previous;
+  }
+  return { finished: state.args.step === "wait", updated: stage.updated };
+};
+
+function nomadOrders(stage: QuestStage<NpcSequence>) {
+  const { world, entity, state } = stage;
   step({
     stage,
     name: "farm",
     onEnter: () => {
-      const questItem: Omit<Item, "carrier" | "bound"> = choice(
+      if (entity.POPUP?.questId === "farm") return true;
+      const questItem: Omit<Item, "carrier" | "bound"> = state.args.memory.crop ??= choice(
         { stackable: "berry", amount: 16 },
         { stackable: "flower", amount: 16 },
         { stackable: "spore", amount: 16 }
@@ -3100,12 +3165,13 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
             createText("farm."),
           ],
         ],
+        questId: "farm",
         tabs: ["quest"],
       });
 
       return true;
     },
-    isCompleted: () => !entity[POPUP] && !isEnemy(world, entity),
+    isCompleted: () => !hasPendingPopup(entity) && (!entity.BELONGABLE || !isEnemy(world, entity)),
     onLeave: () => {
       state.args.memory.nextStep = "schema";
       return "schema";
@@ -3116,6 +3182,8 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
     stage,
     name: "schema",
     onEnter: () => {
+      if (entity.POPUP?.questId === "schema") return true;
+      const nomadChest = getIdentifierAndComponents(world, "nomadChest", [STATS]);
       createPopup(world, entity, {
         deals: [
           {
@@ -3125,7 +3193,7 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
             },
             stock: 1,
             prices: [nomadSchemaPrice],
-            carrier: nomadChest && world.getEntityId(nomadChest),
+            carrier: !world.metadata.warpPlayer && nomadChest ? world.getEntityId(nomadChest) : undefined,
           },
           {
             item: {
@@ -3150,25 +3218,19 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
             ...nomadSchemaRequest(),
           ],
         ],
+        questId: "schema",
         tabs: ["quest"],
       });
 
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => {
       state.args.memory.nextStep = "wait";
       return "wait";
     },
   });
-
-  step({
-    stage,
-    name: "wait",
-  });
-
-  return { finished: stage.finished, updated: stage.updated };
-};
+}
 
 export const worldNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state) => {
   const stage: QuestStage<NpcSequence> = {

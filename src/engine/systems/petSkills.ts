@@ -107,6 +107,10 @@ export const recordPetOpponent = (
   victim: TypedEntity
 ) => {
   if (!attacker) return;
+  if (world.metadata.warpPlayer && victim.ATTACKABLE && victim.NPC) {
+    const owner = attacker.PLAYER ? world.getEntityId(attacker) : attacker.TAMEABLE?.owner;
+    if (owner !== undefined) victim.ATTACKABLE.lastAttacker = owner;
+  }
   if (
     victim[TAMEABLE] &&
     attacker[POSITION] && !isFriendlyFire(world, attacker, victim)

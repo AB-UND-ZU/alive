@@ -1,3 +1,4 @@
+import { playerPopup } from "./cooperation";
 import type { InputAction } from "../network/input";
 import { spriteRef } from "../../game/assets/spriteIds";
 import { withSoundSource, soundSource } from "../../game/sound/events";
@@ -155,10 +156,11 @@ export const isInTab = (
   return getTab(world, popupEntity) === tab;
 };
 
-export const isPopupAvailable = (world: World, entity: TypedEntity) =>
+export const isPopupAvailable = (world: World, entity: TypedEntity, player?: TypedEntity) =>
   hasComponent(entity, POPUP) &&
   entity[IDENTIFIABLE]?.name !== "use" &&
   !isPrivatePopup(entity) &&
+  (!player || !world.metadata.warpPlayer || !!playerPopup(entity[POPUP], player)) &&
   !isDead(world, entity) &&
   (!isEnemy(world, entity) || isNeutral(world, entity));
 
@@ -173,8 +175,10 @@ export const getTab = (
 ): Popup["tabs"][number] =>
   popupEntity[POPUP].tabs[popupEntity[POPUP].horizontalIndex];
 
-export const getDiscoveryTab = (world: World, popupEntity: TypedEntity) =>
-  requireComponent(popupEntity, POPUP).tabs.slice(-1)[0];
+export const getDiscoveryTab = (world: World, popupEntity: TypedEntity, player?: TypedEntity) => {
+  const popup = requireComponent(popupEntity, POPUP);
+  return (player && world.metadata.warpPlayer ? playerPopup(popup, player) || popup : popup).tabs.slice(-1)[0];
+};
 
 export const getVerticalIndex = (world: World, popupEntity: TypedEntity<"POPUP">): number =>
   popupEntity[POPUP].verticalIndezes[popupEntity[POPUP].horizontalIndex];
@@ -549,7 +553,8 @@ export const getDeal = (
 };
 
 export const getDefeated = (world: World, heroEntity: TypedEntity, target: Target) =>
-  requireComponent(heroEntity, PLAYER).defeatedUnits[target.unit!] || 0;
+  requireComponent(heroEntity, PLAYER).defeatedUnits[target.unit] ||
+  (world.metadata.gameEntity[LEVEL].defeatedBosses?.[target.unit] ? 1 : 0);
 
 export const hasCompletedTargets = (
   world: World,
@@ -715,9 +720,10 @@ export const isQuestCompleted = (
   hero: TypedEntity,
   entity: TypedEntity
 ) => {
-  const popup = requireComponent(entity, POPUP);
+  const source = requireComponent(entity, POPUP);
+  const popup = world.metadata.warpPlayer && !source.source ? playerPopup(source, hero) : source;
   return (
-    popup.tabs.includes("quest") &&
+    !!popup && popup.tabs.includes("quest") &&
     hasQuestBuilding(world, popup.builds) &&
     popup.deals.every((deal) => canShop(world, hero, deal)) &&
     popup.targets.every((target) => hasCompletedTargets(world, hero, target))
@@ -799,8 +805,8 @@ export const popupTitles = {
   load: "SAVES",
 };
 
-export const getPopupAction = (world: World, entity: TypedEntity) => {
-  const tab = getDiscoveryTab(world, entity);
+export const getPopupAction = (world: World, entity: TypedEntity, player?: TypedEntity) => {
+  const tab = getDiscoveryTab(world, entity, player);
   return tab === "server" && isMultiplayer(world) ? "INFO" : popupActions[tab];
 };
 
@@ -921,6 +927,12 @@ export const createPopup = <E extends TypedEntity>(
   };
 
   if (entity[POPUP]) {
+    if (entity[POPUP].questId) {
+      Object.assign(entity[POPUP], {
+        questId: undefined, lines: [], deals: [], targets: [], focuses: [],
+        choices: [], builds: undefined,
+      });
+    }
     Object.assign(entity[POPUP], component);
   } else {
     addPopup(world, entity, {
@@ -1017,13 +1029,29 @@ export const createPopupView = (world: World, position: Position, owner: number)
 const getPopupView = (world: World, player: TypedEntity, source: TypedEntity<"POPUP">) => {
   const owner = world.getEntityId(player),
     sourceId = world.getEntityId(source);
+  const offer = playerPopup(source[POPUP], player);
+  if (!offer) return;
   const viewers = (source[POPUP].viewers ||= {});
   let view = world.getEntityByIdAndComponents(viewers[owner], [POPUP]);
+  if (view && view.POPUP.questId !== offer.questId) {
+    disposeEntity(world, view, false, false);
+    view = undefined;
+  }
   if (!view) {
     const reader = createPopupView(world, requireComponent(source, POSITION), owner);
     view = createPopup(world, reader, {
-      tabs: source[POPUP].tabs,
-      verticalIndezes: [...source[POPUP].verticalIndezes],
+      tabs: offer.tabs,
+      verticalIndezes: [...offer.verticalIndezes],
+      ...(offer.questId && {
+        questId: offer.questId,
+        sourceRevision: offer.revision,
+        lines: offer.lines,
+        builds: offer.builds,
+        deals: offer.deals.map(deal => ({ ...deal })),
+        targets: offer.targets,
+        focuses: offer.focuses,
+        choices: offer.choices,
+      }),
       source: sourceId,
       owner,
     });
@@ -1038,7 +1066,14 @@ const getPopupView = (world: World, player: TypedEntity, source: TypedEntity<"PO
     if (source[RESTORABLE]) world.addComponentToEntity(view, RESTORABLE, {});
     viewers[owner] = world.getEntityId(view);
   }
-  bindPopupView(view, source);
+  if (source.NPC?.type === "guide") {
+    // The only finite stock here is the key for the dungeon door.
+    view.POPUP.lines = offer.lines;
+    view.POPUP.deals = offer.deals.map(deal => deal.item.consume === "key"
+      ? { ...deal, stock: player.PLAYER?.completedQuests?.guideKey ? 0 : deal.stock }
+      : deal);
+    view.POPUP.sourceRevision = offer.revision;
+  } else if (!offer.questId) bindPopupView(view, source);
   return view;
 };
 
@@ -1067,6 +1102,7 @@ export const openPopup = (
     (popupEntity[POPUP].owner === undefined || popupEntity[POPUP].viewers)
   ) {
     const view = getPopupView(world, heroEntity, popupEntity);
+    if (!view) return false;
     popupEntity[POPUP].active = true;
     popupEntity[POPUP].owner ??= world.getEntityId(heroEntity);
     return openPopup(world, heroEntity, view, instant);
@@ -1235,7 +1271,7 @@ export const closePopup = (
     isQuestCompleted(world, heroEntity, popupEntity) &&
     selections.length === 2
   ) {
-    removePopup(world, source || popupEntity);
+    if (!popupEntity.POPUP.source || !popupEntity.POPUP.questId) removePopup(world, source || popupEntity);
   }
 };
 
@@ -2371,7 +2407,7 @@ export default function setupPopup(world: World) {
       }
       (source[POPUP].viewers ||= {})[view[POPUP].owner!] =
         world.getEntityId(view);
-      if (source[POPUP].revision !== view[POPUP].sourceRevision) {
+      if (!view.POPUP.questId && source[POPUP].revision !== view[POPUP].sourceRevision) {
         bindPopupView(view, source);
         view[POPUP].horizontalIndex = 0;
         view[POPUP].verticalIndezes = [...source[POPUP].verticalIndezes];

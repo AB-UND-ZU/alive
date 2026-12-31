@@ -264,7 +264,7 @@ export default function setupBuild(world: World) {
       }
       entity[ORIENTABLE].facing = targetOrientation;
       const walkable = isLimbWalkable(world, entity, targetPosition);
-      const lootable = getLootable(world, targetPosition);
+      const lootable = getLootable(world, targetPosition, entity);
 
       let worked = !!buildCondition;
       if (buildCondition) {

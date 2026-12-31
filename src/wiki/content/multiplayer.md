@@ -14,15 +14,15 @@ Use the same browser profile, game address and server address when returning. Th
 
 ## Playing together
 
-World changes, explored areas, quest progress, defeated enemies and ground loot are shared.
+Players share changes to the world and ordinary ground loot. Each character has their own explored map and quest progress.
 
 Each player has their own character, equipment, quick items, dialogs, camera, controls, pause screen and chat input.
 
-Everyone receives the same completed quest rewards once. Disconnected characters receive them too; dead characters receive pending rewards after revival. Later arrivals catch up with completed quest rewards and use the current shared checkpoint.
+Bring your own items and choose your own reward for each [quest](quests.md). You can turn in a quest immediately if another player has already defeated its boss or built the requested workstation. Later arrivals start at the shared checkpoint and can still accept earlier quests.
 
 The first tutorial stick belongs to whoever collects it. Other players can break fences to get their own sticks and wooden swords. Dungeon quest hints follow the room each character enters.
 
-Each player can read the same dialog independently. Quest progress, shop stock and brewing queues update for everyone. Teammates can pass through each other. Fight barriers close when combat begins; players outside wait until the fight ends.
+Each player can read the same dialog independently. Shops share stock, except for the Guide’s dungeon key. Players also share brewing queues. Teammates can pass through each other. Fight barriers close when combat begins and players outside wait until the fight ends.
 
 [[key:C]] Open chat.
 

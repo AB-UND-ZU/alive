@@ -7,7 +7,7 @@ import { World } from "../ecs";
 import { orderNativeAttempts, reportNativeVerb } from "../nativeOrder";
 import { noteEffect } from "../effectEvents";
 import { isTestMode } from "../mode";
-import { synchronizeRewards, shareQuestRewards } from "./cooperation";
+import { claimQuest } from "./cooperation";
 import { grantInventoryItem } from "./collect";
 import {
   assertPlayerInterface,
@@ -102,6 +102,7 @@ import {
   isInPopup,
   canOpenMap,
   isPopupAvailable,
+  isQuestCompleted,
   matchesItem,
   missingFunds,
   openPopup,
@@ -441,7 +442,7 @@ const receiveItem = (
       [SPRITE]: none,
     });
     if (world.metadata.warpPlayer) {
-      // Credit the shared reward immediately, even if the player leaves
+      // Credit the reward immediately, even if the player leaves
       // before the dots reach them. No other player can collect it again.
       grantInventoryItem(world, entity, item);
       const drop = world.assertByIdAndComponents(xp[ITEM].carrier, ["LOOTABLE", HOOKABLE]);
@@ -501,6 +502,9 @@ export const performTrade = (
   receiveItem(world, entity, deal.item, shop[POSITION], tab === "buy" || tab === "sell");
 
   // reduce stock
+  const source = world.getEntityById(shop.POPUP.source);
+  if (source?.NPC?.type === "guide" && deal.item.consume === "key" && entity.PLAYER)
+    (entity.PLAYER.completedQuests ??= {}).guideKey = true;
   deal.stock -= 1;
 
   // remove from storage
@@ -811,14 +815,15 @@ export const canSeed = (world: World, entity: TypedEntity, plant: TypedEntity) =
 export const completeQuest = (world: World, entity: TypedEntity<"INVENTORY">, owner: TypedEntity) => {
   const target = world.assertComponents(owner, [POPUP, POSITION]);
   const popup = target[POPUP];
-  synchronizeRewards(world);
   const choiceIndex = getTabSelections(world, target)[1];
-  const rewards = [...popup.deals.map((deal) => ({ ...deal.item }))];
+  if (world.metadata.warpPlayer && popup.questId &&
+      (!isQuestCompleted(world, entity, target) ||
+       (popup.choices.length && !popup.choices[choiceIndex]) ||
+       !claimQuest(world, entity, popup))) return;
 
   // apply selected choice
   const choice = popup.choices[choiceIndex];
   if (choice) {
-    rewards.unshift({ ...choice });
     receiveItem(world, entity, choice, target[POSITION]);
   }
 
@@ -860,7 +865,6 @@ export const completeQuest = (world: World, entity: TypedEntity<"INVENTORY">, ow
       frameWidth - 2
     ),
   ];
-  shareQuestRewards(world, entity, rewards);
   popup.deals = [];
   popup.choices = [];
   delete popup.builds;
@@ -1526,7 +1530,7 @@ export default function setupTrigger(world: World) {
           if (entity[PLAYER]) {
             getInteraction(world, entity).last = world.getEntityId(mountEntity);
           }
-        } else if (popupEntity && isPopupAvailable(world, popupEntity)) {
+        } else if (popupEntity && isPopupAvailable(world, popupEntity, entity)) {
           if (openPopup(world, entity, popupEntity) !== false) reportNativeVerb(world, entity);
           if (entity[PLAYER]) {
             getInteraction(world, entity).last = world.getEntityId(popupEntity);

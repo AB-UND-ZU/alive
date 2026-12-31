@@ -85,9 +85,10 @@ export const checkUnlocks = (
     (level === "LEVEL_MENU" && !account.accountId && getSaveSummaries().some(save => save.level === "LEVEL_GLACIER"))
   ) earn("LEVEL_GLACIER");
   const defeats = account.defeatedUnits;
-  if (defeats?.tutorialBoss) earn("LEVEL_ISLAND");
-  if (defeats?.chestBoss) earn("???");
-  if (defeats?.fireNomad) earn("knight");
+  const bosses = world.metadata.gameEntity.LEVEL.defeatedBosses;
+  if (defeats?.tutorialBoss || bosses?.tutorialBoss) earn("LEVEL_ISLAND");
+  if (defeats?.chestBoss || bosses?.chestBoss) earn("???");
+  if (defeats?.fireNomad || bosses?.fireNomad) earn("knight");
   if (!hasUnlock("mage", player) && player[INVENTORY] && existingFund(world, player, { stackable: "gem" }) > 0) {
     earn("mage");
   }

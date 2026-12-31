@@ -1,3 +1,5 @@
+import { closePopup, openPopup } from "../../engine/systems/popup";
+import { completeQuest } from "../../engine/systems/trigger";
 import { createHero } from "../../engine/systems/fate";
 import { registerEntity } from "../../engine/systems/map";
 import { BELONGABLE } from "../../engine/components/belongable";
@@ -230,3 +232,42 @@ it("greets the teammate entering the house while the original hero remains outsi
   expect(getLines(nomad)).toContain("I don't like");
   expect(hero[POSITION]).not.toEqual(inside);
 });
+
+it.each(["trade", "chest", "death"])(
+  "keeps the Nomad's original crop and steel requests available after %s", (event) => {
+    const { world, hero, nomad, chest } = setupNomad();
+    world.metadata.warpPlayer = () => {};
+    enter(world);
+    advanceUntil(world, () => !!nomad.POPUP, 10000);
+    const first = world.assertComponents(hero, ["PLAYER", "INVENTORY", "POSITION"]);
+    const second = createHero(world, hero);
+    registerEntity(world, second);
+    const prices = nomad.POPUP.deals[0].prices;
+    const pay = (player: typeof first, source: Parameters<typeof openPopup>[2], schema = false) => {
+      expect(openPopup(world, player, source, true)).not.toBe(false);
+      const view = world.assertByIdAndComponents(player.PLAYER.popup, [POPUP]);
+      const request = schema ? [{ stackable: "steel" as const, amount: 2 }] : prices;
+      expect(view.POPUP.deals[0].prices).toEqual(request);
+      giveItems(world, player, request);
+      view.POPUP.selections[0] = [0, 0];
+      completeQuest(world, player, view);
+      closePopup(world, player, view);
+      step(world, 6);
+    };
+    pay(first, nomad);
+    if (event === "chest") disposeEntity(world, chest);
+    if (event === "death") nomad.STATS.hp = 0;
+    step(world, 12);
+    const board = event === "trade" ? nomad : world.assertByIdAndComponents(
+      nomad.SEQUENCABLE.states.npc!.args.memory.orders, [POPUP]
+    );
+    pay(first, board, true);
+    pay(second, board);
+    pay(second, board, true);
+    for (const actor of [first, second]) {
+      expect(countItems(world, actor, { stackable: "schema" })).toBe(1);
+      expect(countItems(world, actor, { stackable: "steel" })).toBe(0);
+      expect(openPopup(world, actor, board)).toBe(false);
+    }
+  }
+);

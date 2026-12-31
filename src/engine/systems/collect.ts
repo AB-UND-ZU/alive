@@ -66,9 +66,13 @@ export const isLootable = (world: World, entity: TypedEntity) =>
   hasComponent(entity, INVENTORY) &&
   entity[INVENTORY].items.length > 0;
 
-export const getLootable = (world: World, position: Position) =>
+export const collectedDrop = (world: World, actor: TypedEntity, id?: number) =>
+  id !== undefined && !!actor.PLAYER?.questDrops?.[world.metadata.gameEntity.LEVEL.name]?.[id];
+
+export const getLootable = (world: World, position: Position, actor?: TypedEntity) =>
   getCellEntities(world, position).find((entity) =>
-    isLootable(world, entity)
+    isLootable(world, entity) &&
+    (!actor || !collectedDrop(world, actor, world.getEntityId(entity)))
   ) as TypedEntity<"POSITION" | "INVENTORY" | "LOOTABLE"> | undefined;
 
 export const isCollecting = (world: World, entity: TypedEntity) =>
@@ -209,7 +213,15 @@ export const collectItem = (
     ? itemEntity[ITEM].amount
     : 1;
 
-  if (carried || isEquipment) {
+  if (world.metadata.warpPlayer && (target.LOOTABLE?.personal || target.IDENTIFIABLE?.name === "spawn_key")) {
+    const id = world.getEntityId(target);
+    if (!entity.PLAYER || collectedDrop(world, entity, id)) return false;
+    const receipts = entity.PLAYER.questDrops ??= {};
+    (receipts[world.metadata.gameEntity.LEVEL.name] ??= {})[id] = true;
+    // Grant with the receipt so a portal or death during the animation
+    // cannot leave a character with a claimed but missing quest item.
+    grantInventoryItem(world, entity, itemEntity.ITEM);
+  } else if (carried || isEquipment) {
     removeFromInventory(world, target, itemEntity);
     itemEntity[ITEM].carrier = world.getEntityId(entity);
     if (carried) {
@@ -622,7 +634,7 @@ export default function setupCollect(world: World) {
 
       const delta = orientationPoints[targetOrientation];
       const targetPosition = add(entity[POSITION], delta);
-      const targetEntity = getLootable(world, targetPosition);
+      const targetEntity = getLootable(world, targetPosition, entity);
 
       if (!targetEntity) continue;
 

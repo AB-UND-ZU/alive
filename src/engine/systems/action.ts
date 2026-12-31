@@ -330,7 +330,7 @@ export const updateActions = (
             entity[PLAYER] &&
             !isInPopup(world, entity) &&
             popupEntity &&
-            isPopupAvailable(world, popupEntity) &&
+            isPopupAvailable(world, popupEntity, entity) &&
             entity !== popupEntity
           ) {
             popup = popupEntity;

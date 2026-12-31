@@ -1,4 +1,5 @@
 import { getDistance } from "../game/math/std";
+import { playerPopup } from "./systems/cooperation";
 import { Fog, fogVisibility } from "./components/fog";
 import { hasStates, SEQUENCABLE_ACTIVE } from "./components/sequencable";
 import { BURNABLE_COMBUSTED } from "./components/burnable";
@@ -332,6 +333,7 @@ export function projectFog(world: World, snapshot: WorldSnapshot, player: TypedE
   const entities: SnapshotRow[] = [];
   let key = visible?.join(",") ?? "";
   const playerId = world.getEntityId(player);
+  const claimed = player.PLAYER?.questDrops?.[world.metadata.gameEntity.LEVEL.name];
   for (let row of snapshot.entities) {
     const entity = row[1] as TypedEntity;
     // Ownership is private to the viewer, not the shared broadcast window.
@@ -341,6 +343,26 @@ export function projectFog(world: World, snapshot: WorldSnapshot, player: TypedE
       if (variants) key += bound ? "b" : "-";
       row = [row[0], { ...row[1], ITEM: { ...item, bound } }];
     }
+    if (entity.LOOTABLE?.personal || entity.IDENTIFIABLE?.name === "spawn_key") {
+      if (variants) key += claimed?.[row[0]] ? "C" : "U";
+      if (claimed?.[row[0]]) continue;
+    }
+    if (entity.POPUP && !entity.POPUP.source && (entity.POPUP.questId || entity.POPUP.previousQuests)) {
+      const offer = playerPopup(entity.POPUP, player);
+      if (variants) key += `[${offer?.questId ?? ""}/${offer?.revision ?? "-"}]`;
+      const { POPUP, ...data } = entity;
+      if (offer) {
+        const { previousQuests, owner, ...popup } = offer;
+        row = [row[0], { ...data, POPUP: { ...popup, active: false } }];
+      } else {
+        const sequences = data.SEQUENCABLE;
+        if (sequences?.states.discovery) {
+          const { discovery, ...states } = sequences.states;
+          data.SEQUENCABLE = { states };
+        }
+        row = [row[0], data];
+      }
+    }
     if (entity.LIGHT?.viewers) {
       const { viewers, ...light } = entity.LIGHT;
       const active = viewers.includes(playerId);
@@ -348,7 +370,7 @@ export function projectFog(world: World, snapshot: WorldSnapshot, player: TypedE
       if (!active) light.brightness = light.visibility = 0;
       row = [row[0], { ...row[1], LIGHT: light }];
     }
-    const states = entity.SEQUENCABLE?.states;
+    const states = (row[1] as TypedEntity).SEQUENCABLE?.states;
     const label = states?.dialog?.args;
     if (entity.POSITION && states && label && !label.overridden && !label.isIdle && !label.isDialog) {
       const nearby = row[0] !== playerId && !player.PLAYER?.popup && !player.PLAYER?.ghost &&
@@ -450,7 +472,7 @@ export const createSnapshot = (
           if (componentName === "MOVABLE" && data.PLAYER && data.MOVABLE)
             value = { ...data.MOVABLE, orientations: [], pendingOrientation: undefined, lastInteraction: 0 };
           if (componentName === "PLAYER" && data.PLAYER) {
-            const { accountId, visitedLevels, sight, explored, ...player } = data.PLAYER;
+            const { accountId, visitedLevels, sight, explored, questDrops, completedQuests, ...player } = data.PLAYER;
             value = {
               ...player, popup: undefined, interface: undefined, interact: undefined,
               quickItems: {}, chatHistory: [], naming: undefined, nameError: undefined,
@@ -546,7 +568,7 @@ export const createSnapshot = (
       components = { ...components, [SEQUENCABLE]: { states } };
     }
     if (capture && viewer === id && data.PLAYER) {
-      const { accountId, visitedLevels, sight, explored, ...player } = data.PLAYER;
+      const { accountId, visitedLevels, sight, explored, questDrops, completedQuests, ...player } = data.PLAYER;
       if (data.MOVABLE) components = { ...components, MOVABLE: copyComponent(data.MOVABLE) };
       components = { ...components, PLAYER: copyComponent({
         ...player, interact: player.interact ?? (accountId ? undefined : world.metadata.interact),

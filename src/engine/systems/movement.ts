@@ -190,7 +190,7 @@ export const isPassable = (
       !!(exclude?.[PLAYER] && collidable[PLAYER] && isMultiplayer(world))) &&
     (!attackable || attackable === exclude) &&
     !(lockable && isLocked(world, lockable)) &&
-    !getLootable(world, position) &&
+    !getLootable(world, position, exclude) &&
     !getCollecting(world, position) &&
     !getClickable(world, position, ignoreSnow)
   );

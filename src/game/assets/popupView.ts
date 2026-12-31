@@ -157,7 +157,7 @@ export const getPopupInputs = (
           getIdentifierAndComponents(world, target.identifier, [FOG]);
         return found
           ? [world.getEntityId(found), fogVisibility(world, found, hero)]
-          : undefined;
+          : world.metadata.gameEntity[LEVEL].defeatedBosses?.[target.unit];
       }),
     tab === "load" && [getSaveSummaries(), entity[RESTORABLE]?.saveId],
     tab === "chat" &&

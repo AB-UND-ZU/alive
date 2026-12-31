@@ -208,6 +208,7 @@
 | [Projectile](engine/components/projectile.md#type-projectile) | `src/engine/components/projectile.ts` |
 | [Props](renderers/terminal/react.md#type-props) | `src/renderers/terminal/react.ts` |
 | [Pushable](engine/components/pushable.md#type-pushable) | `src/engine/components/pushable.ts` |
+| [QuestId](engine/components/popup.md#type-questid) | `src/engine/components/popup.ts` |
 | [QuestSequence](engine/components/sequencable.md#type-questsequence) | `src/engine/components/sequencable.ts` |
 | [QuestStage](game/assets/utils.md#type-queststage) | `src/game/assets/utils.ts` |
 | [Ranged](engine/components/item.md#type-ranged) | `src/engine/components/item.ts` |

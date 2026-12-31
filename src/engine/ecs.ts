@@ -391,7 +391,6 @@ export const createSystems = (world: World) => {
   world.addSystem(systems.setupInitialize);
   world.addSystem(systems.setupTick);
   world.addSystem(systems.setupFreeze);
-  world.addSystem(systems.setupCooperation);
   world.addSystem(systems.setupAi);
   world.addSystem(() => ({ onUpdate: () => prepareNativeOrder(world) }));
   world.addSystem(systems.setupTrigger);

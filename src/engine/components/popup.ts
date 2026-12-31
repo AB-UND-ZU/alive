@@ -77,7 +77,19 @@ const popups = [
   "layer",
 ] as const;
 
+export type QuestId =
+  | "guideKey"
+  | "compass" | "wood" | "plants" | "ilex" | "oak" | "haven"
+  | "earthDruid" | "earthSmith" | "fireGateGuard"
+  | "golem" | "nomad" | "worm" | "boat" | "fireSmith" | "fireDruid"
+  | "farm" | "schema" | "welcome" | "books" | "walls" | "giant"
+  | "waterTrader" | "waterSmith" | "waterDruid";
+
 export type Popup = {
+  questId?: QuestId;
+  previousQuests?: (Pick<Popup,
+    "lines" | "builds" | "deals" | "targets" | "focuses" | "choices" | "revision"
+  > & { questId: QuestId })[];
   server?: { adding?: boolean; address?: string };
   source?: number;
   revision?: number;
