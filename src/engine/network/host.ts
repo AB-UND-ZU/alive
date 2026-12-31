@@ -178,7 +178,8 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       lastUrgent = tick;
       return;
     }
-    if (effect.effect === "impact" && effect.targets.some(id => world.getEntityById(id)?.PLAYER))
+    if (effect.effect === "presentation" ||
+        (effect.effect === "impact" && effect.targets.some(id => world.getEntityById(id)?.PLAYER)))
       lastUrgent = tick;
     let events = effects.get(world);
     if (!events) effects.set(world, events = []);
@@ -698,14 +699,14 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       };
     },
     get urgentThisTick() { return lastUrgent === sequence; },
-    nearbyActivity(accountId: string, since: number, cells: number[], lethalOnly = false) {
+    nearbyActivity(accountId: string, since: number, cells: number[], urgentOnly = false) {
       const current = inputs.get(accountId);
       if (!current) return false;
       const { world } = current;
       const path = paths.get(world);
       if (path) for (let i = path.length - 1; i >= 0 && path[i][0] > since; i--)
         if (cells.includes(path[i][2])) return true;
-      if (!lethalOnly) for (const slot of inputs.values()) {
+      if (!urgentOnly) for (const slot of inputs.values()) {
         const motion = slot.input.motion;
         if (slot === current || slot.world !== world || !motion || motion.tick <= since || motion.result !== "moved")
           continue;
@@ -716,7 +717,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       if (!events) return false;
       for (let i = events.length - 1; i >= 0 && events[i].tick > since; i--) {
         const event = events[i];
-        if (lethalOnly && (event.effect !== "impact" ||
+        if (urgentOnly && event.effect !== "presentation" && (event.effect !== "impact" ||
             !event.targets.some(id => world.getEntityById(id)?.STATS?.hp === 0))) continue;
         if (event.cells.some(cell => cells.includes(cell))) return true;
       }
@@ -767,7 +768,8 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
         waypoints: since < 0 || local ? undefined : paths.get(world)?.filter(([tick, actor, cell]) =>
           tick > since && sequence - tick <= 30 && view.cells.has(cell) && player.PLAYER.sight?.[cell] && view.entities.has(actor)),
         effects: (effects.get(world) || []).flatMap((event) => {
-          if (event.tick <= since || sequence - event.tick > 150) return [];
+          // A presentation only wakes nearby views. The sequence itself carries the start.
+          if (event.effect === "presentation" || event.tick <= since || sequence - event.tick > 150) return [];
           const cells = event.cells.filter((cell) => view.cells.has(cell) &&
             (local || event.effect !== "move" || player.PLAYER.sight?.[cell]));
           if (!cells.length) return [];

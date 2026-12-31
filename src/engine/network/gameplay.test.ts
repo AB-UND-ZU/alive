@@ -9,6 +9,7 @@ import {
   GivenItem,
   countItems,
 } from "../../testing/harness";
+import { createBubble } from "../systems/water";
 import { displayedStats } from "../systems/consume";
 import { placeDrop } from "../../features/items/helpers";
 import { getSceneFrame } from "../../renderers/interface/frame";
@@ -32,6 +33,46 @@ import { POSITION } from "../components/position";
 import { STATS } from "../components/stats";
 import { NPC } from "../components/npc";
 import { ORIENTABLE } from "../components/orientable";
+
+it.each([
+  ["water", 2, 1000],
+  ["rain", 2, 1000],
+  ["rain", 3, 750],
+] as const)("ends a %s effect at x=%i after %i ms between snapshots", (type, x, duration) => {
+  const host = createAreaWorld("| ♀≈  |", { size: 32 });
+  const actor = host.getEntityId(assertHero(host));
+  createBubble(host, { x, y: 0 }, type, false);
+  const firstFrame = 100;
+  host.update(firstFrame);
+  host.cleanup();
+  const id = host.getEntityId(host.getEntities(["LIQUID"])[0]);
+  const replica = createReplica();
+  const view = replica.world;
+  view.metadata.localPlayerId = actor;
+  const publish = (sequence: number) => replica.receive({
+    sequence, serverTime: host.metadata.elapsed,
+    snapshot: createSnapshot(host, selectNetworkView(host, actor)),
+  });
+  const visible = () => getSceneFrame(view, 11, 11).some(
+    layer => layer.entity === view.getEntityById(id) && !layer.hidden
+  );
+
+  publish(1);
+  replica.render(duration - firstFrame - 1);
+  expect(visible()).toBe(true);
+  replica.render(1);
+  expect(visible()).toBe(false);
+  expect(view.getEntityById(id)).toBeDefined();
+
+  // An older host frame can still contain the last sprite.
+  host.update(duration - firstFrame - 50);
+  publish(2);
+  replica.render(16);
+  expect(visible()).toBe(false);
+  host.update(50);
+  publish(3);
+  expect(view.getEntityById(id)).toBeUndefined();
+});
 
 it("previews only the selected ground stack and restores it when the host refuses the pickup", () => {
   const host = createAreaWorld("| ♀  |", { size: 32 });

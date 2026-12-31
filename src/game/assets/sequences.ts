@@ -17,6 +17,7 @@ import { RESTORABLE } from "../../engine/components/restorable";
 import { bumpEntity, previewBump } from "../../engine/motion";
 import { carryPet, landPets } from "../../engine/systems/vessel";
 import { warnOn, warnOff } from "./sprites/particles";
+import { systemsFrame } from "../../renderers/interface/clock";
 import { aim, getMotion, getRenderedPosition, setParticleMotion, updateCameraMotion } from "../../engine/motion";
 import { displayTurn, pendingPlots, pendingStrikes, predictedHealth, previewSequences, toolSwings, xpRecipients } from "../../engine/presentation";
 import { displaySpriteBuilder } from "./spriteBuilder";
@@ -293,6 +294,7 @@ import {
   VortexSequence,
   XpSequence,
   WeatherSequence,
+  sharesWeatherDrops,
   ConditionSequence,
   BranchSequence,
   LimbSequence,
@@ -3565,9 +3567,8 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
     state.particles[name] = world.getEntityId(particle);
     return particle;
   };
-  // Rain and targeted storms use the same landing cells as their impacts.
-  const confirmedDrops = world.metadata.presentation && (local || state.args.type === "rain");
-  if (!confirmedDrops && generation !== state.args.generation && generation < state.args.end) {
+  const shared = world.metadata.presentation && sharesWeatherDrops(state.args);
+  if (!shared && generation !== state.args.generation && generation < state.args.end) {
     for (const center of viewables) {
       if (!center) continue;
       const owner = !local && world.metadata.warpPlayer
@@ -3609,8 +3610,8 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
     state.args.generation = generation;
   }
 
-  // Discard drops that landed since the last presentation.
-  if (confirmedDrops) {
+  // Retire a shared particle in the same update that brings its impact.
+  if (shared) {
     const active = new Set(state.args.drops.map(drop => drop.particle));
     for (const [name, id] of Object.entries(state.particles)) {
       if (active.has(name)) continue;
@@ -3626,7 +3627,7 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
     const age = state.elapsed - drop.timestamp;
     const duration =
       dropHeight * (drop.fast ? 1 : 2) * weatherConfigs[state.args.type].speed;
-    if (age >= duration) {
+    if (!shared && age >= duration) {
       updated = true;
 
       if (state.particles[drop.particle]) {
@@ -3664,7 +3665,7 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
     );
     particle[PARTICLE].offsetY =
       signedDistance(origin[POSITION].y, drop.position.y, size) -
-      dropHeight * (1 - age / duration);
+      dropHeight * Math.max(0, 1 - age / duration);
     delete particle[PARTICLE].animatedOrigin;
     updated = true;
     remainingDrops.push(drop);
@@ -3679,13 +3680,12 @@ export const bubbleSplash: Sequence<Record<string, never>, "LIQUID"> = (
   state
 ) => {
   const last = entity[LIQUID].type === "drop" ? 2 : 3;
-  const phase = Math.floor(state.elapsed / 250);
-  if (phase > last && !world.metadata.presentation) {
-    disposeEntity(world, entity);
+  const amount = Math.floor(state.elapsed / 250);
+  if (amount > last) {
+    if (!world.metadata.presentation) disposeEntity(world, entity);
     return { finished: true, updated: true };
   }
   if (world.metadata.headless) return { finished: false, updated: false };
-  const amount = Math.min(phase, last);
   const updated = amount !== entity[LIQUID].amount;
   entity[LIQUID].amount = amount;
   return { finished: false, updated };
@@ -8603,60 +8603,32 @@ export const flaskConsume: Sequence<ConsumeSequence, "STATS"> = (
   entity,
   state
 ) => {
-  let updated = false;
-  const finished = state.elapsed >= consumeSpeed * 2;
-  const consumableId = state.particles.consumable;
-  const countableId = state.particles.countable;
-  const itemId = state.args.itemId;
-  const itemEntity = world.getEntityByIdAndComponents(itemId, [
-    RENDERABLE,
-    ITEM,
-    SPRITE,
-  ]);
-
-  const consumptionConfig =
-    itemEntity &&
-    consumptionConfigs[itemEntity[ITEM].consume!]?.[
-      itemEntity[ITEM].material!
-    ]?.[itemEntity[ITEM].stat!];
-
-  const maxCountable =
-    consumptionConfig && getMaxCounter(consumptionConfig.countable);
-
-  if (!consumptionConfig || !maxCountable || isDead(world, entity)) {
+  const { consume, material, stat } = state.args;
+  const config = consumptionConfigs[consume]?.[material]?.[stat];
+  const maxCountable = config && getMaxCounter(config.countable);
+  if (!config || !maxCountable || isDead(world, entity)) {
     return { finished: true, updated: false };
   }
 
-  // process item consumption and show amount marker
+  const finished = state.elapsed >= consumeSpeed * 2;
   if (finished && !world.metadata.presentation) {
-    entity[STATS][consumptionConfig.countable] = Math.min(
+    entity[STATS][config.countable] = Math.min(
       entity[STATS][maxCountable],
-      entity[STATS][consumptionConfig.countable] + consumptionConfig.amount
+      entity[STATS][config.countable] + config.amount
     );
-
-    if (itemEntity[ITEM].amount === 0) {
-      disposeEntity(world, itemEntity);
-    }
-
-    if (countableId) {
-      const countableParticle = world.assertById(countableId);
-      disposeEntity(world, countableParticle);
-      delete state.particles.countable;
-    }
-
-    // queue healing effect
     if (entity[PLAYER]) {
-      entity[PLAYER].receivedStats[consumptionConfig.countable] +=
-        consumptionConfig.amount;
+      entity[PLAYER].receivedStats[config.countable] += config.amount;
     }
-
-    updated = true;
   }
-  if (world.metadata.headless) return { finished, updated };
+  if (finished || world.metadata.headless) return { finished, updated: finished };
 
-  // create consumable particle
-  if (!consumableId) {
-    const consumableParticle = entities.createParticle(world, {
+  // The first native update creates the flask at the drinker's position.
+  const elapsed = world.metadata.presentation
+    ? Math.max(0, state.elapsed - systemsFrame)
+    : state.elapsed;
+  let updated = false;
+  if (!state.particles.consumable) {
+    const flask = entities.createParticle(world, {
       [PARTICLE]: {
         offsetX: 0,
         offsetY: -2,
@@ -8665,31 +8637,18 @@ export const flaskConsume: Sequence<ConsumeSequence, "STATS"> = (
         animatedOrigin: { x: 0, y: 0 },
       },
       [RENDERABLE]: { generation: 1 },
-      [SPRITE]: itemEntity[SPRITE],
+      [SPRITE]: getItemBaseSprite(state.args),
     });
-    state.particles.consumable = world.getEntityId(consumableParticle);
+    state.particles.consumable = world.getEntityId(flask);
     updated = true;
   }
 
-  // create countable particle, empty flask and add decay
-  if (
-    !countableId &&
-    state.elapsed >= consumeSpeed &&
-    state.elapsed < consumeSpeed * 2
-  ) {
-    const consumableParticle = world.getEntityByIdAndComponents(
-      state.particles.consumable,
-      [SPRITE]
-    );
+  const flask = world.assertById(state.particles.consumable);
+  if (!state.particles.countable && elapsed >= consumeSpeed) {
+    flask[SPRITE] = spriteRef(materialFlasks[material]);
+    rerenderEntity(world, flask);
 
-    if (consumableParticle) {
-      consumableParticle[SPRITE] = spriteRef(
-        materialFlasks[itemEntity[ITEM].material!]
-      );
-      rerenderEntity(world, consumableParticle);
-    }
-
-    const countableParticle = entities.createParticle(world, {
+    const countable = entities.createParticle(world, {
       [PARTICLE]: {
         offsetX: 0,
         offsetY: 0,
@@ -8698,21 +8657,22 @@ export const flaskConsume: Sequence<ConsumeSequence, "STATS"> = (
         animatedOrigin: { x: 0, y: -2 },
       },
       [RENDERABLE]: { generation: 1 },
-      [SPRITE]: getStatSprite(consumptionConfig.countable),
+      [SPRITE]: getStatSprite(config.countable),
     });
-    state.particles.countable = world.getEntityId(countableParticle);
-
+    state.particles.countable = world.getEntityId(countable);
     updated = true;
   }
 
-  if (finished) {
-    if (state.particles.consumable) {
-      const consumableParticle = world.assertById(state.particles.consumable);
-      disposeEntity(world, consumableParticle);
-      delete state.particles.consumable;
+  // A late start or a skipped paint can advance either leg of the animation.
+  if (world.metadata.presentation) {
+    const start = world.metadata.renderTime - elapsed;
+    const rise = getMotion(flask);
+    if (rise) rise.startedAt = start;
+    if (state.particles.countable) {
+      const fall = getMotion(world.assertById(state.particles.countable));
+      if (fall) fall.startedAt = start + consumeSpeed;
     }
   }
-
   return { finished, updated };
 };
 

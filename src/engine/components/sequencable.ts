@@ -17,7 +17,7 @@ import { Vanishable } from "./vanishable";
 
 type EmptyObject = Record<string, never>;
 
-export type ConsumeSequence = { itemId: number };
+export type ConsumeSequence = Required<Pick<Item, "consume" | "material" | "stat">>;
 export type DropSequence = {
   height: number;
   fast: boolean;
@@ -40,6 +40,9 @@ export type WeatherSequence = {
   }[];
   type: Weather;
 };
+export const sharesWeatherDrops = (weather: WeatherSequence) =>
+  !!weather.local || (weather.type === "rain" && weather.intensity !== 0);
+
 export type PortalSequence = {
   traveler: number;
   movable: Movable;

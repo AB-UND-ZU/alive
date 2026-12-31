@@ -1,3 +1,4 @@
+import { giveItems } from "../../testing/harness";
 import { signKeys } from "../../game/assets/signContent";
 import { entities } from "..";
 import { resolveSprite, spriteRef } from "../../game/assets/spriteIds";
@@ -17,7 +18,7 @@ import { moveEntity, registerEntity } from "../systems/map";
 import { none } from "../../game/assets/sprites";
 import { getParticles, getSequence } from "../systems/sequence";
 import { getEntityGeneration } from "../systems/renderer";
-import { getCameraMotion, sampleMotion } from "../motion";
+import { getCameraMotion, getMotion, sampleMotion } from "../motion";
 import { getSceneFrame } from "../../renderers/interface/frame";
 import { normalize, signedDistance } from "../../game/math/std";
 
@@ -405,6 +406,77 @@ it("reveals complete dialog content without invalidating its own authoritative i
   expect(state.args.contentIndex).toBeGreaterThan(20);
 });
 
+it.each(["hp", "mp"] as const)("plays an automatic %s dose between updates and credits it only on confirmation", stat => {
+  const host = createHost();
+  const id = host.join("drinker");
+  const viewer = host.join("observer");
+  const hero = host.world.assertByIdAndComponents(id, ["STATS", "POSITION", "SEQUENCABLE", "INVENTORY"]);
+  Object.assign(hero.STATS, { hp: 6, maxHp: 10, mp: 6, maxMp: 10 });
+  const dose = { consume: "potion", material: "wood", stat } as const;
+  giveItems(host.world, hero, [{ ...dose, amount: 1 }]);
+  const item = hero.INVENTORY.items[0];
+  for (let i = 0; i < 200 && !hero.SEQUENCABLE.states.consume; i++) host.step();
+
+  expect(hero.SEQUENCABLE.states.consume?.particles).toEqual({});
+  expect(hero.INVENTORY.items).toEqual([]);
+  expect(host.world.getEntityById(item)).toBeUndefined();
+  const { x, y } = hero.POSITION;
+  const cell = x * host.world.metadata.gameEntity.LEVEL.size + y;
+  expect(host.urgentThisTick).toBe(true);
+  expect(host.nearbyActivity("observer", host.tick - 1, [cell], true)).toBe(true);
+
+  const replica = createReplica();
+  const view = replica.world;
+  view.metadata.localPlayerId = viewer;
+  const publish = () => {
+    const finish = host.beginPublication();
+    try {
+      const frame = host.frame("observer");
+      expect(frame.effects.some(event => event.effect === "presentation")).toBe(false);
+      replica.receive(frame);
+    } finally {
+      finish();
+    }
+  };
+  publish();
+  replica.render(0);
+  const actor = view.assertByIdAndComponents(id, ["STATS", "SEQUENCABLE"]);
+  const confirmed = actor.SEQUENCABLE.states.consume!;
+  expect(confirmed).toMatchObject({ elapsed: 0, args: dose, particles: {} });
+  expect(confirmed.initialArgs).toBeUndefined();
+  const particles = () => getSequence(view, actor, "consume")!.particles;
+  const flask = particles().consumable;
+  expect(flask).toBeLessThan(0);
+  const height = (particle: number) =>
+    sampleMotion(getMotion(view.assertById(particle))!, view.metadata.renderTime).y;
+  replica.render(250);
+  expect(height(flask)).toBeCloseTo(-1);
+  expect(particles().countable).toBeUndefined();
+
+  // Resume in the return flight after missing the midpoint.
+  for (let i = 0; i < 22; i++) host.step();
+  publish();
+  replica.render(0);
+  expect(particles().consumable).toBe(flask);
+  expect(height(flask)).toBeCloseTo(-2);
+  expect(particles().countable).toBeLessThan(0);
+  expect(height(particles().countable)).toBeCloseTo(-1.067);
+  expect(actor.SEQUENCABLE.states.consume).toEqual(confirmed);
+  replica.render(400);
+  replica.render(100);
+  expect(particles()).toEqual({});
+  expect(view.getEntityById(flask)).toBeUndefined();
+  expect(actor.STATS[stat]).toBe(6);
+
+  for (let i = 0; i < 10; i++) host.step();
+  expect(hero.SEQUENCABLE.states.consume).toBeUndefined();
+  expect(hero.STATS[stat]).toBe(stat === "hp" ? 8 : 7);
+  publish();
+  replica.render(1000);
+  expect(actor.STATS[stat]).toBe(hero.STATS[stat]);
+  expect(getSequence(view, actor, "consume")).toBeUndefined();
+});
+
 it("animates confirmed hit markers locally without transmitting their particles or modifying health", () => {
   const host = createHost(),
     id = host.join("hit");
@@ -629,13 +701,31 @@ it("follows a moving storm when the island script turns rain on after creation",
   weather.args.position = { x: 1, y: 1 };
   for (let frame = 0; frame < 12; frame++) render();
   expect(getSequence(replica.world, local, "weather")?.args.position).toEqual(weather.args.position);
-  const drops = getSequence(replica.world, local, "weather")!.args.drops;
-  expect(drops.map(d => d.position)).toEqual(weather.args.drops.map(d => d.position));
+  const falling = getSequence(replica.world, local, "weather")!;
+  expect(falling.args.drops).toEqual(weather.args.drops);
   const drop = getParticles(replica.world, local)[0];
   const y = drop.PARTICLE.offsetY;
   replica.render(16);
   expect(drop.PARTICLE.offsetY).toBeGreaterThan(y);
   expect(weather.particles).toEqual({});
+
+  // End the shower and watch each existing particle hand off to its splash.
+  weather.args.end = 0;
+  const active = new Map(falling.args.drops.map(({ particle, position }) =>
+    [falling.particles[particle], position]));
+  expect(active.size).toBeGreaterThan(0);
+  for (let frame = 0; frame < 42 && active.size; frame++) {
+    render();
+    for (const [particle, position] of active) {
+      if (replica.world.getEntityById(particle)) continue;
+      const splash = replica.world.getEntities(["POSITION", "LIQUID", "SEQUENCABLE"]).find(entity =>
+        entity.SEQUENCABLE.states.splash && entity.POSITION.x === position.x && entity.POSITION.y === position.y);
+      expect(splash?.POSITION).toEqual(position);
+      active.delete(particle);
+    }
+  }
+  expect(active.size).toBe(0);
+  expect(getParticles(replica.world, local)).toHaveLength(0);
 });
 
 it("types an NPC line locally between snapshots without progressing its script", () => {

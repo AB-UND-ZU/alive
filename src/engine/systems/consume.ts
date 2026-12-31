@@ -1,3 +1,5 @@
+import { noteEffect } from "../effectEvents";
+import { disposeEntity } from "./map";
 import { pendingXp } from "../presentation";
 import { reportNativeVerb } from "../nativeOrder";
 import { World } from "../ecs";
@@ -380,20 +382,23 @@ export default function setupConsume(world: World) {
 
       if (!consumption) continue;
 
+      const { consume, material, stat } = consumption.consumable[ITEM];
       consumption.consumable[ITEM].amount -= 1;
       rerenderEntity(world, entity);
       delete nextConsumptions[entityId];
 
       if (consumption.consumable[ITEM].amount === 0) {
         removeFromInventory(world, entity, consumption.consumable);
+        disposeEntity(world, consumption.consumable);
       }
 
+      if (entity[POSITION]) noteEffect(world, "presentation", entityId, entity[POSITION]);
       createSequence<"consume", ConsumeSequence>(
         world,
         entity,
         "consume",
         "flaskConsume",
-        { itemId: world.getEntityId(consumption.consumable) }
+        { consume: consume!, material: material!, stat: stat! }
       );
     }
 

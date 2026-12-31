@@ -3,7 +3,7 @@ import type { Position } from "./components/position";
 import type { World } from "./ecs";
 import { normalize } from "../game/math/std";
 
-export type EffectKind = "move" | "launch" | "impact" | "targeted-weather" | "terrain";
+export type EffectKind = "move" | "presentation" | "launch" | "impact" | "targeted-weather" | "terrain";
 export type Effect = {
   effect: EffectKind;
   source: number | null;

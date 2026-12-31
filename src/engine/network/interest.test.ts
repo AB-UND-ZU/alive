@@ -510,3 +510,31 @@ it("shares whole rows across different horizontal centers", () => {
   moveEntity(world, hero, { x: 2, y: 1 });
   expect(view().entities).not.toBe(start.entities);
 });
+
+it("shares only the active rain in each view of a common storm", () => {
+  const world = createAreaWorld("|♀|", { size: 128, level: "LEVEL_ISLAND" });
+  const first = assertHero(world), second = createHero(world, first);
+  registerEntity(world, second);
+  moveEntity(world, second, { x: 64, y: 64 });
+  initializeArea(world, { x: 60, y: 60 }, { x: 68, y: 68 });
+  const anchor = entities.createAnchor(world, {
+    POSITION: { ...first.POSITION }, SPRITE: fire, RENDERABLE: { generation: 1 }, SEQUENCABLE: { states: {} },
+  });
+  registerEntity(world, anchor);
+  const drops = [first, second].map((player, index) => ({
+    position: { ...player.POSITION }, fast: false, timestamp: 0, particle: String(index),
+  }));
+  createSequence<"weather", WeatherSequence>(world, anchor, "weather", "weatherStorm", {
+    position: first.POSITION, generation: 0, intensity: 30, drops, type: "rain", start: 0, end: Infinity,
+  });
+  world.cleanup();
+  const capture = createSnapshotCapture(world);
+  for (const [index, player] of [first, second].entries()) {
+    const view = selectNetworkView(world, world.getEntityId(player));
+    const snapshot = createSnapshot(world, view, capture);
+    const row = snapshot.entities.find(([id]) => id === world.getEntityId(anchor))!;
+    const states = (row[1].SEQUENCABLE as Sequencable).states;
+    expect(states.weather?.args.drops).toEqual([drops[index]]);
+  }
+  expect(getSequence(world, anchor, "weather")?.args.drops).toHaveLength(2);
+});

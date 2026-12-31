@@ -12,7 +12,7 @@ import { isRemote } from "../mode";
 import { signedDistance } from "../../game/math/std";
 import { captureSounds } from "../../game/sound/events";
 import type { World } from "../ecs";
-import { SEQUENCABLE, SEQUENCABLE_ACTIVE } from "../components/sequencable";
+import { SEQUENCABLE, SEQUENCABLE_ACTIVE, sharesWeatherDrops } from "../components/sequencable";
 import {
   isPresentationSequence,
   getPresentations,
@@ -164,7 +164,8 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
           const weather = playing.args as WeatherSequence;
           state.args.position = weather.position;
           state.args.end = weather.end;
-          if (weather.local || weather.type === "rain") state.args.drops = weather.drops;
+          // Wait for the impact update unless the replica has stopped advancing.
+          if (sharesWeatherDrops(weather)) state.args.drops = through >= limit ? [] : weather.drops;
         }
         const fields = liveFields[playing.name];
         if (fields) {
@@ -201,6 +202,12 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
           const lead = strike === "swing"
             ? Math.min(timing ? timing.arrival - time : roundTrip, world.metadata.gameEntity.REFERENCE.tick) : 0;
           state.elapsed = time - playing.started + lead;
+        } else if (state.name === "flaskConsume") {
+          // Follow the confirmed dose between packets without leading it by an input frame.
+          state.elapsed = Math.max(
+            state.elapsed ? state.elapsed + delta : 0,
+            world.metadata.elapsed - playing.started
+          );
         } else if (state.name === "soulRespawn") {
           state.elapsed = Math.min(limit - playing.started, Math.max(state.elapsed + delta, through - playing.started));
         } else if (timing) {

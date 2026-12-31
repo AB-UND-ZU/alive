@@ -22,7 +22,7 @@ type EmptyObject = Record<string, never>;
 ## ConsumeSequence
 
 ```ts src/engine/components/sequencable.ts
-export type ConsumeSequence = { itemId: number };
+export type ConsumeSequence = Required<Pick<Item, "consume" | "material" | "stat">>;
 ```
 
 ## DropSequence

@@ -1,7 +1,7 @@
 import { getDistance } from "../game/math/std";
 import { playerPopup } from "./systems/cooperation";
 import { Fog, fogVisibility } from "./components/fog";
-import { hasStates, SEQUENCABLE_ACTIVE } from "./components/sequencable";
+import { hasStates, SEQUENCABLE_ACTIVE, sharesWeatherDrops } from "./components/sequencable";
 import { BURNABLE_COMBUSTED } from "./components/burnable";
 import { DROPPABLE_PENDING } from "./components/droppable";
 import type {
@@ -233,8 +233,8 @@ const projectPresentation = (
   state: SequenceState<unknown>,
   cache: CopyCache
 ) => {
-  // Messages can be appended after the sequence starts. Keep the live queue.
-  if (state.name === "transientMessage")
+  // Messages need the live queue. A potion already holds its immutable dose.
+  if (state.name === "transientMessage" || state.name === "flaskConsume")
     return { ...state, initialArgs: undefined, elapsed: 0, particles: {} };
   let slots = cache.presentations.get(entity);
   if (!slots) cache.presentations.set(entity, slots = new Map());
@@ -267,7 +267,7 @@ const projectPresentation = (
     ...(state.name === "trapAura" && { armed: !!spell.areas.length, memory: spell.memory }),
     ...(tornado && { radius: tornado.radius, amount: tornado.amount, inward: tornado.inward }),
     ...(weather && { position: weather.position, end: weather.end }),
-    ...(weather && (weather.local || weather.type === "rain") && { drops: weather.drops }),
+    ...(weather && sharesWeatherDrops(weather) && { drops: weather.drops }),
     ...(state.name === "dialogText" && { text: (state.args as DialogSequence).text }),
     ...(state.name === "discoveryIdle" ? { force: (state.args as DiscoverySequence).force } : {}),
     ...(state.name === "popupInteract" ? { active: (state.args as InteractSequence).active } : {}),
@@ -537,17 +537,18 @@ export const createSnapshot = (
     // exact progress of the player, ridden vessels and pets through the current stride.
     if (data.REFERENCE && (id === ownerClock || presentation?.companionClocks.has(id)))
       components = { ...components, REFERENCE: { ...data.REFERENCE } };
-    // Filter the captured messages even if the live queue changed between viewers.
     let sequences = components[SEQUENCABLE] as Sequencable | undefined;
+    // Ambient rain has one shared anchor even for players on opposite sides of the island.
     const weather = sequences?.states.weather;
-    if (view?.cells && sequences && weather?.args.type === "rain" && !weather.args.local) {
-      // Only share rain that can land in this broadcast window.
-      const { cells } = view;
+    const cells = view?.cells;
+    if (cells && sequences && weather?.args.drops.length && !weather.args.local) {
       const size = world.metadata.gameEntity[LEVEL].size;
       const drops = weather.args.drops.filter(({ position }) => cells.has(position.x * size + position.y));
-      const storm = { ...weather, args: { ...weather.args, drops } };
-      sequences = { states: { ...sequences.states, weather: storm } };
-      components = { ...components, [SEQUENCABLE]: sequences };
+      if (drops.length !== weather.args.drops.length) {
+        const storm = { ...weather, args: { ...weather.args, drops } };
+        sequences = { states: { ...sequences.states, weather: storm } };
+        components = { ...components, [SEQUENCABLE]: sequences };
+      }
     }
     if (view && viewer !== id && data.PLAYER && sequences?.states.portal) {
       // Only the traveler sees the loading dialog and destination.
@@ -559,6 +560,7 @@ export const createSnapshot = (
         TOOLTIP: { dialogs: [], nextDialog: 0, persistent: false },
       };
     }
+    // Filter the captured messages even if the live queue changed between viewers.
     if (view && viewer !== id && data.PLAYER && sequences?.states.message) {
       const { message, ...others } = sequences.states;
       const messages = message.args.messages.filter(line => line.shared);
