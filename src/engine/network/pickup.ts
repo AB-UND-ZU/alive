@@ -5,6 +5,8 @@ import type { Position } from "../components/position";
 import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
 import { getMotion, previewBump, sampleMotion, setParticleMotion } from "../motion";
+import { getClosestPlayer } from "../players";
+import { maxPendingAxes } from "../protocol";
 import { pendingPickups, presentations, previewSequences } from "../presentation";
 import { findPickup, getCollecting, getLootable, pickupMessage } from "../systems/collect";
 import { createTurnPreview, refresh } from "./turnPreview";
@@ -37,11 +39,16 @@ export const previewPickup = (
   const { local, start, settle, announce } = createTurnPreview(world);
   const bump = !hero.TAMEABLE && previewBump(world, hero, facing);
   const elapsed = turn?.elapsed ?? 0;
-  const collect = start(hero, "collect", "itemCollect", { origin: position, itemId, amount, drop: false }, elapsed);
-  const line = !hero.TAMEABLE && pickupMessage(world, hero, item.ITEM, amount);
+  // Another player can be several queued steps closer than their last
+  // published position. Let the host announce who won a shared stack.
+  const contested = !hero.TAMEABLE && !target.LOOTABLE.personal &&
+    getClosestPlayer(world, position, ["COLLECTABLE"], (cell, player) =>
+      player !== hero && getDistance(position, cell, size, 1) <= maxPendingAxes + 1);
+  const collect = !contested && start(hero, "collect", "itemCollect", { origin: position, itemId, amount, drop: false }, elapsed);
+  const line = !hero.TAMEABLE && !contested && pickupMessage(world, hero, item.ITEM, amount);
   if (line) line.delay -= elapsed;
   const finishMessage = line && announce(hero, line);
-  pendingPickups.set(target, itemId);
+  pendingPickups.set(target, contested ? undefined : itemId);
   refresh(target);
 
   return {
@@ -60,7 +67,7 @@ export const previewPickup = (
       refresh(target);
       if (bump) bump(!accepted);
       if (presentations.get(world) !== local) return;
-      settle(accepted)(hero, "collect", collect, current);
+      if (collect) settle(accepted)(hero, "collect", collect, current);
       if (finishMessage) finishMessage(accepted);
     },
   };

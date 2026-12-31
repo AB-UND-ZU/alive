@@ -9,17 +9,18 @@ import {
   GivenItem,
   countItems,
 } from "../../testing/harness";
+import { collectItem } from "../systems/collect";
 import { createBubble } from "../systems/water";
 import { displayedStats } from "../systems/consume";
 import { placeDrop } from "../../features/items/helpers";
 import { getSceneFrame } from "../../renderers/interface/frame";
-import { getMotion, getRenderedPosition, sampleMotion, setPredictedPosition } from "../motion";
+import { getBumpMotion, getMotion, getRenderedPosition, moveMotion, sampleMotion, setPredictedPosition } from "../motion";
 import { createCell } from "../../bindings/creation";
 import { getBrightness } from "../presentation";
 import { createSequence, getSequence } from "../systems/sequence";
 import { harvestResource } from "../systems/harvest";
 import { getLimbs } from "../systems/damage";
-import { lootHeight } from "../../renderers/interface/segments";
+import { getRenderedLoot, lootHeight } from "../../renderers/interface/segments";
 import { dropBagItem, dropEntity, planDrops } from "../systems/drop";
 import { createHero } from "../systems/fate";
 import { registerEntity, moveEntity } from "../systems/map";
@@ -124,6 +125,7 @@ it("previews only the selected ground stack and restores it when the host refuse
   replica.render(34);
   replica.prediction.move([]);
   expect(getSequence(view, actor, "collect")?.args.itemId).toBe(stack.INVENTORY.items[1]);
+  expect(getSequence(view, actor, "message")?.args.messages).toHaveLength(1);
   expect(loot().length).toBeLessThan(before.length);
   expect(ground.INVENTORY.items).toEqual(stack.INVENTORY.items);
   expect(actor.INVENTORY.items).toEqual(hero.INVENTORY.items);
@@ -131,6 +133,62 @@ it("previews only the selected ground stack and restores it when the host refuse
   expect(loot()).toHaveLength(before.length);
   expect(getSequence(view, actor, "collect")).toBeUndefined();
   expect(getSequence(view, actor, "message")).toBeUndefined();
+});
+
+it.each([true, false])("waits for ownership before announcing a contested pickup (wins %s)", wins => {
+  const host = createAreaWorld("| ♀   |", { size: 32 });
+  host.metadata.headless = true;
+  const hero = assertHero(host);
+  const other = createHero(host, hero);
+  registerEntity(host, other);
+  moveEntity(host, other, { x: 3, y: 0 });
+  const stack = placeDrop(host, { x: 2, y: 0 }, [{ stackable: "coin", amount: 1 }]);
+  advance(host, 1000);
+  const id = host.getEntityId(hero);
+  const replica = createReplica(undefined, () => 1);
+  const view = replica.world;
+  view.metadata.localPlayerId = id;
+  const publish = (sequence: number) => replica.receive({
+    sequence, serverTime: host.metadata.elapsed,
+    snapshot: createSnapshot(host, selectNetworkView(host, id)),
+  });
+  publish(1);
+  const actor = view.assertById(id);
+  replica.prediction.move(["right"]);
+  replica.render(34);
+  replica.prediction.move([]);
+  expect(getBumpMotion(actor)).toBeDefined();
+  replica.render(200);
+  const ground = view.assertById(host.getEntityId(stack));
+  expect(getRenderedLoot(view, ground)).toEqual(stack.INVENTORY.items);
+  expect(getSequence(view, actor, "collect")).toBeUndefined();
+  expect(getSequence(view, actor, "message")).toBeUndefined();
+
+  expect(collectItem(host, wins ? hero : other, stack, wins ? "right" : "left")).toBe(true);
+  step(host);
+  replica.prediction.applied(1, 2);
+  publish(2);
+  // Both perspectives should see the winner's flight even when the
+  // server clock is already a full pickup ahead of the packet.
+  const winner = view.assertByIdAndComponents(host.getEntityId(wins ? hero : other), [POSITION]);
+  const origin = stack.POSITION;
+  moveMotion(view, winner, origin.x, origin.y, 32, true);
+  setPredictedPosition(winner, origin);
+  const walk = getMotion(winner)!;
+  walk.startedAt = view.metadata.renderTime;
+  for (let i = 0; i < 6; i++) {
+    const time = host.metadata.elapsed + 200 + i * 16;
+    replica.render(16, 400, { time, arrival: time + 200, margin: 0 });
+    const particle = view.assertById(getSequence(view, winner, "collect")!.particles.loot);
+    const motion = getMotion(particle)!;
+    const playerX = sampleMotion(walk, view.metadata.renderTime).x;
+    expect(motion.fromX + playerX).toBeCloseTo(origin.x);
+    const itemX = sampleMotion(motion, view.metadata.renderTime).x + playerX;
+    expect(itemX).toBeGreaterThanOrEqual(Math.min(origin.x, playerX) - 0.001);
+    expect(itemX).toBeLessThanOrEqual(Math.max(origin.x, playerX) + 0.001);
+  }
+  expect(!!getSequence(view, actor, "collect")).toBe(wins);
+  expect(getSequence(view, actor, "message")?.args.messages.length ?? 0).toBe(wins ? 1 : 0);
 });
 
 it("keeps diagonal XP in flight until the first world turn after landing", () => {

@@ -8587,6 +8587,20 @@ export const itemCollect: Sequence<CollectSequence & { destination?: Position },
     updated = true;
   }
 
+  // A shared pickup may be confirmed while the winner is already walking
+  // onto the stack. Interpolate from the ground to the moving player, not
+  // to the target cell of the player's spring.
+  if (world.metadata.presentation && !state.args.drop && entity.PLAYER &&
+      !previewSequences.has(state) && state.particles.loot) {
+    const motion = getMotion(world.assertById(state.particles.loot));
+    const walk = getMotion(entity);
+    if (motion) {
+      const point = walk ? sampleMotion(walk, world.metadata.renderTime) : getRenderedPosition(entity);
+      motion.fromX = signedDistance(point.x, state.args.origin.x, size);
+      motion.fromY = signedDistance(point.y, state.args.origin.y, size);
+    }
+  }
+
   // The host lands on the sequence clock even if the first paint was late.
   if (landing && state.particles.loot && state.elapsed >= delay + lootDelay) {
     const fibre = world.assertByIdAndComponents(state.particles.loot, [PARTICLE]);

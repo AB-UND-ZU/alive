@@ -16,7 +16,7 @@ The host checks contact damage before it moves monsters, then moves players last
 
 The client rules out stationary training dummies and checks known travel directions before treating a cell as contested. If a monster could step into the next cell, the player starts moving a fifth of a tile toward it. The displayed cell stays put until the step is resolved. The spring continues into a clear cell or returns to the starting point.
 
-A step toward a visible pickup hides the selected stack and animates it toward the player. A refused pickup reveals the stack again. The host chooses the item and updates the inventory.
+A step toward a visible pickup hides the selected stack and animates it toward the player. If another player could reach the same stack within the queued movement window, the player reaches immediately. The item stays on the ground until the host chooses the recipient. Only then does it fly to that player and display the pickup message. A refused pickup reveals the stack again. The host chooses the item and updates the inventory.
 
 The shop previews the selected deal, including the message, stock and player balances. Each pending trade belongs to one command. Confirmation replaces those amounts with the host's counts. Rejection removes the pending trade.
 

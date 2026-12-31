@@ -188,6 +188,9 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
         // A preview starts on the input frame. Keep its unfolding and typing
         // clock through confirmation, tab changes and irregular snapshots.
         const localClock = previewSequences.has(state) || state.name === "popupInteract" ||
+          // A confirmed pickup starts at the shared stack on both screens.
+          // Advancing by the network delay can skip the entire flight.
+          (state.name === "itemCollect" && entity.PLAYER && !state.args.drop) ||
           state.name === "transientMessage" || state.name === "amountMarker" ||
           (state.name === "dialogText" && !state.args.overridden && !state.args.isIdle);
         // Time drawn ahead for an earlier effect must not age a fresh one.
