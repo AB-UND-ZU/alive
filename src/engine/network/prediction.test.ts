@@ -1087,7 +1087,40 @@ it("keeps a released preview when most of the missed draw was before keyup", () 
   expect(getRenderedPosition(actor)).toEqual({ x: 2, y: 1 });
 });
 
-it("expires an unconfirmed step after one second", () => {
+it("keeps the last received stride while the host catches up after a stall", () => {
+  let now = 0;
+  const { server, replica, send, actor } = setup(() => now);
+  replica.prediction.move(["right"]);
+  replica.render(systemsFrame);
+  for (let i = 0; i < 2; i++) {
+    now += 300;
+    replica.render(300);
+  }
+  replica.prediction.move([]);
+  expect(getRenderedPosition(actor).x).toBe(4);
+
+  now += 745;
+  for (const seq of [10, 11, 12]) replica.prediction.assigned(seq, 2);
+  replica.prediction.applied(10, 2);
+  replica.prediction.applied(11, 3);
+  walk(server, "right", 2);
+  send(3, 11);
+  now += 282;
+  replica.render(16);
+  expect(actor.POSITION.x).toBe(3);
+  expect(getRenderedPosition(actor).x).toBe(4);
+  expect(getCameraMotion(replica.world)?.x).toBe(4);
+
+  now += 53;
+  replica.prediction.applied(12, 4);
+  replica.render(16);
+  walk(server, "right");
+  send(4, 12);
+  expect(actor.POSITION.x).toBe(4);
+  expect(getRenderedPosition(actor).x).toBe(4);
+});
+
+it.each([0, 745])("expires a step one second after its last progress at %i ms", receipt => {
   let now = 0;
   const { replica, actor } = setup(() => now);
   replica.prediction.move(["right"]);
@@ -1096,7 +1129,11 @@ it("expires an unconfirmed step after one second", () => {
   replica.render(30);
   replica.prediction.move([]);
 
-  const deadline = 1000;
+  if (receipt) {
+    now = receipt;
+    replica.prediction.assigned(10, 2);
+  }
+  const deadline = receipt + 1000;
   now = deadline - 1;
   replica.render(16);
   expect(getRenderedPosition(actor)).toEqual({ x: 2, y: 1 });

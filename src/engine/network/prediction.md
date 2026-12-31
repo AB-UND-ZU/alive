@@ -8,7 +8,7 @@ Each walking turn sends one numbered step and previews the same direction. A rep
 
 When a delayed update confirms three strides at the predicted destination, the client keeps the movement spring and held direction. During a stall the client waits at the third predicted tile while the player holds the key. It sends no extra turns for missed frames. A committed step stays visible until the corresponding position arrives. A genuine teleport still clears the prediction.
 
-On a WebSocket connection the client estimates when a step will reach the host. It advances copies of the world and player clocks for the earliest and latest likely arrival, including earlier steps still waiting for a turn. A receipt replaces that range with the first update that can process the input. The player may still be on cooldown.
+On a WebSocket connection the client estimates when a step will reach the host. It advances copies of the world and player clocks for the earliest and latest likely arrival, including earlier steps still waiting for a turn. A receipt replaces that range with the first update that can process the input. The player may still be on cooldown. A receipt for a pending step restarts the preview timeout so the host has time to play the queued turns after a network stall.
 
 The host checks contact damage before it moves monsters, then moves players last. If a prism leaves on update 43, an attack on update 43 can still hit it. On update 44 the player can walk into the vacated cell. If the prism enters an empty cell on update 43 instead, it can block that step. An attack aimed at that cell can hit it on update 44.
 

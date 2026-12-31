@@ -84,6 +84,9 @@ export const createPrediction = (
   } | undefined;
   const steps: Input[] = [];
   let deadline = 0;
+  const renewDeadline = () => {
+    deadline = now() + Math.max(1000, maxPendingAxes * actorTick(world));
+  };
   let pressedAt: number | undefined;
   let owner: ReturnType<typeof actor>;
   let confirmed: Position | undefined;
@@ -261,6 +264,8 @@ export const createPrediction = (
     assigned(seq: number, tick: number) {
       const step = steps.find(entry => entry.seq === seq);
       if (!step || step.tick !== undefined) return;
+      // A late receipt can leave a full queue of turns still to play.
+      renewDeadline();
       step.arrival = { early: tick, late: tick };
       replay(step);
     },
@@ -380,7 +385,7 @@ export const createPrediction = (
           };
           const step = { seq, dirs, arrival };
           steps.push(step);
-          deadline = now() + Math.max(1000, maxPendingAxes * actorTick(world));
+          renewDeadline();
           replay(step, delta);
         }
       }
