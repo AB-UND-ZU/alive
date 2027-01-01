@@ -1,3 +1,4 @@
+import * as simulation from "../../engine/simulation";
 import { entities } from "../../engine";
 import { INVENTORY } from "../../engine/components/inventory";
 import { ITEM } from "../../engine/components/item";
@@ -40,7 +41,7 @@ function setup(area = field) {
   };
   const waitForRequest = () => {
     pet.TAMEABLE.attributes.vocal = false;
-    const roll = jest.spyOn(Math, "random").mockReturnValue(0);
+    const roll = jest.spyOn(simulation, "decisionDraw").mockReturnValue(0);
     try {
       advanceUntil(world, () => pet.TOOLTIP.override === "visible" &&
         pet.TOOLTIP.dialogs.some(line => line.some(sprite => sprite.name === "Stick")), 30000);
