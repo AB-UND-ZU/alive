@@ -87,6 +87,10 @@ class FakeAudioContext {
 (window as any).AudioContext = FakeAudioContext;
 
 // Run the generation worker’s message handler in-process in jsdom.
+jest.mock("./game/saves/createWorker", () => ({
+  createSaveWorker: () => undefined,
+}));
+
 jest.mock("./game/levels/createWorker", () => ({
   createLevelWorker: () => ({
     terminate() {},

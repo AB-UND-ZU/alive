@@ -40,6 +40,7 @@ import { checkUnlocks } from "../../game/unlocks";
 import { canSave, pauseSaveDelay } from "../../game/saves";
 import {
   eraseGame,
+  inheritSave,
   loadSaveSummaries,
   restoreGame,
   storeGame,
@@ -86,7 +87,8 @@ export default function World({
   const [serverStatus, setServerStatus] = useState<ConnectionStatus>();
   const serverStatusRef = useRef<ConnectionStatus>();
   const pauseRef = useRef(paused);
-  const pendingSave = useRef<() => void>();
+  const pendingSave = useRef<(clean?: boolean) => void>();
+  const saveNumber = useRef(0);
   const suspendedRef = useRef(suspended);
   const generation = useRef<AbortController>();
   const activeWorld = useRef<WorldType>();
@@ -199,11 +201,11 @@ export default function World({
         );
         if (controller.signal.aborted || activeWorld.current !== source) return;
         const world = restoreSnapshot(snapshot);
-        world.metadata.saveId = menu ? undefined : source.metadata.saveId;
+        if (!menu) inheritSave(source, world);
         install(world, menu && source.metadata.initial, preview?.prepare);
         if (!menu && !preview && persistent) {
           try {
-            await storeGame(world, snapshot);
+            await storeGame(world, true);
           } catch (error) {
             console.error("Saving failed:", error);
             if (activeWorld.current === world)
@@ -337,29 +339,40 @@ export default function World({
     activeWorld.current = ecs;
   }, [ecs]);
 
-  const saveGame = useCallback((afterPaint = true, delay = 0) => {
+  useEffect(() => {
+    if (!persistent || paused || suspended || transfer || ecs.metadata.network) return;
+    const timer = setInterval(() => {
+      if (activeWorld.current !== ecs || pauseRef.current || suspendedRef.current ||
+          ecs.metadata.network || !canSave(ecs)) return;
+      void storeGame(ecs).catch(error => console.error("Saving failed:", error));
+    }, 10000);
+    return () => clearInterval(timer);
+  }, [ecs, paused, persistent, suspended, transfer]);
+
+  const saveGame = useCallback((afterPaint = true, delay = 0, clean = true) => {
     if (pendingSave.current) {
-      if (!afterPaint) pendingSave.current();
+      if (!afterPaint || clean) pendingSave.current(clean);
       return;
     }
     if (ecs.metadata.network || suspendedRef.current || !canSave(ecs)) return;
 
     setSaveStatus({ saving: true });
-    const write = () => {
+    const request = ++saveNumber.current;
+    const write = (upgrade = false) => {
       if (pendingSave.current !== write) return;
       pendingSave.current = undefined;
-      storeGame(ecs).then(
+      storeGame(ecs, clean || upgrade).then(
         (save) => {
-          if (activeWorld.current === ecs) setSaveStatus({ saving: false, name: save.name });
+          if (activeWorld.current === ecs && request === saveNumber.current) setSaveStatus({ saving: false, name: save.name });
         },
         (error) => {
           console.error("Saving failed:", error);
-          if (activeWorld.current === ecs) setSaveStatus({ saving: false, failed: true });
+          if (activeWorld.current === ecs && request === saveNumber.current) setSaveStatus({ saving: false, failed: true });
         }
       );
     };
     pendingSave.current = write;
-    // Snapshotting can occupy a whole frame on a large island.
+    // Let the existing saving indicator paint before starting the handoff.
     if (afterPaint && !document.hidden) requestAnimationFrame(() => setTimeout(write, delay));
     else write();
   }, [ecs]);
@@ -378,7 +391,7 @@ export default function World({
       // toggle sound and save when pausing
       if (newPause) {
         suspendAudio();
-        if (!pauseRef.current || (background && pendingSave.current)) saveGame(!background, pauseSaveDelay);
+        if (!pauseRef.current || (background && pendingSave.current)) saveGame(!background, pauseSaveDelay, false);
       } else {
         pendingSave.current?.();
         ensureAudio();
@@ -391,7 +404,7 @@ export default function World({
   );
 
   const openMenu = useCallback(() => {
-    saveGame(false);
+    saveGame(false, 0, false);
     actions.openMenu();
     handlePause(false);
   }, [saveGame, actions, handlePause]);

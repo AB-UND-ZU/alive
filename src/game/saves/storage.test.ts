@@ -1,3 +1,4 @@
+import { readSlots } from "./testing";
 import {
   assertHero,
   createAreaWorld,
@@ -33,7 +34,7 @@ import {
   eraseGame,
   loadSaveSummaries,
   restoreGame,
-  storeGame,
+  storeGame as writeGame,
 } from "./storage";
 
 jest.mock("../../../package.json", () => ({ version: "0.9.0" }));
@@ -46,7 +47,10 @@ const area = `
 `;
 
 const fake = installFakeIndexedDB();
-const readSaves = () => fake.read("alive", "saves") as SaveGame[];
+const readSaves = () => readSlots(fake);
+const storeGame = async (world: Parameters<typeof writeGame>[0]): Promise<SaveGame> => ({
+  ...await writeGame(world), snapshot: createSnapshot(world),
+});
 
 const setPersist = (persist?: () => Promise<boolean>) =>
   Object.defineProperty(navigator, "storage", {
@@ -525,4 +529,76 @@ describe("save storage", () => {
     expect(readSaves()).toEqual([kept]);
     await expect(restoreGame(erased.id)).rejects.toThrow("not found");
   });
+});
+
+it("rejects saves from another tab after replacement or deletion", async () => {
+  const world = createAreaWorld(area);
+  const saved = await writeGame(world);
+  const other = await restoreGame(saved.id);
+  step(world, 3);
+  await writeGame(world);
+  await expect(writeGame(other)).rejects.toThrow("changed or erased");
+  const stale = await restoreGame(saved.id);
+  await eraseGame(saved.id);
+  await expect(writeGame(stale, true)).rejects.toThrow("changed or erased");
+  expect(fake.read("alive", "saves")).toEqual([]);
+  expect(fake.read("alive", "summaries")).toEqual([]);
+});
+
+it("recovers a missed change after an in-flight increment and compacts on explicit Save", async () => {
+  const world = createAreaWorld(area);
+  const { id } = await writeGame(world);
+  const player = assertHero(world);
+  const stats = world.assertComponents(player, ["STATS"]).STATS;
+  stats.xp = 37;
+  await writeGame(world);
+  expect(assertHero(await restoreGame(id)).STATS?.xp).not.toBe(37);
+  const pending = writeGame(world);
+  const explicit = writeGame(world, true);
+  await Promise.all([pending, explicit]);
+  const loaded = await restoreGame(id);
+  expect(assertHero(loaded).STATS?.xp).toBe(37);
+  expect(fake.read("alive", "saves")).toHaveLength(2);
+  expect(readSaves()[0].snapshot).toEqual(createSnapshot(world));
+});
+
+it("preserves the previous complete increment on an aborted clean transaction", async () => {
+  const world = createAreaWorld(area);
+  const { id } = await writeGame(world);
+  step(world, 10);
+  await writeGame(world);
+  const expected = createSnapshot(world);
+  step(world, 10);
+  fake.abortNext(new Error("QuotaExceededError"));
+  await expect(writeGame(world, true)).rejects.toThrow("QuotaExceededError");
+  expect(createSnapshot(await restoreGame(id))).toEqual(expected);
+  const summary = await writeGame(world);
+  expect(getSaveSummaries()).toEqual([summary]);
+  expect(createSnapshot(await restoreGame(id))).toEqual(createSnapshot(world));
+});
+
+it("seals immediately when the previous committed save has resolved", async () => {
+  const world = createAreaWorld(area);
+  const { id } = await writeGame(world);
+  step(world, 2);
+  const expected = createSnapshot(world);
+  const pending = writeGame(world);
+  step(world, 1);
+  await pending;
+  expect(createSnapshot(await restoreGame(id))).toEqual(expected);
+});
+
+it("bounds part count and rejects missing referenced data", async () => {
+  const world = createAreaWorld(area);
+  const { id } = await writeGame(world);
+  for (let i = 0; i < 24; i++) {
+    step(world, 1);
+    await writeGame(world);
+  }
+  expect(fake.read("alive", "saves")).toHaveLength(2);
+  expect(createSnapshot(await restoreGame(id))).toEqual(createSnapshot(world));
+  const root = fake.read("alive", "saves").find(value =>
+    (value as { id: string }).id === id) as { id: string; keys: string[] };
+  fake.write("alive", "saves", { ...root, keys: [...root.keys, "missing"] });
+  await expect(restoreGame(id)).rejects.toThrow("incomplete");
 });
