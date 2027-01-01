@@ -318,10 +318,10 @@ const canAdvancePrism = (
   isRoamable(world, entity, target) &&
   !(entity[IDENTIFIABLE]?.name === "giant:prism" && getEnterable(world, target));
 
-export const eyeCanChase = (distance: number, moving: boolean) =>
+const eyeCanChase = (distance: number, moving: boolean) =>
   distance < (moving ? 4.25 : 3.5);
 
-export const chaseOrientations = (
+const chaseOrientations = (
   world: World, position: Position, range = 7,
   hero: TypedEntity<"POSITION"> | undefined = getClosestPlayer(world, position, [POSITION])
 ) => {
@@ -329,7 +329,7 @@ export const chaseOrientations = (
     return relativeOrientations(world, position, hero[POSITION]);
 };
 
-export const roseEscape = (world: World, position: Position,
+const roseEscape = (world: World, position: Position,
   hero: TypedEntity<"POSITION"> | undefined = getClosestPlayer(world, position, [POSITION])) => {
   if (hero && getDistance(position, hero.POSITION, world.metadata.gameEntity.LEVEL.size) < 4)
     return relativeOrientations(world, hero.POSITION, position);

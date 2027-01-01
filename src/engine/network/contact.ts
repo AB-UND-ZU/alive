@@ -1,4 +1,3 @@
-import { displayTurn } from "../presentation";
 import { combine } from "../../game/math/std";
 import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
@@ -6,20 +5,9 @@ import { orientationPoints, orientations } from "../components/orientable";
 import type { Position } from "../components/position";
 import { forecastTurn } from "../forecast";
 import { getAttackables } from "../systems/damage";
-import { getClosestPlayer } from "../players";
 
 export const onWorldClock = (world: World, unit: TypedEntity) =>
   unit.MOVABLE?.reference === world.getEntityId(world.metadata.gameEntity);
-
-export function pursuitTarget(world: World, unit: TypedEntity) {
-  const plan = unit.BEHAVIOUR?.targeting;
-  if (!plan) return unit.POSITION && getClosestPlayer(world, unit.POSITION, ["POSITION"]);
-  const tick = Math.max(displayTurn(world), world.metadata.gameEntity.RENDERABLE.generation + 1);
-  const id = plan.effective !== undefined && tick >= plan.effective ? plan.pending : plan.active;
-  const player = world.getEntityByIdAndComponents(id ?? undefined, ["POSITION", "PLAYER", "STATS"]);
-  if (player && player.STATS.hp > 0 && !player.PLAYER.ghost && player.PLAYER.connected !== false)
-    return player;
-}
 
 export const nextMobCell = (world: World, unit: TypedEntity) => {
   if (!unit.POSITION || !unit.BEHAVIOUR || !onWorldClock(world, unit)) return;

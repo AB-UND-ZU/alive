@@ -1,7 +1,6 @@
 import { giveItems } from "../../testing/harness";
-import { projectedTurns } from "../presentation";
+import { createRegion } from "../region";
 import { chooseTarget } from "../systems/ai";
-import { pursuitTarget } from "./contact";
 import { createCell } from "../../bindings/creation";
 import { registerEntity } from "../systems/map";
 import { deserialize, serialize } from "v8";
@@ -70,11 +69,14 @@ it("announces target switches two turns ahead, filters private identities and ca
   expect(new Map(host.frame("a").snapshot.entities).get(id)?.BEHAVIOUR).not.toHaveProperty("challenger");
   expect(chooseTarget(world, mob, 12)).toBe(first);
   expect(mob.BEHAVIOUR.targeting).toEqual({ active: a, pending: b, effective: 14 });
-  projectedTurns.set(world, 13);
-  expect(pursuitTarget(world, mob)).toBe(first);
-  projectedTurns.set(world, 14);
-  expect(pursuitTarget(world, mob)).toBe(second);
-  projectedTurns.delete(world);
+  const predictedTarget = (turn: number) => {
+    const region = createRegion(world).world;
+    const projected = region.assertByIdAndComponents(id, ["POSITION", "BEHAVIOUR"]);
+    const target = chooseTarget(region, projected, turn);
+    return target && region.getEntityId(target);
+  };
+  expect(predictedTarget(13)).toBe(a);
+  expect(predictedTarget(14)).toBe(b);
   const restored = createHost(host.save());
   const loaded = restored.world.assertByIdAndComponents(id, ["BEHAVIOUR", "POSITION"]);
   expect(loaded.BEHAVIOUR.targeting).toEqual(mob.BEHAVIOUR.targeting);
@@ -109,7 +111,7 @@ it("announces target switches two turns ahead, filters private identities and ca
   expect(read("a")).toMatchObject({ targeting: { active: null, pending: a, effective: 18 } });
   host.disconnect("a");
   expect(mob.BEHAVIOUR.targeting).toEqual({ active: null });
-  expect(pursuitTarget(world, mob)).toBeUndefined();
+  expect(predictedTarget(17)).toBeUndefined();
   expect(chooseTarget(world, mob, 17)).toBeUndefined();
   expect(mob.BEHAVIOUR.targeting).toEqual({ active: null });
   host.join("a");

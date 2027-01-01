@@ -111,7 +111,7 @@ const plantResources = new Set([
   "hedge",
 ]);
 
-export function petTargets(
+function petTargets(
   world: World, pet: TypedEntity<"POSITION" | "TAMEABLE">,
   hero: TypedEntity<"POSITION"> | undefined, memory: Memory
 ) {

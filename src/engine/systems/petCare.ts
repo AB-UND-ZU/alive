@@ -278,11 +278,11 @@ export function revivePet(world: World, pet: TypedEntity) {
   rerenderEntity(world, pet);
 }
 
-export function petFavourite(world: World, state: Tameable, food: PetFood) {
+function petFavourite(world: World, state: Tameable, food: PetFood) {
   return state.favourites.find(({ item }) => matchesItem(world, item, food));
 }
 
-export function fedStat(value: number, max: number, consumption: StackableConsumption, favourite: boolean) {
+function fedStat(value: number, max: number, consumption: StackableConsumption, favourite: boolean) {
   const amount = consumption.percentage
     ? Math.round((max * consumption.amount) / 100)
     : consumption.amount;

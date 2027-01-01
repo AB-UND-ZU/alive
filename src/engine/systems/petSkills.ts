@@ -220,7 +220,7 @@ export const deliverItem = (
   return true;
 };
 
-export const planDelivery = (
+const planDelivery = (
   world: World, pet: TypedEntity<"POSITION">, hero: TypedEntity<"POSITION">, moveTo: MoveTo
 ) => {
   const level = world.metadata.gameEntity[LEVEL];
@@ -245,7 +245,7 @@ export function returnThrownStick(
   return pet[INVENTORY].items.includes(world.getEntityId(stick));
 }
 
-export function followFetchRoute(
+function followFetchRoute(
   world: World, pet: TypedEntity<"POSITION">, hero: TypedEntity<"POSITION">, moveTo: MoveTo,
   fetch: { step: number; playing: boolean; waitUntil?: number }, generation: number
 ) {
@@ -431,7 +431,7 @@ export const planPetHarvest = (world: World, pet: TypedEntity<"POSITION">) => {
   }
 };
 
-export const petFood = (world: World, pet: Pet, mode?: "combat" | "resting") => {
+const petFood = (world: World, pet: Pet, mode?: "combat" | "resting") => {
   const tame = pet[TAMEABLE];
   const isHungry =
     !mode &&
@@ -447,7 +447,7 @@ export const petFood = (world: World, pet: Pet, mode?: "combat" | "resting") => 
   return { ownFood, carried, isHungry, needsHp };
 };
 
-export const petLoot = (
+const petLoot = (
   world: World, pet: Pet, hero: TypedEntity<"POSITION" | "STATS">, sight: Position[],
   { carried, isHungry, needsHp }: Omit<ReturnType<typeof petFood>, "ownFood">, mode?: "combat" | "resting"
 ) => {

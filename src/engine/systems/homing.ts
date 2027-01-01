@@ -90,7 +90,7 @@ const discConfig: Record<
   ironOrbit: { sprite: disc.iron.default, magic: 1, orbit: true },
 };
 
-export const isHomingOrbit = (type: Homing["type"]) => !!discConfig[type].orbit;
+const isHomingOrbit = (type: Homing["type"]) => !!discConfig[type].orbit;
 
 export const homingExpired = (shot: Homing, generation: number) =>
   !!shot.ttl && generation - shot.generation > shot.ttl;
