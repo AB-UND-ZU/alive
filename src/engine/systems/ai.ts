@@ -392,26 +392,54 @@ export function chooseTarget(world: World, entity: TypedEntity<"POSITION" | "BEH
   const eye = entity.BEHAVIOUR.patterns.some(p => p.name === "eye");
   const eligible = (player: TypedEntity<"POSITION" | "PLAYER">) =>
     !eye || fogVisibility(world, entity, player) === "visible";
-  const nearest = getClosestPlayer(world, entity.POSITION, [PLAYER], eye ? (_, p) => eligible(p) : undefined);
-  if (!entity.NPC || entity.TAMEABLE || !isEnemy(world, entity)) return nearest;
-  const before = entity.BEHAVIOUR.targeting;
-  const current = before?.active == null ? undefined :
-    world.getEntityByIdAndComponents(before.active, [POSITION, PLAYER, STATS]);
-  const valid = current && current.PLAYER.connected !== false && !current.PLAYER.ghost &&
-    current.STATS.hp > 0 && eligible(current);
-  const candidate = nearest && world.getEntityId(nearest);
+  const search = () => getClosestPlayer(world, entity.POSITION, [PLAYER], eye ? (_, p) => eligible(p) : undefined);
+  if (!entity.NPC || entity.TAMEABLE || !isEnemy(world, entity)) return search();
+  const behaviour = entity.BEHAVIOUR;
+  const before = behaviour.targeting;
+  const valid = (id?: number | null) => {
+    const player = world.getEntityByIdAndComponents(id ?? undefined, [POSITION, PLAYER, STATS]);
+    return player && player.PLAYER.connected !== false && !player.PLAYER.ghost &&
+      player.STATS.hp > 0 && eligible(player) ? player : undefined;
+  };
+  const current = valid(before?.active);
+  const pending = valid(before?.pending);
+  const active = current ? world.getEntityId(current) : null;
   let next: Behaviour["targeting"];
-  if (!valid || current === nearest || candidate === undefined) {
-    if (candidate !== undefined) next = { active: candidate };
-  } else if (before?.pending === candidate && before.effective !== undefined) {
-    if (generation < before.effective) return current;
-    next = { active: candidate };
-  } else next = { active: world.getEntityId(current), pending: candidate, effective: generation + 2 };
-  if (next?.active !== before?.active || next?.pending !== before?.pending) {
-    writing(entity.BEHAVIOUR).targeting = next;
+  let target = current;
+  if (pending && before?.effective !== undefined) {
+    // A committed switch survives crossings and the old target leaving.
+    if (generation < before.effective) next = { ...before, active };
+    else {
+      target = pending;
+      next = { active: world.getEntityId(pending) };
+    }
+  } else {
+    const nearest = search();
+    const candidate = nearest && world.getEntityId(nearest);
+    const size = world.metadata.gameEntity.LEVEL.size;
+    const closer = nearest && (!current ||
+      getDistance(entity.POSITION, nearest.POSITION, size) < getDistance(entity.POSITION, current.POSITION, size));
+    const last = behaviour.challenger;
+    next = before && { active };
+    if (!before && nearest) {
+      target = nearest;
+      next = { active: world.getEntityId(nearest) };
+    } else if (closer && candidate !== undefined) {
+      if (!current || (last?.id === candidate && last.generation === generation - 1))
+        next = { active, pending: candidate, effective: generation + 2 };
+      else {
+        writing(behaviour).challenger = { id: candidate, generation };
+        if (before?.pending === undefined) return current;
+      }
+    }
+    if (last && last === behaviour.challenger) delete writing(behaviour).challenger;
+  }
+  if (next?.active !== before?.active || next?.pending !== before?.pending ||
+      next?.effective !== before?.effective) {
+    writing(behaviour).targeting = next;
     noteEffect(world, "presentation", world.getEntityId(entity), entity.POSITION);
   }
-  return next?.pending !== undefined ? current : nearest;
+  return target;
 }
 
 export default function setupAi(world: World) {

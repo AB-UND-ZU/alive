@@ -519,6 +519,10 @@ export const createSnapshot = (
               quickItems: {}, chatHistory: [], naming: undefined, nameError: undefined,
             };
           }
+          if (componentName === "BEHAVIOUR" && data.BEHAVIOUR?.challenger) {
+            const { challenger, ...behaviour } = data.BEHAVIOUR;
+            value = behaviour;
+          }
           if (componentName === "BREWABLE" && data.BREWABLE?.queue.length) {
             value = { queue: data.BREWABLE.queue.map(({ item: { brewer, ...item }, ...entry }) =>
               ({ ...entry, item })) };
