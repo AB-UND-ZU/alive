@@ -33,3 +33,13 @@ The order follows [the ECS](ecs.md). A state change can enable later phases in t
 ## Timing reference
 
 In the previous fixed update loop a fresh 250 ms reference fired at 266.67, 500, 766.67 and 1000 ms. A 350 ms reference fired at 366.67, 733.33 and 1066.67 ms. The intended deadlines are multiples of the actual period. Preserve fractional time between turns. Input can wake a ready actor once and cannot spend the same turn again.
+
+## Event order and recovery
+
+The timeline rounds absolute event times to integer microseconds. References retain their signed remainder in milliseconds, so rounding one turn does not shift every subsequent turn. An input received exactly at a deadline enters the same update before permits. Inputs with equal times keep their receipt order. Each commit recomputes the next deadline from active references, pending command expiry and sequence state. Replacing an actor or removing an effect therefore removes its old deadline. Saved worlds rebuild the schedule from these components.
+
+A late wake runs each owed event in order. A due milestone in an earlier phase gets a new opportunity one microsecond later. The timeline rejects a nonadvancing deadline. An overdue drain can yield between commits while keeping its original cutoff. The [host](network/host.md) shares one timeline across active realms. First arrival starts a dormant realm without accumulating time since boot.
+
+## Multiplayer pursuit
+
+An eligible challenger must be closer on two consecutive world decisions. Ties retain the current player. The mob announces a change two turns ahead and keeps the deadline through subsequent crossings. If the old target leaves, the mob waits for the announced turn. If the candidate leaves, the announcement is cancelled. Only a visible target's identity is shared. A hidden identity cannot redirect a predicted attack to the nearest visible player.

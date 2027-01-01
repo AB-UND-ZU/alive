@@ -2,7 +2,7 @@
 
 The engine owns entities, rules, fog visibility and animation time. Renderers read that state and present the same game through their own React host. Lighting and shadows are optional presentation features; fog visibility remains part of the game.
 
-`createFrameClock(world)` advances the simulation in fixed 30 Hz steps. `advance(deltaMs, paused)` accepts milliseconds, limits catchup to 15 frames of incoming time, and returns `metadata.renderTime` for animation sampling. The first running frame includes one initial update, matching the Three.js loop. Paused frames do not accumulate time. `reset()` restores the interpolation remainder from the world's elapsed and render times.
+The [simulation clock](clock.md) runs solo inputs and game deadlines independently of display refresh. Renderers sample animations at `metadata.renderTime`. A solo pause stops game time.
 
 `collectScene(world, viewport, castableQuadrants)` enumerates the cells around the viewpoint, including motion overscan, wrapped map copies and projectiles. Keep the projectile quadrant record across frames so a moving projectile does not jump between wrapped copies. A targeted storm can contribute a wrapped copy of its anchor even when the anchor is off screen: the confirmed drop offsets decide which copies are needed. The renderer does not choose where a drop lands or when it changes the terrain. Ambient flakes and rain are separate presentation. Renderers decide how to present each returned entity and its fog state.
 

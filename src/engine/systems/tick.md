@@ -1,6 +1,6 @@
 # Tick
 
-Advances each [Reference](../components/reference.md) clock before action systems run. Delta and tick intervals are milliseconds.
+Advances each [Reference](../components/reference.md) clock before action systems run. Durations use milliseconds. The [timeline](../deadlines.md) splits overdue work at each due reference. Subtracting the actual period retains the fractional error from rounding the deadline.
 
 | Reference state              | Work                                                      |
 | ---------------------------- | --------------------------------------------------------- |

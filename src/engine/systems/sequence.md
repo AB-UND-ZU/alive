@@ -1,6 +1,6 @@
 # Sequence
 
-Advances animation, dialog and quest states with elapsed milliseconds on every world update.
+When a scheduled update begins, existing sequences advance through the elapsed interval. New sequences start at their creation time. The sequence system then runs callbacks in phase order. [Simulation deadlines](../deadlines.md) wake the world for milestones even without input.
 
 | Result from a sequence          | Runner action                                                          |
 | ------------------------------- | ---------------------------------------------------------------------- |

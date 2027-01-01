@@ -1,10 +1,10 @@
 # Simulation clock
 
-`createFrameClock(world)` accepts a world with `update(deltaMs)` and elapsed/render time metadata. `advance(deltaMs, paused)` runs 30 Hz updates and returns the interpolated render time. It limits incoming catchup time to 15 frames and retains one initial update, matching the browser loop.
+`createFrameClock(world)` merges inputs with [game deadlines](../../engine/deadlines.md). In a solo browser session, `start()` arms a timeout for the next deadline and installs the input handler. Paint callbacks can drain the same queue. Both use the same monotonic clock so elapsed time counts once. Without a running timer, `advance(deltaMs, paused)` supplies elapsed time directly.
 
 For a network world, `advance` calls the replica presentation renderer once and never runs gameplay systems or advances authoritative time. All three renderers stop the clock for a solo pause. A multiplayer pause keeps the presentation clock running while the client blocks input and silences audio.
 
-`reset()` keeps the remainder between render and simulation time. Call it when pausing so time spent outside the game is not replayed on resume. Update errors propagate after render time and the reentry guard are restored.
+`reset()` removes the timer and input handler. Restarting the clock keeps game time frozen through the pause. Foreground drains yield between commits after about four milliseconds. They retain any outstanding work.
 <!-- source-types -->
 
 ## FrameWorld

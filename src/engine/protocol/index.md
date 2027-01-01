@@ -16,7 +16,7 @@ Both use `createMessageReader` to validate input and `createPeer` to publish sta
 
 The client sends one step per walking turn, a pause request or an action. An action can identify a view, revision, tab, row, selection path and items. A receipt means queued. The outcome reports the actual decision and its tick. Key changes and swipes stay on the client. The player never sends a position, hit, reward or elapsed time.
 
-A WebSocket client sends a numbered ping as soon as it receives the welcome, then once a second. This lets the first movement use the server clock. The pong echoes its number and the last completed update. Pongs and new command receipts include the elapsed milliseconds in the current update when the server is keeping up. The client uses its own send and receive times to estimate clock offset and input arrival. The memory peer already shares the host schedule.
+A WebSocket client sends a numbered ping on welcome and once a second thereafter. The pong echoes its number and the last commit. Pongs and new command receipts include server time, the next deadline and simulation backlog. The client estimates clock offset and arrival time from these observations and its own send and receive times. Backlog limits prediction. The memory peer shares the host schedule.
 
 A WebSocket hint describes visible committed steps, contacts or launches. It carries the simulation time and commit, actor turn and next deadline. The client can begin motion or a spell immediately. Hints can be skipped and never change the acknowledged revision. The next state supplies the authoritative trajectory and sequence.
 
