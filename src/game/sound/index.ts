@@ -1,4 +1,4 @@
-import { captureSound } from "./events";
+import { captureSound, soundSessions } from "./events";
 import type { TypedEntity } from "../../engine/entities";
 import type { World } from "../../engine/ecs";
 import { getSoundSource } from "./spatial";
@@ -1584,7 +1584,7 @@ export const play = <P extends SoundPreset>(
   origin: TypedEntity | undefined,
   preset: P,
   playback: SfxOptions<P> = {},
-  signal?: AbortSignal
+  signal = world && soundSessions.get(world)
 ) => {
   if (captureSound(world, origin, preset, playback)) return true;
   const {

@@ -163,18 +163,18 @@ export const createSoundBuffer = (
         gainNode.gain.linearRampToValueAtTime(volume, start + 0.01);
       }
       source.start(start, offset);
-      if (signal && start > context.currentTime) {
+      if (start > context.currentTime) {
         const ended = source.onended;
         const cancel = () => {
           pending.delete(cancel);
-          signal.removeEventListener("abort", cancel);
+          signal?.removeEventListener("abort", cancel);
           if (start > context.currentTime) source.stop();
         };
         pending.add(cancel);
-        signal.addEventListener("abort", cancel);
+        signal?.addEventListener("abort", cancel);
         source.onended = event => {
           pending.delete(cancel);
-          signal.removeEventListener("abort", cancel);
+          signal?.removeEventListener("abort", cancel);
           ended?.call(source, event);
         };
       }

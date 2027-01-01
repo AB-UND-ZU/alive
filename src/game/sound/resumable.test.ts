@@ -172,6 +172,7 @@ it("uses the injected native context clock, scheduling and gain gates", async ()
       disconnect: jest.Mock;
     }[] = [];
     const starts: number[] = [];
+    const stop = jest.fn();
     const context = {
       state: "running",
       currentTime: 2,
@@ -190,6 +191,7 @@ it("uses the injected native context clock, scheduling and gain gates", async ()
         playbackRate: { value: 1 },
         connect: jest.fn(),
         start: (time: number) => starts.push(time),
+        stop,
       }),
       suspend: jest.fn(async () => {
         context.state = "suspended";
@@ -207,6 +209,7 @@ it("uses the injected native context clock, scheduling and gain gates", async ()
     expect(gains[2].gain.value).toBe(0.5);
     expect(gains[2].connect).toHaveBeenCalledWith(gains[0]);
     audio!.setAudioActive(false);
+    expect(stop).toHaveBeenCalledTimes(1);
     expect(gains[1].gain.value).toBe(0);
     audio!.muteAudio();
     audio!.setAudioActive(true);
@@ -222,6 +225,7 @@ it("uses the injected native context clock, scheduling and gain gates", async ()
     sound.play(2);
     expect(starts).toEqual([2.25, 3]);
     audio!.muteAudio();
+    expect(stop).toHaveBeenCalledTimes(1);
     audio!.setAudioActive(false);
     audio!.setAudioContext({ ...context } as unknown as AudioContext);
     const playsBeforeReplacement = starts.length;

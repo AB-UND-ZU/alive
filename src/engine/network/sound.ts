@@ -1,5 +1,5 @@
 import { play } from "../../game/sound";
-import { captureSounds, SoundEvent, SoundSink } from "../../game/sound/events";
+import { captureSounds, SoundEvent, soundSessions, SoundSink } from "../../game/sound/events";
 import type { World } from "../ecs";
 import type { StateFrame } from "./replica";
 import { POSITION } from "../components/position";
@@ -129,6 +129,10 @@ export const createSoundPlayer = () => {
     output(current, sound, true, controller.signal);
   };
   const listener = { pending, preview, unit };
+  function detach(world: World) {
+    listeners.delete(world);
+    soundSessions.delete(world);
+  }
   return {
     cancel,
     advance(delta: number) {
@@ -141,7 +145,7 @@ export const createSoundPlayer = () => {
     },
     reset(keepHistory = false) {
       cancel();
-      if (current) listeners.delete(current);
+      if (current) detach(current);
       current = undefined;
       lastId = undefined;
       if (!keepHistory) {
@@ -153,10 +157,13 @@ export const createSoundPlayer = () => {
     },
     receive(world: World, frame: StateFrame, paused = false, time = frame.serverTime,
       conn?: number, scope?: number) {
-      if (current && current !== world) listeners.delete(current);
+      if (current && current !== world) detach(current);
       current = world;
-      if (paused) listeners.delete(world);
-      else listeners.set(world, listener);
+      if (paused) detach(world);
+      else {
+        listeners.set(world, listener);
+        soundSessions.set(world, session.signal);
+      }
       const live = lastId !== undefined && !paused;
       lastId ??= 0;
       for (const event of frame.sounds || []) {

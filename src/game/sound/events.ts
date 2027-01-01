@@ -25,6 +25,8 @@ export type SoundEvent = {
 // Keep the spatial origin separate from the actor or child spell that
 // earned the cue. Only the host serializes the resolved cause.
 export type SoundSink = (event: SoundEvent, cause?: Entity, phase?: string) => void;
+// Presentation callbacks play directly and share the lifetime of their view.
+export const soundSessions = new WeakMap<World, AbortSignal>();
 let sink: SoundSink | undefined;
 let cause: Entity | undefined;
 let phase: string | undefined;
