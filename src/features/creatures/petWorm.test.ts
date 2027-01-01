@@ -44,7 +44,7 @@ function setup(
 
 it("catches a crawling worm and then gathers another item", () => {
   const { world, pet } = setup(
-    "|             |\n|             |\n|  P  ♀       |\n|             |\n|             |"
+    "|             |\n|             |\n|     ♀ P     |\n|             |\n|             |"
   );
   const worm = drop(world, 8, 2, "worm");
   const carrier = world.assertByIdAndComponents(worm[ITEM].carrier, [POSITION]);
