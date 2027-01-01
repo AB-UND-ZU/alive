@@ -79,20 +79,24 @@ it("captures native sound calls without synthesis and restores scopes after fail
   ]);
 });
 
-it("transmits native movement and private dialog sounds from the authoritative simulation", () => {
-  const host = createHost();
+it.each([1, 42, 123456])("transmits movement and private dialog sounds in epoch %i", epoch => {
+  const host = createHost({ epoch, elapsed: 0, commit: 0, realms: [] });
+  let time = 0;
+  const advance = () => {
+    for (let frame = 0; frame < 20; frame++) host.step(time += systemsFrame);
+  };
   const id = host.join("first");
   host.join("second");
-  sendHostCommand(host, "first", ["right"]);
-  for (let frame = 0; frame < 20; frame++) host.step();
+  sendHostCommand(host, "first", ["right"], time);
+  advance();
   expect(host.frame("first").sounds).toContainEqual(
     expect.objectContaining({
       preset: "move",
       source: expect.objectContaining({ entity: id }),
     })
   );
-  sendHostCommand(host, "first", { kind: "gear" });
-  for (let frame = 0; frame < 20; frame++) host.step();
+  sendHostCommand(host, "first", { kind: "gear" }, time);
+  advance();
   expect(host.frame("second").sounds.some((event) => event.source?.owner === id)).toBe(false);
   expect(host.frame("first").sounds).toContainEqual(
     expect.objectContaining({
