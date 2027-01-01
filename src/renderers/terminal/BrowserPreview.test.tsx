@@ -108,13 +108,16 @@ it("pauses simulation and native input, then resumes the same world", () => {
   const { rerender } = render(
     <BrowserPreview world={world} {...dimensions} paused />
   );
+  let now = 0;
+  jest.spyOn(performance, "now").mockImplementation(() => now);
   const elapsed = world.metadata.elapsed;
   fireEvent.keyDown(window, { key: "ArrowRight" });
   expect(hero[MOVABLE].orientations).toEqual([]);
   act(() => update(performance.now() + 100));
   expect(world.metadata.elapsed).toBe(elapsed);
   rerender(<BrowserPreview world={world} {...dimensions} paused={false} />);
-  act(() => update(performance.now() + 200));
+  now += world.nextDelay();
+  act(() => update(now));
   expect(world.metadata.elapsed).toBeGreaterThan(elapsed);
   fireEvent.keyDown(window, { key: "ArrowRight" });
   expect(hero[MOVABLE].orientations).toEqual(["right"]);
@@ -274,11 +277,8 @@ it("keeps a browser direction held through the first movement tick and stops on 
     ])[REFERENCE];
     reference.delta = 0;
     const start = { ...hero[POSITION] };
-    const nextFrame = () =>
-      act(() => {
-        jest.advanceTimersByTime(50);
-        update(performance.now());
-      });
+    // Fake timers own requestAnimationFrame as well as the clock timeout.
+    const nextFrame = () => act(() => { jest.advanceTimersByTime(50); });
     render(<BrowserPreview world={world} {...dimensions} paused={false} />);
     fireEvent.keyDown(window, { key: "ArrowRight" });
     for (let frame = 0; frame < 9; frame += 1) {

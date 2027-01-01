@@ -116,13 +116,16 @@ export default function BrowserPreview({
   useEffect(() => {
     let frame: number;
     let previous = performance.now();
+    let drawn = world.metadata.commit;
     const update = (time: number) => {
       world.metadata.dimensions = dimensionsRef.current;
       if (!suspended && (!pausedRef.current || isRemote(world))) {
-        const elapsed = world.metadata.elapsed;
         clock.advance(time - previous);
-        if (world.metadata.network || world.metadata.elapsed !== elapsed)
+        // Inputs and scheduled callbacks can advance the host between paints.
+        if (world.metadata.network || world.metadata.commit !== drawn) {
+          drawn = world.metadata.commit;
           render();
+        }
       } else clock.reset();
       previous = time;
       frame = requestAnimationFrame(update);
