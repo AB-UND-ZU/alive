@@ -7,6 +7,8 @@ import { createCell } from "../../bindings/creation";
 import { getCellEntities, moveEntity, registerEntity } from "../systems/map";
 import { initializeArea } from "../systems/initialize";
 import { getMotion, sampleMotion, getCameraMotion, getRenderedPosition } from "../motion";
+import { sleep1 } from "../../game/assets/ui";
+import { nextMobCell } from "./contact";
 import { createReplica } from "./replica";
 import { createSnapshot } from "../snapshot";
 import { selectNetworkView } from "./interest";
@@ -866,4 +868,21 @@ it("buffers only remote positions and discards queued samples on teleport", () =
   replica.render(200);
   expect(getRenderedPosition(remote)).toEqual({ x: 10, y: 5 });
   expect(getMotion(remote)).toBeUndefined();
+});
+
+it("holds a sleeping eye until the player reaches its native aggro range", () => {
+  const { server, replica, send } = setup(undefined, 32);
+  const eye = createCell(server, { x: 7, y: 1 }, "eye", "visible", false).cell;
+  registerEntity(server, eye);
+  server.assertComponents(eye, ["TOOLTIP"]).TOOLTIP.idle = sleep1;
+  const behaviour = server.assertComponents(eye, ["BEHAVIOUR"]).BEHAVIOUR;
+  behaviour.patterns = behaviour.patterns.filter(p => p.name !== "wait");
+  server.cleanup();
+  send(1);
+  const actor = replica.world.assertById(server.getEntityId(eye));
+  expect(actor.TOOLTIP?.idle).toBeDefined();
+  expect(nextMobCell(replica.world, actor)).toBeUndefined();
+  moveEntity(server, assertHero(server), { x: 5, y: 1 });
+  send(2);
+  expect(nextMobCell(replica.world, actor)).toEqual({ x: 6, y: 1 });
 });

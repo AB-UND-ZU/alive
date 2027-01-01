@@ -1,3 +1,4 @@
+import { noteEffect } from "../effectEvents";
 import {
   customSprite,
   namedSprite,
@@ -264,6 +265,7 @@ const banditWarning = (idle: typeof rage, ticks: number): Pattern[] => [
 ];
 
 function playRage(world: World, entity: TypedEntity<"POSITION">, charged = false) {
+  noteEffect(world, "presentation", world.getEntityId(entity), entity.POSITION);
   const type = entity[NPC]?.type || "";
   const pitch = [...type].reduce(
     (hash, char) => (hash * 33 + char.charCodeAt(0)) % 1009,
@@ -311,6 +313,9 @@ export const canAdvancePrism = (world: World, entity: TypedEntity<"POSITION">, t
   getBiome(world, entity[POSITION]) === getBiome(world, target) &&
   isRoamable(world, entity, target) &&
   !(entity[IDENTIFIABLE]?.name === "giant:prism" && getEnterable(world, target));
+
+export const eyeCanChase = (distance: number, moving: boolean) =>
+  distance < (moving ? 4.25 : 3.5);
 
 export const chaseOrientations = (
   world: World, position: Position, range = 7,
@@ -1375,7 +1380,6 @@ export default function setupAi(world: World) {
           const distance = heroEntity
             ? getDistance(entity[POSITION], heroEntity[POSITION], size, 0.69)
             : Infinity;
-          const aggro = distance < 3.5;
           const close = distance < 4.25;
           const isVisible = fogVisibility(world, entity, heroEntity) === "visible";
           const isMoving = !entity[TOOLTIP].idle;
@@ -1387,7 +1391,7 @@ export default function setupAi(world: World) {
               )
             : [];
 
-          if (!heroEntity || (!aggro && !isMoving) || !isVisible || !close) {
+          if (!heroEntity || !isVisible || !eyeCanChase(distance, isMoving)) {
             const sprite = close
               ? confused
               : [sleep1, sleep2][

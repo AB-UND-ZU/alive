@@ -1,10 +1,11 @@
+import { createCell } from "../../bindings/creation";
 import { giveItems } from "../../testing/harness";
 import { signKeys } from "../../game/assets/signContent";
 import { entities } from "..";
 import { resolveSprite, spriteRef } from "../../game/assets/spriteIds";
 import { createSequence } from "../systems/sequence";
 import { queueMessage } from "../../game/assets/utils";
-import { createText } from "../../game/assets/ui";
+import { createText, rage, sleep1 } from "../../game/assets/ui";
 import {
   createPopup,
   openPopup,
@@ -819,4 +820,24 @@ it("can reveal the same tooltip to a second player who walks up later", () => {
   replica.receive(host.frame("second"));
   for (let frame = 0; frame < 8; frame++) replica.render(34);
   expect(visible()).toHaveLength(5);
+});
+
+it("renders distant idle warnings over the unit without a nearby dialog, respecting fog", () => {
+  const host = createHost();
+  const replica = createReplica();
+  const world = replica.world;
+  world.metadata.localPlayerId = host.join("observer");
+  world.metadata.network = { action: jest.fn(), move: jest.fn(), render: jest.fn(), pause: jest.fn() };
+  host.step();
+  replica.receive(host.frame("observer"));
+  const actor = world.assertComponents(createCell(world, { x: 12, y: 11 }, "orb", "visible", false).cell,
+    ["TOOLTIP", "FOG", "POSITION"]);
+  for (const sprite of [sleep1, rage]) {
+    actor.TOOLTIP.idle = sprite;
+    const marker = getParticles(world, actor).filter(p => p.SPRITE.id === sprite.id);
+    expect(marker).toHaveLength(1);
+    expect(marker[0].PARTICLE).toMatchObject({ offsetX: 0, offsetY: -1 });
+  }
+  actor.FOG.visibility = "hidden";
+  expect(getParticles(world, actor)).toHaveLength(0);
 });

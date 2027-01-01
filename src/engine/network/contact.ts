@@ -4,7 +4,7 @@ import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
 import { orientationPoints, orientations } from "../components/orientable";
 import type { Position } from "../components/position";
-import { canAdvancePrism, chaseOrientations, roseEscape } from "../systems/ai";
+import { canAdvancePrism, chaseOrientations, eyeCanChase, roseEscape } from "../systems/ai";
 import { getAttackables } from "../systems/damage";
 import { isControllable } from "../systems/freeze";
 import { getClosestPlayer } from "../players";
@@ -22,6 +22,10 @@ export const nextMobCell = (world: World, unit: TypedEntity) => {
   const pattern = unit.BEHAVIOUR?.patterns.find(p =>
     p.name !== "eye" && p.name !== "vulnerable" && !(p.name === "wait" && p.memory.ticks === 0));
   const size = world.metadata.gameEntity.LEVEL.size;
+  if (unit.BEHAVIOUR?.patterns.some(p => p.name === "eye")) {
+    const player = getClosestPlayer(world, unit.POSITION, ["POSITION"]);
+    if (!player || !eyeCanChase(getDistance(unit.POSITION, player.POSITION, size, 0.69), !unit.TOOLTIP?.idle)) return;
+  }
   let direction;
   if (pattern?.name === "prism") {
     direction = unit.ORIENTABLE?.facing;

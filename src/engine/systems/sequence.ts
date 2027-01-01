@@ -12,6 +12,7 @@ import {
   SEQUENCABLE,
   SEQUENCABLE_ACTIVE,
   SequenceState,
+  DialogSequence,
   CollectSequence,
   WeatherSequence,
   SpellSequence,
@@ -26,7 +27,7 @@ import { entities } from "..";
 import { pendingPickups } from "../presentation";
 import { LOOTABLE } from "../components/lootable";
 import { PARTICLE } from "../components/particle";
-import { lootHeight, particleHeight } from "../../renderers/interface/segments";
+import { idleHeight, lootHeight, particleHeight } from "../../renderers/interface/segments";
 import { SPRITE } from "../components/sprite";
 import { shotHit } from "../../game/assets/sprites";
 import { colors } from "../../game/assets/colors";
@@ -148,7 +149,17 @@ export const getParticles = (world: World, entity: TypedEntity) => {
   const remote = world.metadata.network && !world.metadata.network.local;
   const hidden = remote && entity.FOG && entity.FOG.visibility !== "visible" &&
     world.getEntityId(entity) !== world.metadata.localPlayerId;
+  // A nearby reader can own the host's dialog while a different viewer
+  // still needs the unit's warning. Idles follow the visible unit directly.
+  const idle = remote && !hidden && entity.TOOLTIP?.override !== "hidden" &&
+    (entity.STATS?.hp !== 0 || entity.TAMEABLE?.ghost) && entity.TOOLTIP?.idle;
+  let showIdle = !!idle;
   for (const sequence of getSequences(world, entity)) {
+    if (remote && sequence.name === "dialogText" && sequence.started !== undefined) {
+      if ((sequence.args as DialogSequence).isIdle) continue;
+      if (Object.keys(sequence.particles).length) showIdle = false;
+    }
+    if (sequence.name === "dialogText" && sequence.started === undefined) showIdle = false;
     if (hidden && !entity.CASTABLE && !worldEffects.has(sequence.name)) continue;
     if (sequence.name === "displayPopup" && !entity[POPUP]?.active && presentations.has(world)) continue;
     // A local snapshot can land the item between presentation and paint.
@@ -173,6 +184,11 @@ export const getParticles = (world: World, entity: TypedEntity) => {
       particles.push(particle);
     }
   }
+  if (idle && showIdle) particles.push({
+    PARTICLE: { offsetX: 0, offsetY: -1, offsetZ: idleHeight },
+    RENDERABLE: { generation: 1 },
+    SPRITE: spriteRef(idle),
+  });
   if (!hidden && (entity[SHOOTABLE]?.shots ?? 0) > 0) particles.push(shotParticle);
   return particles;
 };
