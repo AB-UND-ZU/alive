@@ -212,13 +212,14 @@ const broadcasts = new WeakMap<Frame["snapshot"], WeakMap<Frame["snapshot"], str
 const encodeFrame = (frame: Frame, compared: Compared, previous?: Frame) => {
   const parts = frame.parts;
   const before = previous?.parts;
-  // A bag item can move between the shared and personal sets in one
-  // commit. Diff the union once or the receiver sees a removal and an
-  // insertion of the same ID. Only compare the small personal ID list.
-  const changedOwners = before && parts && (
-    before.personal.entities.length !== parts.personal.entities.length ||
-    before.personal.entities.some(([id], i) => id !== parts.personal.entities[i][0])
-  );
+  // Only a row crossing the boundary needs a combined diff. A private
+  // popup can open or close without invalidating the shared broadcast.
+  const crosses = (from: Frame, to: Frame) => from.parts!.personal.entities.some(([id], i) =>
+    id !== to.parts!.personal.entities[i]?.[0] &&
+    id !== to.parts!.viewer && id !== to.parts!.clock &&
+    !to.parts!.personal.entities.some(([other]) => id === other) &&
+    to.snapshot.entities.some(([other]) => id === other));
+  const changedOwners = before && parts && (crosses(previous, frame) || crosses(frame, previous));
   if (!parts || changedOwners || frame.snapshot === previous?.snapshot ||
       (previous && (!before || before.viewer !== parts.viewer || before.clock !== parts.clock))) {
     const current = combined(frame);
