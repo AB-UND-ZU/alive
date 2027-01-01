@@ -3,6 +3,7 @@ import type { TypedEntity } from "./entities";
 import type { Sequence, SequenceState } from "./components/sequencable";
 import type { localTurn } from "./localTurn";
 import * as sequences from "../game/assets/sequences";
+import { previewDeath } from "./network/death";
 import { actorTick } from "./network/axes";
 import { createTurnPreview, refresh } from "./network/turnPreview";
 import { predictedHealth, previewImpacts } from "./presentation";
@@ -70,6 +71,14 @@ export function forecastCast(view: World, turn: NonNullable<ReturnType<typeof lo
         finish = accepted => {
           feedback.settle(accepted)(target, "marker", scratch, target.SEQUENCABLE?.states.marker);
           text(accepted);
+        };
+      }
+      if (hit.STATS.hp === 0) {
+        const death = previewDeath(view, target, target.POSITION, 0);
+        const markerDone = finish;
+        finish = accepted => {
+          markerDone?.(accepted);
+          death?.(accepted);
         };
       }
       hits.set(target, { id, hp: hit.STATS.hp, before: target.STATS.hp, at: due + 0.001, finish });

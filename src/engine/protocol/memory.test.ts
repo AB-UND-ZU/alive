@@ -12,7 +12,7 @@ import { previewCast } from "../actionPreviews";
 import { renderPresentations } from "../network/presentation";
 import { getBrightness, presentations, predictedHealth } from "../presentation";
 import { getBumpMotion, getCameraMotion } from "../motion";
-import { moveEntity } from "../systems/map";
+import { isDisposed, moveEntity } from "../systems/map";
 import { createShop } from "../../features/workstations/helpers";
 import { openPopup, typeChat, getQuickSlot, getTab, getTabSelections, getVerticalIndex } from "../systems/popup";
 import { connectServer } from "../network/client";
@@ -953,4 +953,42 @@ it.each(["beam", "wave", "bolt", "wand"] as const)("retracts a provisional %s im
   } finally {
     connection.close();
   }
+});
+
+it("retracts lethal spell decay without removing the confirmed occupant or awarding drops", () => {
+  const area = "|       |\n|  ♀A   |\n|       |";
+  const { world: local, hero } = setupHero(area, [
+    { spell: "beam", material: "wood", amount: 1 },
+  ], { size: 48, legend: { A: "dummy" } });
+  hero.STATS.mp = hero.STATS.maxMp = 10;
+  step(local, 70);
+  face(local, "right");
+  const unit = getUnit(local, area, "A");
+  unit.STATS.hp = 1;
+  const id = local.getEntityId(unit);
+  const connection = connectLocal(local);
+  const { world } = connection;
+  try {
+    connection.render(0);
+    const target = world.assertByIdAndComponents(id, ["STATS", "INVENTORY"]);
+    const items = [...target.INVENTORY.items];
+    const reject = previewCast(world, "spell", "right");
+    for (let n = 0; n < 28; n++) renderPresentations(world, world.metadata.elapsed + 700, 25, 700);
+    const decay = presentations.get(world)?.get(id)?.decay;
+    expect(decay?.name).toBe("creatureDecay");
+    expect(decay?.particles.decay).toBeLessThan(0);
+    expect(predictedHealth.get(target)).toBe(0);
+    const particle = decay!.particles.decay;
+    const fibre = world.assertById(particle);
+    reject!(true);
+    expect(isDisposed(fibre)).toBe(true);
+    expect(decay!.particles.decay).toBeUndefined();
+    world.cleanup();
+    expect(world.getEntityById(particle)).toBeUndefined();
+    expect(presentations.get(world)?.get(id)?.decay).toBeUndefined();
+    expect(predictedHealth.has(target)).toBe(false);
+    expect(world.assertById(id)).toBe(target);
+    expect(target.STATS.hp).toBe(1);
+    expect(target.INVENTORY.items).toEqual(items);
+  } finally { connection.close(); }
 });

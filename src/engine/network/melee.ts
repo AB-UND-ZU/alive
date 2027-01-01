@@ -1,6 +1,4 @@
 import { localContact } from "../localTurn";
-import { none } from "../../game/assets/sprites";
-import { spriteRef } from "../../game/assets/spriteIds";
 import { getAbilityStats } from "../../game/balancing/abilities";
 import { getEquipmentStats } from "../../game/balancing/equipment";
 import { combine } from "../../game/math/std";
@@ -10,13 +8,11 @@ import { Orientation, orientationPoints, orientations } from "../components/orie
 import type { AuraSequence, SlashSequence } from "../components/sequencable";
 import type { Position } from "../components/position";
 import { getRenderedPosition, previewBump } from "../motion";
-import { completedPresentations, getPresentations, predictedHealth, presentationSprites } from "../presentation";
+import { completedPresentations, getPresentations, predictedHealth } from "../presentation";
 import { amountMessage, calculateDamage, getAttackable, getContactCast, getContactTarget, getRoot, isFriendlyFire, weaponMarker } from "../systems/damage";
-import { deathDropDelay } from "../../game/assets/utils";
-import { planDrops } from "../systems/drop";
 import { getLootable } from "../systems/collect";
-import { previewDrop } from "./pickup";
-import { createTurnPreview, refresh } from "./turnPreview";
+import { previewDeath } from "./death";
+import { createTurnPreview } from "./turnPreview";
 import { actorTick } from "./axes";
 import { turnDelay } from "../systems/tick";
 import { getPushTarget } from "../systems/push";
@@ -147,46 +143,22 @@ export const previewMelee = (
     start(markerTarget, "marker", "amountMarker", { amount: -hit.damage, orientation: facing, type });
   const finishMessage = announce(markerTarget, amountMessage(-hit.damage, facing, type));
 
-  // Drop runs after Sequence on the host, so decay starts on the following frame.
-  const dying = !multipart && hit.hp === 0 && target.DROPPABLE && !target.PLAYER && !target.TAMEABLE &&
-    !target.BURNABLE?.burning && !target.BURNABLE?.combusted;
-  // Ilex removes its tulips as soon as the killing blow lands.
-  const tulips = hit.hp === 0 && target.NPC?.type === "ilexElite"
-    ? world.getEntities(["NPC"]).filter(unit => unit.NPC.type === "ilexTulip") : [];
-  for (const tulip of tulips) {
-    presentationSprites.set(tulip, spriteRef(none));
-    refresh(tulip);
-  }
-  const decay = dying && start(target, "decay", "creatureDecay", { fast: false }, -delta);
-  const items = dying ? target.INVENTORY?.items.filter(id => {
-    const item = world.getEntityById(id)?.ITEM;
-    return item && !item.bound && !(item.weapon === "sword" && item.material === "wood");
-  }) : undefined;
-  const drops = items?.length ? planDrops(world, position, items).map(({ itemId, position: destination }) =>
-    previewDrop(world, target, position, destination, itemId, deathDropDelay, -delta)
-  ) : [];
-
+  const death = hit.hp === 0 && previewDeath(world, target, position, delta);
   return {
     ...prediction,
     settle(confirmed: boolean) {
       const accepted = confirmed && (hero.MELEE?.hits ?? 0) > hits &&
         world.getEntityById(targetId) === target && (target.STATS?.hp ?? Infinity) < confirmedHp;
       bump(!accepted);
-      for (const tulip of tulips) {
-        presentationSprites.delete(tulip);
-        refresh(tulip);
-      }
+      if (death) death(confirmed && world.getEntityById(targetId) === target && target.STATS?.hp === 0);
       predictedHealth.delete(target);
       if (getPresentations(world) !== local) return;
       const adopt = settle(accepted);
-      const current = target.SEQUENCABLE?.states;
       adopt(hero, "melee", swing, hero.SEQUENCABLE?.states.melee);
       const shared = marker || (accepted && active);
       if (shared && (accepted || shared.started === undefined))
         adopt(markerTarget, "marker", shared, markerTarget.SEQUENCABLE?.states.marker);
-      if (decay) adopt(target, "decay", decay, current?.decay);
       finishMessage(accepted);
-      for (const drop of drops) drop(accepted);
     },
   };
 };
