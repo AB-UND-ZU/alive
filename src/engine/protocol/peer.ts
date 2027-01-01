@@ -222,15 +222,15 @@ const encodeFrame = (frame: Frame, compared: Compared, previous?: Frame) => {
   const key = previous?.snapshot || frame.snapshot;
   let shared = deltas.get(key);
   if (!shared) {
-    const current = { ...frame, motion: null, sounds: frame.sounds.filter(event => event.source?.owner === undefined) };
+    // Cue and path eligibility is per viewer, even for equal snapshots.
+    const current = { ...frame, motion: null, waypoints: undefined, sounds: [], effects: [] };
     const update = previous && before
       ? deltaFrame(previous, current, compared)
       : current;
     shared = JSON.stringify(encodeWireState(stateBody(update)));
     deltas.set(key, shared);
   }
-  const personal = { ...frame, snapshot: parts.personal, cells: [], visibleCells: [], waypoints: undefined,
-    sounds: frame.sounds.filter(event => event.source?.owner !== undefined), effects: [] };
+  const personal = { ...frame, snapshot: parts.personal, cells: [], visibleCells: [] };
   const update = previous && before
     ? deltaFrame({ ...previous, snapshot: before.personal, cells: [], visibleCells: [] }, personal, compared)
     : personal;

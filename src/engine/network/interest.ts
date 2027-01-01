@@ -103,7 +103,7 @@ export const selectNetworkView = (
   const privateIds = new Map<number, number[]>();
   const distantPopups = local ? new Set<number>() : undefined;
   const coversSeen = dungeon ? new Set<string>() : undefined;
-  const pending = (viewIndexes.get(world)?.candidates(centers, width, height) ?? world.getEntities([]))
+  const pending = (viewIndexes.get(world)?.candidates(player, centers, width, height) ?? world.getEntities([]))
     .filter((entity) => {
       // An offset-only particle renders through its sequence owner. The
       // dependency walk below adds it when that owner is in this view.

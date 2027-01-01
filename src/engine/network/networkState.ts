@@ -70,6 +70,7 @@ export const decodeFrame = (data: unknown): unknown => {
   shared.clocks = [...(shared.clocks || []).filter(other), ...(own.clocks || [])];
   if (!shared.clocks.length) delete shared.clocks;
   if (own.events.length) shared.events = shared.events.concat(own.events).sort((a, b) => a.id - b.id).slice(-256);
+  if (own.waypoints) shared.waypoints = own.waypoints;
   shared.motion = own.motion;
   return shared;
 };
