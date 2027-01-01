@@ -113,7 +113,7 @@
 | [ForgeStep](engine/components/forgable.md#type-forgestep) | `src/engine/components/forgable.ts` |
 | [FountainSequence](engine/components/sequencable.md#type-fountainsequence) | `src/engine/components/sequencable.ts` |
 | [Fragment](engine/components/fragment.md#type-fragment) | `src/engine/components/fragment.ts` |
-| [FrameWorld](renderers/interface/clock.md#type-frameworld) | `src/renderers/interface/clock.ts` |
+| [FrameWorld](engine/localHost.md#type-frameworld) | `src/engine/localHost.ts` |
 | [Freezable](engine/components/freezable.md#type-freezable) | `src/engine/components/freezable.ts` |
 | [FreezeSequence](engine/components/sequencable.md#type-freezesequence) | `src/engine/components/sequencable.ts` |
 | [Gear](engine/components/equippable.md#type-gear) | `src/engine/components/equippable.ts` |
@@ -275,6 +275,7 @@
 | [SfxOptions](game/sound/index.md#type-sfxoptions) | `src/game/sound/index.ts` |
 | [Shootable](engine/components/shootable.md#type-shootable) | `src/engine/components/shootable.ts` |
 | [Sight](engine/systems/visibility.md#type-sight) | `src/engine/systems/visibility.ts` |
+| [SimulationRole](engine/localHost.md#type-simulationrole) | `src/engine/localHost.ts` |
 | [SimulationPoint](engine/simulation.md#type-simulationpoint) | `src/engine/simulation.ts` |
 | [Skill](engine/components/item.md#type-skill) | `src/engine/components/item.ts` |
 | [SlashSequence](engine/components/sequencable.md#type-slashsequence) | `src/engine/components/sequencable.ts` |

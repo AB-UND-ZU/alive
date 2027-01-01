@@ -19,7 +19,7 @@ For a sound, the intended reconciliation rule is to keep scheduled and heard eff
 
 `decisionDraw` takes a seed, actor or child identity, decision number, choice name and draw index. The fixed tuple is JSON encoded. FNV-1a mixes each UTF-16 code unit into a 32-bit seed for the existing Mulberry32 generator. Asking for one index never consumes another. Replaying a decision uses the original index and identity.
 
-The [command replay](../testing/replay.md) exercises these draws. Existing game systems still have their own sources of randomness. Keep private outcomes and cosmetic choices separate when moving another rule to this contract.
+The [command replay](../testing/replay.md) exercises these draws. The [local host](localHost.md) and remote authority use these draws for movement decisions. Private outcomes and cosmetic choices use separate sources of randomness.
 <!-- source-types -->
 
 ## SimulationPoint

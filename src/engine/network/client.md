@@ -1,6 +1,6 @@
 # Network client
 
-`createClient` sends player input and applies confirmed snapshots to a replica. Solo play uses `connectLocal` and multiplayer uses `connectServer`. Both use the same [protocol](../protocol/index.md).
+`createClient` sends player input and applies confirmed snapshots to a replica. Solo play advances the [local host](../localHost.md) directly. Multiplayer uses `connectServer`. Tests exercise the same [protocol](../protocol/index.md) over an in-memory connection.
 
 The client acknowledges a revision only after installing the full view or delta. A gap or invalid state requests a fresh view. After two seconds without a new revision, the WebSocket client repeats the latest acknowledgment. If an initial view or multipart update stops arriving for two and a half seconds, the client requests a fresh view. A stalled repair leads to a reconnect.
 
