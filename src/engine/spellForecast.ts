@@ -9,6 +9,7 @@ import { createTurnPreview, refresh } from "./network/turnPreview";
 import { predictedHealth, previewImpacts } from "./presentation";
 import { amountMessage } from "./systems/damage";
 import { isDecaying, playDeath } from "./systems/drop";
+import { advanceReference } from "./systems/tick";
 import setupMagic from "./systems/magic";
 import { Unresolved } from "./region";
 
@@ -21,6 +22,8 @@ export function forecastCast(view: World, turn: NonNullable<ReturnType<typeof lo
   const { fork } = turn;
   const world = fork.world;
   const start = world.metadata.elapsed;
+  const launched = view.metadata.renderTime;
+  const game = world.metadata.gameEntity;
   const end = actorTick(view) * 3;
   const feedback = createTurnPreview(view);
   const hits = new Map<Target, {
@@ -51,16 +54,21 @@ export function forecastCast(view: World, turn: NonNullable<ReturnType<typeof lo
     previewImpacts.delete(launch);
     due = Infinity;
   }
+  const struck = new Set<number>();
   function impact() {
     magic.onUpdate(0);
+    if (due > end) return;
     for (const key in effect.CASTABLE!.affected) {
       const id = Number(key);
+      // Only the first strike creates provisional health and particles.
+      if (struck.has(id)) continue;
       const target = view.getEntityByIdAndComponents(id, ["POSITION", "STATS"]);
       const hit = world.getEntityByIdAndComponents(id, ["POSITION", "STATS"]);
       if (!target || !hit || target.PLAYER || target.FOG?.visibility !== "visible" ||
           target.POSITION.x !== hit.POSITION.x || target.POSITION.y !== hit.POSITION.y ||
           hit.STATS.hp >= target.STATS.hp) continue;
       if (launch.started !== undefined && view.metadata.elapsed >= launch.started + due + 0.001) continue;
+      struck.add(id);
       const previous = hits.get(target);
       if (previous && previous.hp === hit.STATS.hp) continue;
       let finish = previous?.finish;
@@ -100,15 +108,21 @@ export function forecastCast(view: World, turn: NonNullable<ReturnType<typeof lo
             (launch.started !== undefined && view.metadata.elapsed >= launch.started + hit.at))
           release(target, hit.hp, current && target.STATS?.hp === hit.hp);
       }
-      if (due > end && !hits.size) return clear();
-      if (due > age || due > end) return;
+      // Keep the launch clock through adoption. A beam can pulse again
+      // beyond the health preview window while its sequence is still live.
+      const beam = launch.name === "castBeam1" && launch.started !== undefined;
+      const limit = beam ? Math.max(age, view.metadata.renderTime - launched) : Math.min(age, end);
+      if (((!beam && due > end) || due === Infinity) && !hits.size) return clear();
+      if (due > limit) return;
       try {
         fork.run(() => {
-          while (due <= age && due <= end) {
+          while (due <= limit) {
+            const delta = start + due - world.metadata.elapsed;
+            if (advanceReference(game.REFERENCE, delta)) game.RENDERABLE.generation++;
             world.metadata.elapsed = start + due;
             state.elapsed = due;
             const { finished } = sequence(world, effect, state);
-            if (world.metadata.pendingMagic) impact();
+            if (world.metadata.pendingMagic || beam) impact();
             if (finished) {
               due = Infinity;
               break;
@@ -120,7 +134,8 @@ export function forecastCast(view: World, turn: NonNullable<ReturnType<typeof lo
           const id = sound.source?.entity;
           if (sound.preset === "magic") {
             const target = view.getEntityByIdAndComponents(id, ["POSITION", "FOG"]);
-            if (!target || target.FOG.visibility !== "visible" ||
+            if (limit - due > 500 || !target || target.FOG.visibility !== "visible" ||
+                !target.STATS?.hp ||
                 target.POSITION.x !== sound.source?.position?.x ||
                 target.POSITION.y !== sound.source.position.y) return;
           }
