@@ -59,18 +59,22 @@ describe("dormant plants", () => {
     const flower = client.world.assertByIdAndComponents(world.getEntityId(plant), [POSITION]);
     const start = flower.POSITION.x;
     const warning = [];
-    let escaped;
+    let escaped, moved, lastWarning;
     client.move(["right"]);
     for (let frame = 1; frame <= 90; frame++) {
       if (frame === 20) client.move([]);
       client.render(FRAME);
+      if (plant.POSITION.x !== start) moved ??= frame;
+      if (plant.TOOLTIP?.idle?.id === rage.id) lastWarning = frame;
       const dialog = getSequence(client.world, flower, "dialog");
       if (Object.values(dialog?.particles || {}).some(id =>
         client.world.getEntityById(id)?.SPRITE?.id === rage.id)) warning.push(frame);
       if (getRenderedPosition(flower).x !== start) escaped ??= frame;
     }
-    expect(warning).toEqual(Array.from({ length: 35 }, (_, i) => 37 + i));
-    expect(escaped).toBe(83);
+    expect(lastWarning).toBe(61);
+    expect(warning).toEqual(Array.from({ length: 35 }, (_, i) => 27 + i));
+    expect(moved).toBe(73);
+    expect(escaped).toBe(moved);
   });
 
   it.each(["rose", "violet", "clover"] as NpcType[])(

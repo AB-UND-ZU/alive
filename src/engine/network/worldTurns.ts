@@ -4,7 +4,7 @@ import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
 import { Orientation, orientationPoints } from "../components/orientable";
 import type { Position } from "../components/position";
-import { golemPose, roseEscape } from "../systems/ai";
+import { golemPose } from "../systems/ai";
 import { nextMobCell } from "./contact";
 import { getAbilityStats } from "../../game/balancing/abilities";
 import { rage } from "../../game/assets/ui";
@@ -17,7 +17,7 @@ import { getLocalPlayer } from "../players";
 import { aim, getRenderedPosition, previewBump, updateCameraMotion } from "../motion";
 import { getClickable } from "../systems/click";
 import { isFriendlyFire } from "../systems/damage";
-import { isFlyable, isWalkable, walkTarget } from "../systems/movement";
+import { isFlyable, isWalkable } from "../systems/movement";
 import { getSpikable } from "../systems/spike";
 import { tornadoMoveTicks } from "../systems/tornado";
 
@@ -141,16 +141,9 @@ export const createWorldTurns = (world: World) => {
           refresh(actor);
           changed = true;
         }
-        if (synchronized && actor.STATS.hp > 0 && getRenderedPosition(actor) === actor.POSITION) {
+        if ((synchronized || actor.NPC.type === "rose") && actor.STATS.hp > 0 && getRenderedPosition(actor) === actor.POSITION) {
           const cell = nextMobCell(world, actor);
           if (cell) show(actor, cell, at);
-        } else if (actor.NPC.type === "rose" && !actor.ORIENTABLE?.facing && actor.STATS.hp > 0) {
-          const next = actor.BEHAVIOUR.patterns.find(p =>
-            p.name !== "vulnerable" && !(p.name === "wait" && p.memory.ticks === 0));
-          const escape = next?.name === "rose" && roseEscape(world, actor.POSITION);
-          // Leave random sidesteps at walls to the host.
-          const step = escape && walkTarget(world, actor, actor.POSITION, escape.slice(0, 1));
-          if (step) show(actor, step.target, at);
         }
         if ((actor.NPC.type !== "golem" && actor.NPC.type !== "goldGolem") || actor.STATS.hp <= 0) continue;
         const pattern = actor.BEHAVIOUR.patterns.find(p =>
