@@ -1,5 +1,5 @@
 import type { ServerTiming } from "./serverClock";
-import { previewPosition } from "./turnPreview";
+import { createTurnPreview, previewPosition, refresh } from "./turnPreview";
 import type { Waypoint } from "./networkState";
 import { systemsFrame } from "../../renderers/interface/clock";
 import { worldTickMs } from "./axes";
@@ -17,6 +17,7 @@ type Actor = TypedEntity<"POSITION">;
 // movement spring interpolates each segment, including across world seams.
 export const createRemoteMotion = (world: World) => {
   const tracks = new Map<Actor, Sample[]>();
+  const launches = new Map<number, { tick: number; finish: (discard?: boolean) => void }>();
   const early = new Map<Actor, number>();
   let lastHint = -1;
   let delay = 100;
@@ -42,10 +43,36 @@ export const createRemoteMotion = (world: World) => {
       if (tick <= lastHint) return;
       lastHint = tick;
       const size = world.metadata.gameEntity.LEVEL.size;
-      for (const { kind, actor: id, cell, bump } of rows) {
+      for (const { kind, actor: id, cell, bump, cast } of rows) {
         const actor = world.getEntityByIdAndComponents(id, ["POSITION", "MOVABLE"]);
         if (!actor || cell >= size * size || !world.metadata.visibleCells.has(cell) ||
             id === world.metadata.localPlayerId || predicted(actor) || actor.TAMEABLE?.owner) continue;
+        if (cast && kind === "launch" && actor.SEQUENCABLE && actor.ORIENTABLE && actor.RENDERABLE &&
+            !launches.has(cast.id) && !world.getEntityById(cast.id) &&
+            actor.POSITION.x * size + actor.POSITION.y === cell) {
+          const preview = createTurnPreview(world);
+          if (!preview.local.get(id)?.previewBolt) {
+            const key = "launch" + cast.id;
+            const { name, range, duration, orientation, material, element } = cast;
+            const type = name === "castBolt1" ? "aura" : "spell";
+            const state = preview.start(actor, key, name, {
+              material, element, range, duration, progress: 0, areas: [], memory: { orientation },
+            });
+            refresh(actor);
+            launches.set(cast.id, { tick, finish(discard) {
+              const effect = !discard && world.getEntityById(cast.id);
+              const live = effect && effect.CASTABLE?.caster === id && effect.SEQUENCABLE?.states[type];
+              if (!live || live.name !== name || preview.local.get(cast.id)?.[type])
+                return preview.settle(false)(actor, key, state);
+              const states = preview.local.get(id);
+              if (states) delete states[key];
+              state.reference = live.reference;
+              state.started = live.started;
+              preview.local.set(cast.id, { ...preview.local.get(cast.id), [type]: state });
+              refresh(actor);
+            } });
+          }
+        }
         if (kind === "impact" && bump && actor.BUMPABLE) previewBump(world, actor, bump)();
         if (kind !== "move" || !actor.MOVABLE.spring || tracks.has(actor)) continue;
         const to = { x: Math.floor(cell / size), y: cell % size };
@@ -57,8 +84,12 @@ export const createRemoteMotion = (world: World) => {
       }
     },
     installed(tick: number) {
+      for (const [id, launch] of launches) if (tick >= launch.tick) {
+        launches.delete(id);
+        launch.finish();
+      }
       for (const [actor, at] of early) {
-        if (at > tick && world.getEntityById(world.getEntityId(actor)) === actor &&
+        if (at > tick && actor.POSITION && world.getEntityById(world.getEntityId(actor)) === actor &&
             world.metadata.visibleCells.has(actor.POSITION.x * world.metadata.gameEntity.LEVEL.size + actor.POSITION.y)) continue;
         early.delete(actor);
         previewPosition(world, actor);
@@ -66,6 +97,8 @@ export const createRemoteMotion = (world: World) => {
       }
     },
     clear() {
+      for (const launch of launches.values()) launch.finish(true);
+      launches.clear();
       for (const actor of early.keys()) previewPosition(world, actor);
       early.clear();
       lastHint = -1;

@@ -1,3 +1,4 @@
+import { getPresentations } from "../presentation";
 import { systemsFrame } from "../../renderers/interface/clock";
 import { getSequence } from "../systems/sequence";
 import { reviveEntity } from "../systems/fate";
@@ -916,4 +917,33 @@ it("presents a timely step once without advancing the installed baseline", () =>
   replica.receive({ sequence: 3, serverTime: 3 * systemsFrame, removed: [], visibleCells: [],
     snapshot: { ...snapshot, entities: [] } });
   expect(getRenderedPosition(actor).x).toBe(4);
+});
+
+it.each(["beam", "bolt"] as const)("adopts a confirmed remote %s without spawning a second presentation", spell => {
+  const { server } = setup(undefined, 32);
+  const hero = assertHero(server);
+  const actor = server.getEntityId(hero);
+  const replica = createReplica();
+  const cell = hero.POSITION.x * 32 + hero.POSITION.y;
+  replica.receive({ sequence: 10, serverTime: server.metadata.elapsed, visibleCells: [cell],
+    snapshot: createSnapshot(server, selectNetworkView(server, actor)) });
+  const effect = castAs(server, hero, { spell, material: "wood" }, "right");
+  const id = server.getEntityId(effect);
+  const type = spell === "beam" ? "spell" : "aura";
+  const { range, duration } = effect.SEQUENCABLE!.states[type]!.args;
+  const cast = { id, name: spell === "beam" ? "castBeam1" as const : "castBolt1" as const,
+    orientation: "right" as const, range, duration, material: "wood" as const };
+  const hint = { kind: "launch" as const, cell, origin: cell, actor, turn: 1, next: 350, cast };
+  replica.hint(11, [hint]);
+  const local = getPresentations(replica.world);
+  const early = local.get(actor)?.["launch" + id];
+  expect(early?.name).toBe(cast.name);
+  replica.render(systemsFrame);
+  replica.hint(11, [hint]);
+  expect(local.get(actor)?.["launch" + id]).toBe(early);
+  advance(server, systemsFrame);
+  replica.receive({ sequence: 11, serverTime: server.metadata.elapsed, removed: [],
+    snapshot: createSnapshot(server, selectNetworkView(server, actor)) });
+  expect(local.get(actor)?.["launch" + id]).toBeUndefined();
+  expect(local.get(id)?.[type]).toBe(early);
 });

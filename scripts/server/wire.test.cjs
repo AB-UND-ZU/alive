@@ -345,7 +345,10 @@ test("peers see the same spell start, mana cost and native hit", async () => {
       const first = await peer.take("hint", m => m.rows.some(r => r.kind === "launch"));
       assert.equal(first.view, views[i].reset.view);
       assert.equal(first.tick, result.commitTick);
-      assert.equal(first.rows.find(r => r.kind === "launch").actor, caster.reset.actor);
+      const launch = first.rows.find(r => r.kind === "launch");
+      assert.equal(launch.actor, caster.reset.actor);
+      assert.equal(launch.cast.id, result.effectId);
+      assert.equal(launch.cast.name, "castBeam1");
       assert.ok(first.rows.every(r => r.next >= first.time));
     }
     server.pausePublication(false);

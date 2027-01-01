@@ -1,3 +1,4 @@
+import { Material, Element, materials, elements } from "../components/item";
 import type { World } from "../ecs";
 import type { Orientation } from "../components/orientable";
 import type { LevelName } from "../components/level";
@@ -15,6 +16,8 @@ export type Signal = {
   turn: number;
   next: number;
   event?: number;
+  cast?: { id: number; name: "castBolt1" | "castBeam1"; orientation: Orientation;
+    range: number; duration: number; material?: Material; element?: Element };
   bump?: Orientation;
 };
 
@@ -23,7 +26,17 @@ export function isSignal(value: unknown): value is Signal {
     isWireInteger(value.actor) && isWireInteger(value.cell) && isWireInteger(value.origin) &&
     isWireInteger(value.turn) && typeof value.next === "number" && Number.isFinite(value.next) &&
     (value.event === undefined || isWireInteger(value.event)) &&
+    (value.cast === undefined || validCast(value.cast)) &&
     (value.bump === undefined || orientations.some(o => o === value.bump));
+}
+
+function validCast(value: unknown) {
+  return isWireRecord(value) && isWireInteger(value.id) &&
+    (value.name === "castBolt1" || value.name === "castBeam1") &&
+    orientations.some(o => o === value.orientation) &&
+    isWireInteger(value.range, 256) && isWireInteger(value.duration, 60000) &&
+    (value.material === undefined || materials.some(m => m === value.material)) &&
+    (value.element === undefined || elements.some(e => e === value.element));
 }
 
 // The authority produces one list of public facts per realm. The socket
@@ -46,7 +59,15 @@ export function createSignals() {
       const ref = world.getEntityById(actor.MOVABLE.reference);
       const clock = ref?.REFERENCE;
       const next = point.elapsed + (clock ? Math.max(0, clock.tick - clock.delta) : 0);
-      rows.push({ kind, actor: caster, cell: cell ?? origin, origin, event,
+      const states = kind === "launch" && source?.SEQUENCABLE?.states;
+      const spell = states && (states.spell ?? states.aura);
+      const orientation = source?.ORIENTABLE?.facing;
+      let cast: Signal["cast"];
+      if (spell && orientation && (spell.name === "castBolt1" || spell.name === "castBeam1")) {
+        const { range, duration, material, element } = spell.args;
+        cast = { id, name: spell.name, orientation, range, duration, material, element };
+      }
+      rows.push({ kind, actor: caster, cell: cell ?? origin, origin, event, cast,
         turn: ref?.RENDERABLE?.generation ?? tick, next,
         bump: kind === "impact" && caster === id ? actor.BUMPABLE?.orientation : undefined });
     };
