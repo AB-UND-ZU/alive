@@ -17,9 +17,9 @@ import { getLocalPlayer } from "../players";
 import { aim, getRenderedPosition, previewBump, updateCameraMotion } from "../motion";
 import { getClickable } from "../systems/click";
 import { isFriendlyFire } from "../systems/damage";
-import { isFlyable, isWalkable } from "../systems/movement";
+import { isWalkable } from "../systems/movement";
 import { getSpikable } from "../systems/spike";
-import { tornadoMoveTicks } from "../systems/tornado";
+import { tornadoStep } from "../systems/tornado";
 
 type Actor = TypedEntity<"POSITION">;
 
@@ -175,10 +175,8 @@ export const createWorldTurns = (world: World) => {
       for (const storm of world.getEntities(["CASTABLE", "SEQUENCABLE", "POSITION", "MOVABLE"])) {
         const { tornado, npc } = storm.SEQUENCABLE.states;
         if (!tornado || !tornado.args.radius || npc?.name !== "wanderingTornadoNpc") continue;
-        const { lastMove, orientation } = npc.args.memory;
-        if (!orientation || generation - lastMove < tornadoMoveTicks) continue;
-        const center = combine(size, storm.POSITION, orientationPoints[orientation as Orientation]);
-        if (!isFlyable(world, center)) continue;
+        const center = tornadoStep(world, storm.POSITION, npc.args.memory, generation);
+        if (!center) continue;
         show(storm, center, at);
         if (!hero || moving || hero.PLAYER.popup || hero.PLAYER.mount || hero.STATS.hp <= 0 ||
             hero.CONDITIONABLE?.block || hero.BELONGABLE?.faction === "fire" || hero.LAYER?.structure ||

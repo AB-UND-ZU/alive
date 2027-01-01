@@ -1,8 +1,11 @@
 import { writing } from "../changes";
 import { none } from "../../game/assets/sprites";
-import { copy } from "../../game/math/std";
+import { combine, copy } from "../../game/math/std";
 import { entities } from "..";
 import { getEmptyCastable } from "../components/castable";
+import { Orientation, orientationPoints } from "../components/orientable";
+import { BiomeName } from "../components/level";
+import { getBiome, isFlyable } from "./movement";
 import { Position } from "../components/position";
 import { SequenceState, TornadoSequence } from "../components/sequencable";
 import { World } from "../ecs";
@@ -48,7 +51,31 @@ export function disposeTornado(world: World, tornado: TypedEntity) {
 }
 
 export const tornadoSpeed = 25;
-export const tornadoMoveTicks = 3;
+const tornadoMoveTicks = 3;
+
+type Route = {
+  orientation?: Orientation;
+  biome: BiomeName;
+  lastMove: number;
+  withinBiome?: boolean;
+};
+
+export function tornadoRoute(world: World, position: Position, route: Route) {
+  if (!route.orientation) return false;
+  const next = combine(world.metadata.gameEntity.LEVEL.size, position, orientationPoints[route.orientation]);
+  return getBiome(world, next) === route.biome;
+}
+
+// The view has no biome grid. The script publishes just the decision for
+// this step. Check dynamic obstacles when the step actually becomes due.
+export function tornadoStep(world: World, position: Position, route: Route, generation: number) {
+  if (!route.orientation || generation - route.lastMove < tornadoMoveTicks) return;
+  if (!route.withinBiome) return null;
+  const level = world.metadata.gameEntity.LEVEL;
+  const target = combine(level.size, position, orientationPoints[route.orientation]);
+  if (world.metadata.role === "view" && !level.initialized[target.x]?.[target.y]) return;
+  return isFlyable(world, target) ? target : null;
+}
 
 export function gustShrinkTime(state: SequenceState<TornadoSequence>, target: number) {
   const limit = 4 * target * (target + 1);

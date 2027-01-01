@@ -160,11 +160,7 @@ import { requireComponent, hasComponent } from "../../engine/entities";
 import { COLLIDABLE } from "../../engine/components/collidable";
 import { centerLayer, centerSprites, getCircleOrientations } from "./pixels";
 import { colors } from "./colors";
-import {
-  ORIENTABLE,
-  Orientation,
-  orientationPoints,
-} from "../../engine/components/orientable";
+import { ORIENTABLE, orientationPoints } from "../../engine/components/orientable";
 import { CLICKABLE } from "../../engine/components/clickable";
 import { pixelCircle } from "../math/tracing";
 import { getClickables } from "../../engine/systems/click";
@@ -202,8 +198,9 @@ import {
 import { BLOCKABLE } from "../../engine/components/blockable";
 import { boots, bow, sword, waveSpell } from "./templates/equipments";
 import { spirit } from "./templates/items";
-import { tornadoMoveTicks } from "../../engine/systems/tornado";
-import { getBiome, isFlyable, isWalkable } from "../../engine/systems/movement";
+import { actorRandom } from "../../engine/decisions";
+import { tornadoRoute, tornadoStep } from "../../engine/systems/tornado";
+import { isWalkable } from "../../engine/systems/movement";
 import { relativeOrientations, rotateOrientation } from "../math/path";
 import { brewingRecipes } from "../balancing/brewing";
 import { dotted, shaded } from "./ui";
@@ -3979,8 +3976,6 @@ export const wanderingTornadoNpc: Sequence<NpcSequence, "POSITION"> = (
     maximum,
     lastMove,
     lastGrow,
-    orientation,
-    biome,
     center,
     angle,
     radius,
@@ -3998,13 +3993,16 @@ export const wanderingTornadoNpc: Sequence<NpcSequence, "POSITION"> = (
   const growTicks = generation - lastGrow;
 
   // move or shrink tornado
-  if (moveTicks >= tornadoMoveTicks && tornadoSequence.args.radius > 0 && orientation) {
-    const delta = orientationPoints[orientation as Orientation];
-    const target = combine(size, entity[POSITION], delta);
-    if (isFlyable(world, target) && getBiome(world, target) === biome) {
+  const route = state.args.memory;
+  if (route.withinBiome === undefined)
+    writing(route).withinBiome = tornadoRoute(world, entity[POSITION], route);
+  const target = tornadoStep(world, entity[POSITION], route, generation);
+  if (target !== undefined && tornadoSequence.args.radius > 0) {
+    if (target) {
       moveEntity(world, entity, target);
+      writing(route).withinBiome = tornadoRoute(world, target, route);
       writing(state.args.memory).growing = true;
-    } else if (tornadoSequence.args.radius > 0) {
+    } else {
       writing(state.args.memory).growing = false;
       writing(tornadoSequence.args).radius -= 1;
     }
@@ -4028,11 +4026,12 @@ export const wanderingTornadoNpc: Sequence<NpcSequence, "POSITION"> = (
     tornadoSequence.args.radius === 0 &&
     moveTicks >= 11
   ) {
+    const draw = actorRandom(world, entity, "tornado.spawn");
     const spawnPoint = angledOffset(
       size,
       center,
-      angle + random(-90, 90),
-      random(10, Math.ceil(radius)),
+      angle + random(-90, 90, draw),
+      random(10, Math.ceil(radius), draw),
       ratio
     );
 
@@ -4043,6 +4042,7 @@ export const wanderingTornadoNpc: Sequence<NpcSequence, "POSITION"> = (
       entity[POSITION]
     )[0];
     moveEntity(world, entity, spawnPoint);
+    writing(route).withinBiome = tornadoRoute(world, spawnPoint, route);
   }
 
   return { finished: stage.finished, updated: stage.updated };

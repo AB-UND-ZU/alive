@@ -1,3 +1,5 @@
+import { createWorldTurns } from "../../engine/network/worldTurns";
+import { getRenderedPosition } from "../../engine/motion";
 import { registerEntity } from "../../engine/systems/map";
 import { entities, World } from "../../engine";
 import { BELONGABLE } from "../../engine/components/belongable";
@@ -185,6 +187,17 @@ describe("tornados", () => {
     const spin = getSequence(world, tornado, "tornado")!.args;
     spin.radius = 2;
 
+    advanceUntil(world, () => tornado[POSITION].x === 23, 30000);
+    const memory = getSequence(world, tornado, "npc")!.args.memory;
+    expect(memory.withinBiome).toBe(false);
+    // The network view receives this decision without the biome grid.
+    const forecast = createWorldTurns(world);
+    advanceUntil(world, () => getGeneration(world) === memory.lastMove + 2, 3000);
+    const at = getGeneration(world) + 1;
+    world.metadata.gameEntity[LEVEL].biomes = [];
+    forecast.render(world.metadata.elapsed, at, false);
+    expect(getRenderedPosition(tornado)).toBe(tornado[POSITION]);
+    setBiomes(world, (x) => (x < 24 ? "desert" : "jungle"));
     advanceUntil(world, () => spin.radius === 0, 30000);
 
     expect(tornado[POSITION].x).toBe(23);
