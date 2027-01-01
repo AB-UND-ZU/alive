@@ -229,3 +229,32 @@ it("resumes the hammer clock after selecting and placing a fence", () => {
   expect(swings).toEqual([146, 155, 164, 172, 181]);
   expect(host.getEntities(["BUILDABLE"])).toHaveLength(0);
 });
+
+it.each(["rose", "lever"] as const)("predicts one touch on a %s until a correction allows a retry", (cell) => {
+  const host = createAreaWorld("|       |\n| ♀P    |\n|       |", { size: 32, legend: { P: cell } });
+  const hero = assertHero(host);
+  giveItems(host, hero, [{ weapon: "sword", material: "wood", amount: 1 }]);
+  const id = host.getEntityId(hero);
+  step(host, 64);
+  const selection = selectNetworkView(host, id);
+  let seq = 0;
+  const replica = createReplica(undefined, () => ++seq);
+  const view = replica.world;
+  view.metadata.localPlayerId = id;
+  replica.receive({ sequence: 1, serverTime: host.metadata.elapsed, cells: selection.sorted,
+    snapshot: createSnapshot(host, selection) });
+  const actor = view.assertById(id);
+  replica.prediction.move(["right"]);
+  replica.render(FRAME);
+  const bump = getBumpMotion(actor);
+  expect(bump).toBeDefined();
+  for (let i = 0; i < 12; i++) replica.render(FRAME);
+  expect(seq).toBe(2);
+  expect(getBumpMotion(actor)).toBe(bump);
+  expect(view.getEntities(["CLICKABLE"])[0].CLICKABLE.clicked).toBe(false);
+  replica.prediction.rejected(1);
+  expect(getBumpMotion(actor)).toBeUndefined();
+  for (let i = 0; i < 10; i++) replica.render(FRAME);
+  expect(getBumpMotion(actor)).toBeDefined();
+  expect(getBumpMotion(actor)).not.toBe(bump);
+});

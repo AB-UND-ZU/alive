@@ -23,19 +23,25 @@ import { tornadoMoveTicks } from "../systems/tornado";
 
 type Actor = TypedEntity<"POSITION">;
 
+const pendingTouches = new WeakSet<TypedEntity>();
+
 export const previewTouch = (world: World, hero: Actor, origin: Position, facing: Orientation) => {
   // Harvest consumes this input before touch, even during depletion.
   if (hero.CONDITIONABLE?.axe || hero.CONDITIONABLE?.pickaxe) return;
   const cell = combine(world.metadata.gameEntity.LEVEL.size, origin, orientationPoints[facing]);
   const target = getClickable(world, cell);
-  if (!target || target.FOG?.visibility !== "visible" || target.BEHAVIOUR?.patterns[0]?.name !== "passive") return;
+  if (!target || target.FOG?.visibility !== "visible" || pendingTouches.has(target)) return;
+  pendingTouches.add(target);
   const finish = previewBump(world, hero, facing);
   return {
     target,
     replay(from: Position) {
       return from.x === origin.x && from.y === origin.y && getClickable(world, cell) === target;
     },
-    settle(accepted: boolean) { finish(!accepted); },
+    settle(accepted: boolean) {
+      pendingTouches.delete(target);
+      finish(!accepted);
+    },
   };
 };
 
