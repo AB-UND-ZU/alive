@@ -1,5 +1,6 @@
 import { POSITION } from "../../engine/components/position";
 import { STATS } from "../../engine/components/stats";
+import { createFrameClock } from "../../renderers/interface/clock";
 import { playedSounds } from "../../testing/env";
 import {
   act,
@@ -8,6 +9,7 @@ import {
   findInArea,
   getMessages,
   GivenItem,
+  trigger,
 } from "../../testing/harness";
 import { getUnit, setupHero } from "./helpers";
 
@@ -32,6 +34,26 @@ const getDamage = (units: ReturnType<typeof setup>["units"]) =>
   units.map((unit) => unit[STATS].maxHp - unit[STATS].hp);
 
 describe("slash", () => {
+  it("draws and clears one segment at a time on the solo clock", () => {
+    const { world, units } = setup([
+      { weapon: "sword", material: "iron", amount: 1 },
+      { skill: "slash", material: "wood", amount: 1 },
+      { stackable: "charge", amount: 2 },
+    ]);
+    trigger(world, "skill");
+    const clock = createFrameClock(world);
+    const counts = [0];
+    for (let i = 0; i < 60; i++) {
+      clock.advance(1000 / 60);
+      const slash = world.getEntities(["CASTABLE", "SEQUENCABLE"])
+        .find(entity => entity.SEQUENCABLE.states.slash)?.SEQUENCABLE.states.slash;
+      const count = slash ? Object.keys(slash.particles).length : 0;
+      if (counts[counts.length - 1] !== count) counts.push(count);
+    }
+    expect(counts).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0]);
+    expect(getDamage(units)).toEqual([5, 5, 5, 0]);
+  });
+
   it("spends one charge and hits every unit around the hero", () => {
     const { world, hero, units } = setup([
       { weapon: "sword", material: "iron", amount: 1 },

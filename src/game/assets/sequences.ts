@@ -10657,7 +10657,13 @@ export function sequenceDelay(world: World, entity: TypedEntity, state: Sequence
       return world.metadata.headless ? (args.radius && !args.inward?.fading
         ? every(step * tornadoTicks) : Infinity) : every(step);
     }
-    case "chargeSlash": return every(getWarningStep(world));
+    case "chargeSlash": {
+      const { sweep, windup = 0, tick } = args as SlashSequence;
+      if (elapsed < windup) return Math.min(after(windup), every(getWarningStep(world)));
+      // Only a directional sweep changes its damage area as the blade moves.
+      if (world.metadata.headless && !sweep) return after(tick * 2 + 0.001);
+      return every(tick / (sweep?.length ?? slashTicks), windup + 0.001);
+    }
     case "chargeSpear": return every(args.tick / spearTicks, 0.001);
     case "castBeam1": return every(beamSpeed, 0.002);
     case "castDash": return every(dashTime, 0.001);
