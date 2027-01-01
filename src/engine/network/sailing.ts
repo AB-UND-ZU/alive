@@ -1,5 +1,5 @@
 import { combine } from "../../game/math/std";
-import { invertOrientation } from "../../game/math/path";
+import { maxPendingAxes } from "../protocol";
 import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
 import { Orientation, orientationPoints } from "../components/orientable";
@@ -7,11 +7,8 @@ import type { Position } from "../components/position";
 import { aim, getRenderedPosition, updateCameraMotion } from "../motion";
 import { riding } from "../presentation";
 import { advanceReference, turnDelay } from "../systems/tick";
-import { isFloatable, isWalkable } from "../systems/movement";
-import { isImmersible } from "../systems/immersion";
-import { getClickable } from "../systems/click";
-import { getLootable } from "../systems/collect";
-import { getSpikable } from "../systems/spike";
+import { isFloatable } from "../systems/movement";
+import { steerVessel, vesselTarget } from "../systems/vessel";
 import { previewPosition, refresh } from "./turnPreview";
 
 type Rider = TypedEntity<"POSITION" | "PLAYER" | "MOVABLE">;
@@ -70,23 +67,18 @@ export const createSailing = (world: World) => {
       if (!next) return false;
       const { boat, direction, frame } = next;
       const to = combine(world.metadata.gameEntity.LEVEL.size, getRenderedPosition(boat), orientationPoints[facing]);
-      if (getLootable(world, to) || getClickable(world, to) || getSpikable(world, to)) return false;
+      const target = vesselTarget(world, to);
+      if (target === "interact" && !direction) return false;
       next.seq = seq;
       next.deadline = world.metadata.renderTime + 1000;
       course = next;
-      if (!isImmersible(world, to) && isWalkable(world, to)) {
-        if (!direction) {
-          next.landing = true;
-          show(hero, boat, to, true);
-        }
-        next.direction = undefined;
-      } else if (direction && invertOrientation(direction) === facing) {
+      if (target === "shore" && !direction) {
+        next.landing = true;
+        show(hero, boat, to, true);
+      } else if (target !== "water" && direction === facing) {
         next.direction = undefined;
       } else {
-        if (!direction) frame.delta = frame.tick;
-        frame.suspended = false;
-        frame.suspensionCounter = -1;
-        next.direction = facing;
+        next.direction = steerVessel(frame, direction, facing);
       }
       return true;
     },
@@ -127,7 +119,7 @@ export const createSailing = (world: World) => {
         course.anchor = undefined;
         course.elapsed += delta;
       }
-      while (course.elapsed + 0.0005 >= turnDelay(frame)) {
+      while (path.length <= maxPendingAxes && course.elapsed + 0.0005 >= turnDelay(frame)) {
         const dt = turnDelay(frame);
         course.elapsed -= dt;
         if (!advanceReference(frame, dt)) break;

@@ -5,7 +5,7 @@ import { requireComponent, hasComponent, TypedEntity } from "../entities";
 import { World } from "../ecs";
 import { POSITION, Position } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
-import { REFERENCE } from "../components/reference";
+import { REFERENCE, type Reference } from "../components/reference";
 import { MOVABLE } from "../components/movable";
 import { disposeSequence, getCellEntities, moveEntity, registerEntity, unregisterEntity } from "./map";
 import { isControllable } from "./freeze";
@@ -183,6 +183,22 @@ function shoreRoute(world: World, origin: Position) {
   return [];
 }
 
+export function vesselTarget(world: World, to: Position) {
+  if (getLootable(world, to) || getSpikable(world, to) || getClickable(world, to)) return "interact";
+  if (isWalkable(world, to) && !isImmersible(world, to)) return "shore";
+  return "water";
+}
+
+// The first turn launches immediately. Reversing spends the input braking.
+export function steerVessel(frame: Reference, direction: Orientation | undefined, facing: Orientation) {
+  if (direction === facing) return direction;
+  const brake = direction && invertOrientation(direction) === facing;
+  if (brake || !direction) writing(frame).delta = brake ? 0 : frame.tick;
+  writing(frame).suspended = !!brake;
+  writing(frame).suspensionCounter = -1;
+  return brake ? undefined : facing;
+}
+
 export default function setupVessel(world: World) {
   let referenceGenerations = -1;
   let lastDrift = -1;
@@ -270,24 +286,15 @@ export default function setupVessel(world: World) {
 
       // allow picking up and spiking
       const mountOrientation = mount[MOVABLE].orientations[0];
-      const lootable = getLootable(world, targetPosition);
-      const spikable = getSpikable(world, targetPosition);
-      const clickable = getClickable(world, targetPosition);
-      if (lootable || spikable || clickable) {
-        if (mountOrientation) {
-          stopVessel(world, mount);
-        } else continue;
-      } else if (
-        isWalkable(world, targetPosition) &&
-        !isImmersible(world, targetPosition)
-      ) {
-        if (mountOrientation) {
-          stopVessel(world, mount);
-        } else {
-          unmountVessel(world, entity, mount);
-          // Movement still owns the step ashore. The boat's generation
-          // can coincide with the passenger's independent turn counter.
-          writing(entity.MOVABLE).lastInteraction = entityReference - 1;
+      const target = vesselTarget(world, targetPosition);
+      if (target !== "water") {
+        if (mountOrientation) stopVessel(world, mount);
+        else {
+          if (target === "shore") {
+            unmountVessel(world, entity, mount);
+            // Movement owns the step ashore, even when the two clocks coincide.
+            writing(entity.MOVABLE).lastInteraction = entityReference - 1;
+          }
           continue;
         }
       }
@@ -305,29 +312,12 @@ export default function setupVessel(world: World) {
 
       if (targetOrientation === mountOrientation) continue;
 
-      if (
-        mountOrientation &&
-        targetOrientation === invertOrientation(mountOrientation)
-      ) {
-        writing(targetReference[REFERENCE]).delta = 0;
-        writing(targetReference[REFERENCE]).suspended = true;
-        writing(targetReference[REFERENCE]).suspensionCounter = -1;
-        stopVessel(world, mount);
-      } else {
-        if (
-          mount[MOUNTABLE].medium === "water" &&
-          isImmersible(world, mount[POSITION])
-        ) {
+      const direction = steerVessel(targetReference[REFERENCE], mountOrientation, targetOrientation);
+      if (!direction) stopVessel(world, mount);
+      else {
+        if (mount[MOUNTABLE].medium === "water" && isImmersible(world, mount[POSITION]))
           bubbleSound(world, mount, "bubble");
-        }
-        // instantly start movement
-        if (!mountOrientation) {
-          writing(targetReference[REFERENCE]).delta = targetReference[REFERENCE].tick;
-        }
-
-        writing(targetReference[REFERENCE]).suspended = false;
-        writing(targetReference[REFERENCE]).suspensionCounter = -1;
-        writing(mount[MOVABLE]).orientations = [targetOrientation];
+        writing(mount[MOVABLE]).orientations = [direction];
       }
     }
   };
