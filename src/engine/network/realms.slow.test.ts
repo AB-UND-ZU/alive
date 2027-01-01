@@ -541,6 +541,11 @@ it.each([1, 10])("prepares the four entry views before transferring %i players t
   initial.cuts.forEach(cut => cut.finish());
   const accounts = Array.from({ length: count }, (_, i) => "visitor-" + i);
   accounts.forEach(id => host.join(id));
+  while (host.serverTime < 20000) {
+    const due = host.nextEvent();
+    host.step(due, due);
+  }
+  const islandStarts: (number | undefined)[] = [];
   for (const name of ["LEVEL_TUTORIAL", "LEVEL_ISLAND", "LEVEL_GLACIER", "LEVEL_ISLAND"] as const) {
     for (const id of accounts) {
       const source = host.worldFor(id)!;
@@ -550,6 +555,13 @@ it.each([1, 10])("prepares the four entry views before transferring %i players t
     const world = host.worldFor(accounts[0])!;
     const level = world.metadata.gameEntity.LEVEL;
     expect(level.name).toBe(name);
+    const fountains = world.getEntities(["SEQUENCABLE", "SEQUENCABLE_ACTIVE"])
+      .flatMap(entity => Object.values(entity.SEQUENCABLE.states))
+      .filter(s => s?.name === "fountainSplash");
+    expect(fountains.length).toBeGreaterThan(0);
+    for (const state of fountains)
+      expect(state!.started).toBeCloseTo(host.serverTime - state!.elapsed, 3);
+    if (name === "LEVEL_ISLAND") islandStarts.push(fountains[0]!.started);
     expect(level.walkable.length).toBe(level.size * 2);
     for (const id of accounts) {
       expect(host.worldFor(id)).toBe(world);
@@ -561,4 +573,5 @@ it.each([1, 10])("prepares the four entry views before transferring %i players t
     host.step(at, at);
     expect(level.initialized.flat().filter(Boolean)).toHaveLength(initialized);
   }
+  expect(islandStarts).toEqual([expect.any(Number), islandStarts[0]]);
 });

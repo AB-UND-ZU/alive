@@ -235,16 +235,15 @@ const initialPresentationArgs = <A>(
   } : {}),
 } as A);
 
-export const resumePresentations = (world: World) => {
-  // Save files retain sequence progress, but the local clock restarts on load.
-  // Older saves have only live arguments, including an already drawn popup.
+export const resumePresentations = (world: World, resetClock = world.metadata.elapsed === 0) => {
+  // A loaded solo level or a dormant realm can start on a new time origin.
   for (const entity of world.getEntities(["SEQUENCABLE_ACTIVE", "SEQUENCABLE"])) {
     const { states } = entity.SEQUENCABLE;
     for (const type of Object.keys(states) as (keyof Sequencable["states"])[]) {
       const state: SequenceState<unknown> = states[type]!;
       if (!presentationNames.has(state.name)) continue;
       writing(state);
-      if (state.started === undefined || world.metadata.elapsed === 0)
+      if (state.started === undefined || resetClock)
         state.started = world.metadata.elapsed - state.elapsed;
       state.initialArgs ??= type === "popup" && states.popup
         ? popupArgs(states.popup.args.transaction, states.popup.args.instant)

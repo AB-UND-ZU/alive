@@ -4,6 +4,7 @@ import { createRng } from "../../game/math/rng";
 import { writing } from "../changes";
 import { Action, lifetime, advanceSimulation, SimulationPoint, startSimulation } from "../simulation";
 import { forgetTarget } from "../systems/ai";
+import { resumePresentations } from "../systems/sequence";
 import { prepareEntry } from "../systems/initialize";
 import { nextDelay } from "../deadlines";
 import { systemsFrame } from "../../renderers/interface/clock";
@@ -336,6 +337,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       if (existing.dormant && !prepare) {
         existing.dormant = false;
         existing.world.metadata.elapsed = elapsed;
+        resumePresentations(existing.world, true);
         existing.world.metadata.commit = progress.commit + 1;
         existing.entering = true;
       }
