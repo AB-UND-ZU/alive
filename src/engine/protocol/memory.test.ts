@@ -212,6 +212,45 @@ it("shows an arrow hit before the short damage marker expires between updates", 
 });
 
 it.each([
+  ["wave", "spell", "castWave1"], ["beam", "spell", "castBeam1"],
+  ["blast", "spell", "castBlast"], ["dash", "spell", "castDash"],
+  ["trap", "aura", "trapAura"], ["bolt", "aura", "castBolt1"],
+] as const)("adopts the native %s sequence and spends mana only once", (spell, slot, name) => {
+  const local = createTestWorld();
+  const actor = assertHero(local);
+  giveItems(local, actor, [{ spell, material: "wood", amount: 1 }]);
+  actor.STATS.mp = actor.STATS.maxMp = 10;
+  advance(local, 2500);
+  face(local, "right");
+  local.assertByIdAndComponents(actor.MOVABLE.reference, ["REFERENCE"]).REFERENCE.delta = 0;
+  let effect: number | undefined;
+  const connection = connectLocal(local, (_, json) => {
+    const message = JSON.parse(json);
+    if (message.type === "outcome") effect = message.effectId;
+  });
+  const { world } = connection;
+  const hero = assertHero(world);
+  try {
+    connection.render(0);
+    requestAction(world, hero, { kind: "spell" });
+    connection.render(10);
+    const states = presentations.get(world)!;
+    const pending = states.get(world.getEntityId(hero))?.previewSpell;
+    expect(pending?.name).toBe(name);
+    expect(displayedStats(hero, hero.STATS).mp).toBe(9);
+    expect(hero.STATS.mp).toBe(10);
+    expect(actor.STATS.mp).toBe(10);
+    for (let frame = 0; frame < 12 && !effect; frame++) connection.render(systemsFrame);
+    expect(effect).toBeDefined();
+    expect(states.get(effect!)?.[slot]).toBe(pending);
+    expect(actor.STATS.mp).toBe(9);
+    expect(displayedStats(hero, hero.STATS).mp).toBe(9);
+    for (let frame = 0; frame < 120; frame++) connection.render(systemsFrame);
+    expect(states.get(world.getEntityId(hero))?.previewSpell).toBeUndefined();
+  } finally { connection.close(); }
+});
+
+it.each([
   ["spell", "previewSpell", "spell"],
   ["skill", "previewSkill", "slash"],
 ] as const)("hands the local %s particles to the committed effect without replaying them", (kind, key, type) => {

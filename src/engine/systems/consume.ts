@@ -1,3 +1,4 @@
+import { pendingMana } from "../presentation";
 import { writing } from "../changes";
 import { noteEffect } from "../effectEvents";
 import { disposeEntity } from "./map";
@@ -177,6 +178,8 @@ export const isFull = (stats: UnitStats, consumption: ItemConsumption) => {
 };
 
 export const displayedStats = (hero: TypedEntity, stats: UnitStats) => {
+  const mp = pendingMana.get(hero);
+  if (mp !== undefined) stats = { ...stats, mp };
   const xp = pendingXp.get(hero);
   if (xp) stats = { ...stats, xp: stats.xp + xp };
   const pending = pendingUses.get(hero);

@@ -64,6 +64,8 @@ export const presentationNames = new Set([
 ]);
 
 export const completedPresentations = new WeakSet<object>();
+export const previewOwners = new WeakMap<object, TypedEntity<"RENDERABLE" | "SEQUENCABLE">>();
+export const pendingMana = new WeakMap<TypedEntity, number>();
 export const previewSequences = new WeakSet<object>();
 export const riding = new WeakMap<TypedEntity, boolean>();
 export const pendingPlots = new WeakMap<TypedEntity, import("./components/position").Position>();

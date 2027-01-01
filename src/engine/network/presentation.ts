@@ -16,6 +16,7 @@ import { SEQUENCABLE, SEQUENCABLE_ACTIVE, sharesWeatherDrops } from "../componen
 import {
   isPresentationSequence,
   getPresentations,
+  previewOwners,
   previewSequences,
   completedPresentations as completed,
   presentations,
@@ -84,7 +85,9 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
             state.elapsed += delta;
           if (state.name === "acquireXp" && state.elapsed < 0.001) continue;
           const actor = world.assertComponents(entity, [SEQUENCABLE, RENDERABLE]);
-          const result = (sequences[state.name] as Sequence<unknown>)(world, actor, state);
+          const owner = previewOwners.get(state);
+          const draw = () => (sequences[state.name] as Sequence<unknown>)(world, owner ?? actor, state);
+          const result = owner ? captureSounds(() => {}, draw) : draw();
           if (result.updated) {
             rerenderEntity(world, entity);
             updated = true;
