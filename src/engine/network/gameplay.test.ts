@@ -127,6 +127,8 @@ it("previews only the selected ground stack and restores it when the host refuse
   replica.prediction.move([]);
   expect(getSequence(view, actor, "collect")?.args.itemId).toBe(stack.INVENTORY.items[1]);
   expect(getSequence(view, actor, "message")?.args.messages).toHaveLength(1);
+  replica.render(250);
+  expect(getSequence(view, actor, "message")?.particles).toEqual({});
   expect(loot().length).toBeLessThan(before.length);
   expect(ground.INVENTORY.items).toEqual(stack.INVENTORY.items);
   expect(actor.INVENTORY.items).toEqual(hero.INVENTORY.items);
@@ -778,4 +780,42 @@ it("draws the shoreline at the predicted cell on entry, rollback and exit", () =
   expect(actor.SWIMMABLE.swimming).toBe(true);
   replica.prediction.rejected(2);
   expect(swimming()).toBe(true);
+});
+
+it("keeps the full pickup receipt for a solo peer even after a late award", () => {
+  const host = createAreaWorld("| ♀  |", { size: 32 });
+  host.metadata.headless = true;
+  const hero = assertHero(host);
+  const ground = placeDrop(host, { x: 2, y: 0 }, [{ stackable: "coin", amount: 3 }]);
+  advance(host, 1000);
+  const id = host.getEntityId(hero);
+  const replica = createReplica(undefined, () => 1);
+  const view = replica.world;
+  view.metadata.localPlayerId = id;
+  const publish = (sequence: number) => replica.receive({
+    sequence, serverTime: host.metadata.elapsed,
+    snapshot: createSnapshot(host, selectNetworkView(host, id)),
+  });
+  publish(1);
+  const actor = view.assertById(id);
+  replica.prediction.move(["right"]);
+  replica.render(34);
+  replica.prediction.move([]);
+  expect(getSequence(view, actor, "collect")?.particles.loot).toBeDefined();
+  const message = () => getSequence(view, actor, "message")!;
+  const length = message().args.messages[0].line.length;
+  for (let i = 0; i < 16; i++) {
+    replica.render(34);
+    expect(message().particles).toEqual({});
+  }
+  expect(collectItem(host, hero, ground, "right")).toBe(true);
+  step(host);
+  replica.prediction.applied(1, 2);
+  publish(2);
+  replica.render(34);
+  expect(Object.keys(message().particles)).toHaveLength(length);
+  publish(3);
+  replica.render(34);
+  expect(message().args.messages).toHaveLength(1);
+  expect(Object.keys(message().particles)).toHaveLength(length);
 });

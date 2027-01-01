@@ -47,7 +47,7 @@ export const previewPickup = (
   const collect = start(hero, "collect", "itemCollect", { origin: position, itemId, amount, drop: false }, elapsed);
   const line = !hero.TAMEABLE && !contested && pickupMessage(world, hero, item.ITEM, amount);
   if (line) line.delay -= elapsed;
-  const finishMessage = line && announce(hero, line);
+  const finishMessage = line && announce(hero, line, true);
   pendingPickups.set(target, itemId);
   refresh(target);
 

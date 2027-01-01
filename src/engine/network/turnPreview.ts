@@ -99,7 +99,7 @@ export const createTurnPreview = (world: World) => {
     refresh(caster);
   };
 
-  const announce = (target: TypedEntity, line: Message) => {
+  const announce = (target: TypedEntity, line: Message, waitForReceipt = false) => {
     // A snapshot can retire a spent queue while a new line awaits confirmation.
     const previous = local.get(world.getEntityId(target))?.message;
     const message = previous?.args.messages.length ? previous : start(target, "message", "transientMessage", {
@@ -107,7 +107,10 @@ export const createTurnPreview = (world: World) => {
     });
     // The host stacks simultaneous messages on the same side of the actor.
     line.orientation = message.args.messages[0]?.orientation ?? line.orientation;
-    line.delay += message.elapsed;
+    const due = line.delay + message.elapsed;
+    // Reserve the line alongside its flight. A matching host message
+    // releases it, even when the reply arrives after its original cue.
+    line.delay = waitForReceipt ? Infinity : due;
     message.args.messages.push(line);
     return (accepted: boolean) => {
       const messages = target.SEQUENCABLE?.states.message;
@@ -118,6 +121,7 @@ export const createTurnPreview = (world: World) => {
         entry.line.every((sprite, i) => sprite.id === line.line[i].id)
       )?.stack : undefined;
       if (echo !== undefined && messages) {
+        if (waitForReceipt) line.delay = Math.max(due, message.elapsed);
         message.reference = messages.reference;
         message.started = messages.started;
         for (const { stack, ...other } of messages.args.messages) {
