@@ -180,6 +180,8 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
   // the callback that commits the turn, or be emitted by a child spell.
   const births = new WeakMap<TypedEntity, Action>();
   const commands = new Map<TypedEntity, Action>();
+  // Tool impacts occur on a later update, often after the next input.
+  const tools = new WeakMap<TypedEntity, Action>();
   const occurrences = new WeakMap<Action, Map<string, number>>();
   const pendingCues: { world: World; source?: number; phase: string; event: SoundEvent | EffectEvent }[] = [];
   const stamp = () => {
@@ -188,10 +190,11 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       if (!entity) continue;
       const actor = world.getEntityById(entity.CASTABLE?.caster) ?? entity;
       const id = world.getEntityId(actor);
-      const action = births.get(entity) ?? commands.get(actor) ?? {
+      const tool = phase === "harvest" || phase === "dig";
+      const action = births.get(entity) ?? (tool ? tools.get(actor) : undefined) ?? commands.get(actor) ?? {
         actor: lifetime(progress, world.metadata.gameEntity.LEVEL.name, id), turn: sequence + 1,
       };
-      if (!births.has(entity)) commands.set(actor, action);
+      if (!births.has(entity) && !tool) commands.set(actor, action);
       let counts = occurrences.get(action);
       if (!counts) occurrences.set(action, counts = new Map());
       const slot = "preset" in event ? "sound." + phase : phase;
@@ -834,6 +837,9 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
             turn: result.commitTick, command: { conn, seq, scope, openedAt } };
           result.action = action;
           commands.set(hero, action);
+          const condition = hero.SEQUENCABLE?.states.condition;
+          if (condition?.name === "shovelCondition" || condition?.name === "toolCondition")
+            tools.set(hero, action);
           const child = world.getEntityById(result.effectId);
           if (child && child !== hero) births.set(child, action);
         });

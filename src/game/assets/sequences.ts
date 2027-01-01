@@ -873,6 +873,12 @@ export const blockCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITI
   return { finished, updated };
 };
 
+export function playHarvest(world: World, actor: TypedEntity, target: TypedEntity, tool?: string) {
+  play(world, target, "harvest", {
+    actor, variant: tool === "hammer" ? 3 : tool === "pickaxe" ? 2 : 1,
+  });
+}
+
 export const toolCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITIONABLE" | "EQUIPPABLE" | "POSITION"> = (
   world,
   entity,
@@ -949,15 +955,7 @@ export const toolCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITIO
     ) {
       noteEffect(world, "impact", world.getEntityId(entity), requireComponent(targetEntity, POSITION),
         [world.getEntityId(targetEntity)]);
-      play(world, targetEntity, "harvest", {
-        actor: entity,
-        variant:
-          toolEntity[ITEM].tool === "hammer"
-            ? 3
-            : toolEntity[ITEM].tool === "pickaxe"
-            ? 2
-            : 1,
-      });
+      playHarvest(world, entity, targetEntity, toolEntity.ITEM.tool);
 
       if (toolEntity[ITEM].tool === "hammer") {
         const stats = requireComponent(targetEntity, STATS);
@@ -1055,6 +1053,10 @@ export const toolCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITIO
     // The host may publish only the return stroke, or skip both halves.
     const progress = state.elapsed - swing.started;
     facing = progress <= tick / 2 ? swing.facing : undefined;
+    if (!facing && swing.impact) {
+      swing.impact();
+      delete swing.impact;
+    }
     modifier = progress <= tick ? 1 : 0;
     scratches = undefined;
     if (!facing && modifier && toolEntity.ITEM.tool !== "hammer" && swing.target.HARVESTABLE) {

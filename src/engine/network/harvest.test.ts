@@ -1,3 +1,4 @@
+import { playedSounds } from "../../testing/env";
 import { bait } from "../../game/assets/sprites";
 import { assertHero, createAreaWorld, FRAME, giveItems, step } from "../../testing/harness";
 import { getBumpMotion, getRenderedPosition } from "../motion";
@@ -59,6 +60,7 @@ it.each([["axe", "#"], ["pickaxe", "█"]] as const)(
     client.render(0);
     const actor = client.world.assertById(host.getEntityId(hero));
     requestAction(client.world, actor, { kind: "skill" });
+    playedSounds.length = 0;
     const impacts: number[] = [];
     let scratching = false;
     for (let frame = 1; frame <= 51; frame++) {
@@ -71,6 +73,8 @@ it.each([["axe", "#"], ["pickaxe", "█"]] as const)(
       scratching = hit;
     }
     expect(impacts).toEqual([22, 31, 40]);
+    // Three swings plus the separate break sound from Drop.
+    expect(playedSounds.filter(name => name === "harvest")).toHaveLength(4);
     expect(outcomes.slice(0, 4)).toEqual(Array(4).fill("applied"));
   }
 );

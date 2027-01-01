@@ -203,7 +203,7 @@ export const createPrediction = (
         const window = step.arrival && stepWindow(world, serverTime, steps.slice(0, index + 1));
         const cell = combine(world.metadata.gameEntity.LEVEL.size, position, orientationPoints[facing]);
         if (aimedHook(world, owner, position, facing)) {
-          if (step === fresh && !step.preview) step.preview = previewLine(world, owner, position, facing);
+          if (step === fresh && !step.preview) step.preview = previewLine(world, owner, position, facing, step.seq);
           continue;
         }
         // Collection and movement both run before Sequence. Only the previous
@@ -216,7 +216,7 @@ export const createPrediction = (
               // Presentation adds this paint in full. Only the part after contact belongs to the flight.
               elapsed: Math.min(delta, steering.remainder) - delta,
             }) ??
-            previewHarvest(world, owner, position, facing);
+            previewHarvest(world, owner, position, facing, step.seq);
         // Harvest and collection spend the turn before push. Replay queued
         // pushes from the last preview without changing map occupancy.
         if (!step.preview && owner.PUSHABLE && isControllable(world, owner)) {

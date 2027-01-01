@@ -79,6 +79,7 @@ export const toolSwings = new WeakMap<object, {
   remaining: number;
   pending: boolean;
   cancel?: () => void;
+  impact?: () => void;
 }>();
 export const xpRecipients = new WeakMap<SequenceState<XpSequence>, TypedEntity>();
 export const pendingXp = new WeakMap<TypedEntity, number>();

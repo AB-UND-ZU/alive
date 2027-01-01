@@ -1,3 +1,6 @@
+import { play } from "../../game/sound";
+import { playHarvest } from "../../game/assets/sequences";
+import { previewSound } from "./sound";
 import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
 import { Orientation, orientationPoints } from "../components/orientable";
@@ -40,7 +43,7 @@ export const blocksToolPush = (world: World, hero: TypedEntity, cell: Position) 
 };
 
 export const previewHarvest = (
-  world: World, hero: TypedEntity<"POSITION">, origin: Position, facing: Orientation
+  world: World, hero: TypedEntity<"POSITION">, origin: Position, facing: Orientation, seq?: number
 ) => {
   const item = world.getEntityByIdAndComponents(hero.EQUIPPABLE?.tool, ["ITEM"]);
   const tool = item?.ITEM.tool;
@@ -63,7 +66,9 @@ export const previewHarvest = (
   // The first swing can precede confirmation of the equip action.
   const strength = hero.CONDITIONABLE?.[tool]?.amount ?? getConditionAmount(tool, getItemStats(item.ITEM), 1);
   const remaining = available - strength;
-  const swing = { target, facing, started: state.elapsed, remaining, pending: true };
+  const impact = seq === undefined ? undefined : () =>
+    previewSound(world, seq, () => playHarvest(world, hero, target, tool));
+  const swing = { target, facing, started: state.elapsed, remaining, pending: true, impact };
   toolSwings.set(state, swing);
   return {
     target,
@@ -113,7 +118,7 @@ export const createGrowthPrediction = (world: World) => {
 };
 
 // Only the line is speculative. Bait and catches belong to the host.
-export function previewLine(world: World, hero: TypedEntity, origin: Position, facing: Orientation) {
+export function previewLine(world: World, hero: TypedEntity, origin: Position, facing: Orientation, seq?: number) {
   const state = getPresentations(world).get(world.getEntityId(hero))?.condition;
   const hook = hero.CONDITIONABLE?.hook;
   if (!hook || hook.orientation || state?.name !== "hookCondition" || pendingHooks.has(state)) return;
@@ -121,6 +126,7 @@ export function previewLine(world: World, hero: TypedEntity, origin: Position, f
   while (length < hook.modifier && canExtendLine(world, origin, facing, length)) length++;
   const pending = { ...hook, orientation: facing, generation: state.elapsed, modifier: length };
   pendingHooks.set(state, pending);
+  if (seq !== undefined) previewSound(world, seq, () => play(world, hero, "fish", { variant: 1 }));
   refresh(hero);
   return {
     target: hero,

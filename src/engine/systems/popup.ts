@@ -1094,6 +1094,12 @@ export const popupArgs = (transaction: PopupSequence["transaction"], instant: bo
   instant,
 });
 
+export function playOpen(world: World, actor: TypedEntity, instant: boolean) {
+  play(world, undefined, "open", {
+    actor, intensity: instant ? 120 : (frameHeight - 1) * popupDelay,
+  });
+}
+
 export const openPopup = (
   world: World,
   heroEntity: TypedEntity,
@@ -1195,10 +1201,7 @@ export const openPopup = (
   }
 
   // hum while window unrolls, short if shown instantly
-  play(world, undefined, "open", {
-    actor: heroEntity,
-    intensity: instant ? 120 : (frameHeight - 1) * popupDelay,
-  });
+  playOpen(world, heroEntity, instant);
 
   replaceSequence<"popup", PopupSequence>(
     world,

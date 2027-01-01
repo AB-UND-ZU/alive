@@ -4,6 +4,8 @@ import type { World } from "../ecs";
 import type { StateFrame } from "./replica";
 import { POSITION } from "../components/position";
 
+export const completionSounds = new WeakMap<object, () => void>();
+
 type Preview = (seq: number, phase: string, occurrence: number, sound: SoundEvent) => void;
 type WorldCue = { sound: SoundEvent; phase: string; occurrence: number };
 type WorldPreview = (actor: number, turn: number, cue: WorldCue) => void;

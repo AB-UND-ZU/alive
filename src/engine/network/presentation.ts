@@ -10,6 +10,7 @@ import type {
 import type { Position } from "../components/position";
 import { isRemote } from "../mode";
 import { signedDistance } from "../../game/math/std";
+import { completionSounds } from "./sound";
 import { captureSounds } from "../../game/sound/events";
 import type { World } from "../ecs";
 import { SEQUENCABLE, SEQUENCABLE_ACTIVE, sharesWeatherDrops } from "../components/sequencable";
@@ -33,7 +34,7 @@ import { PARTICLE } from "../components/particle";
 import type { Sequence } from "../components/sequencable";
 import * as sequences from "../../game/assets/sequences";
 
-const localSounds = new Set(["popupInteract", "chargeSlash", "artilleryWarning", "doorUnlock", "trapAura", "lightningFlash", "blockCondition", "zapCondition"]);
+const localSounds = new Set(["toolCondition", "popupInteract", "chargeSlash", "artilleryWarning", "doorUnlock", "trapAura", "lightningFlash", "blockCondition", "zapCondition"]);
 
 /** Preserve world-space drops when a snapshot moves their confirmed anchor. */
 export const rebaseAmbientWeather = (world: World, id: number, from: Position, to: Position, size: number) => {
@@ -94,6 +95,7 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
             rerenderEntity(world, entity);
             updated = true;
           }
+          if (result.finished || state.particles.soil) completionSounds.get(state)?.();
           if (result.finished) {
             if (type === "notice") delete states[type];
             else {
@@ -264,6 +266,7 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
         } else {
           const draw = () => (sequences[state.name] as Sequence<unknown>)(world, entity, state);
           const result = localSounds.has(state.name) ? draw() : captureSounds(() => {}, draw);
+          if (result.finished || state.particles.soil) completionSounds.get(state)?.();
           if (state.name === "popupInteract")
             for (const id of Object.values(state.particles)) {
               const particle = world.getEntityByIdAndComponents(id, [PARTICLE]);

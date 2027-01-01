@@ -1,5 +1,7 @@
 import { slots } from "./components/equippable";
-import { getQuickSlot } from "./systems/popup";
+import { play } from "../game/sound";
+import { previewSound, completionSounds } from "./network/sound";
+import { getQuickSlot, playOpen } from "./systems/popup";
 import { hasComponent } from "./entities";
 import type { World } from "./ecs";
 import type { InputAction } from "./network/input";
@@ -50,6 +52,8 @@ export const previewCast = (world: World, kind: "spell" | "skill", direction?: O
     condition.reference = caster;
     if (condition.name !== "shovelCondition" && condition.name !== "toolCondition")
       previewOwners.set(condition, world.assertComponents(actor, ["SEQUENCABLE", "RENDERABLE"]));
+    if (seq !== undefined && condition.name === "shovelCondition")
+      completionSounds.set(condition, () => previewSound(world, seq, () => play(world, hero, "dig")));
     previewSequences.add(condition);
     states.condition = condition;
     local.set(caster, states);
@@ -155,6 +159,7 @@ const previewPopup = (world: World, action: InputAction) => {
   let undo: (() => void) | undefined;
   return {
     id,
+    sound: () => playOpen(world, hero, !shared),
     show() {
       if (hero.PLAYER.popup || !view.SEQUENCABLE || view.POPUP?.revision !== popup.revision) return;
       const previous = view.POPUP, position = { ...view.POSITION };
@@ -364,6 +369,8 @@ export const createActionPreviews = (world: World) => {
       if ((action.kind === "close" || selected) && action.target && !closing) {
         const { popup: id, reference } = action.target;
         closing = { seq, id, reference, undo: previewClose(world, id, reference) };
+        if (closing.undo && action.kind === "close")
+          previewSound(world, seq, () => play(world, undefined, "close"));
         redrawPopup(id);
         return true;
       }
@@ -377,6 +384,7 @@ export const createActionPreviews = (world: World) => {
         if (view) {
           opening = { seq, view, pending: [] };
           view.show();
+          previewSound(world, seq, view.sound);
           return true;
         }
       }
