@@ -9437,7 +9437,7 @@ export const discoveryIdle: Sequence<DiscoverySequence, "POSITION"> = (
 
   const visibleSprite = !!interactSequence
     ? none
-    : isAdjacent && state.elapsed > state.args.timestamp
+    : isAdjacent && state.elapsed >= state.args.timestamp
     ? entity.POPUP?.questId ? popupIdles.quest : state.args.idle
     : discovery;
 
