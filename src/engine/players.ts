@@ -3,7 +3,7 @@ import type { Entity, TypedEntity } from "./entities";
 import { isPrivatePopup, POPUP } from "./components/popup";
 import { getIdentifierAndComponents } from "./utils";
 import { VIEWABLE } from "./components/viewable";
-import { LAYER } from "./components/layer";
+import { renderedStructure } from "./components/layer";
 import { STRUCTURABLE } from "./components/structurable";
 import { PLAYER } from "./components/player";
 import { POSITION, Position } from "./components/position";
@@ -80,7 +80,7 @@ export const selectViewable = (
       if (entity[VIEWABLE].owner !== undefined && entity[VIEWABLE].owner !== id)
         return false;
       if (entity[STRUCTURABLE])
-        return player[LAYER]?.structure === world?.getEntityId(entity);
+        return renderedStructure(player) === world?.getEntityId(entity);
       if (!entity[PLAYER] && entity[VIEWABLE].owner === undefined) {
         const radius = entity[VIEWABLE].radius;
         if (

@@ -6,7 +6,7 @@ The client advances a private copy of the player and world clocks. Terrain and a
 
 Each walking turn sends one numbered step and previews the same direction. A reply never restarts the local clock. The client keeps up to three unconfirmed steps. When a frame arrives, it removes the steps the host processed and replays the rest from the confirmed cell. This also works when two opposite steps return to the same cell.
 
-During a predicted step, the renderer traces the local player's view from the displayed cell. It clears fog over terrain immediately if the whole trace is loaded. A refused step restores the confirmed view. The host still controls exploration, room discovery and visibility of other players, creatures and loot.
+During a predicted step, the renderer traces the local player's view from the displayed cell. When the whole trace is loaded, it shows terrain, creatures, loot and other players in sight immediately. A refused step restores the confirmed view. The host still controls exploration and room discovery.
 
 When a delayed update confirms three strides at the predicted destination, the client keeps the movement spring and held direction. During a stall the client waits at the third predicted tile while the player holds the key. It sends no extra turns for missed frames. A committed step stays visible until the corresponding position arrives. A genuine teleport still clears the prediction.
 
@@ -34,7 +34,7 @@ The client can preview one visible step along a prism’s heading, a direct chas
 
 Other direct hits also preview damage text. A predicted killing blow also starts decay and the flight of known [drops](../systems/drop.md). When the host confirms the hit, the client keeps the animation clocks and attaches each flying item to its confirmed ground container. If the destination changed, the item travels there from its current position. A rejected hit clears the preview. Only the host changes health and inventory.
 
-The water overlay, swimming sprite and shadow follow the displayed cell on known terrain. A blocked step corrects from the displayed pose. Teleports, actor changes and repairs discard the old prediction. Water vessels use their own clock. Each steering command sets a course, and the passenger and boat share a predicted path until shore or a correction. Unknown terrain, forced motion and ghosts rely on confirmed movement. Crossing a doorway or sliding on ice uses the forced movement turn even if the landing arrives early. Prediction then resumes if the player still holds the direction.
+The water overlay, swimming sprite and shadow follow the displayed cell on known terrain. A blocked step corrects from the displayed pose. Teleports, actor changes and repairs discard the old prediction. Water vessels use their own clock. Each steering command sets a course, and the passenger and boat share a predicted path until shore or a correction. Unknown terrain and ghosts rely on confirmed movement. The client uses the same door and ice checks as the movement system. Each slide takes one normal turn, even if the player releases the key or the landing arrives early. The client previews the building interior and camera on the same step. It sends another direction only after the automatic turns end.
 
 The owner can preview one [pet turn](../systems/petAI.md) at a time. The pet's movement clock controls pursuit, gathering and delivery. A thrown stick uses the same route as the host. Its wait ends on a world turn, and the pet returns the stick on its next movement turn.
 

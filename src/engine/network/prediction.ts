@@ -2,7 +2,7 @@ import { previewPosition } from "./turnPreview";
 import type { World } from "../ecs";
 import type { ServerTiming } from "./serverClock";
 import { systemsFrame } from "../../renderers/interface/clock";
-import { getAttackables, getContactTarget, isFriendlyFire } from "../systems/damage";
+import { getAttackables, getContactTarget, isDead, isFriendlyFire } from "../systems/damage";
 import { orientationPoints } from "../components/orientable";
 import { arrivingMob, canContest, nextMobCell, onWorldClock } from "./contact";
 import type { StateFrame } from "./replica";
@@ -19,7 +19,7 @@ import { Position } from "../components/position";
 import { maxPendingAxes } from "../protocol";
 import { getLocalPlayer } from "../players";
 import { getActiveSpell } from "../systems/magic";
-import { isActionable, isControllable } from "../systems/freeze";
+import { getSlide, isActionable, isControllable } from "../systems/freeze";
 import { aimedHook } from "../systems/fishing";
 import { getPushTarget } from "../systems/push";
 import type { TypedEntity } from "../entities";
@@ -58,6 +58,7 @@ const activeCorrection = (
 
 type Input = {
   seq: number;
+  slideFrom?: Position;
   tick?: number;
   arrival?: Arrival;
   dirs: Orientation[];
@@ -90,12 +91,13 @@ export const createPrediction = (
   let pressedAt: number | undefined;
   let owner: ReturnType<typeof actor>;
   let confirmed: Position | undefined;
+  let thawing = false;
   const actor = () => getLocalPlayer(world, ["POSITION", "MOVABLE", "PLAYER"]);
-  const canPreviewStep = (hero: NonNullable<ReturnType<typeof actor>>) =>
+  const canPreviewStep = (hero: NonNullable<ReturnType<typeof actor>>, sliding = false) =>
     !hero.PLAYER.popup &&
     !hero.PLAYER.mount &&
     !hero.PLAYER.ghost &&
-    isActionable(world, hero);
+    (sliding ? hero.PLAYER.connected !== false && !isDead(world, hero) : isActionable(world, hero));
   const targetMotion = (
     entity: NonNullable<ReturnType<typeof actor>>,
     position: Position,
@@ -148,6 +150,7 @@ export const createPrediction = (
       steering.clear();
       pressedAt = undefined;
     }
+    if (keepHeld) steering.slide();
     sailing.clear(snap);
     displayPush();
     for (const step of steps) step.preview?.settle(false);
@@ -155,6 +158,7 @@ export const createPrediction = (
     const hero = owner;
     owner = undefined;
     confirmed = undefined;
+    thawing = false;
     if (!hero) return;
     if (!snap) return display(hero, hero.POSITION);
     previewPosition(world, hero);
@@ -163,13 +167,19 @@ export const createPrediction = (
     if (!getActiveSpell(world, hero, "castDash")) releaseCameraMotion(world);
     rollback = undefined;
   };
-  const replay = (fresh?: Input, delta = 0) => {
+  const replay = (fresh?: Input, delta = 0, landed = false) => {
     if (!owner) return;
     let position = owner.POSITION;
     let approach: Position | undefined;
     let box: TypedEntity<"POSITION"> | undefined;
     let destination: Position | undefined;
-    const allowed = canPreviewStep(owner) && !owner.MOVABLE.momentum;
+    const hero = owner;
+    const allowed = canPreviewStep(hero, !!hero.MOVABLE.momentum || thawing);
+    let momentum = allowed ? owner.MOVABLE.momentum : undefined;
+    const slideAfter = (target: Position, direction: Orientation) => {
+      const { sliding, targetMovable } = getSlide(world, hero, target, direction);
+      return sliding && targetMovable ? direction : undefined;
+    };
     for (const step of steps) {
       if (!step.preview) continue;
       predictedHealth.delete(step.preview.target);
@@ -181,6 +191,14 @@ export const createPrediction = (
     if (allowed) {
       for (const [index, step] of steps.entries()) {
         const facing = step.dirs[0];
+        if (step.slideFrom) {
+          if (momentum !== facing || !same(position, step.slideFrom)) continue;
+          const next = walkTarget(world, owner, position, [facing]);
+          momentum = next && slideAfter(next.target, facing);
+          if (next) position = next.target;
+          continue;
+        }
+        if (momentum) break;
         const window = step.arrival && stepWindow(world, sequence, steps.slice(0, index + 1));
         const cell = combine(world.metadata.gameEntity.LEVEL.size, position, orientationPoints[facing]);
         if (aimedHook(world, owner, position, facing)) continue;
@@ -246,14 +264,16 @@ export const createPrediction = (
           break;
         }
         position = next.target;
+        momentum = slideAfter(position, "direction" in next ? next.direction : facing);
       }
     }
+    steering.slide(momentum, landed);
     // Match the native fixed step between paints. Only a fresh input can
     // use the fraction of this paint following its turn, never a correction.
     const time = world.metadata.renderTime - (fresh ? Math.min(delta, steering.remainder) : 0);
     displayPush(box, destination, time);
     display(owner, position, approach, time);
-    if (!steps.length && !steering.direction) owner = undefined;
+    if (!steps.length && !steering.direction && !momentum) owner = undefined;
   };
   return {
     get direction() { return steering.direction; },
@@ -280,6 +300,7 @@ export const createPrediction = (
       const index = steps.findIndex(entry => entry.seq === seq);
       if (index >= 0) {
         const [step] = steps.splice(index, 1);
+        while (steps[index]?.slideFrom && steps[index].seq === seq) steps.splice(index, 1);
         step.preview?.settle(false);
         replay();
         // A refusal can arrive without a world update to redraw the target.
@@ -318,10 +339,21 @@ export const createPrediction = (
       const hero = actor();
       sailing.receive(frame.motion?.axisSeq ?? -1, reset, serverTime);
       if (reset || (owner && owner !== hero)) return clear(true);
+      if (hero?.AFFECTABLE?.freeze !== 1) thawing = false;
       if (!owner || !hero) return;
       const size = world.metadata.gameEntity.LEVEL.size;
       const distance = confirmed ? Math.abs(signedDistance(confirmed.x, hero.POSITION.x, size)) +
         Math.abs(signedDistance(confirmed.y, hero.POSITION.y, size)) : 0;
+      // A forced turn has no command receipt. Its landing can reach us
+      // before the local reference spends the turn.
+      const landed = !!steering.momentum && !steps.length && distance === 1;
+      // A single layer of ice can outlive its last automatic step for a
+      // few frames. The slide refreshes it for one world tick, so it clears
+      // before the next ordinary stride. Other freezes still block inputs.
+      if (hero.AFFECTABLE?.freeze === 1 && !hero.MOVABLE.momentum &&
+          (landed || steps.some(step => step.slideFrom &&
+            same(combine(size, step.slideFrom, orientationPoints[step.dirs[0]]), hero.POSITION))))
+        thawing = true;
       confirmed = { ...hero.POSITION };
       // A delayed frame can confirm several strides in one position change.
       // Keep the spring and held input when the host confirms that path.
@@ -334,14 +366,17 @@ export const createPrediction = (
 
       // A frame can settle several turns, including a return to the same cell.
       while (steps.length && (steps[0].seq <= last || (steps[0].tick ?? Infinity) <= frame.sequence)) {
+        const pending = steps[0];
+        if (pending.slideFrom && hero.MOVABLE.momentum === pending.dirs[0] &&
+            same(pending.slideFrom, hero.POSITION) && (pending.seq === last || pending.seq === -1)) break;
         const step = steps.shift()!;
         step.preview?.settle(true, step.tick);
       }
-      if (hero.MOVABLE.momentum) {
+      if (hero.MOVABLE.momentum && steps.length && !steps[0].slideFrom) {
         const next = walkTarget(world, hero, hero.POSITION, [hero.MOVABLE.momentum]);
         if (next && same(next.target, getRenderedPosition(hero))) return;
       }
-      replay();
+      replay(undefined, 0, landed);
     },
     hasLaterBump(seq: number) {
       return steps.some(step => step.seq > seq && step.preview);
@@ -366,15 +401,11 @@ export const createPrediction = (
       pressedAt = undefined;
       const dirs = steering.sample(delta, maxRemainder);
       const hero = dirs && actor();
-      if (hero && dirs && hero.MOVABLE.momentum) {
-        // The host spends this turn automatically. Show the landing on its
-        // own stride rather than combining it with the next held step.
-        if (!stalled && owner === hero && !hero.PLAYER.popup && !hero.PLAYER.mount) {
-          const next = walkTarget(world, hero, hero.POSITION, [hero.MOVABLE.momentum]);
-          if (next) display(hero, next.target);
-        }
-      } else if (hero && dirs && !stalled && steps.length < maxPendingAxes) {
-        const seq = sendStep?.(dirs);
+      if (hero && dirs && !stalled && steps.length < maxPendingAxes) {
+        // Replay automatic turns alongside normal strides. They share the
+        // preceding command's sequence and never enqueue another host input.
+        const slideFrom = steering.momentum ? { ...getRenderedPosition(hero) } : undefined;
+        const seq = slideFrom ? steps[steps.length - 1]?.seq ?? -1 : sendStep?.(dirs);
         if (seq !== undefined) {
           if (dirs.length && hero.PLAYER.mount && sailing.steer(hero, dirs[0], seq)) return;
           owner = hero;
@@ -383,7 +414,7 @@ export const createPrediction = (
           const arrival = timing && {
             early: cutoff(timing.arrival - timing.margin), late: cutoff(timing.arrival + timing.margin),
           };
-          const step = { seq, dirs, arrival };
+          const step = { seq, dirs, arrival, slideFrom };
           steps.push(step);
           renewDeadline();
           replay(step, delta);

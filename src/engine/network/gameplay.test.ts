@@ -658,6 +658,13 @@ it("animates light and fountain drops without revealing terrain or healing betwe
   });
   const actor = view.assertByIdAndComponents(id, ["LIGHT", STATS]);
   const source = view.assertById(world.getEntityId(fountain));
+  replica.render(0);
+  // A late observer sees the whole fountain, including both falling sides.
+  const initial = Object.values(getSequence(view, source, "fountain")!.particles);
+  expect(initial).toHaveLength(9);
+  expect(initial.map(id => view.assertById(id).PARTICLE?.offsetX)).toEqual(
+    expect.arrayContaining([-1, 1])
+  );
   const poses = new Set<number>();
   for (let frame = 0; frame < 20; frame++) {
     replica.render(33);

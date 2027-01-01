@@ -24,7 +24,6 @@ import {
 import { displayXp } from "./xp";
 import { updateParticleMotions } from "../motion";
 import { disposeParticles } from "../systems/map";
-import { castSightChanged } from "../systems/sequence";
 import { rerenderEntity } from "../systems/renderer";
 import { RENDERABLE } from "../components/renderable";
 import { PARTICLE } from "../components/particle";
@@ -147,7 +146,7 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
               ...(playing.name === "tornadoSpin" ? { gusts: [] } : {}),
               ...(playing.name === "menuNpc" ? { memory: {} } : {}),
               ...(playing.name === "transientMessage" ? { messages: [], index: 0, received: 0 } : {}),
-              ...(playing.name === "weatherStorm" ? { drops: [] } : {}),
+              ...(playing.name === "weatherStorm" ? { drops: [], batches: undefined } : {}),
             },
             particles: {},
           };
@@ -165,8 +164,21 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
           const weather = playing.args as WeatherSequence;
           state.args.position = weather.position;
           state.args.end = weather.end;
-          // Wait for the impact update unless the replica has stopped advancing.
-          if (sharesWeatherDrops(weather)) state.args.drops = through >= limit ? [] : weather.drops;
+          if (weather.batches) {
+            if (state.args.batches !== weather.batches) {
+              state.args.batches = weather.batches;
+              const size = world.metadata.gameEntity.LEVEL.size;
+              state.args.drops = weather.batches.flatMap(([timestamp, ...cells]) =>
+                cells.map((value, index) => {
+                  const cell = Math.floor(value / 2);
+                  return {
+                    timestamp, fast: !!(value % 2), particle: `drop-${timestamp}-${value}-${index}`,
+                    position: { x: Math.floor(cell / size), y: cell % size },
+                  };
+                })
+              );
+            }
+          } else if (sharesWeatherDrops(weather)) state.args.drops = weather.drops;
         }
         const fields = liveFields[playing.name];
         if (fields) {
@@ -206,6 +218,9 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
           const lead = strike === "swing"
             ? Math.min(timing ? timing.arrival - time : roundTrip, world.metadata.gameEntity.REFERENCE.tick) : 0;
           state.elapsed = time - playing.started + lead;
+        } else if (state.name === "weatherStorm" && state.args.batches) {
+          // Finish both phases even if the next publication is delayed.
+          state.elapsed = Math.max(state.elapsed + delta, through - playing.started);
         } else if (state.name === "flaskConsume") {
           // Follow the confirmed dose between packets without leading it by an input frame.
           state.elapsed = Math.max(
@@ -250,7 +265,7 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
             changed = true;
           }
         }
-        if (changed || (entity.CASTABLE && isRemote(world) && castSightChanged(world, entity, state, delta))) {
+        if (changed) {
           rerenderEntity(world, entity);
           updated = true;
         }

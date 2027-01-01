@@ -23,7 +23,6 @@ import { rerenderEntity } from "./renderer";
 import { hasComponent, requireComponent, TypedEntity } from "../entities";
 import { disposeEntity, disposeFrame, disposeParticles, disposeSequence, removeSequenceState } from "./map";
 import { entities } from "..";
-import { getMotion, sampleMotion } from "../motion";
 import { pendingPickups } from "../presentation";
 import { LOOTABLE } from "../components/lootable";
 import { PARTICLE } from "../components/particle";
@@ -131,18 +130,11 @@ const shotParticle: ReturnType<typeof entities.createParticle> = {
   [SPRITE]: spriteRef(shotHit),
 };
 
-// These effects form one shape around the cast. A visible launch shows the
-// whole shape, even when its far end extends past the viewer's light.
-const fullCasts = new Set<SequenceState<unknown>["name"]>([
-  "castBeam1", "castWave1", "castBolt1", "castDash", "chargeSpear", "chargeSlash",
+// Effects can cross fog boundaries without revealing the source or its inventory.
+const worldEffects = new Set<SequenceState<unknown>["name"]>([
+  "fireBurn", "smokeWind", "fountainSplash", "weatherStorm", "vortexDots",
+  "chargeSpear", "chargeSlash", "lightningFlash", "tornadoSpin",
 ]);
-
-const clipsCast = (world: World, entity: TypedEntity, name: SequenceState<unknown>["name"]) => {
-  if (!entity.CASTABLE || !entity.POSITION) return false;
-  if (!fullCasts.has(name)) return true;
-  return entity.CASTABLE.caster !== world.metadata.localPlayerId &&
-    !world.metadata.visibleCells.has(entity.POSITION.x * world.metadata.gameEntity.LEVEL.size + entity.POSITION.y);
-};
 
 const inSight = (world: World, origin: Position, x: number, y: number) => {
   const size = world.metadata.gameEntity.LEVEL.size;
@@ -151,32 +143,13 @@ const inSight = (world: World, origin: Position, x: number, y: number) => {
   );
 };
 
-// Motion advances between sequence updates. Invalidate the cached stack only
-// when a particle from an unseen source crosses the viewer's sight boundary.
-export const castSightChanged = (
-  world: World, entity: TypedEntity, state: SequenceState<unknown>, delta: number
-) => {
-  if (!entity.POSITION || !fullCasts.has(state.name) || !clipsCast(world, entity, state.name)) return false;
-  for (const id of Object.values(state.particles)) {
-    const particle = world.getEntityById(id);
-    const motion = particle?.PARTICLE?.animatedOrigin && getMotion(particle);
-    if (!motion) continue;
-    const time = world.metadata.renderTime;
-    const before = sampleMotion(motion, time - delta);
-    const now = sampleMotion(motion, time);
-    if (inSight(world, entity.POSITION, before.x, before.y) !== inSight(world, entity.POSITION, now.x, now.y))
-      return true;
-  }
-  return false;
-};
-
 export const getParticles = (world: World, entity: TypedEntity) => {
   const particles: (typeof shotParticle)[] = [];
   const remote = world.metadata.network && !world.metadata.network.local;
-  if (remote && entity.FOG && entity.FOG.visibility !== "visible" &&
-      world.getEntityId(entity) !== world.metadata.localPlayerId &&
-      !entity.SEQUENCABLE?.states.weather) return particles;
+  const hidden = remote && entity.FOG && entity.FOG.visibility !== "visible" &&
+    world.getEntityId(entity) !== world.metadata.localPlayerId;
   for (const sequence of getSequences(world, entity)) {
+    if (hidden && !entity.CASTABLE && !worldEffects.has(sequence.name)) continue;
     if (sequence.name === "displayPopup" && !entity[POPUP]?.active && presentations.has(world)) continue;
     // A local snapshot can land the item between presentation and paint.
     if (sequence.name === "itemCollect" && entity[LOOTABLE]) {
@@ -187,23 +160,20 @@ export const getParticles = (world: World, entity: TypedEntity) => {
     if (remote && burst && entity.POSITION &&
         !world.metadata.visibleCells.has(entity.POSITION.x * world.metadata.gameEntity.LEVEL.size + entity.POSITION.y))
       continue;
-    const clip = remote && (burst || sequence.name === "hookCondition" || clipsCast(world, entity, sequence.name));
+    const clip = remote && (burst || sequence.name === "hookCondition");
     for (const id of Object.values(sequence.particles)) {
       const particle = world.getEntityByIdAndComponents(id, [PARTICLE, RENDERABLE, SPRITE]);
       const owner = particle?.[PARTICLE]?.owner;
       if (!particle || (world.metadata.localPlayerId !== undefined && owner !== undefined &&
           owner !== world.metadata.localPlayerId)) continue;
       if (clip && entity.POSITION) {
-        const { offsetX, offsetY, animatedOrigin } = particle[PARTICLE];
-        const motion = animatedOrigin && (sequence.name === "castBlast" || fullCasts.has(sequence.name)) &&
-          getMotion(particle);
-        const point = motion ? sampleMotion(motion, world.metadata.renderTime) : undefined;
-        if (!inSight(world, entity.POSITION, point?.x ?? offsetX, point?.y ?? offsetY)) continue;
+        const { offsetX, offsetY } = particle[PARTICLE];
+        if (!inSight(world, entity.POSITION, offsetX, offsetY)) continue;
       }
       particles.push(particle);
     }
   }
-  if ((entity[SHOOTABLE]?.shots ?? 0) > 0) particles.push(shotParticle);
+  if (!hidden && (entity[SHOOTABLE]?.shots ?? 0) > 0) particles.push(shotParticle);
   return particles;
 };
 

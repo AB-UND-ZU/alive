@@ -1,7 +1,7 @@
 import { getUnitShadow } from "../../engine/components/shadowable";
 import { customSprite, resolveSprite } from "../../game/assets/spriteIds";
 import { getLocalPlayer, selectViewable } from "../../engine/players";
-import { collectScene as collectEntities, getPreviewSight, hasHealthBar, previewsTerrain } from "./scene";
+import { collectScene as collectEntities, getPreviewSight, hasHealthBar, previewsVisibility } from "./scene";
 import { TypedEntity } from "../../engine/entities";
 import { World } from "../../engine";
 import { Layer, Sprite, SPRITE } from "../../engine/components/sprite";
@@ -9,7 +9,7 @@ import { Position, POSITION } from "../../engine/components/position";
 import { FOG } from "../../engine/components/fog";
 import { LEVEL } from "../../engine/components/level";
 import { VIEWABLE } from "../../engine/components/viewable";
-import { LAYER } from "../../engine/components/layer";
+import { LAYER, renderedStructure } from "../../engine/components/layer";
 import { getBrightness, predictedBarOffset, predictedHealth } from "../../engine/presentation";
 import { LIGHT } from "../../engine/components/light";
 import { LIQUID } from "../../engine/components/liquid";
@@ -131,7 +131,7 @@ export const getSceneFrame = (
       (viewable?.[VIEWABLE].fraction?.y || 0),
   };
   const camera = !instant && cameraMotion ? sampledCamera : targetCamera;
-  const structure = hero?.[LAYER]?.structure;
+  const structure = renderedStructure(hero);
   const scene: SceneSprite[] = [];
   if (fogCells) {
     const snap = instant ? Math.floor : Math.round;
@@ -178,7 +178,7 @@ export const getSceneFrame = (
   );
   for (const [x, y, inside, , entity, health] of entities) {
     const id = world.getEntityId(entity);
-    const visibility = previewsTerrain(entity, preview?.cells, size) ? "visible" : entity[FOG]?.visibility;
+    const visibility = previewsVisibility(entity, preview?.cells, size) ? "visible" : entity[FOG]?.visibility;
     const air = entity[FOG]?.type === "air";
     const ownCell =
       instant &&

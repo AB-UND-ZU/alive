@@ -22,6 +22,8 @@ The host expires movement commands while a character is frozen. Holding a direct
 
 A reset binds the view to an actor and level. On the wire, the first state arrives in parts. Deltas name their base revision and include entity and component changes, removals, visibility, clocks, movement and ordered effects. When a hero dies or revives in the same level, the host changes the actor and command scope. It can send just the changes since the previous scene by naming its tick in `baseTick`. A client missing that scene requests a complete replacement before accepting input. The client acknowledges installed revisions and requests repair on a gap. Explored terrain and visible landmarks travel separately when a map is equipped. A reconnect can query outstanding decisions. It cannot replay them.
 
+The host keeps at most four unacknowledged updates per view. During movement it reserves two slots for player feedback so surrounding activity cannot delay both of the next two landings.
+
 A visible monster step can trigger an early update within the server's snapshot budget. A multiplayer delta can include up to one second of recent steps as `[tick, actor, cell]` entries since the previous revision. The replica uses them for animation only. A full update starts from the current positions.
 
 Use a confirmed state change for anything needed after a reconnect. Use an event ID and tick for a brief cue such as a hit or sound. A visual driven by a known state needs no per-frame message. Keep private prompts and drafts out of other players' views.

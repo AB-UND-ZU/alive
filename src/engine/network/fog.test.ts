@@ -15,8 +15,7 @@ import { hasCompletedTargets } from "../systems/popup";
 import setupVisibility, { forgetCell, revealRoom } from "../systems/visibility";
 import { setIdentifier } from "../utils";
 import { castSpell } from "../systems/trigger";
-import { getEntityGeneration } from "../systems/renderer";
-import { getParticles, getSequence } from "../systems/sequence";
+import { createSequence, getParticles, getSequence } from "../systems/sequence";
 import { createReplica } from "./replica";
 import { createHost } from "./host";
 
@@ -76,7 +75,7 @@ function setup(area = "|            |\n| ♀    █     |\n|            |") {
   return { host, world, a, b, add, target, targetId };
 }
 
-it.each([false, true])("previews only the moving player's terrain and respects walls (wall %s)", wall => {
+it.each([false, true])("previews the moving player's terrain and units and respects walls (wall %s)", wall => {
   const { host, world, a, b, targetId } = setup(wall
     ? undefined
     : "|            |\n| ♀          |\n|            |");
@@ -100,7 +99,7 @@ it.each([false, true])("previews only the moving player's terrain and respects w
   for (let i = 0; i < 12 && getRenderedPosition(actor).x === 4; i++) replica.render(34);
   expect(getRenderedPosition(actor)).toEqual(at(5));
   expect(visible(targetId)).toBe(!wall);
-  expect(visible(world.getEntityId(b))).toBe(false);
+  expect(visible(world.getEntityId(b))).toBe(!wall);
   expect(target.FOG.visibility).toBe("hidden");
   expect(view.metadata.visibleCells.has(index(7))).toBe(false);
   expect(a.PLAYER.sight?.[index(7)]).toBeUndefined();
@@ -109,10 +108,12 @@ it.each([false, true])("previews only the moving player's terrain and respects w
   const level = view.metadata.gameEntity.LEVEL;
   level.initialized[6][1] = false;
   expect(visible(targetId)).toBe(false);
+  expect(visible(world.getEntityId(b))).toBe(false);
   level.initialized[6][1] = true;
   expect(visible(targetId)).toBe(!wall);
 
   replica.prediction.rejected(1);
+  expect(visible(world.getEntityId(b))).toBe(false);
   expect(visible(targetId)).toBe(false);
 });
 
@@ -272,7 +273,24 @@ it("draws only the visible part of an XP burst and hides the entire burst behind
     expect(cells.has(index(7 + PARTICLE.offsetX, (33 + PARTICLE.offsetY) % 32))).toBe(true);
 });
 
-it("clips a moving blast at its current cell for both viewers, including late arrivals", () => {
+it("keeps fire and fountain particles in the scene without revealing the hidden player", () => {
+  const { world, host, b, add } = setup();
+  const fountain = add(10, "fountain");
+  const burning = world.assertComponents(b, ["AFFECTABLE", "SEQUENCABLE", "RENDERABLE"]);
+  burning.AFFECTABLE.burn = 5;
+  createSequence(world, burning, "burn", "fireBurn", { generation: 0 });
+  host.step();
+  const view = renderView(host, "0");
+  const scene = getSceneFrame(view, 21, 11);
+  for (const source of [b, fountain]) {
+    const anchor = view.assertById(world.getEntityId(source));
+    expect(anchor.FOG?.visibility).not.toBe("visible");
+    expect(scene.some(sprite => sprite.entity === anchor && sprite.particle && !sprite.hidden)).toBe(true);
+  }
+  expect(view.metadata.visibleCells.has(index(9))).toBe(false);
+});
+
+it("shows a moving blast across the sight boundary for both viewers, including late arrivals", () => {
   const { host, world, a } = setup();
   const blast = castSpell(world, a, {
     ITEM: { carrier: world.getEntityId(a), bound: true, amount: 1, spell: "blast", material: "gold" },
@@ -284,9 +302,9 @@ it("clips a moving blast at its current cell for both viewers, including late ar
   };
   for (let tick = 0; tick < 16; tick++) host.step();
   expect(visible("0")).toBe(true);
-  expect(visible("1")).toBe(false);
+  expect(visible("1")).toBe(true);
   for (let tick = 0; tick < 84; tick++) host.step();
-  expect(visible("0")).toBe(false);
+  expect(visible("0")).toBe(true);
   expect(visible("1")).toBe(true);
 });
 
@@ -375,7 +393,8 @@ it.each(["beam", "wave", "bolt", "dash"] as const)(
     host.step();
     replica.receive(host.frame("1"));
     replica.render(33);
-    expect(getParticles(view, anchor)).toHaveLength(0);
+    expect(view.metadata.visibleCells.has(index(4))).toBe(false);
+    expect(getParticles(view, anchor).length).toBeGreaterThan(0);
   }
 );
 
@@ -393,11 +412,11 @@ it("resumes an incoming beam in flight when the caster is outside sight", () => 
   const state = getSequence(view, anchor, "spell")!;
   const visible = getParticles(view, anchor);
   expect(visible.some(p => p.PARTICLE.amount === 2)).toBe(true);
-  expect(visible.length).toBeLessThan(Object.keys(state.particles).length);
+  expect(visible).toHaveLength(Object.keys(state.particles).length);
   expect(a.POSITION).toEqual(at(4));
 });
 
-it("redraws a bolt entering sight between snapshots without showing its caster", () => {
+it("keeps an incoming bolt visible between snapshots without showing its caster", () => {
   const { host, world, b } = setup();
   moveEntity(world, b, at(4, 8));
   const bolt = castSpell(world, b, {
@@ -409,10 +428,8 @@ it("redraws a bolt entering sight between snapshots without showing its caster",
   replica.render(0);
   const view = replica.world;
   const anchor = view.assertById(world.getEntityId(bolt));
-  const generation = getEntityGeneration(view, anchor);
-  expect(getParticles(view, anchor)).toHaveLength(0);
+  expect(getParticles(view, anchor)).toHaveLength(1);
   replica.render(200);
   expect(getParticles(view, anchor)).toHaveLength(1);
-  expect(getEntityGeneration(view, anchor)).toBeGreaterThan(generation);
   expect(view.metadata.visibleCells.has(index(4, 8))).toBe(false);
 });

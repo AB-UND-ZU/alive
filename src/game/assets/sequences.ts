@@ -19,6 +19,7 @@ import { carryPet, landPets } from "../../engine/systems/vessel";
 import { warnOn, warnOff } from "./sprites/particles";
 import { systemsFrame } from "../../renderers/interface/clock";
 import { aim, getMotion, getRenderedPosition, sampleMotion, setParticleMotion, updateCameraMotion } from "../../engine/motion";
+import { isImmersible } from "../../engine/systems/immersion";
 import { displayTurn, pendingPlots, pendingStrikes, predictedHealth, previewSequences, toolSwings, xpRecipients } from "../../engine/presentation";
 import { displaySpriteBuilder } from "./spriteBuilder";
 import { completeChatCommand } from "./cheatCommands";
@@ -38,6 +39,7 @@ import {
   immersibleHeight,
   interactHeight,
   lootHeight,
+  objectHeight,
   particleHeight,
   selectionHeight,
   tooltipHeight,
@@ -145,6 +147,7 @@ import {
   levelProgress,
   freeze,
   xpDot,
+  bubble,
   rain,
   crackle,
   keyHole,
@@ -454,6 +457,7 @@ import {
 import { getItemDiff, getItemStats, spearRange } from "../balancing/equipment";
 import { getCraftingDeal } from "../balancing/crafting";
 import {
+  getEnterable,
   getFragments,
   isInside,
   onSameLayer,
@@ -3539,6 +3543,9 @@ const weatherConfigs: Record<Weather, { sprite: Sprite; speed: number }> = {
 };
 const weatherArea = { x: 36, y: 16 };
 const dropHeight = 12;
+const splashFrame = 250;
+const splashFrames = (type: "drop" | "splash" | "bubble") => type === "drop" ? 3 : 4;
+const rainLifetime = dropHeight * 2 * weatherConfigs.rain.speed + splashFrame * splashFrames("splash");
 
 export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
   world,
@@ -3620,7 +3627,7 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
     state.args.generation = generation;
   }
 
-  // Retire a shared particle in the same update that brings its impact.
+  // A view change can remove a batch before its animation finishes.
   if (shared) {
     const active = new Set(state.args.drops.map(drop => drop.particle));
     for (const [name, id] of Object.entries(state.particles)) {
@@ -3633,11 +3640,26 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
 
   // convert drops to bubbles
   const remainingDrops = [];
+  const rain = state.args.type === "rain" && state.args.intensity !== 0;
   for (const drop of state.args.drops) {
     const age = state.elapsed - drop.timestamp;
     const duration =
       dropHeight * (drop.fast ? 1 : 2) * weatherConfigs[state.args.type].speed;
-    if (!shared && age >= duration) {
+    if (rain && world.metadata.headless) {
+      if (age >= duration && !drop.landed) {
+        createBubble(world, drop.position, "rain", true, world.getEntityId(entity));
+        drop.landed = true;
+      }
+      // Age out a generation together. A late join can reconstruct a splash
+      // without an entity, a sequence clock or a second network event.
+      if (age < rainLifetime) remainingDrops.push(drop);
+      continue;
+    }
+    const impact = shared && rain && age >= duration;
+    const frame = Math.floor((age - duration) / splashFrame);
+    const done = impact && (getEnterable(world, drop.position) ||
+      frame >= splashFrames(isImmersible(world, drop.position) ? "splash" : "drop"));
+    if (done || (!shared && age >= duration)) {
       updated = true;
 
       if (state.particles[drop.particle]) {
@@ -3662,6 +3684,11 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
     }
     const particle = world.getEntityByIdAndComponents(state.particles[drop.particle], [PARTICLE])
       || createDrop(drop.particle);
+    if (impact) {
+      if (particle[SPRITE].id !== bubble.id) particle[SPRITE] = spriteRef(bubble);
+      particle[PARTICLE].amount = frame;
+      particle[PARTICLE].offsetZ = objectHeight;
+    }
     // The local actor chooses where ambient drops spawn, not what they move with.
     const origin = world.metadata.presentation
       ? entity
@@ -3689,9 +3716,8 @@ export const bubbleSplash: Sequence<Record<string, never>, "LIQUID"> = (
   entity,
   state
 ) => {
-  const last = entity[LIQUID].type === "drop" ? 2 : 3;
-  const amount = Math.floor(state.elapsed / 250);
-  if (amount > last) {
+  const amount = Math.floor(state.elapsed / splashFrame);
+  if (amount >= splashFrames(entity[LIQUID].type)) {
     if (!world.metadata.presentation) disposeEntity(world, entity);
     return { finished: true, updated: true };
   }
@@ -9855,32 +9881,6 @@ export const fountainSplash: Sequence<FountainSequence, "POSITION"> = (
       }
     }
 
-    // create and move drop particles
-    for (const particleName in state.particles) {
-      if (particleName === "fountain") continue;
-
-      const waterParticle = world.assertByIdAndComponents(
-        state.particles[particleName],
-        [PARTICLE]
-      );
-
-      if (waterParticle[PARTICLE].offsetX === 0) {
-        if (waterParticle[PARTICLE].offsetY > -2) {
-          waterParticle[PARTICLE].offsetY -= 1;
-        } else {
-          waterParticle[PARTICLE].offsetX = particleName.endsWith("-left")
-            ? -1
-            : 1;
-          waterParticle[PARTICLE].amount = (generation % 3) + 1;
-        }
-      } else if (waterParticle[PARTICLE].offsetY >= -1) {
-        disposeEntity(world, waterParticle);
-        delete state.particles[particleName];
-      } else {
-        waterParticle[PARTICLE].offsetY += 1;
-      }
-    }
-
     for (const bather of bathers) {
       if (!world.metadata.presentation && bather[AFFECTABLE]?.burn) extinguishEntity(world, bather);
     }
@@ -9898,20 +9898,57 @@ export const fountainSplash: Sequence<FountainSequence, "POSITION"> = (
       return { finished, updated: false };
     }
 
-    for (const orientation of ["left", "right"]) {
-      const dropParticle = entities.createParticle(world, {
-        [PARTICLE]: {
-          offsetX: 0,
-          offsetY: -1,
-          offsetZ: immersibleHeight,
-          duration: 350,
-          animatedOrigin: { x: 0, y: 0 },
-        },
-        [RENDERABLE]: { generation: 1 },
-        [SPRITE]: emitHealing ? fountainHeal : fountainDrop,
-      });
-      state.particles[`drop-${generation}-${orientation}`] =
-        world.getEntityId(dropParticle);
+    // A drop takes four turns. Rebuild just the visible arcs on a late
+    // view without replaying the healing or extinguishing logic above.
+    const phase = state.elapsed % world.metadata.gameEntity[REFERENCE].tick;
+    const first = world.metadata.presentation ? Math.max(state.args.generation + 1, generation - 3) : generation;
+    for (let turn = first; turn <= generation; turn++) {
+      for (const particleName in state.particles) {
+        if (particleName === "fountain") continue;
+
+        const waterParticle = world.assertByIdAndComponents(
+          state.particles[particleName],
+          [PARTICLE]
+        );
+
+        const { offsetX, offsetY } = waterParticle[PARTICLE];
+        if (offsetX === 0) {
+          if (waterParticle[PARTICLE].offsetY > -2) {
+            waterParticle[PARTICLE].offsetY -= 1;
+          } else {
+            waterParticle[PARTICLE].offsetX = particleName.endsWith("-left")
+              ? -1
+              : 1;
+            waterParticle[PARTICLE].amount = (turn % 3) + 1;
+          }
+        } else if (waterParticle[PARTICLE].offsetY >= -1) {
+          disposeEntity(world, waterParticle);
+          delete state.particles[particleName];
+          continue;
+        } else {
+          waterParticle[PARTICLE].offsetY += 1;
+        }
+        if (world.metadata.presentation && turn === generation)
+          setParticleMotion(waterParticle, offsetX, offsetY, world.metadata.renderTime - phase, 350);
+      }
+
+      for (const orientation of ["left", "right"]) {
+        const dropParticle = entities.createParticle(world, {
+          [PARTICLE]: {
+            offsetX: 0,
+            offsetY: -1,
+            offsetZ: immersibleHeight,
+            duration: 350,
+            animatedOrigin: { x: 0, y: 0 },
+          },
+          [RENDERABLE]: { generation: 1 },
+          [SPRITE]: emitHealing ? fountainHeal : fountainDrop,
+        });
+        state.particles[`drop-${turn}-${orientation}`] =
+          world.getEntityId(dropParticle);
+        if (world.metadata.presentation && turn === generation)
+          syncSpellMotion(world, dropParticle, phase);
+      }
     }
 
     // show active fountain while emitting

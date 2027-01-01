@@ -40,7 +40,7 @@ import { hasHealthBar, SceneEntity } from "../../interface/scene";
 import { getOpaqueOrientation } from "../../../game/math/tracing";
 import { FOCUSABLE } from "../../../engine/components/focusable";
 import { PROJECTILE } from "../../../engine/components/projectile";
-import { LAYER } from "../../../engine/components/layer";
+import { renderedStructure } from "../../../engine/components/layer";
 import FogOfWar from "./FogOfWar";
 import { LIQUID } from "../../../engine/components/liquid";
 import { BUMPABLE } from "../../../engine/components/bumpable";
@@ -55,7 +55,7 @@ function Entity({
   outside,
   castShadow,
   inWater,
-  revealTerrain,
+  revealCell,
   health,
 }: {
   entity: TypedEntity<"POSITION" | "SPRITE" | "RENDERABLE">;
@@ -67,7 +67,7 @@ function Entity({
   outside: boolean;
   castShadow?: boolean;
   inWater?: boolean;
-  revealTerrain?: boolean;
+  revealCell?: boolean;
   health?: SceneEntity[5];
 }) {
   const dimensions = useDimensions();
@@ -77,12 +77,12 @@ function Entity({
   const isBumpable = !!entity[BUMPABLE];
   const Container = config || isBumpable ? Animated : "group";
 
-  const visibility = revealTerrain ? "visible" : entity[FOG]?.visibility;
+  const visibility = revealCell ? "visible" : entity[FOG]?.visibility;
   const isAir = entity[FOG]?.type === "air";
   const isFloat = entity[FOG]?.type === "float";
   const isObject = entity[FOG]?.type === "object";
   const isUnit = entity[FOG]?.type === "unit" || !!entity[PROJECTILE];
-  const isInside = !!entity[LAYER]?.structure;
+  const isInside = !!renderedStructure(entity);
   const isFocusable = !!entity[FOCUSABLE];
   const isFixed = !!entity[FOG]?.fixed && visibility === "visible";
   const isVisible = visibility === "visible" || !!entity[PROJECTILE];
@@ -112,6 +112,7 @@ function Entity({
   const spring = useSpring({
     opacity: isTransparent ? 0 : 1,
     dotsOpacity: isDotsTransparent ? 0 : 1,
+    immediate: !!revealCell && isUnit,
     config: { duration: 200 },
     onRest: (result) => {
       setOpacity(result.value.opacity);
@@ -129,7 +130,7 @@ function Entity({
 
   const [opacity, setOpacity] = useState(layerProps.isTransparent ? 0 : 1);
 
-  if (!ecs || (isAir && revealTerrain)) return null;
+  if (!ecs || (isAir && revealCell)) return null;
 
   const containerProps = Container === Animated
     ? { entity }
@@ -292,7 +293,7 @@ export default React.memo(
     prev.inRadius === next.inRadius &&
     prev.inside === next.inside &&
     prev.inWater === next.inWater &&
-    prev.revealTerrain === next.revealTerrain &&
+    prev.revealCell === next.revealCell &&
     prev.castShadow === next.castShadow &&
     prev.health === next.health &&
     prev.outside === next.outside

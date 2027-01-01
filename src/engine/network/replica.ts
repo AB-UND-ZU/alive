@@ -285,10 +285,10 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
     if (reset && !frame.removed) world.metadata.visibleCells.clear();
     if (frame.visibleCells) {
       world.metadata.visibleCells = new Set(frame.visibleCells);
-      // A stationary spell can gain or lose visible particles with no entity delta.
+      // XP bursts and fishing lines still follow the viewer's sight.
       if (world.metadata.network && !world.metadata.network.local) {
         for (const spell of world.getEntities(["CASTABLE", "SEQUENCABLE", RENDERABLE]))
-          refresh(spell);
+          if (spell.SEQUENCABLE.states.xp) refresh(spell);
         for (const player of world.getEntities(["PLAYER", "CONDITIONABLE", RENDERABLE]))
           if (player.CONDITIONABLE.hook) refresh(player);
       }

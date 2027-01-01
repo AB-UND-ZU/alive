@@ -1,4 +1,5 @@
 import { hasComponent } from "../entities";
+import { maxPendingAxes } from "../protocol";
 import { PLAYER } from "../components/player";
 import { World } from "../ecs";
 import { Position, POSITION } from "../components/position";
@@ -116,12 +117,18 @@ export default function setupInitialize(world: World) {
           viewablePosition.x !== currentPosition.x ||
           viewablePosition.y !== currentPosition.y)
       ) {
-        if (world.metadata.warpPlayer)
-          initializeArea(
-            world,
-            add(currentPosition, { x: -2, y: -2 }),
-            add(currentPosition, { x: 2, y: 2 })
-          );
+        if (world.metadata.warpPlayer) {
+          // The next frame must contain even the far edge of a predicted view.
+          // Only the outer margin can wait behind other players' queued cells.
+          const { renderedColumns, renderedRows } = world.metadata.dimensions;
+          const x = Math.ceil(renderedColumns / 2) + maxPendingAxes;
+          const y = Math.ceil(renderedRows / 2) + maxPendingAxes;
+          const corner = add(currentPosition, { x: -x, y: -y });
+          initializeArea(world, corner, add(corner, {
+            x: Math.min(size - 1, 2 * x),
+            y: Math.min(size - 1, 2 * y),
+          }));
+        }
         const initializeCorner = {
           x:
             currentPosition.x -

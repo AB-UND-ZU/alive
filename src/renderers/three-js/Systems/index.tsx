@@ -25,8 +25,8 @@ import { PLAYER } from "../../../engine/components/player";
 import { isOutside } from "../../../engine/systems/enter";
 import { useEffect, useMemo, useRef } from "react";
 import { createGameClock } from "../../../game/music/clock";
-import { collectScene, getPreviewSight, previewsTerrain } from "../../interface/scene";
-import { LAYER } from "../../../engine/components/layer";
+import { collectScene, getPreviewSight, previewsVisibility } from "../../interface/scene";
+import { renderedStructure } from "../../../engine/components/layer";
 import { displayTurn, getBrightness } from "../../../engine/presentation";
 import { LIGHT } from "../../../engine/components/light";
 import { VIEWABLE } from "../../../engine/components/viewable";
@@ -69,7 +69,7 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
     // Walls can change without changing the light coordinates.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ecs, hero, heroX, heroY, brightness, occlusionGeneration]);
-  const structure = hero?.[LAYER]?.structure;
+  const structure = renderedStructure(hero);
   const damageReceived =
     (hero?.[PLAYER].receivedStats.melee || 0) +
     (hero?.[PLAYER].receivedStats.magic || 0) +
@@ -203,7 +203,7 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
                 size
               ) < (brightness || Infinity)
             }
-            revealTerrain={previewsTerrain(entity, preview?.cells, size)}
+            revealCell={previewsVisibility(entity, preview?.cells, size)}
             castShadow={shadowCasters.has(Number(entityId))}
             inWater={getRenderedWater(ecs, entity)}
             outside={!inside && isOutside(ecs, entity, structure)}

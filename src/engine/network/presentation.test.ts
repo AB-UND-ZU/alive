@@ -15,7 +15,7 @@ import { createHost } from "./host";
 import { createReplica } from "./replica";
 import { presentationNames, presentations } from "../presentation";
 import { moveEntity, registerEntity } from "../systems/map";
-import { none } from "../../game/assets/sprites";
+import { bubble, none } from "../../game/assets/sprites";
 import { getParticles, getSequence } from "../systems/sequence";
 import { getEntityGeneration } from "../systems/renderer";
 import { getCameraMotion, getMotion, sampleMotion, setPredictedPosition } from "../motion";
@@ -702,29 +702,30 @@ it("follows a moving storm when the island script turns rain on after creation",
   for (let frame = 0; frame < 12; frame++) render();
   expect(getSequence(replica.world, local, "weather")?.args.position).toEqual(weather.args.position);
   const falling = getSequence(replica.world, local, "weather")!;
-  expect(falling.args.drops).toEqual(weather.args.drops);
+  expect(falling.args.drops.map(d => d.position)).toEqual(weather.args.drops.map(d => d.position));
   const drop = getParticles(replica.world, local)[0];
   const y = drop.PARTICLE.offsetY;
   replica.render(16);
   expect(drop.PARTICLE.offsetY).toBeGreaterThan(y);
   expect(weather.particles).toEqual({});
 
-  // End the shower and watch each existing particle hand off to its splash.
+  // No arrival packet is needed to turn a drop into a splash.
+  const first = falling.args.drops[0];
+  const duration = first.fast ? 600 : 1200;
+  const remaining = duration - (falling.elapsed - first.timestamp);
+  replica.render(remaining - 1);
+  expect(drop.SPRITE.id).not.toBe(bubble.id);
+  replica.render(1);
+  expect(drop.SPRITE.id).toBe(bubble.id);
+  const size = world.metadata.gameEntity.LEVEL.size;
+  expect(drop.PARTICLE.offsetX).toBe(signedDistance(local.POSITION!.x, first.position.x, size));
+  expect(drop.PARTICLE.offsetY).toBe(signedDistance(local.POSITION!.y, first.position.y, size));
+  expect(drop.PARTICLE.amount).toBe(0);
+  replica.render(250);
+  expect(drop.PARTICLE.amount).toBe(1);
   weather.args.end = 0;
-  const active = new Map(falling.args.drops.map(({ particle, position }) =>
-    [falling.particles[particle], position]));
-  expect(active.size).toBeGreaterThan(0);
-  for (let frame = 0; frame < 42 && active.size; frame++) {
-    render();
-    for (const [particle, position] of active) {
-      if (replica.world.getEntityById(particle)) continue;
-      const splash = replica.world.getEntities(["POSITION", "LIQUID", "SEQUENCABLE"]).find(entity =>
-        entity.SEQUENCABLE.states.splash && entity.POSITION.x === position.x && entity.POSITION.y === position.y);
-      expect(splash?.POSITION).toEqual(position);
-      active.delete(particle);
-    }
-  }
-  expect(active.size).toBe(0);
+  for (let frame = 0; frame < 75; frame++) render();
+  expect(weather.args.drops).toHaveLength(0);
   expect(getParticles(replica.world, local)).toHaveLength(0);
 });
 

@@ -7,6 +7,8 @@ import type { AuraSequence, SlashSequence, Message, SequenceState } from "../com
 import { systemsFrame } from "../../renderers/interface/clock";
 import type { Position } from "../components/position";
 import { getRenderedPosition, setPredictedPosition } from "../motion";
+import { previewLayers } from "../components/layer";
+import { structureAt } from "../systems/enter";
 import { isImmersible } from "../systems/immersion";
 import { notifyPresentations, completedPresentations, getPresentations, presentationGenerations, previewSequences } from "../presentation";
 import { disposeParticles } from "../systems/map";
@@ -18,6 +20,10 @@ export const previewPosition = (world: World, entity: TypedEntity<"POSITION">, p
   const from = getRenderedPosition(entity);
   const to = position ?? entity.POSITION;
   setPredictedPosition(entity, position);
+  if (entity.PLAYER && entity.LAYER && world.getEntityId(entity) === world.metadata.localPlayerId) {
+    if (position) previewLayers.set(entity, { structure: structureAt(world, entity, position) });
+    else previewLayers.delete(entity);
+  }
   if (entity.PLAYER?.interface?.camera && world.getEntityId(entity) === world.metadata.localPlayerId &&
       world.metadata.gameEntity.LEVEL.name === "LEVEL_TUTORIAL") {
     const camera = world.getEntityById(entity.PLAYER.interface.camera);

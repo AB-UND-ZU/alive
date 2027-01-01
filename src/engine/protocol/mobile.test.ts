@@ -13,7 +13,7 @@ import type { Channel, Receiver, ReplyChannel } from ".";
 
 // WebSocket retries lost packets in order. Delay the whole queue for a radio
 // stall, and separately omit selected game messages to exercise repair paths.
-const mobile = (lowLatency = false) => {
+const mobile = (fixedLatency?: number) => {
   const host = createHost();
   const id = "mobile";
   const actor = host.join(id);
@@ -40,7 +40,7 @@ const mobile = (lowLatency = false) => {
           losses.shift();
           return;
         }
-        const latency = lowLatency ? 2 : 30 + Math.floor(random() * 340);
+        const latency = fixedLatency ?? 30 + Math.floor(random() * 340);
         tail = Math.max(tail, clock() + latency, stalledUntil);
         setTimeout(() => { if (open) deliver(); }, tail - clock());
       };
@@ -87,11 +87,11 @@ const mobile = (lowLatency = false) => {
     };
   };
   const client = createClient(transport, { onOutcome: result => outcomes.push(result) });
-  const advance = (ms: number) => {
+  const advance = (ms: number, interval = 250) => {
     for (let elapsed = 0; elapsed < ms; elapsed += 34) {
       jest.advanceTimersByTime(34);
       host.step(clock());
-      peer?.publish(undefined, 250);
+      peer?.publish(undefined, interval);
       client.render(34);
     }
   };
@@ -107,7 +107,7 @@ beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
 it("reuses the previous scene when a player becomes a ghost and comes back", () => {
-  const { client, host, advance, hostHero, resets, sent } = mobile(true);
+  const { client, host, advance, hostHero, resets, sent } = mobile(2);
   try {
     advance(1200);
     hostHero.STATS.hp = 0;
@@ -124,6 +124,41 @@ it("reuses the previous scene when a player becomes a ghost and comes back", () 
     expect(resets.map(reset => reset.reason)).toEqual(["join", "transfer", "transfer"]);
     expect(resets.at(-1)?.baseTick).toBeGreaterThan(resets[1].baseTick!);
     expect(sent).not.toContain("resync");
+  } finally { client.close(); }
+});
+
+it("keeps walking just below two ticks of latency when every update has a delta to send", () => {
+  const { client, host, hostHero, advance } = mobile(270);
+  try {
+    advance(2500);
+    host.world.metadata.warpPlayer!(host.world.getEntityId(hostHero), "LEVEL_TUTORIAL", "rogue", "silver", true);
+    advance(34);
+    const world = host.worldFor("mobile")!;
+    const actor = world.getEntities(["PLAYER", "POSITION"]).find(e => e.PLAYER.accountId === "mobile")!;
+    moveEntity(world, actor, { x: 1, y: 0 });
+    advance(3000);
+    const hero = client.world.assertByIdAndComponents(client.world.metadata.localPlayerId, ["POSITION", "MOVABLE"]);
+    const tick = client.world.assertByIdAndComponents(hero.MOVABLE.reference, ["REFERENCE"]).REFERENCE.tick;
+    expect(tick).toBeGreaterThan(270);
+    let x = hero.POSITION.x;
+    const changes: number[] = [];
+    client.move(["right"]);
+    for (let frame = 0; frame < 160; frame++) {
+      advance(34, 0);
+      const next = getRenderedPosition(hero).x;
+      if (next === x) continue;
+      expect(Math.abs(next - x)).toBe(1);
+      changes.push(frame);
+      x = next;
+      if (x === 8) client.move(["left"]);
+      if (x === 1) client.move(["right"]);
+    }
+    expect(changes.length).toBeGreaterThan(17);
+    for (let i = 1; i < changes.length; i++)
+      expect((changes[i] - changes[i - 1]) * 34).toBeLessThan(tick + 68);
+    client.move([]);
+    advance(1500);
+    expect(getRenderedPosition(hero)).toEqual(actor.POSITION);
   } finally { client.close(); }
 });
 
@@ -146,7 +181,7 @@ it("recovers a lost full acknowledgment and a missing delta without replacing th
 });
 
 it("publishes health, mana, XP and freeze changes on the next quiet update", () => {
-  const { host, client, advance, hero, hostHero } = mobile(true);
+  const { host, client, advance, hero, hostHero } = mobile(2);
   try {
     Object.assign(hostHero.STATS, { hp: 10, maxHp: 10, mp: 5, maxMp: 5 });
     advance(6000);

@@ -53,7 +53,7 @@ export const selectNetworkView = (
   const compact = local || dungeon;
   const margin = compact ? compactOverscan : sharedWindow ? sharedOverscan : overscan;
   // Retain six cells for movement while the next strip is in transit.
-  const radius = local ? 2 : sharedWindow ? regionSpan / 2 + 2 : Math.min(margin.x, margin.y);
+  const radius = local ? 2 : sharedWindow ? regionSpan / 2 + 2 : Math.min(margin.x, margin.y) - maxPendingAxes;
   const previous = dungeon ? undefined : anchors.get(player);
   const covers = (center: Position, position: Position, x = radius, y = radius) =>
     Math.abs(signedDistance(center.x, position.x, size)) <= x &&
@@ -70,7 +70,7 @@ export const selectNetworkView = (
   });
   // The expanded player window already contains the entire room camera.
   const roomCameraId = dungeon && !local && player.PLAYER.interface?.camera;
-  const cameraMargin = local || sharedWindow ? { x: radius, y: radius } : margin;
+  const cameraMargin = dungeon && !local ? margin : { x: radius, y: radius };
   if (camera && ((roomCameraId && world.getEntityId(camera) === roomCameraId) ||
       covers(centers[0], camera.POSITION, cameraMargin.x, cameraMargin.y)))
     centers.length = 1;
@@ -94,9 +94,9 @@ export const selectNetworkView = (
       ? Object.keys(player.PLAYER.sight || {}).map(Number).filter(index => cells.has(index))
       : sorted.filter(index => seesCell(world, index, player));
   if (shared) return { ...shared, viewer, center, centers, visible: visible(shared.cells, shared.sorted) };
-  const nearby = (position: Position) => {
+  const nearby = (position: Position, reach = 0) => {
     for (const center of centers)
-      if (covers(center, position, width, height)) return true;
+      if (covers(center, position, width + reach, height + reach)) return true;
     return false;
   };
   const selected = new Set<number>();
@@ -112,8 +112,13 @@ export const selectNetworkView = (
         if (compact && entity.ITEM?.carrier && !entity.IDENTIFIABLE) return false;
         return !entity.PARTICLE;
       }
-      if (nearby(entity.POSITION)) return true;
-      const weather = entity.SEQUENCABLE?.states.weather?.args;
+      // A beam or wave can reach the viewport well before its caster.
+      const states = entity.SEQUENCABLE?.states;
+      const reach = entity.CASTABLE && states
+        ? Math.max(states.spell?.args.range ?? 0, states.aura?.args.range ?? 0, states.tornado?.args.radius ?? 0)
+        : 0;
+      if (nearby(entity.POSITION, reach)) return true;
+      const weather = states?.weather?.args;
       const name = entity.IDENTIFIABLE?.name;
       if (compact && name && !entity.VIEWABLE) {
         // Hundreds of dungeon cover tiles share each identifier. Keep a

@@ -259,7 +259,8 @@ test("observers agree on targeted rain and wet soil through repair", async () =>
     const drop = anchor.SEQUENCABLE.states.weather.args.drops[0];
     assert.deepEqual(drop.position, target);
     assert.deepEqual(anchor.SEQUENCABLE.states.weather.particles, {});
-    const drops = body => new Map(body.snapshot.entities).get(source).SEQUENCABLE.states.weather.args.drops;
+    const batches = body => new Map(body.snapshot.entities).get(source).SEQUENCABLE.states.weather.args.batches;
+    const rain = [[drop.timestamp, cell * 2 + Number(drop.fast)]];
     assert.equal(soil.FARMABLE.watered, false);
 
     const sample = async (peer, tick) => {
@@ -275,8 +276,8 @@ test("observers agree on targeted rain and wet soil through repair", async () =>
     assert.ok(start && start.tick <= simulation.tick);
     assert.deepEqual(start.cells, [cell]);
     assert.deepEqual(weather(startedB), start);
-    assert.deepEqual(drops(startedA), [drop]);
-    assert.deepEqual(drops(startedB), [drop]);
+    assert.deepEqual(batches(startedA), rain);
+    assert.deepEqual(batches(startedB), rain);
 
     for (let i = 0; i < 250 && !soil.FARMABLE.watered; i++) simulation.step();
     assert.equal(soil.FARMABLE.watered, true);
@@ -290,8 +291,9 @@ test("observers agree on targeted rain and wet soil through repair", async () =>
     assert.deepEqual(impact(wetA), { kind: "effect", id: impact(wetA)?.id, tick: committedTick,
       effect: "terrain", source, targets: [soilId], cells: [cell] });
     assert.deepEqual(impact(wetB), impact(wetA));
-    assert.deepEqual(drops(wetA), []);
-    assert.deepEqual(drops(wetB), []);
+    // The same batch carries the splash. No impact entity is sent.
+    for (const frame of [wetA, wetB])
+      assert.ok(!frame.snapshot.entities.some(([, entity]) => entity.LIQUID));
 
     a.send({ type: "resync", view: a.reset.view, rev: null });
     await a.delivered();
@@ -299,6 +301,7 @@ test("observers agree on targeted rain and wet soil through repair", async () =>
     const repaired = await loadView(a);
     assert.ok(repaired.reset.view > a.reset.view);
     assert.equal(wet(repaired.state), true);
+    assert.deepEqual(batches(repaired.state), rain);
     assert.deepEqual(impact(repaired.state), impact(wetA));
   } finally { await server.close(); }
 });

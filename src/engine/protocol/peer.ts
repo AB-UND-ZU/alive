@@ -426,13 +426,18 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
       if (view.writingDelta || view.sent - view.applied >= windowSize ||
           channel.bufferedAmount >= beforeStateBytes) return;
       if (view.previous.sequence >= simulation.tick) return publishMap(now);
+      // While walking, leave room for two landings per round trip. A burst
+      // of unrelated updates must not fill the entire acknowledgement window.
+      const motion = simulation.motion(id), previous = view.previous.motion;
+      if (!simulation.local && !ownerChanged && motion && motion.tick >= simulation.tick - 30 &&
+          motion.tick === previous?.tick && feedback.state === view.feedback.state &&
+          view.sent - view.applied >= windowSize - 2) return;
       // A push or teleport can change the tile without an input or a motion result.
       const age = now - view.publishedAt;
       if (!ownerChanged && age < interval &&
           feedback.actor === view.feedback.actor && feedback.state === view.feedback.state &&
           // A killing blow can cancel another attack in the same publication window.
           !simulation.nearbyActivity(id, view.previous.sequence, view.previous.cells, !simulation.local && age < 100)) {
-        const motion = simulation.motion(id), previous = view.previous.motion;
         if (motion?.tick === previous?.tick ||
             (motion?.result === "blocked" && previous?.result === "blocked")) return;
       }

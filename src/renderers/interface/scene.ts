@@ -69,8 +69,7 @@ export const getPreviewSight = (world: World, hero?: TypedEntity<"POSITION"> | n
 
   const { size, initialized } = world.metadata.gameEntity[LEVEL];
   const cells = new Set<number>();
-  // Dungeon covers hide whole rooms. Preview only their static terrain until
-  // the host publishes the player's own sight and room discovery.
+  // Preview the room without recording discovery on the client.
   if (world.metadata.gameEntity.LEVEL.name === "LEVEL_TUTORIAL" && hero.PLAYER?.interface?.camera) {
     const room = getTutorialRoom(position, size, hero.POSITION);
     if (room) {
@@ -91,10 +90,9 @@ export const getPreviewSight = (world: World, hero?: TypedEntity<"POSITION"> | n
   return { cells };
 };
 
-export const previewsTerrain = (entity: TypedEntity<"POSITION">, cells: Set<number> | undefined, size: number) => {
+export const previewsVisibility = (entity: TypedEntity<"POSITION">, cells: Set<number> | undefined, size: number) => {
   const fog = entity.FOG;
-  return !!cells && !!fog && fog.visibility !== "visible" && !fog.fixed && !entity.LOOTABLE && !entity.NPC &&
-    (fog.type === "air" || fog.type === "terrain" || fog.type === "object") &&
+  return !!cells && !!fog && fog.visibility !== "visible" && !fog.fixed && fog.type !== "float" &&
     cells.has(entity.POSITION.x * size + entity.POSITION.y);
 };
 
@@ -150,8 +148,6 @@ export const collectScene = (
         // render anchored spells separately
         if (
           entity.PLAYER?.connected === false ||
-          (entity.PROJECTILE && world.metadata.network && !world.metadata.network.local &&
-            !world.metadata.visibleCells.has(entity.POSITION.x * size + entity.POSITION.y)) ||
           !hasComponent(entity, RENDERABLE) ||
           !hasComponent(entity, SPRITE) ||
           isAnchoredSpell(entity, Number(entityId))

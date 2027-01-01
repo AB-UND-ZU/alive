@@ -7,12 +7,13 @@ import {
 import { createSnapshot, createSnapshotCapture } from "../snapshot";
 import { NetworkRegion, selectNetworkView } from "./interest";
 import { encodeWireState } from "./codec";
-import { initializeArea } from "../systems/initialize";
+import setupInitialize, { initializeArea } from "../systems/initialize";
 import { createReplica } from "./replica";
 import { createShop } from "../../features/workstations/helpers";
 import { setIdentifier } from "../utils";
 import { createHero } from "../systems/fate";
 import { moveEntity, registerEntity } from "../systems/map";
+import { castSpell } from "../systems/trigger";
 import { openPopup } from "../systems/popup";
 import { ensurePlayerInterface } from "../../bindings/interface";
 import { entities } from "..";
@@ -301,6 +302,32 @@ it("keeps the edges of a local island view covered as the player and camera move
   expect(moved.cells.has(right * 128)).toBe(true);
 });
 
+it("loads the whole predicted viewport for a second player before the first publication after a warp", () => {
+  const world = createAreaWorld("|♀|", { size: 128, level: "LEVEL_ISLAND" });
+  world.metadata.warpPlayer = jest.fn();
+  const first = assertHero(world), second = createHero(world, first);
+  registerEntity(world, second);
+  world.cleanup();
+  const system = setupInitialize(world);
+  system.onUpdate(33);
+  const { renderedColumns, renderedRows } = world.metadata.dimensions;
+  const x = Math.ceil(renderedColumns / 2) + 3;
+  const y = Math.ceil(renderedRows / 2) + 3;
+  const level = world.metadata.gameEntity.LEVEL;
+  expect(level.initialized[64 + x][64 + y]).toBe(false);
+  level.cells[64 + x][64 + y] = "bush";
+  moveEntity(world, second, { x: 64, y: 64 });
+  system.onUpdate(33);
+  world.cleanup();
+  const view = selectNetworkView(world, world.getEntityId(second), false, []);
+  for (const dx of [-x, x]) for (const dy of [-y, y])
+    expect(view.cells.has((64 + dx) * 128 + 64 + dy)).toBe(true);
+  const bush = world.getEntities(["POSITION", "HARVESTABLE"]).find(
+    entity => entity.POSITION.x === 64 + x && entity.POSITION.y === 64 + y
+  );
+  expect(bush && view.entities.has(world.getEntityId(bush))).toBe(true);
+});
+
 it("streams a margin ahead of a predicted stride across island window boundaries", () => {
   const world = createAreaWorld("|♀|", { size: 128, level: "LEVEL_ISLAND" });
   const hero = assertHero(world);
@@ -396,7 +423,7 @@ it("keeps a targeted storm only for views near its anchor or an active landing c
   const view = (id: number) => selectNetworkView(world, id).entities;
   const origin = { ...observer.POSITION };
   view(observerId);
-  const landing = { x: origin.x, y: origin.y + 7 };
+  const landing = { x: origin.x, y: origin.y + 5 };
   moveEntity(world, observer, landing);
   const position = {
     x: origin.x,
@@ -511,6 +538,21 @@ it("shares whole rows across different horizontal centers", () => {
   expect(view().entities).not.toBe(start.entities);
 });
 
+it("includes a beam reaching the viewport from beyond the terrain window", () => {
+  const world = createAreaWorld("|♀|", { size: 128, level: "LEVEL_ISLAND" });
+  const viewer = assertHero(world), caster = createHero(world, viewer);
+  registerEntity(world, caster);
+  const position = { x: 0, y: Math.ceil(world.metadata.dimensions.renderedRows / 2) + 10 };
+  moveEntity(world, caster, position);
+  const beam = castSpell(world, caster, {
+    ITEM: { carrier: world.getEntityId(caster), bound: true, amount: 1, spell: "beam", material: "wood" },
+  }, "up");
+  world.cleanup();
+  const view = selectNetworkView(world, world.getEntityId(viewer));
+  expect(view.cells.has(position.y)).toBe(false);
+  expect(view.entities.has(world.getEntityId(beam))).toBe(true);
+});
+
 it("shares only the active rain in each view of a common storm", () => {
   const world = createAreaWorld("|♀|", { size: 128, level: "LEVEL_ISLAND" });
   const first = assertHero(world), second = createHero(world, first);
@@ -534,7 +576,9 @@ it("shares only the active rain in each view of a common storm", () => {
     const snapshot = createSnapshot(world, view, capture);
     const row = snapshot.entities.find(([id]) => id === world.getEntityId(anchor))!;
     const states = (row[1].SEQUENCABLE as Sequencable).states;
-    expect(states.weather?.args.drops).toEqual([drops[index]]);
+    expect(states.weather?.args.drops).toEqual([]);
+    const { x, y } = drops[index].position;
+    expect(states.weather?.args.batches).toEqual([[0, (x * 128 + y) * 2]]);
   }
   expect(getSequence(world, anchor, "weather")?.args.drops).toHaveLength(2);
 });

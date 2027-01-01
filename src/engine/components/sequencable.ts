@@ -31,7 +31,11 @@ export type WeatherSequence = {
   ratio?: number;
   local?: { targets: Position[]; perTick: number };
   generation: number;
+  // Each rain batch starts with the storm time. The low bit of each
+  // following cell index selects the shorter fall.
+  batches?: number[][];
   drops: {
+    landed?: boolean;
     owner?: number;
     position: Position;
     fast: boolean;

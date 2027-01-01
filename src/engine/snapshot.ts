@@ -266,7 +266,7 @@ const projectPresentation = (
     ...(state.name === "trapAura" && { armed: !!spell.areas.length, memory: spell.memory }),
     ...(tornado && { radius: tornado.radius, amount: tornado.amount, inward: tornado.inward }),
     ...(weather && { position: weather.position, end: weather.end }),
-    ...(weather && sharesWeatherDrops(weather) && { drops: weather.drops }),
+    ...(weather && weather.type !== "rain" && sharesWeatherDrops(weather) && { drops: weather.drops }),
     ...(state.name === "dialogText" && { text: (state.args as DialogSequence).text }),
     ...(state.name === "discoveryIdle" ? { force: (state.args as DiscoverySequence).force } : {}),
     ...(state.name === "popupInteract" ? { active: (state.args as InteractSequence).active } : {}),
@@ -544,14 +544,19 @@ export const createSnapshot = (
     // Ambient rain has one shared anchor even for players on opposite sides of the island.
     const weather = sequences?.states.weather;
     const cells = view?.cells;
-    if (cells && sequences && weather?.args.drops.length && !weather.args.local) {
+    if (view && sequences && weather?.args.type === "rain" && sharesWeatherDrops(weather.args)) {
       const size = world.metadata.gameEntity[LEVEL].size;
-      const drops = weather.args.drops.filter(({ position }) => cells.has(position.x * size + position.y));
-      if (drops.length !== weather.args.drops.length) {
-        const storm = { ...weather, args: { ...weather.args, drops } };
-        sequences = { states: { ...sequences.states, weather: storm } };
-        components = { ...components, [SEQUENCABLE]: sequences };
+      const batches: number[][] = [];
+      let batch: number[] | undefined;
+      for (const { position, timestamp, fast } of data.SEQUENCABLE!.states.weather!.args.drops) {
+        const cell = position.x * size + position.y;
+        if (cells && !weather.args.local && !cells.has(cell)) continue;
+        if (!batch || batch[0] !== timestamp) batches.push(batch = [timestamp]);
+        batch.push(cell * 2 + Number(fast));
       }
+      const storm = { ...weather, args: { ...weather.args, batches } };
+      sequences = { states: { ...sequences.states, weather: storm } };
+      components = { ...components, [SEQUENCABLE]: sequences };
     }
     if (view && viewer !== id && data.PLAYER && sequences?.states.portal) {
       // Only the traveler sees the loading dialog and destination.

@@ -13,6 +13,7 @@ import setupVisibility from "../systems/visibility";
 import { createHero } from "../systems/fate";
 import { getSequence } from "../systems/sequence";
 import { displayTurn, getPresentations, predictedHealth } from "../presentation";
+import { openDoor } from "../systems/trigger";
 import { createCell } from "../../bindings/creation";
 import { createSnapshot } from "../snapshot";
 import { selectNetworkView } from "./interest";
@@ -765,6 +766,69 @@ it("keeps an early confirmation from starting a second stride immediately", () =
   replica.render(reference.tick);
   expect(actor.POSITION).toEqual({ x: 2, y: 1 });
   expect(getRenderedPosition(actor)).toEqual({ x: 3, y: 1 });
+});
+
+it.each(["wood_door", "ice"])("predicts a released step across %s before the first reply", cell => {
+  const { server, replica, send, actor } = setup();
+  const tile = createCell(server, { x: 2, y: 1 }, cell, "visible", false);
+  for (const entity of tile.all) {
+    if (entity.POSITION) registerEntity(server, server.assertComponents(entity, ["POSITION"]));
+    if (entity.LOCKABLE) openDoor(server, entity);
+  }
+  server.cleanup();
+  send(2);
+  replica.prediction.move(["right"]);
+  replica.render(systemsFrame);
+  expect(getRenderedPosition(actor).x).toBe(2);
+  replica.prediction.move([]);
+  replica.render(300);
+  expect(getRenderedPosition(actor).x).toBe(3);
+  expect(actor.POSITION.x).toBe(1);
+  const hero = assertHero(server);
+  moveEntity(server, hero, { x: 2, y: 1 });
+  hero.MOVABLE.momentum = "right";
+  send(3, 10);
+  expect(getRenderedPosition(actor).x).toBe(3);
+  moveEntity(server, hero, { x: 3, y: 1 });
+  hero.MOVABLE.momentum = undefined;
+  send(12, 10, "moved", 3);
+  replica.render(350);
+  expect(getRenderedPosition(actor).x).toBe(3);
+});
+
+it("continues through consecutive ice cells and turns back while the last freeze clears", () => {
+  const { server, replica, send, actor } = setup();
+  const hero = assertHero(server);
+  for (const x of [2, 3]) {
+    const ice = createCell(server, { x, y: 1 }, "ice", "visible", false);
+    registerEntity(server, server.assertComponents(ice.cell, ["POSITION"]));
+  }
+  server.cleanup();
+  send(2);
+  replica.prediction.move(["right"]);
+  replica.render(systemsFrame);
+  replica.render(300);
+  expect(getRenderedPosition(actor).x).toBe(3);
+  moveEntity(server, hero, { x: 2, y: 1 });
+  hero.MOVABLE.momentum = "right";
+  send(3, 10);
+  replica.render(300);
+  expect(getRenderedPosition(actor).x).toBe(4);
+  replica.prediction.move(["left"]);
+  server.metadata.elapsed += 9 * systemsFrame;
+  moveEntity(server, hero, { x: 3, y: 1 });
+  send(12, 10, "moved", 3);
+  expect(getRenderedPosition(actor).x).toBe(4);
+  replica.render(300);
+  expect(getRenderedPosition(actor).x).toBe(3);
+  moveEntity(server, hero, { x: 4, y: 1 });
+  hero.MOVABLE.momentum = undefined;
+  hero.AFFECTABLE!.freeze = 1;
+  server.metadata.elapsed += 9 * systemsFrame;
+  send(21, 10, "moved", 3);
+  expect(getRenderedPosition(actor).x).toBe(3);
+  replica.render(300);
+  expect(getRenderedPosition(actor).x).toBe(2);
 });
 
 it("keeps a predicted landing when a late doorway frame confirms its direction", () => {

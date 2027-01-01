@@ -12,7 +12,7 @@ import { LIGHT } from "../components/light";
 import { FRAGMENT } from "../components/fragment";
 import { STRUCTURABLE } from "../components/structurable";
 import { VIEWABLE } from "../components/viewable";
-import { isInside, LAYER } from "../components/layer";
+import { isInside, LAYER, renderedStructure } from "../components/layer";
 import { PLAYER } from "../components/player";
 import { getLockable } from "./action";
 
@@ -50,10 +50,17 @@ export const getOpaque = (world: World, position: Position) =>
 export { isInside };
 
 export const isOutside = (world: World, entity: TypedEntity, structure?: number) =>
-  !!structure && entity[LAYER]?.structure !== structure;
+  !!structure && renderedStructure(entity) !== structure;
 
 export const onSameLayer = (world: World, first: TypedEntity, second: TypedEntity) =>
   first[LAYER]?.structure === second[LAYER]?.structure;
+
+export const structureAt = (world: World, entity: TypedEntity, position: Position) => {
+  const fragment = getFragment(world, position);
+  if (!fragment || entity[MOVABLE]?.flying || (entity[LAYER]?.structure && getLockable(world, position))) return;
+  const id = fragment[FRAGMENT].structure;
+  if (world.getEntityByIdAndComponents(id, [STRUCTURABLE])?.[VIEWABLE]) return id;
+};
 
 export default function setupEnter(world: World) {
   let referenceGenerations = -1;
@@ -84,18 +91,8 @@ export default function setupEnter(world: World) {
       if (entityReferences[entityId] === key) continue;
       entityReferences[entityId] = key;
 
-      const fragment = getFragment(world, entity[POSITION]);
-      const lockable = getLockable(world, entity[POSITION]);
       const previousStructure = entity[LAYER].structure;
-      const currentStructure =
-        !entity[MOVABLE]?.flying &&
-        fragment &&
-        world.getEntityByIdAndComponents(fragment[FRAGMENT].structure, [
-          STRUCTURABLE,
-        ])?.[VIEWABLE] &&
-        !(previousStructure && lockable)
-          ? fragment[FRAGMENT].structure
-          : undefined;
+      const currentStructure = structureAt(world, entity, entity[POSITION]);
 
       if (currentStructure !== previousStructure) {
         entity[LAYER].structure = currentStructure;

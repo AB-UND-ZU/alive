@@ -156,6 +156,13 @@ export const createBubble = (
     return;
   }
 
+  // Storm batches include the complete splash. The host only applies
+  // the terrain effects and emits sound at the actual impact position.
+  if (world.metadata.headless && weatherSource !== undefined && bubbleType === "rain") {
+    if (audible) bubbleSound(world, { [POSITION]: position }, droppedType);
+    return;
+  }
+
   const bubbleEntity = entities.createSplash(world, {
     [FOG]: { visibility: "hidden", type: "object" },
     [LIQUID]: { type: droppedType, amount: 0 },
