@@ -14,6 +14,7 @@ import {
   WeatherSequence,
 } from "../../engine/components/sequencable";
 import { SPRITE } from "../../engine/components/sprite";
+import { createFrameClock } from "../../renderers/interface/clock";
 import { getSceneFrame } from "../../renderers/interface/frame";
 import { getActiveViewable } from "../../renderers/interface/hooks";
 import { VIEWABLE } from "../../engine/components/viewable";
@@ -115,6 +116,38 @@ const valley = `
 `;
 
 describe("weather", () => {
+  it.each([
+    ["snow", 3600],
+    ["rain", 600],
+  ] as const)("moves %s between solo simulation events", (type, duration) => {
+    const world = createAreaWorld(meadow, { size: 96 });
+    const storm = addStorm(world, type, 0);
+    const weather = storm[SEQUENCABLE].states.weather!;
+    // Loading can switch from fractional frame steps to scheduled deadlines.
+    weather.elapsed = 1000 / 30;
+    weather.args.drops.push({
+      particle: "fall",
+      timestamp: weather.elapsed,
+      position: { x: 3, y: 7 },
+      fast: true,
+    });
+    world.update(0);
+    const clock = createFrameClock(world);
+    const height = () => getSceneFrame(world, 33, 17)
+      .find(entry => entry.entity === storm && entry.particle)!.y;
+    const start = height();
+    for (let i = 1; i <= 12; i++) {
+      clock.advance(1000 / 60);
+      expect(height()).toBeCloseTo(start + 12 * (i * 1000 / 60) / duration, 4);
+    }
+    clock.advance(500, true);
+    expect(height()).toBeCloseTo(start + 12 * 200 / duration, 4);
+    clock.advance(duration - 201);
+    expect(height()).toBeCloseTo(start + 12 * (duration - 1) / duration, 4);
+    clock.advance(1);
+    expect(weather.args.drops).toHaveLength(0);
+  });
+
   it.each(["rain", "snow"] as const)(
     "keeps %s near the viewpoint across map edges and loading",
     (type) => {

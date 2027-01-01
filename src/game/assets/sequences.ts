@@ -2153,14 +2153,14 @@ export const chargeSpear: Sequence<SlashSequence> = (world, entity, state) => {
   return { finished, updated };
 };
 
-// A late paint samples the current spell phase, not a new flight from the caster.
-const syncSpellMotion = (world: World, entity: TypedEntity<"PARTICLE">, elapsed: number) => {
+// Sample particles from their launch time, even on a late paint.
+const syncParticleMotion = (world: World, entity: TypedEntity<"PARTICLE">, elapsed: number) => {
   const { animatedOrigin, duration, offsetX, offsetY } = entity[PARTICLE];
   if (!animatedOrigin || !duration) return;
   const start = (world.metadata.presentation ? world.metadata.renderTime : world.metadata.elapsed) - elapsed;
   const motion = getMotion(entity);
   if (motion && motion.x === offsetX && motion.y === offsetY && motion.config.duration === duration) {
-    writing(motion).startedAt = start;
+    if (motion.startedAt !== start) writing(motion).startedAt = start;
   } else {
     setParticleMotion(entity, animatedOrigin.x, animatedOrigin.y, start, duration);
   }
@@ -2327,7 +2327,7 @@ export const castBeam1: Sequence<SpellSequence, "ORIENTABLE" | "POSITION"> = (wo
       const start = particleName === "end"
         ? (progress > state.args.duration - state.args.range ? state.args.duration - state.args.range : 0)
         : particleProgress ? progress - particleProgress : 0;
-      syncSpellMotion(world, particleEntity, state.elapsed - start * beamSpeed);
+      syncParticleMotion(world, particleEntity, state.elapsed - start * beamSpeed);
     }
   }
   writing(state.args);
@@ -2483,7 +2483,7 @@ export const trapAura: Sequence<AuraSequence, "CASTABLE" | "POSITION"> = (world,
   }
 
   if (burstTime >= 0) for (const id of Object.values(state.particles))
-    syncSpellMotion(world, world.assertByIdAndComponents(id, [PARTICLE]), burstTime);
+    syncParticleMotion(world, world.assertByIdAndComponents(id, [PARTICLE]), burstTime);
   return { finished, updated };
 };
 
@@ -2707,7 +2707,7 @@ export const castBolt1: Sequence<SpellSequence, "ORIENTABLE" | "POSITION"> = (wo
     updated = true;
   }
   if (state.particles.bolt)
-    syncSpellMotion(world, world.assertByIdAndComponents(state.particles.bolt, [PARTICLE]), state.elapsed);
+    syncParticleMotion(world, world.assertByIdAndComponents(state.particles.bolt, [PARTICLE]), state.elapsed);
   if (world.metadata.presentation) return { finished, updated };
 
   // create effect areas
@@ -2851,7 +2851,7 @@ export const castBlast: Sequence<SpellSequence, "ORIENTABLE" | "POSITION"> = (wo
       updated = true;
     }
     if (progress > 0) for (const id of Object.values(state.particles))
-      syncSpellMotion(world, world.assertByIdAndComponents(id, [PARTICLE]), state.elapsed - speed / 2);
+      syncParticleMotion(world, world.assertByIdAndComponents(id, [PARTICLE]), state.elapsed - speed / 2);
   }
 
   if (world.metadata.presentation) {
@@ -3729,7 +3729,8 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
   // convert drops to bubbles
   const remainingDrops = [];
   for (const drop of state.args.drops) {
-    const age = state.elapsed - drop.timestamp;
+    // Match the precision of scheduled sequence deadlines after a load.
+    const age = Math.round((state.elapsed - drop.timestamp) * 1000) / 1000;
     const duration =
       dropHeight * (drop.fast ? 1 : 2) * weatherConfigs[state.args.type].speed;
     if (rain && world.metadata.headless) {
@@ -3782,16 +3783,26 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
       : (drop.owner === undefined
           ? undefined
           : world.getEntityByIdAndComponents(drop.owner, [POSITION])) || viewable;
-    writing(particle[PARTICLE]).offsetX = signedDistance(
-      origin[POSITION].x,
-      drop.position.x,
-      size
-    );
-    writing(particle[PARTICLE]).offsetY =
-      signedDistance(origin[POSITION].y, drop.position.y, size) -
-      dropHeight * Math.max(0, 1 - age / duration);
-    delete writing(particle[PARTICLE]).animatedOrigin;
-    updated = true;
+    const x = signedDistance(origin[POSITION].x, drop.position.x, size);
+    const y = signedDistance(origin[POSITION].y, drop.position.y, size);
+    const fall = particle[PARTICLE];
+    if (world.metadata.presentation) {
+      // The replica runs this sequence on every paint, including splash frames.
+      writing(fall).offsetX = x;
+      fall.offsetY = y - dropHeight * Math.max(0, 1 - age / duration);
+      updated = true;
+    } else {
+      // Solo events can be a world turn apart. Keep the landing cell as the
+      // target and sample the flight from its launch time between events.
+      if (!fall.animatedOrigin || fall.offsetX !== x || fall.offsetY !== y) {
+        writing(fall).offsetX = x;
+        fall.offsetY = y;
+        fall.animatedOrigin = { x, y: y - dropHeight };
+        fall.duration = duration;
+        updated = true;
+      }
+      syncParticleMotion(world, particle, age);
+    }
     remainingDrops.push(drop);
   }
   writing(state.args);
@@ -7704,7 +7715,7 @@ export const castWave1: Sequence<SpellSequence, "CASTABLE" | "POSITION"> = (worl
 
   for (const [name, id] of Object.entries(state.particles)) {
     const waveParticle = world.assertByIdAndComponents(id, [PARTICLE, SPRITE]);
-    syncSpellMotion(world, waveParticle, state.elapsed - (radius - 1) * waveSpeed);
+    syncParticleMotion(world, waveParticle, state.elapsed - (radius - 1) * waveSpeed);
     if (innerRadius === state.args.memory.innerRadius || name.startsWith("side") ||
         Number(name.split("-")[1]) > innerRadius) continue;
     const cornerSprite = cornerTemplate[material][
@@ -10154,7 +10165,7 @@ export const fountainSplash: Sequence<FountainSequence, "POSITION"> = (
         writing(state.particles)[`drop-${turn}-${orientation}`] =
           world.getEntityId(dropParticle);
         if (world.metadata.presentation && turn === generation)
-          syncSpellMotion(world, dropParticle, phase);
+          syncParticleMotion(world, dropParticle, phase);
       }
     }
 
@@ -10674,11 +10685,12 @@ export function sequenceDelay(world: World, entity: TypedEntity, state: Sequence
     case "creatureVanish": return every(tick);
     case "weatherStorm": {
       const storm = args as WeatherSequence;
-      // Storm end is a world generation, not an elapsed time.
+      const retainRain = world.metadata.headless && storm.type === "rain" && storm.intensity !== 0;
       let delay = Infinity;
       for (const drop of storm.drops) {
         const impact = drop.timestamp + dropHeight * (drop.fast ? 1 : 2) * weatherConfigs[storm.type].speed;
-        delay = Math.min(delay, after(impact), after(drop.timestamp + rainLifetime));
+        delay = Math.min(delay, after(impact));
+        if (retainRain) delay = Math.min(delay, after(drop.timestamp + rainLifetime));
       }
       return delay;
     }
