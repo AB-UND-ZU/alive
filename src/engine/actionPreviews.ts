@@ -1,3 +1,5 @@
+import { slots } from "./components/equippable";
+import { getQuickSlot } from "./systems/popup";
 import { hasComponent } from "./entities";
 import type { World } from "./ecs";
 import type { InputAction } from "./network/input";
@@ -222,14 +224,55 @@ const previewClose = (world: World, id: number, reference: number) => {
   };
 };
 
+// Restore these component references before every authoritative patch.
+// Only equipment-derived fields are reversible. Inventory ownership and
+// the messages produced by the native action stay on the authority.
+function previewLoadout(world: World, action: InputAction, tab?: string) {
+  const hero = getLocalPlayer(world, ["EQUIPPABLE", "ACTIONABLE", "INVENTORY"]);
+  if (!hero) return;
+  const { kind, target, index } = action;
+  const fromMenu = target && ((kind === "right" && tab === "equip") || (kind === "left" && tab === "gear"));
+  const quick = kind === "use" && index !== undefined && !target?.path.length &&
+    getQuickSlot(world, hero, index).item?.type !== "drop";
+  if (!fromMenu && !quick) return;
+  const item = world.getEntityByIdAndComponents(fromMenu ? target.items[0] : action.item, ["ITEM"]);
+  if (!item || !slots.some(slot => item.ITEM[slot])) return;
+  const turn = localTurn(world, action as import("./network/input").NativeVerb);
+  if (!turn?.actor.EQUIPPABLE) return;
+  const { EQUIPPABLE, CONDITIONABLE, ACTIONABLE, LIGHT } = turn.actor;
+  const id = world.getEntityId(item);
+  let restore: (() => void) | undefined;
+  return {
+    show() {
+      if (restore || !hero.INVENTORY.items.includes(id) || world.getEntityById(id) !== item) return;
+      const before = { EQUIPPABLE: hero.EQUIPPABLE, CONDITIONABLE: hero.CONDITIONABLE,
+        ACTIONABLE: hero.ACTIONABLE, LIGHT: hero.LIGHT };
+      hero.EQUIPPABLE = EQUIPPABLE;
+      if (hero.CONDITIONABLE) hero.CONDITIONABLE = CONDITIONABLE;
+      if (hero.LIGHT) hero.LIGHT = LIGHT;
+      hero.ACTIONABLE = { ...hero.ACTIONABLE, skill: ACTIONABLE.skill, spell: ACTIONABLE.spell,
+        tool: ACTIONABLE.tool, toolEquipped: ACTIONABLE.toolEquipped };
+      refreshPreview(hero);
+      restore = () => {
+        Object.assign(hero, before);
+        refreshPreview(hero);
+        restore = undefined;
+      };
+    },
+    hide: () => restore?.(),
+  };
+}
+
 // A preview is owned by a command until rejection or the frame containing
 // its commit. Remove temporary view data before applying any server delta.
 export const createActionPreviews = (world: World) => {
   const effects = new Map<number, {
     tick?: number;
     effectId?: number;
+    dependsOn?: number;
     finish: (rejected?: boolean, effectId?: number) => void;
   }>();
+  let loadout: { seq: number; view: NonNullable<ReturnType<typeof previewLoadout>> } | undefined;
   const redrawPopup = (id: number) => {
     const view = world.getEntityById(id);
     if (view) refreshPreview(view);
@@ -274,6 +317,22 @@ export const createActionPreviews = (world: World) => {
         });
         return true;
       }
+      const gear = !loadout && previewLoadout(world, action, tab);
+      if (gear) {
+        loadout = { seq, view: gear };
+        gear.show();
+        effects.set(seq, { finish: rejected => {
+          gear.hide();
+          loadout = undefined;
+          if (rejected) {
+            for (const [later, pending] of effects)
+              if (later > seq && pending.tick === undefined && pending.dependsOn === seq) {
+                pending.finish(true);
+                effects.delete(later);
+              }
+          }
+        } });
+      }
       const builder = tab === "build" && getLocalPlayer(world, ["EQUIPPABLE"]);
       const plan = builder && action.target && buildConstructions[action.target.row - 1];
       const selected = action.kind === "right" && action.target && (
@@ -286,8 +345,9 @@ export const createActionPreviews = (world: World) => {
         redrawPopup(id);
         return true;
       }
+      if (gear) return true;
       if (animation) {
-        effects.set(seq, { finish: animation });
+        effects.set(seq, { finish: animation, dependsOn: loadout?.seq });
         return true;
       }
       if (!opening && !closing) {
@@ -355,6 +415,7 @@ export const createActionPreviews = (world: World) => {
       return false;
     },
     beforeFrame() {
+      loadout?.view.hide();
       opening?.view.hide();
       closing?.undo?.();
     },
@@ -384,6 +445,7 @@ export const createActionPreviews = (world: World) => {
         use.finish(false, use.effectId);
         effects.delete(seq);
       }
+      loadout?.view.show();
       if (closing) {
         if (closing.tick !== undefined && tick >= closing.tick) closing = undefined;
         else closing.undo = previewClose(world, closing.id, closing.reference);

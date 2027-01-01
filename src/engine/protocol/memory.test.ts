@@ -1,3 +1,4 @@
+import { assignQuickItem } from "../systems/popup";
 import { skills } from "../components/item";
 import { getIdentifier } from "../utils";
 import { getFragment } from "../systems/enter";
@@ -846,5 +847,64 @@ it.each(skills)("predicts %s from native equipment and retires its preview", ski
       ["slash", "zap", "block", "totem"].includes(skill) ? 2 : 3);
     expect(countItems(local, actor, { stackable: "arrow" })).toBe(skill === "bow" ? 2 : 3);
     expect(presentations.get(world)?.get(id)?.previewSkill).toBeUndefined();
+  } finally { connection.close(); }
+});
+
+it("shows a quick loadout change before the host and uses the new spell for the next action", () => {
+  const local = createTestWorld();
+  const actor = assertHero(local);
+  giveItems(local, actor, [{ spell: "beam", material: "wood", amount: 1 },
+    { spell: "wave", material: "iron", amount: 1 }]);
+  actor.STATS.mp = actor.STATS.maxMp = 10;
+  advance(local, 2500);
+  const old = actor.EQUIPPABLE!.spell;
+  const id = actor.INVENTORY!.items.find(id => local.getEntityById(id)?.ITEM?.spell === "wave")!;
+  assignQuickItem(local, actor, local.assertByIdAndComponents(id, ["ITEM"]).ITEM, 4);
+  const connection = connectLocal(local);
+  const { world } = connection;
+  try {
+    connection.render(0);
+    const hero = assertHero(world);
+    requestAction(world, hero, { kind: "use", index: 4 });
+    expect(hero.EQUIPPABLE?.spell).toBe(id);
+    expect(hero.ACTIONABLE?.spell).toBe(id);
+    expect(actor.EQUIPPABLE?.spell).toBe(old);
+    requestAction(world, hero, { kind: "spell" });
+    connection.render(10);
+    expect(presentations.get(world)?.get(world.getEntityId(hero))?.previewSpell?.name).toBe("castWave1");
+    for (let frame = 0; frame < 30; frame++) connection.render(systemsFrame);
+    expect(actor.EQUIPPABLE?.spell).toBe(id);
+    expect(hero.EQUIPPABLE).toEqual(actor.EQUIPPABLE);
+    expect(hero.STATS.mp).toBe(9);
+  } finally { connection.close(); }
+});
+
+it("rolls back a rejected equipment change and its dependent cast", () => {
+  const local = createTestWorld();
+  const actor = assertHero(local);
+  giveItems(local, actor, [{ spell: "beam", material: "wood", amount: 1 },
+    { spell: "wave", material: "iron", amount: 1 }]);
+  actor.STATS.mp = actor.STATS.maxMp = 10;
+  advance(local, 2500);
+  const id = actor.INVENTORY!.items.find(id => local.getEntityById(id)?.ITEM?.spell === "wave")!;
+  assignQuickItem(local, actor, local.assertByIdAndComponents(id, ["ITEM"]).ITEM, 4);
+  const connection = connectLocal(local);
+  const { world } = connection;
+  try {
+    connection.render(0);
+    const hero = assertHero(world);
+    const key = world.getEntityId(hero);
+    requestAction(world, hero, { kind: "use", index: 4 });
+    requestAction(world, hero, { kind: "spell" });
+    expect(hero.EQUIPPABLE?.spell).toBe(id);
+    expect(presentations.get(world)?.get(key)?.previewSpell?.name).toBe("castWave1");
+    delete actor.PLAYER.quickItems[4];
+    for (let frame = 0; frame < 30; frame++) connection.render(systemsFrame);
+    expect(hero.EQUIPPABLE).toEqual(actor.EQUIPPABLE);
+    expect(hero.EQUIPPABLE?.spell).not.toBe(id);
+    expect(presentations.get(world)?.get(key)?.previewSpell).toBeUndefined();
+    expect(displayedStats(hero, hero.STATS).mp).toBe(actor.STATS.mp);
+    expect(world.getEntities(["SEQUENCABLE"]).some(e =>
+      e.SEQUENCABLE.states.spell?.name === "castWave1")).toBe(false);
   } finally { connection.close(); }
 });

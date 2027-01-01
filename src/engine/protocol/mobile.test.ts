@@ -13,7 +13,7 @@ import type { Channel, Receiver, ReplyChannel } from ".";
 
 // WebSocket retries lost packets in order. Delay the whole queue for a radio
 // stall, and separately omit selected game messages to exercise repair paths.
-const mobile = (fixedLatency?: number) => {
+const mobile = (fixedLatency?: number, split = false) => {
   const host = createHost();
   const id = "mobile";
   const actor = host.join(id);
@@ -91,7 +91,9 @@ const mobile = (fixedLatency?: number) => {
     for (let elapsed = 0; elapsed < ms; elapsed += 34) {
       jest.advanceTimersByTime(34);
       host.step(clock());
+      const finish = split && host.beginPublication();
       peer?.publish(undefined, interval);
+      if (finish) finish();
       client.render(34);
     }
   };
@@ -342,5 +344,26 @@ it("resolves a missing pause decision and still accepts input after unpausing", 
     expect(sent.filter(type => type === "status")).toHaveLength(1);
     expect(hostHero.PLAYER.popup).toBeDefined();
     expect(hero().PLAYER.popup).toBe(hostHero.PLAYER.popup);
+  } finally { client.close(); }
+});
+
+it("moves items between personal and shared rows without a repair or a temporary unequip", () => {
+  const { client, host, advance, hostHero, hero, sent } = mobile(65, true);
+  try {
+    giveItems(host.world, hostHero, [
+      { spell: "beam", material: "wood", amount: 1 },
+      { spell: "wave", material: "iron", amount: 1 },
+    ]);
+    const item = hostHero.INVENTORY.items.find(id => host.world.getEntityById(id)?.ITEM?.spell === "wave")!;
+    hostHero.PLAYER.quickItems[4] = { ...host.world.assertByIdAndComponents(item, ["ITEM"]).ITEM };
+    advance(2400);
+    expect(hero().EQUIPPABLE?.spell).not.toBe(item);
+    requestAction(client.world, hero(), { kind: "use", index: 4 });
+    for (let i = 0; i < 36; i++) {
+      expect(hero().EQUIPPABLE?.spell).toBe(item);
+      advance(34);
+    }
+    expect(hostHero.EQUIPPABLE?.spell).toBe(item);
+    expect(sent).not.toContain("resync");
   } finally { client.close(); }
 });

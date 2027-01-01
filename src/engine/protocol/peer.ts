@@ -212,7 +212,14 @@ const broadcasts = new WeakMap<Frame["snapshot"], WeakMap<Frame["snapshot"], str
 const encodeFrame = (frame: Frame, compared: Compared, previous?: Frame) => {
   const parts = frame.parts;
   const before = previous?.parts;
-  if (!parts || frame.snapshot === previous?.snapshot ||
+  // A bag item can move between the shared and personal sets in one
+  // commit. Diff the union once or the receiver sees a removal and an
+  // insertion of the same ID. Only compare the small personal ID list.
+  const changedOwners = before && parts && (
+    before.personal.entities.length !== parts.personal.entities.length ||
+    before.personal.entities.some(([id], i) => id !== parts.personal.entities[i][0])
+  );
+  if (!parts || changedOwners || frame.snapshot === previous?.snapshot ||
       (previous && (!before || before.viewer !== parts.viewer || before.clock !== parts.clock))) {
     const current = combined(frame);
     const update = previous ? deltaFrame(combined(previous), current, compared) : current;

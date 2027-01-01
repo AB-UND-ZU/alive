@@ -1,3 +1,6 @@
+import setupPopup from "./systems/popup";
+import { updateActions } from "./systems/action";
+import { getEntityVision } from "./systems/visibility";
 import type { Position } from "./components/position";
 import type { TypedEntity } from "./entities";
 import type { Orientation } from "./components/orientable";
@@ -60,11 +63,17 @@ export function localTurn(view: World, verb: NativeVerb) {
       world.addSystem(setupTick);
       world.addSystem(() => ({ onUpdate: () => prepareNativeOrder(world) }));
       world.addSystem(setupTrigger);
+      if (verb.kind === "left" || verb.kind === "right") world.addSystem(setupPopup);
       withNativeOrder(world, () => grantNativePermits(world, [
         { actor, intents: input.nativeIntents(tick, 1) },
       ]), () => advanceWorld(world, at));
       input.finishNative();
       if (!outcome || outcome.commitTick === null) return;
+      if (verb.kind === "left" || verb.kind === "right" || verb.kind === "use") {
+        updateActions(world, [world.assertComponents(actor, ["RENDERABLE"])]);
+        if (actor.LIGHT && getEntityVision(world, actor).visibility !== getEntityVision(view, hero).visibility)
+          actor.LIGHT = getEntityVision(world, actor);
+      }
       const effect = world.getEntityByIdAndComponents(outcome.effectId, ["SEQUENCABLE", "RENDERABLE"]);
       const spell = effect?.SEQUENCABLE.states.spell;
       if (effect && spell?.name === "castDash")
