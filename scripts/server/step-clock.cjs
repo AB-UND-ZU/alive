@@ -1,8 +1,12 @@
 // A timeout only asks ingress for a watermark. The reply is ordered after
 // every message already observed there, even when either loop was blocked.
-exports.createStepClock = ({ createTimeline, clock, next, step, seal,
+exports.createStepClock = ({ createTimeline, clock, next, step, seal, publish,
   schedule = setTimeout, cancel = clearTimeout, resume = setImmediate }) => {
-  const timeline = createTimeline(clock(), next, step);
+  let dirty = false;
+  const timeline = createTimeline(clock(), next, at => {
+    step(at);
+    dirty = true;
+  });
   let timer, armed = Infinity, waiting = false, draining = false, stopped = false;
   let through = -Infinity;
   function request() {
@@ -27,6 +31,12 @@ exports.createStepClock = ({ createTimeline, clock, next, step, seal,
     draining = true;
     if (!timeline.drain(through, () => performance.now() - start >= 4)) return resume(pump);
     draining = false;
+    // A cut can cover all commits through this watermark. Hints and command
+    // outcomes are still emitted at each individual event.
+    if (dirty) {
+      dirty = false;
+      publish?.();
+    }
     arm();
   }
   arm();

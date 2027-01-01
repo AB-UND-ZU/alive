@@ -38,7 +38,7 @@ export const createFrameClock = (world: FrameWorld) => {
   function input(apply: () => void, ref?: Reference) {
     const at = now();
     timeline.enqueue(at, () => {
-      const idle = ref?.suspended;
+      const idle = ref?.suspended || ref?.suspensionCounter === 0;
       apply();
       const delta = at - metadata.elapsed;
       if (idle && ref && !ref.suspended && ref.delta + delta >= ref.tick)

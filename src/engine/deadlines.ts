@@ -6,7 +6,9 @@ import { sequenceDelay } from "../game/assets/sequences";
 export function nextDelay(world: World) {
   let delay = Infinity;
   for (const { REFERENCE: ref } of world.getEntities(["REFERENCE"])) {
-    if (ref.tick <= 0 || (ref.suspended && ref.delta >= ref.tick)) continue;
+    // A suspended reference only accumulates credit. Input or another
+    // event will advance it before it can spend that credit.
+    if (ref.tick <= 0 || ref.suspended || ref.suspensionCounter === 0) continue;
     delay = Math.min(delay, Math.max(0.001, ref.tick - ref.delta));
   }
   for (const owner of world.getMarkedEntities(["SEQUENCABLE", "RENDERABLE"], "SEQUENCABLE_ACTIVE")) {

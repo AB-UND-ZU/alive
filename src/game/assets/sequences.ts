@@ -10619,7 +10619,13 @@ export function sequenceDelay(world: World, entity: TypedEntity, state: Sequence
     case "shovelCondition": return after(stride() - 50 + 0.001);
     case "hookCondition": return every(hookSpeed, 0.001);
     case "arrowShot": return every(stride());
-    case "tornadoSpin": return every(args.inward?.gustStep ?? tornadoSpeed);
+    case "tornadoSpin": {
+      const step = args.inward?.gustStep ?? tornadoSpeed;
+      // Only the presentation moves individual gusts. The authority creates
+      // one group at a time and updates the damage area when the ring moves.
+      return world.metadata.headless ? (args.radius && !args.inward?.fading
+        ? every(step * tornadoTicks) : Infinity) : every(step);
+    }
     case "chargeSlash": return every(getWarningStep(world));
     case "chargeSpear": return every(args.tick / spearTicks, 0.001);
     case "castBeam1": return every(beamSpeed, 0.002);
@@ -10645,17 +10651,19 @@ export function sequenceDelay(world: World, entity: TypedEntity, state: Sequence
     case "creatureVanish": return every(tick);
     case "weatherStorm": {
       const storm = args as WeatherSequence;
-      let delay = after(storm.end);
+      // Storm end is a world generation, not an elapsed time.
+      let delay = Infinity;
       for (const drop of storm.drops) {
         const impact = drop.timestamp + dropHeight * (drop.fast ? 1 : 2) * weatherConfigs[storm.type].speed;
         delay = Math.min(delay, after(impact), after(drop.timestamp + rainLifetime));
       }
       return delay;
     }
-    case "bubbleSplash": return every(splashFrame);
+    case "bubbleSplash": return world.metadata.headless && entity.LIQUID
+      ? after(splashFrame * splashFrames(entity.LIQUID.type)) : every(splashFrame);
     case "levelUp": return every(progressTime);
     case "acquireXp": return every(xpTime);
-    case "fireBurn": return every(tick, 0.001);
+    case "fireBurn": return entity.AFFECTABLE?.burn ? every(tick, 0.001) : Infinity;
     case "unitFreeze": return every(tick);
     case "lightningFlash": return every(lightningTime);
     case "doorUnlock": return Math.min(after(keyTime + 0.001), after(unlockTime + 0.001));
@@ -10687,7 +10695,9 @@ export function sequenceDelay(world: World, entity: TypedEntity, state: Sequence
     case "dialogText": {
       const length = args.active ? args.text.length : 0;
       const start = args.timestamp ?? 0;
-      const next = start > elapsed ? after(start) : every(charDelay, start);
+      const next = world.metadata.headless
+        ? after(start + charDelay * Math.abs(length - (args.lengthOffset ?? 0)))
+        : start > elapsed ? after(start) : every(charDelay, start);
       return Math.min((args.visibleLength ?? 0) === length ? Infinity : next,
         after(3000), after((args.text.length * 1.3 + 20) * charDelay + 0.001));
     }

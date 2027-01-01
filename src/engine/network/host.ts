@@ -573,7 +573,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
         const input = getInput(accountId, current);
         if (!input) continue;
         const reference = world.getEntityById(player.MOVABLE?.reference)?.REFERENCE;
-        const idle = reference?.suspended;
+        const idle = reference?.suspended || reference?.suspensionCounter === 0;
         commandSessions.get(accountId)?.drain(input, tick, now, cutoff);
         capture(world, () =>
           withSoundSource(

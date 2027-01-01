@@ -370,10 +370,8 @@ exports.createGameServer = async ({
     stepClock = createStepClock({
       createTimeline: engine.createTimeline, clock, seal: server.seal,
       next: () => restarting ? Infinity : deadline,
-      step(now) {
-        step(now);
-        publish(worldTick);
-      },
+      step,
+      publish: () => publish(worldTick),
     });
     if (writer) {
       const schedule = clean => {

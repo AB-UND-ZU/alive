@@ -278,15 +278,21 @@ export default function setupVisibility(world: World) {
         }
         observers.set(world.getEntityId(player), player);
         previous.set(player, player.PLAYER.sight);
-        writing(player.PLAYER).sight = {};
       }
     }
 
     let viewers: TypedEntity<"PLAYER">[] = [];
+    // New sight maps are private until this pass returns. Record the
+    // replacement once and avoid a journal lookup for each revealed cell.
+    const maps = new Map<TypedEntity<"PLAYER">, Record<number, true>>();
+    const discoveries = new Map([...observers.values()].map(player => {
+      maps.set(player, {});
+      return [player, exploration(world, player).cells] as const;
+    }));
     const reveal = (index: number) => {
       for (const viewer of viewers) {
-        writing(viewer.PLAYER.sight!)[index] = true;
-        explore(exploration(world, viewer).cells, index);
+        maps.get(viewer)![index] = true;
+        if (!previous.get(viewer)?.[index]) explore(discoveries.get(viewer)!, index);
       }
       if (marks[index] === visibleMark) return;
       writing(marks)[index] = visibleMark;
@@ -339,6 +345,13 @@ export default function setupVisibility(world: World) {
     }
 
     if (hosted) {
+      for (const [player, map] of maps) {
+        const last = previous.get(player);
+        // Stable identity lets the socket reuse its current visibility mask.
+        if (last && Object.keys(last).length === Object.keys(map).length &&
+            Object.keys(map).every(cell => last[Number(cell)])) continue;
+        writing(player.PLAYER).sight = map;
+      }
       // Inspect a shared cell once, even if a structure appeared under
       // stationary observers. Only those who see a part learn its outline.
       const outlines = new Map<number, number[]>();
