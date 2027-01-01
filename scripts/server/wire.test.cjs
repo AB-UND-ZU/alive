@@ -18,7 +18,7 @@ before(async () => {
       contents: `export { popupTarget } from "./src/engine/systems/popupInput";
         export { submitChat } from "./src/engine/systems/popup";
         export * from "./src/engine/protocol/server";
-        export { envelopeBytes } from "./src/engine/protocol/parts";
+        export { appendPart, envelopeBytes } from "./src/engine/protocol/parts";
         export { decodeFrame } from "./src/engine/network/networkState";
         export { placeDrop } from "./src/features/items/helpers";
         export { moveEntity } from "./src/engine/systems/map";
@@ -57,7 +57,8 @@ async function open(server) {
     async take(type, matches = () => true) {
       const deadline = signal();
       while (true) {
-        const index = inbox.findIndex((entry) => entry.type === type && matches(entry));
+        const index = inbox.findIndex((entry) =>
+          (Array.isArray(type) ? type.includes(entry.type) : entry.type === type) && matches(entry));
         if (index >= 0) return inbox.splice(index, 1)[0];
         await once(arrivals, "frame", { signal: deadline });
       }
@@ -260,8 +261,9 @@ test("observers agree on targeted rain and wet soil through repair", async () =>
     const drop = anchor.SEQUENCABLE.states.weather.args.drops[0];
     assert.deepEqual(drop.position, target);
     assert.deepEqual(anchor.SEQUENCABLE.states.weather.particles, {});
-    const batches = body => new Map(body.snapshot.entities).get(source).SEQUENCABLE.states.weather.args.batches;
-    const rain = [[drop.timestamp, cell * 2 + Number(drop.fast)]];
+    // Targeted rain sends explicit drops. Only ambient rain uses seeded batches.
+    const drops = body => new Map(body.snapshot.entities).get(source).SEQUENCABLE.states.weather.args.drops;
+    const rain = [{ ...drop, position: { ...target } }];
     assert.equal(soil.FARMABLE.watered, false);
 
     const sample = async (peer, tick) => {
@@ -277,8 +279,8 @@ test("observers agree on targeted rain and wet soil through repair", async () =>
     assert.ok(start && start.tick <= simulation.tick);
     assert.deepEqual(start.cells, [cell]);
     assert.deepEqual(weather(startedB), start);
-    assert.deepEqual(batches(startedA), rain);
-    assert.deepEqual(batches(startedB), rain);
+    assert.deepEqual(drops(startedA), rain);
+    assert.deepEqual(drops(startedB), rain);
 
     for (let i = 0; i < 250 && !soil.FARMABLE.watered; i++) simulation.step();
     assert.equal(soil.FARMABLE.watered, true);
@@ -292,7 +294,7 @@ test("observers agree on targeted rain and wet soil through repair", async () =>
     assert.deepEqual(impact(wetA), { kind: "effect", id: impact(wetA)?.id, tick: committedTick,
       effect: "terrain", source, targets: [soilId], cells: [cell] });
     assert.deepEqual(impact(wetB), impact(wetA));
-    // The same batch carries the splash. No impact entity is sent.
+    // The same drop carries the splash. No impact entity is sent.
     for (const frame of [wetA, wetB])
       assert.ok(!frame.snapshot.entities.some(([, entity]) => entity.LIQUID));
 
@@ -302,7 +304,7 @@ test("observers agree on targeted rain and wet soil through repair", async () =>
     const repaired = await loadView(a);
     assert.ok(repaired.reset.view > a.reset.view);
     assert.equal(wet(repaired.state), true);
-    assert.deepEqual(batches(repaired.state), rain);
+    assert.deepEqual(drops(repaired.state), [{ ...rain[0], landed: true }]);
     assert.deepEqual(impact(repaired.state), impact(wetA));
   } finally { await server.close(); }
 });
@@ -1020,11 +1022,23 @@ test("keeps the native Dungeon room crossing in the current view", async () => {
       engine.moveEntity(world, hero, position);
       for (let i = 0; i < 4; i++) simulation.step();
       server.step();
-      const delta = await peer.take("delta");
-      assert.deepEqual([delta.view, delta.base, delta.rev], [reset.view, rev, rev + 1]);
+      const delta = await peer.take(["delta", "deltaPart"]);
+      assert.deepEqual([delta.view, delta.rev], [reset.view, rev + 1]);
+      let data = delta.data;
+      if (delta.type === "delta") assert.equal(delta.base, rev);
+      else {
+        const parts = engine.appendPart(delta);
+        assert.ok(parts);
+        while (parts.chunks.length < parts.parts) {
+          const part = await peer.take("deltaPart");
+          assert.deepEqual([part.view, part.rev, part.tick], [delta.view, delta.rev, delta.tick]);
+          assert.ok(engine.appendPart(part, parts));
+        }
+        data = JSON.parse(parts.chunks.join(""));
+      }
       peer.send({ type: "applied", view: reset.view, rev: ++rev });
       await peer.delivered();
-      return engine.decodeFrame(delta.data);
+      return engine.decodeFrame(data);
     };
     const oldRoom = { ...camera.POSITION };
     for (let y = wrap(hero.POSITION.y - 1); y !== door.POSITION.y; y = wrap(y - 1)) {

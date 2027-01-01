@@ -50,12 +50,6 @@ Entries follow the update order in `createSystems`. Input drains before the tick
 - View - Show incapacitation
 - Data - Condition and expiry
 
-`Cooperation`
-
-- Authority - Deliver shared rewards once
-- View - Show personal progress
-- Data - Quest state, stats and items
-
 `Ai`
 
 - Authority - Choose targets and behavior
@@ -251,6 +245,12 @@ Entries follow the update order in `createSystems`. Input drains before the tick
 ## Supporting modules
 
 These helpers run inside systems or callbacks. They have no independent update interval.
+
+`cooperation`
+
+- Authority - Select outstanding offers and record claims and defeats per player
+- View - Show the current player's quest progress
+- Data - Quest prerequisites, prior offers and completed claims
 
 `evilPet`
 
@@ -498,11 +498,15 @@ Five sequences only change the world. The view interpolates arrow positions, fol
 - Local playback - Animate limbs and shout
 - Data - Limb offsets and start ticks
 
+`rainLifetime`
+
+- Shared timing - Retain the launch through the longest fall and its full splash.
+
 `weatherStorm`
 
 - Authority - Resolve landings and terrain
 - Local playback - Draw precipitation
-- Data - Weather, region, time and active rain or targeted landing cells
+- Data - Ambient rain batches carry a launch time, center, count and seed. Targeted rain carries individual drops.
 
 `bubbleSplash`
 
@@ -691,6 +695,12 @@ Five sequences only change the world. The view interpolates arrow positions, fol
 ## NPCs and quests
 
 Local playback here covers the remote menu, Worm artillery and the Giant's debris. The script cursor stays with the simulation. The view only needs each change the script makes visible. Quest hints can belong to one actor even when progress is shared.
+
+`nomadOrdersNpc`
+
+- Authority - Advance the Nomad's orders and retain earlier offers
+- View - Show the player's available order
+- Data - Quest history, current step and popup
 
 `menuNpc`
 
