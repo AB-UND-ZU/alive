@@ -1,3 +1,4 @@
+import { forecastTurn } from "../forecast";
 import { getPresentations } from "../presentation";
 import { systemsFrame } from "../../renderers/interface/clock";
 import { getSequence } from "../systems/sequence";
@@ -946,4 +947,35 @@ it.each(["beam", "bolt"] as const)("adopts a confirmed remote %s without spawnin
     snapshot: createSnapshot(server, selectNetworkView(server, actor)) });
   expect(local.get(actor)?.["launch" + id]).toBeUndefined();
   expect(local.get(id)?.[type]).toBe(early);
+});
+
+it.each([0, 1, 123456])("resolves simultaneous chase choices against native occupancy for seed %d", seed => {
+  const { server, replica, send } = setup(undefined, 32);
+  const hero = assertHero(server);
+  moveEntity(server, hero, { x: 4, y: 2 });
+  server.metadata.gameEntity.LEVEL.movementSeed = seed;
+  const mobs = [2, 3, 5, 6].map(x => {
+    const mob = createCell(server, { x, y: 0 }, "eye", "visible", false).cell!;
+    registerEntity(server, mob);
+    mob.BEHAVIOUR!.patterns = [{ name: "chase", memory: { range: 8 } }];
+    return mob;
+  });
+  server.cleanup();
+  const game = server.metadata.gameEntity;
+  game.REFERENCE.delta = game.REFERENCE.tick - 1;
+  send(1);
+  const view = replica.world;
+  const turn = forecastTurn(view);
+  if (turn.unresolved) throw turn.unresolved;
+  expect(forecastTurn(view)).toBe(turn);
+  const origins = mobs.map(mob => ({ ...mob.POSITION }));
+  server.update(1);
+  expect(mobs.map(mob => mob.POSITION)).not.toEqual(origins);
+  for (const [i, mob] of mobs.entries()) {
+    const projected = view.assertById(server.getEntityId(mob));
+    expect(projected.POSITION).toEqual(origins[i]);
+    expect(turn.positions.get(projected)).toEqual(mob.POSITION);
+  }
+  send(2);
+  expect(forecastTurn(view)).not.toBe(turn);
 });

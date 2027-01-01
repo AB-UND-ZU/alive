@@ -297,6 +297,11 @@ export const isFlyable = (world: World, position: Position) => {
 export const isMovable = (world: World, entity: TypedEntity, position: Position) => {
   if (!entity[MOVABLE]) return false;
 
+  // An unloaded side lane is not a candidate. Keep resolving known contact
+  // in front of the actor without querying a hidden trap or opponent.
+  if (world.metadata.region && !getOverlappingCell(
+    world.metadata.gameEntity.LEVEL.initialized, position.x, position.y
+  )) return false;
   if (isLimbWalkable(world, entity, position)) return true;
 
   const spikable = getSpikable(world, position);

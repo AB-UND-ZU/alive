@@ -1,3 +1,4 @@
+import { invalidateForecast } from "../forecast";
 import type { Signal } from "./signals";
 import type { Fog } from "../components/fog";
 import { createTurnPreview, refresh } from "./turnPreview";
@@ -350,6 +351,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
           if (player.CONDITIONABLE.hook) refresh(player);
       }
     }
+    invalidateForecast(world);
     afterRestore?.();
     const camera = getCameraMotion(world);
     const oldX = camera?.x, oldY = camera?.y;

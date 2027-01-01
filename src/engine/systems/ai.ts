@@ -1,3 +1,4 @@
+import { isMultiplayer } from "../mode";
 import { writing } from "../changes";
 import { noteEffect } from "../effectEvents";
 import {
@@ -206,7 +207,7 @@ function gateVisitor(
   radius: number,
   inside: (pos: Position) => boolean
 ) {
-  const hero = world.metadata.warpPlayer
+  const hero = isMultiplayer(world)
     ? getClosestPlayer(world, entrance[POSITION], [POSITION])
     : getIdentifierAndComponents(world, "hero", [POSITION]);
   if (!hero) return;
@@ -409,6 +410,16 @@ export function chooseTarget(world: World, entity: TypedEntity<"POSITION" | "BEH
   if (!entity.NPC || entity.TAMEABLE || !isEnemy(world, entity)) return search();
   const behaviour = entity.BEHAVIOUR;
   const before = behaviour.targeting;
+  if (world.metadata.region && before) {
+    const id = before.effective !== undefined && generation >= before.effective
+      ? before.pending : before.active;
+    if (id == null) return;
+    const announced = world.getEntityByIdAndComponents(id, [POSITION, PLAYER, STATS]);
+    if (!announced) return world.metadata.region.missing(id);
+    if (announced.PLAYER.connected !== false && !announced.PLAYER.ghost && announced.STATS.hp > 0)
+      return announced;
+    return;
+  }
   const valid = (id?: number | null) => {
     const player = world.getEntityByIdAndComponents(id ?? undefined, [POSITION, PLAYER, STATS]);
     return player && player.PLAYER.connected !== false && !player.PLAYER.ghost &&
@@ -465,7 +476,7 @@ export default function setupAi(world: World) {
     const rageHero = worldTick ? world.getEntity([PLAYER, POSITION]) : undefined;
     let bandits: TypedEntity<"POSITION" | "STATS" | "BELONGABLE">[] | undefined;
     if (worldTick && (rageHero?.PLAYER.ghost ||
-        (world.metadata.warpPlayer && world.metadata.gameEntity[LEVEL].name === "LEVEL_GLACIER"))) {
+        (isMultiplayer(world) && world.metadata.gameEntity[LEVEL].name === "LEVEL_GLACIER"))) {
       const giant = getIdentifierAndComponents(world, "giantBoss", ["POSITION", "MOVABLE", "BEHAVIOUR"]);
       if (giant) resetGiantAfterHaloLeaves(world, giant, rageHero);
     }
@@ -498,7 +509,7 @@ export default function setupAi(world: World) {
         patterns.length === 0 ||
         (!entity[TAMEABLE]?.ghost && !isControllable(world, entity)) ||
         (!wildPet && (world.metadata.interact.active === entityId ||
-          (world.metadata.warpPlayer && world.getEntities([PLAYER]).some(
+          (isMultiplayer(world) && world.getEntities([PLAYER]).some(
             (player) => player[PLAYER].interact?.active === entityId
           ))))
       ) {
@@ -512,9 +523,9 @@ export default function setupAi(world: World) {
         continue;
       }
 
-      const target = world.metadata.warpPlayer ? chooseTarget(world, entity, generation) : undefined;
-      const localTarget = world.metadata.warpPlayer ? target : rageHero;
-      const heroForPattern = () => world.metadata.warpPlayer
+      const target = isMultiplayer(world) ? chooseTarget(world, entity, generation) : undefined;
+      const localTarget = isMultiplayer(world) ? target : rageHero;
+      const heroForPattern = () => isMultiplayer(world)
         ? target : getClosestPlayer(world, entity[POSITION], [PLAYER]);
       let chaseTarget: TypedEntity<"POSITION"> | undefined = target;
       for (const pattern of [...patterns]) {
@@ -1512,7 +1523,7 @@ export default function setupAi(world: World) {
             writing(entity[TOOLTIP]).changed = true;
           }
         } else if (pattern.name === "chase" || pattern.name === "chase_slow") {
-          if (world.metadata.warpPlayer && !chaseTarget) break;
+          if (isMultiplayer(world) && !chaseTarget) break;
           const attackingOrientations = chaseOrientations(world, entity[POSITION], pattern.memory.range, chaseTarget);
           if (!attackingOrientations) break;
           const halfStep = pattern.name === "chase_slow";
@@ -1582,7 +1593,7 @@ export default function setupAi(world: World) {
               writing(entity[TOOLTIP]).idle = undefined;
               writing(entity[TOOLTIP]).changed = true;
             }
-            const viewable = world.metadata.warpPlayer
+            const viewable = isMultiplayer(world)
               ? target
               : getActiveViewable(world.getEntities([VIEWABLE, POSITION]));
             if (!viewable) continue;
@@ -2345,7 +2356,7 @@ export default function setupAi(world: World) {
             continue;
           }
 
-          if (world.metadata.warpPlayer && !target) break;
+          if (isMultiplayer(world) && !target) break;
           const fleeingOrientations = roseEscape(world, entity.POSITION, target);
           if (fleeingOrientations) {
             // sidestep if against a wall

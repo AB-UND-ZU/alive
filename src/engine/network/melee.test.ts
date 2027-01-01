@@ -1,3 +1,4 @@
+import { forecastTurn } from "../forecast";
 import { advance, assertHero, createAreaWorld, FRAME, giveItems, holdMove, step } from "../../testing/harness";
 import { createTimeline } from "../timeline";
 import { createFrameClock } from "../../renderers/interface/clock";
@@ -357,4 +358,37 @@ it.each([false, true])("predicts a falling leaf only if it lands before collecti
   expect(hero.SEQUENCABLE?.states.collect?.args.itemId).toBe(landed ? itemId : undefined);
   expect(getSequence(view, actor, "collect")?.args.itemId).toBe(landed ? itemId : undefined);
   expect(getRenderedPosition(actor)).toEqual(hero.POSITION);
+});
+
+it("resolves both sides of a simultaneous melee before a player step", () => {
+  const host = createAreaWorld("|     |\n| 0♀0 |\n|     |", { size: 32 });
+  const hero = assertHero(host);
+  hero.STATS.hp = hero.STATS.maxHp = 30;
+  host.metadata.headless = true;
+  step(host, 15);
+  const id = host.getEntityId(hero);
+  const replica = createReplica();
+  const view = replica.world;
+  view.metadata.localPlayerId = id;
+  const send = (sequence: number) => replica.receive({
+    sequence, serverTime: host.metadata.elapsed,
+    snapshot: createSnapshot(host, selectNetworkView(host, id)),
+  });
+  send(1);
+  const player = view.assertByIdAndComponents(id, ["STATS"]);
+  const turn = forecastTurn(view);
+  if (turn.unresolved) throw turn.unresolved;
+  expect(turn.strikes.size).toBe(2);
+  for (let frame = 0; frame < 8; frame++) replica.render(FRAME);
+  for (const attacker of turn.strikes)
+    expect(getSequence(view, attacker, "melee")).toBeDefined();
+  expect(player.STATS.hp).toBe(30);
+  const expected = predictedHealth.get(player);
+  step(host, 8);
+  expect(hero.STATS.hp).toBe(28);
+  expect(turn.health.get(player)).toBe(hero.STATS.hp);
+  expect(expected).toBe(hero.STATS.hp);
+  send(2);
+  expect(player.STATS.hp).toBe(hero.STATS.hp);
+  expect(predictedHealth.has(player)).toBe(false);
 });

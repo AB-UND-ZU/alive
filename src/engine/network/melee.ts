@@ -21,8 +21,7 @@ import { turnDelay } from "../systems/tick";
 import { getPushTarget } from "../systems/push";
 import { isControllable } from "../systems/freeze";
 import { invertOrientation } from "../../game/math/path";
-import { canAdvancePrism } from "../systems/ai";
-import { pursuitTarget } from "./contact";
+import { forecastTurn } from "../forecast";
 import { getLocalPlayer } from "../players";
 
 // Only presentation states and negative-ID particles are speculative. The next
@@ -174,38 +173,26 @@ export const previewMelee = (
   };
 };
 
-// An expired wait is removed on the same turn. Only project a known
-// direction toward the adjacent player, never a random turn at a wall.
-const attacks = (world: World, enemy: TypedEntity, direction: Orientation, cell: Position) => {
-  for (const pattern of enemy.BEHAVIOUR?.patterns ?? []) {
-    if (pattern.name === "wait" && pattern.memory.ticks === 0) continue;
-    if (pattern.name === "eye") continue;
-    if (pattern.name === "prism") return enemy.ORIENTABLE?.facing === direction &&
-      canAdvancePrism(world, world.assertComponents(enemy, ["POSITION"]), cell);
-    return pattern.name === "chase" || (pattern.name === "chase_slow" && !pattern.memory.stepped);
-  }
-  return false;
-};
-
-// Extrapolate at most one sword strike from a visible adjacent enemy.
-// The host still chooses the victim and decides whether the attack succeeds.
+// Replay the native damage phase together, then paint each participant once.
 export const createIncomingMelee = (world: World) => {
-  let pending: { time: number; strike: NonNullable<ReturnType<typeof previewMelee>> } | undefined;
+  const pending = new Map<TypedEntity, { time: number; strike: NonNullable<ReturnType<typeof previewMelee>> }>();
   return {
     receive(time: number, reset: boolean) {
-      if (!pending || (!reset && time + 0.001 < pending.time)) return;
-      pending.strike.settle(!reset);
-      pending = undefined;
+      for (const [actor, entry] of pending) {
+        if (!reset && time + 0.001 < entry.time) continue;
+        entry.strike.settle(!reset);
+        pending.delete(actor);
+      }
     },
     render(serverTime: number, through: number, delta: number) {
-      if (pending || through <= serverTime) return;
+      if (through <= serverTime) return;
       const player = getLocalPlayer(world, ["POSITION", "STATS"]);
       if (!player || player.STATS.hp <= 0 || getRenderedPosition(player) !== player.POSITION) return;
       const size = world.metadata.gameEntity.LEVEL.size;
       for (const facing of orientations) {
         const from = combine(size, player.POSITION, orientationPoints[facing]);
         const enemy = getAttackable(world, from);
-        if (!enemy?.NPC || !enemy.POSITION || !enemy.MELEE || !enemy.MOVABLE ||
+        if (!enemy?.NPC || pending.has(enemy) || !enemy.POSITION || !enemy.MELEE || !enemy.MOVABLE ||
             enemy.FOG?.visibility !== "visible" || predictedHealth.get(enemy) === 0 ||
             !isControllable(world, enemy)) continue;
         const direction = invertOrientation(facing);
@@ -213,13 +200,13 @@ export const createIncomingMelee = (world: World) => {
         if (!clock || clock.suspended) continue;
         const time = serverTime + turnDelay(clock);
         if (time <= through + 0.0005 && clock.suspensionCounter !== 0) {
-          if (pursuitTarget(world, enemy) !== player || getAttackable(world, player.POSITION) !== player ||
-              !attacks(world, enemy, direction, player.POSITION)) continue;
+          const turn = forecastTurn(world);
+          if (!turn.strikes.has(enemy) || getAttackable(world, player.POSITION) !== player ||
+              (turn.health.get(player) ?? player.STATS.hp) >= player.STATS.hp) continue;
           const strike = previewMelee(world, world.assertComponents(enemy, ["POSITION"]), from, direction, delta);
           if (strike) {
             strike.replay(from);
-            pending = { time, strike };
-            return;
+            pending.set(enemy, { time, strike });
           }
         }
       }
