@@ -1,3 +1,5 @@
+import { createRng } from "../../game/math/rng";
+import { selectTarget } from "./target";
 import {
   customSprite,
   namedSprite,
@@ -330,21 +332,28 @@ const canRollTumbleweed = (world: World, position: Position) =>
 
 export default function setupAi(world: World) {
   let lastGeneration = -1;
+  if (world.metadata.controlled) world.metadata.restoreClocks.push(() => { lastGeneration = world.metadata.gameEntity.RENDERABLE.generation; });
 
   const onUpdate = (delta: number) => {
     const generation = world.metadata.gameEntity[RENDERABLE].generation;
     const worldTick = lastGeneration !== generation;
     lastGeneration = generation;
-    const rageHero = worldTick ? world.getEntity([PLAYER, POSITION]) : undefined;
+    const firstHero = worldTick ? world.getEntity([PLAYER, POSITION]) : undefined;
     let bandits: TypedEntity<"POSITION" | "STATS" | "BELONGABLE">[] | undefined;
-    if (rageHero?.PLAYER.ghost) {
+    if (firstHero?.PLAYER.ghost) {
       const giant = getIdentifierAndComponents(world, "giantBoss", ["POSITION", "MOVABLE", "BEHAVIOUR"]);
-      if (giant) resetGiantAfterHaloLeaves(world, giant, rageHero);
+      if (giant) resetGiantAfterHaloLeaves(world, giant, firstHero);
     }
 
+    const randomSource = Math.random;
     const actors = worldTick ? world.getEntities([POSITION, MOVABLE, BEHAVIOUR]) :
       world.getEntities([POSITION, MOVABLE, BEHAVIOUR, TAMEABLE]);
     for (const entity of actors) {
+      const rageHero = world.metadata.multiplayer ? selectTarget(world, entity, generation) : firstHero;
+      if (world.metadata.multiplayer) {
+        world.metadata.reader = rageHero ? world.getEntityId(rageHero) : -1;
+        Math.random = createRng(world.getEntityId(entity) * 65537 + generation);
+      }
       const patterns = (entity[BEHAVIOUR] as Behaviour).patterns;
       const entityId = world.getEntityId(entity);
       const size = world.metadata.gameEntity[LEVEL].size;
@@ -1243,6 +1252,14 @@ export default function setupAi(world: World) {
 
           const delta = orientationPoints[facing];
           const target = add(entity[POSITION], delta);
+
+          // An unloaded strip is not a wall. Keep the heading until it arrives.
+          if (world.metadata.controlled && !world.metadata.gameEntity[LEVEL].initialized[
+            normalize(target.x, size)
+          ][normalize(target.y, size)]) {
+            entity[MOVABLE].orientations = [];
+            break;
+          }
 
           // avoid eternal fires
           const isSameBiome =
@@ -6847,6 +6864,10 @@ export default function setupAi(world: World) {
           entity[MOVABLE].orientations = steps.filter(safe);
         }
       }
+    }
+    if (world.metadata.multiplayer) {
+      Math.random = randomSource;
+      world.metadata.reader = undefined;
     }
   };
 

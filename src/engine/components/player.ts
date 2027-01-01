@@ -7,6 +7,7 @@ import { Item } from "./item";
 
 export type Player = {
   ghost: boolean;
+  interaction?: World["metadata"]["interact"];
   receivedStats: Record<
     keyof (Pick<Countable, "hp" | "maxHp" | "mp" | "maxMp" | "xp"> &
       Pick<Castable, "melee" | "magic" | "true" | "heal">),
@@ -59,6 +60,12 @@ export const emptyReceivedStats = {
 };
 
 export const PLAYER = "PLAYER";
+
+// Presentation follows the controlled actor even when a peer joined first.
+export const localPlayer = (world: World) =>
+  world.metadata.controlled
+    ? world.getEntityByIdAndComponents(world.metadata.controlled, [PLAYER, "POSITION"])
+    : world.getEntity([PLAYER, "POSITION"]);
 
 export default function addPlayer(
   world: World,

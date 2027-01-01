@@ -7,7 +7,7 @@ import { Layer, Sprite, SPRITE } from "../../engine/components/sprite";
 import { Position, POSITION } from "../../engine/components/position";
 import { FOG } from "../../engine/components/fog";
 import { LEVEL } from "../../engine/components/level";
-import { PLAYER } from "../../engine/components/player";
+import { localPlayer } from "../../engine/components/player";
 import { VIEWABLE } from "../../engine/components/viewable";
 import { LAYER } from "../../engine/components/layer";
 import { LIGHT } from "../../engine/components/light";
@@ -102,7 +102,7 @@ export const getSceneFrame = (
   }: { includeHidden?: boolean; instant?: boolean; fogCells?: boolean } = {}
 ): SceneSprite[] => {
   const size = world.metadata.gameEntity[LEVEL].size;
-  const hero = world.getEntities([PLAYER, POSITION])[0];
+  const hero = localPlayer(world);
   const heroCell = hero && {
     x: normalize(hero[POSITION].x, size),
     y: normalize(hero[POSITION].y, size),

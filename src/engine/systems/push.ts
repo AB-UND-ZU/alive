@@ -1,3 +1,4 @@
+import { trackTurns } from "./tick";
 import { requireComponent, hasComponent, TypedEntity } from "../entities";
 import { World } from "../ecs";
 import { Position, POSITION } from "../components/position";
@@ -49,7 +50,7 @@ export const pushEntity = (
 
 export default function setupPush(world: World) {
   let referenceGenerations = -1;
-  const entityReferences: Record<string, number> = {};
+  const entityReferences = trackTurns(world, () => { referenceGenerations = -1; });
 
   const onUpdate = (delta: number) => {
     const generation = world

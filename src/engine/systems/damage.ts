@@ -1,3 +1,4 @@
+import { trackTurns } from "./tick";
 import { resolveSprite } from "../../game/assets/spriteIds";
 import { bumpEntity } from "../motion";
 import { World } from "../ecs";
@@ -869,7 +870,7 @@ export const createAmountMarker = (
 
 export default function setupDamage(world: World) {
   let referenceGenerations = -1;
-  const entityReferences: Record<string, number> = {};
+  const entityReferences = trackTurns(world, () => { referenceGenerations = -1; });
 
   const onUpdate = (delta: number) => {
     const generation = world

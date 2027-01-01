@@ -8863,8 +8863,8 @@ export const popupInteract: Sequence<InteractSequence> = (
   }
 
   // render bar extension after one tick
-  if (state.args.generation === 0 && generation === 1) {
-    state.args.generation = generation;
+  if (state.args.generation === 0 && generation >= 1) {
+    state.args.generation = 1;
 
     const outerBarParticle = entities.createFibre(world, {
       [ORIENTABLE]: { facing: orientation },
@@ -8884,8 +8884,8 @@ export const popupInteract: Sequence<InteractSequence> = (
   }
 
   // render button content and shadows
-  if (state.args.generation === 1 && generation === 2) {
-    state.args.generation = generation;
+  if (state.args.generation === 1 && generation >= 2) {
+    state.args.generation = 2;
     updated = true;
 
     const barLeftParticle = entities.createParticle(world, {
@@ -8976,38 +8976,15 @@ export const popupInteract: Sequence<InteractSequence> = (
     }
   }
 
-  if (
-    (orientation === "left" &&
-      state.args.generation === interactWidth + 1 &&
-      generation === interactWidth + 2) ||
-    (orientation === "right" &&
-      state.args.generation === 2 &&
-      generation === 3) ||
-    (!horizontal &&
-      state.args.generation === paddingLeft + 1 &&
-      generation === paddingLeft + 2)
-  ) {
-    updated = true;
-    const leftParticle = world.assertById(state.particles.left);
-    disposeEntity(world, leftParticle);
-    delete state.particles.left;
-  }
-
-  if (
-    (orientation === "right" &&
-      state.args.generation === interactWidth + 1 &&
-      generation === interactWidth + 2) ||
-    (orientation === "left" &&
-      state.args.generation === 2 &&
-      generation === 3) ||
-    (!horizontal &&
-      state.args.generation === paddingRight + 1 &&
-      generation === paddingRight + 2)
-  ) {
-    updated = true;
-    const rightParticle = world.assertById(state.particles.right);
-    disposeEntity(world, rightParticle);
-    delete state.particles.right;
+  // A late update can cross several stages of the button at once.
+  for (const side of ["left", "right"] as const) {
+    const padding = side === "left" ? paddingLeft : paddingRight;
+    const end = !horizontal ? padding + 2 : orientation === side ? interactWidth + 2 : 3;
+    if (state.particles[side] && generation >= end) {
+      disposeEntity(world, world.assertById(state.particles[side]));
+      delete state.particles[side];
+      updated = true;
+    }
   }
 
   // highlight button

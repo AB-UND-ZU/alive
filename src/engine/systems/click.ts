@@ -1,3 +1,4 @@
+import { trackTurns } from "./tick";
 import { bumpEntity } from "../motion";
 import { requireComponent, hasComponent, TypedEntity } from "../entities";
 import { World } from "../ecs";
@@ -70,7 +71,7 @@ export const clickEntity = (
 
 export default function setupClick(world: World) {
   let referenceGenerations = -1;
-  const entityReferences: Record<string, number> = {};
+  const entityReferences = trackTurns(world, () => { referenceGenerations = -1; });
 
   const onUpdate = (delta: number) => {
     const generation = world

@@ -1,3 +1,4 @@
+import { trackTurns } from "./tick";
 import { requireComponent, TypedEntity } from "../entities";
 import { World } from "../ecs";
 import { POSITION } from "../components/position";
@@ -160,7 +161,7 @@ export const shootHoming = (
 export default function setupHoming(world: World) {
   let referenceGenerations = -1;
   let lastBlink = -1;
-  const entityReferences: Record<string, number> = {};
+  const entityReferences = trackTurns(world, () => { referenceGenerations = -1; });
 
   const onUpdate = (delta: number) => {
     const blink = Math.floor(world.metadata.elapsed / 200) % 2;

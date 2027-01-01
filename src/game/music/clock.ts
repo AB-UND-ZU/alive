@@ -18,7 +18,7 @@ export function createGameClock(world: World) {
   }
   function advance(delta: number, paused = false) {
     const elapsed = world.metadata.elapsed;
-    const time = clock.advance(delta, paused);
+    const time = world.metadata.controller?.advance(delta, paused) ?? clock.advance(delta, paused);
     if (world.metadata.elapsed !== elapsed) updateSoundPositions(world);
     const audio = paused ? undefined : musicTime();
     if (audio === undefined) {
@@ -27,7 +27,7 @@ export function createGameClock(world: World) {
     }
     const game = world.metadata.gameEntity;
     const ref = game.REFERENCE;
-    if (align || delta > 500) {
+    if (!world.metadata.multiplayer && (align || delta > 500)) {
       const phase = audio * 1000 - (time - world.metadata.elapsed);
       ref.delta = ((phase % ref.tick) + ref.tick) % ref.tick;
       lastEighth = undefined;

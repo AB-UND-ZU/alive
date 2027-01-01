@@ -1,3 +1,4 @@
+import { trackTurns } from "./tick";
 import { recordPetOpponent } from "./petSkills";
 import { bumpEntity } from "../motion";
 import { requireComponent, hasComponent, TypedEntity } from "../entities";
@@ -96,7 +97,7 @@ export const stingEntity = (world: World, entity: TypedEntity<"POSITION">, targe
 
 export default function setupSpike(world: World) {
   let referenceGenerations = -1;
-  const entityReferences: Record<string, number> = {};
+  const entityReferences = trackTurns(world, () => { referenceGenerations = -1; });
 
   const onUpdate = (delta: number) => {
     const generation = world

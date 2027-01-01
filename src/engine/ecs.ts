@@ -252,6 +252,11 @@ export default function createWorld() {
       sequenceEntity: {} as TypedEntity<"RENDERABLE" | "REFERENCE">,
       renderEntity: {} as TypedEntity<"RENDERABLE">,
       initial: true,
+      multiplayer: false,
+      restoreClocks: [] as ((turns: Record<string, number>) => void)[],
+      controller: undefined as import("../multiplayer/simulation").Controller | undefined,
+      controlled: undefined as number | undefined,
+      reader: undefined as number | undefined,
       // milliseconds spent in levels other than the menu
       playtime: 0,
       elapsed: 0,
@@ -332,9 +337,9 @@ export const createLevel = (world: World, name: LevelName, size: number) => {
   return world.metadata.gameEntity;
 };
 
-export const createSystems = (world: World) => {
+export const createSystems = (world: World, fate = systems.setupFate) => {
   // start ordered systems
-  world.addSystem(systems.setupInitialize);
+  if (!world.metadata.multiplayer) world.addSystem(systems.setupInitialize);
   world.addSystem(systems.setupTick);
   world.addSystem(systems.setupFreeze);
   world.addSystem(systems.setupAi);
@@ -362,7 +367,7 @@ export const createSystems = (world: World) => {
   world.addSystem(systems.setupSequence);
   world.addSystem(systems.setupFocus);
   world.addSystem(systems.setupNeedle);
-  world.addSystem(systems.setupFate);
+  world.addSystem(fate);
   world.addSystem(systems.setupDrop);
   world.addSystem(systems.setupLeveling);
   world.addSystem(systems.setupImmersion);

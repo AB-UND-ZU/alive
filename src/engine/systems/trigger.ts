@@ -1,3 +1,4 @@
+import { trackTurns } from "./tick";
 import { groundShadow } from "../components/shadowable";
 import { checkUnlocks, hasUnlock } from "../../game/unlocks";
 import { resolveSprite, spriteRef } from "../../game/assets/spriteIds";
@@ -454,6 +455,9 @@ export const performTrade = (
   entity: TypedEntity<"INVENTORY">,
   shop: TypedEntity<"POPUP" | "POSITION">
 ) => {
+  // A second buyer can take the last item while this selection is open.
+  // Keep the reversible button response local and settle the exchange once.
+  if (world.metadata.controlled) return;
   const deal = getDeal(world, entity, shop);
 
   if (!deal) return;
@@ -467,6 +471,12 @@ export const performTrade = (
 
   // reduce stock
   deal.stock -= 1;
+  if (world.metadata.multiplayer && tab === "buy") {
+    for (const other of world.getEntities([POPUP, RENDERABLE])) {
+      if (other !== shop && other[POPUP].deals === shop[POPUP].deals)
+        rerenderEntity(world, other);
+    }
+  }
 
   // remove from storage
   const carrierEntity = world.getEntityByIdAndComponents(deal.carrier, [
@@ -1012,7 +1022,7 @@ export const castSkill = (world: World, entity: TypedEntity, skill: TypedEntity<
 
 export default function setupTrigger(world: World) {
   let referenceGenerations = -1;
-  const entityReferences: Record<string, number> = {};
+  const entityReferences = trackTurns(world, () => { referenceGenerations = -1; });
 
   const onUpdate = (delta: number) => {
     const size = world.metadata.gameEntity[LEVEL].size;
@@ -1063,6 +1073,8 @@ export default function setupTrigger(world: World) {
       )
         continue;
 
+      if (world.metadata.multiplayer) world.metadata.reader = entity[PLAYER] ? entityId : undefined;
+      if (entity.PLAYER?.interaction) world.metadata.interact = entity.PLAYER.interaction;
       // mark as interacted and update orientation, except certain content clicks
       if (
         !entity[PLAYER]?.actionTriggered ||
@@ -1392,7 +1404,7 @@ export default function setupTrigger(world: World) {
         const buildCondition = entity[CONDITIONABLE]?.build;
         const construction = getSelectedConstruction(world, entity);
 
-        if (!world.metadata.interact.active && entity[PLAYER]) {
+        if (!world.metadata.multiplayer && !world.metadata.interact.active && entity[PLAYER]) {
           // skip
         } else if (buildCondition && construction) {
           const orientation = entity[ORIENTABLE]?.facing || "up";

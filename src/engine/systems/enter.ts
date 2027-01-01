@@ -1,3 +1,4 @@
+import { trackTurns } from "./tick";
 import { changeSoundLayer } from "../../game/sound/spatial";
 import { hasComponent, TypedEntity } from "../entities";
 import { World } from "../ecs";
@@ -57,7 +58,7 @@ export const onSameLayer = (world: World, first: TypedEntity, second: TypedEntit
 
 export default function setupEnter(world: World) {
   let referenceGenerations = -1;
-  const entityReferences: Record<string, number> = {};
+  const entityReferences = trackTurns(world, () => { referenceGenerations = -1; });
 
   const onUpdate = (delta: number) => {
     const generation = world
@@ -101,7 +102,7 @@ export default function setupEnter(world: World) {
         rerenderEntity(world, entity);
 
         // trigger rerender for enterables
-        if (entity[PLAYER]) {
+        if (entity[PLAYER] && (!world.metadata.controlled || world.metadata.controlled === entityId)) {
           const enterableEntities = world
             .getEntities([ENTERABLE, RENDERABLE, FRAGMENT, LAYER])
             .filter(

@@ -2,7 +2,7 @@ import { customSprite, resolveSprite } from "../../game/assets/spriteIds";
 import { World } from "../../engine";
 import { TypedEntity } from "../../engine/entities";
 import { ORIENTABLE } from "../../engine/components/orientable";
-import { PLAYER } from "../../engine/components/player";
+import { PLAYER, localPlayer } from "../../engine/components/player";
 import { isActionable } from "../../engine/systems/freeze";
 import {
   getQuickSlot,
@@ -70,7 +70,7 @@ export const getQuickKey = (world: World, x: number, left: number, width: number
   else if (x < start + Math.round(5 * pixel)) return;
   if (index < 0 || index >= 10) return;
 
-  const hero = world.getEntities([PLAYER])[0];
+  const hero = localPlayer(world);
   if (!hero || !isActionable(world, hero) || isInTab(world, hero, "chat"))
     return;
   const key = (index + 1) % 10;

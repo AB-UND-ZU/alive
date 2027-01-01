@@ -55,6 +55,7 @@ export default function setupRenderer(world: World) {
   let worldName = "";
 
   const onUpdate = (delta: number) => {
+    if (world.metadata.controller?.replaying) return;
     // reset all generations on changing worlds
     if (worldName !== world.metadata.gameEntity[LEVEL].name) {
       for (const listener of Object.values(world.metadata.listeners)) {

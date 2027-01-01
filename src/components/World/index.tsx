@@ -72,6 +72,7 @@ export default function World({
   persistent?: boolean;
 }>) {
   const dimensions = useDimensions();
+  const leaveRoom = useRef<() => void>();
   const [paused, setPaused] = useState(true);
   const [loading, setLoading] = useState(() => soundsLoading());
   const [suspended, setSuspended] = useState(!createInitialWorld);
@@ -218,7 +219,17 @@ export default function World({
       }
     };
 
-    return { connectWorld, createMenu, openMenu, generate };
+    const enterRoom = (room: WorldType) => {
+      connectWorld(room);
+      room.metadata.readOnlySaves = true;
+      showWorld(room);
+      setInitial(false);
+      setSuspended(false);
+      setPaused(false);
+      pauseRef.current = false;
+    };
+
+    return { connectWorld, createMenu, openMenu, generate, enterRoom };
   });
 
   const [current, setCurrent] = useState(() => {
@@ -250,6 +261,18 @@ export default function World({
           }
         );
         if (cancelled) return;
+        const query = new URLSearchParams(window.location.search);
+        if (query.has("room") && !current.preset) {
+          const { startRoom } = await import("../../multiplayer/client");
+          if (cancelled) return;
+          const status = (text: string) => {
+            setLoading(createDialog(text));
+            setSuspended(true);
+          };
+          status("Connecting...");
+          leaveRoom.current = startRoom(query, actions.enterRoom, status);
+          return;
+        }
         const start = current.preset?.level ?? initialLevel;
         setLoading(worldLoading(levelConfig[start].name));
         timer = setTimeout(() => {
@@ -266,6 +289,7 @@ export default function World({
 
   useEffect(
     () => () => {
+      leaveRoom.current?.();
       stopMusic();
       activeWorld.current = undefined;
       generation.current?.abort();
@@ -313,6 +337,7 @@ export default function World({
 
       // toggle sound and save when pausing
       if (newPause) {
+        ecs.metadata.controller?.move([]);
         suspendAudio();
         if (!pauseRef.current || (background && pendingSave.current)) saveGame(!background, pauseSaveDelay);
       } else {
@@ -328,6 +353,11 @@ export default function World({
 
   const openMenu = useCallback(() => {
     saveGame(false);
+    if (leaveRoom.current) {
+      leaveRoom.current();
+      window.location.assign(window.location.pathname);
+      return;
+    }
     actions.openMenu();
     handlePause(false);
   }, [saveGame, actions, handlePause]);

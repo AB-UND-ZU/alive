@@ -137,10 +137,11 @@ export const useRenderable = <C extends keyof Entity>(
 };
 
 export const useHero = () => {
-  // assume first player entity to be hero
+  const { ecs } = useWorld();
   const players = useRenderable([PLAYER, POSITION]);
 
-  return players.length === 0 ? null : players[0];
+  const id = ecs?.metadata.controlled;
+  return id ? players.find(player => ecs.getEntityId(player) === id) ?? null : players[0] ?? null;
 };
 
 export const useGame = () => {

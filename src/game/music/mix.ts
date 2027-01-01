@@ -1,3 +1,4 @@
+import { localPlayer } from "../../engine/components/player";
 import type { World } from "../../engine";
 import { slots } from "../../engine/components/equippable";
 import type { Item, Stackable } from "../../engine/components/item";
@@ -183,7 +184,7 @@ export function sceneMusic(world: World): MusicMix {
     return mix;
   }
 
-  const hero = world.getEntity(["PLAYER", "POSITION"]);
+  const hero = localPlayer(world);
   const structure = hero?.LAYER?.structure;
   if (structure) mix.indoors = true;
   let pianoOverride: (typeof buildingLayers)[number] | undefined;

@@ -121,7 +121,8 @@ function Entity({
 
   const [opacity, setOpacity] = useState(layerProps.isTransparent ? 0 : 1);
 
-  if (!ecs) return null;
+  // A regional correction can retire the entity between scene collection and paint.
+  if (!ecs || (ecs.metadata.controlled && !ecs.getEntityId(entity))) return null;
 
   const containerProps = Container === Animated
     ? { entity }

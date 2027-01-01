@@ -38,23 +38,11 @@ import { isCooperating } from "./damage";
 
 export default function setupInteract(world: World) {
   let referenceGenerations = -1;
+  if (world.metadata.controlled) world.metadata.restoreClocks.push(() => { referenceGenerations = -1; });
 
-  const onUpdate = (delta: number) => {
-    const heroEntity = world.getEntity([
-      PLAYER,
-      POSITION,
-      RENDERABLE,
-      SEQUENCABLE,
-    ]);
+  const updatePlayer = (heroEntity?: TypedEntity<"PLAYER" | "POSITION" | "RENDERABLE" | "SEQUENCABLE">) => {
+    const reader = heroEntity && world.getEntityId(heroEntity);
     const size = world.metadata.gameEntity[LEVEL].size;
-
-    const generation = world
-      .getEntities([RENDERABLE, REFERENCE])
-      .reduce((total, entity) => entity[RENDERABLE].generation + total, 0);
-
-    if (referenceGenerations === generation) return;
-
-    referenceGenerations = generation;
 
     let activated = false;
     const interactEntities: TypedEntity<
@@ -72,6 +60,7 @@ export default function setupInteract(world: World) {
     }
 
     for (const entity of interactEntities) {
+      if (entity.POPUP?.owner && entity.POPUP.owner !== reader) continue;
       const buildCondition = entity[CONDITIONABLE]?.build;
       const buildOrientation = entity[ORIENTABLE]?.facing || "up";
       const entityId = world.getEntityId(entity);
@@ -130,7 +119,7 @@ export default function setupInteract(world: World) {
 
       if (isAdjacent) {
         const viewables = world.getEntities([VIEWABLE, POSITION]);
-        const viewable = getActiveViewable(viewables);
+        const viewable = world.metadata.multiplayer ? heroEntity : getActiveViewable(viewables);
         const offset = buildCondition
           ? orientationPoints[buildOrientation]
           : {
@@ -197,6 +186,7 @@ export default function setupInteract(world: World) {
             "interact",
             "popupInteract",
             {
+              reader: world.metadata.multiplayer ? reader : undefined,
               active: true,
               orientation,
               generation: 0,
@@ -227,7 +217,7 @@ export default function setupInteract(world: World) {
           world.metadata.interact.position = targetPosition;
           rerenderEntity(world, heroEntity);
         }
-      } else if (!isAdjacent && interactSequence?.args.active) {
+      } else if (!isAdjacent && interactSequence?.args.active && (!world.metadata.multiplayer || interactSequence.args.reader === reader)) {
         // abort sequence
         interactSequence.args.active = false;
         if (!activated) {
@@ -237,5 +227,22 @@ export default function setupInteract(world: World) {
     }
   };
 
+  const onUpdate = () => {
+    const generation = world
+      .getEntities([RENDERABLE, REFERENCE])
+      .reduce((total, entity) => entity[RENDERABLE].generation + total, 0);
+
+    if (referenceGenerations === generation) return;
+
+    referenceGenerations = generation;
+
+    if (!world.metadata.multiplayer) return updatePlayer(world.getEntity([PLAYER, POSITION, RENDERABLE, SEQUENCABLE]));
+    for (const hero of world.getEntities([PLAYER, POSITION, RENDERABLE, SEQUENCABLE])) {
+      if (!hero.PLAYER.interaction) continue;
+      world.metadata.interact = hero.PLAYER.interaction;
+      updatePlayer(hero);
+      hero.PLAYER.interaction = world.metadata.interact;
+    }
+  };
   return { onUpdate };
 }

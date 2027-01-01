@@ -1,3 +1,4 @@
+import { trackTurns } from "./tick";
 import { resolveSprite, spriteRef } from "../../game/assets/spriteIds";
 import { bumpEntity } from "../motion";
 import { requireComponent, hasComponent, TypedEntity } from "../entities";
@@ -660,7 +661,7 @@ const saplings = [sapling1, sapling2, sapling3, sapling4, sapling5];
 
 export default function setupHarvest(world: World) {
   let referenceGenerations = -1;
-  const entityReferences: Record<string, number> = {};
+  const entityReferences = trackTurns(world, () => { referenceGenerations = -1; });
 
   const onUpdate = (delta: number) => {
     const worldGeneration = world.metadata.gameEntity[RENDERABLE].generation;

@@ -1,0 +1,428 @@
+import createWorld, { World } from "../engine/ecs";
+import { moveEntity } from "../engine/systems/map";
+import { isPassable } from "../engine/systems/movement";
+import { selectTarget } from "../engine/systems/target";
+import { countItems, findEntityAt, getMessages } from "../testing/harness";
+import { playedSounds } from "../testing/env";
+import { simulate, solo } from "./client";
+import { applyUpdate, checkpoint, difference, project, restore, Update } from "./protocol";
+import { createRoom, joinRoom, prepareRoom } from "./room";
+import { Action, advanceTo, choiceOf, Command, perform, readyIn, targetOf } from "./simulation";
+
+function pair() {
+  const room = createRoom();
+  const w = room.world;
+  const a = joinRoom(room, 0);
+  const b = joinRoom(room, 1);
+  const move = (id: number, x: number, y: number) => moveEntity(w, w.assertById(id), { x, y });
+  const elapse = (ms = 350) => advanceTo(w, w.metadata.elapsed + ms);
+  const action = (id: number, action: Action) => {
+    elapse();
+    return perform(w, id, {
+      action,
+      target: targetOf(w, id, action),
+      choice: choiceOf(w, id, action),
+    });
+  };
+  return { w, a, b, move, elapse, action };
+}
+
+function client(w: World, id: number) {
+  const c = createWorld();
+  c.metadata.controlled = id;
+  prepareRoom(c, false);
+  const sent: Command[] = [];
+  const clock = { now: w.metadata.elapsed };
+  let frame = project(w, id);
+  const reset = { ...difference(frame), reset: { player: id, level: 1, view: 1 } };
+  const local = simulate(
+    c,
+    applyUpdate(JSON.parse(JSON.stringify(reset))),
+    1,
+    (cmd) => sent.push(cmd),
+    () => clock.now
+  );
+  function publish(result: Partial<Update> = {}) {
+    const next = project(w, id);
+    const diff = { ...difference(next, frame), ...result };
+    local.receive(JSON.parse(JSON.stringify(diff)));
+    frame = next;
+    return diff;
+  }
+  return { c, clock, sent, local, publish };
+}
+
+const coins = (world: World, id: number) =>
+  countItems(world, world.assertByIdAndComponents(id, ["INVENTORY"]), { stackable: "coin" });
+
+it("uses the same legal turn in solo and online, crosses friends and stops at a wall", () => {
+  const { w, a, b, move, elapse } = pair();
+  const { c, clock, local } = client(w, a);
+  const direct = solo(w, a);
+  const due = readyIn(w, a);
+  for (const control of [direct, local.controller]) control.move(["right"]);
+  clock.now = due;
+  local.controller.advance();
+  direct.advance(due);
+  expect(w.assertById(a).POSITION).toEqual(w.assertById(b).POSITION);
+  expect(c.assertById(a).POSITION).toEqual(w.assertById(a).POSITION);
+  expect(perform(w, a, { move: "right" })).toBe(false);
+  direct.move([]);
+  move(a, 40, 35);
+  elapse();
+  perform(w, a, { move: "right" });
+  expect(w.assertById(a).POSITION).toEqual({ x: 40, y: 35 });
+  move(a, 40, 36);
+  elapse();
+  expect(perform(w, a, { action: "interact", target: targetOf(w, a, "interact") })).toBe(true);
+  elapse();
+  perform(w, a, { move: "right" });
+  expect(w.assertById(a).POSITION?.x).toBe(41);
+});
+
+it.each([false, true])(
+  "reverses a lost pickup and keeps the later input (reverse winner %s)",
+  (reverse) => {
+    const { w, a, b, move, elapse } = pair();
+    const [loser, winner] = reverse ? [a, b] : [b, a];
+    move(loser, 36, 35);
+    move(winner, 37, 34);
+    elapse();
+    const { c, clock, sent, local, publish } = client(w, loser);
+    local.controller.act({ move: "up" });
+    expect(sent[0]).toHaveProperty("take", expect.any(Number));
+    expect(c.assertById(loser).SEQUENCABLE?.states.collect).toBeDefined();
+    expect(perform(w, winner, { move: "left" })).toBe(true);
+    clock.now += 350;
+    local.controller.act({ move: "left" });
+    expect(coins(c, loser)).toBe(101);
+    expect(getMessages(c, c.assertById(loser)).join("")).not.toMatch(/Coin/);
+    elapse(30);
+    expect(perform(w, loser, sent[0])).toBe(false);
+    publish({ reject: [1] });
+    expect(coins(c, loser)).toBe(100);
+    expect(c.assertById(loser).POSITION).toEqual({ x: 35, y: 35 });
+    expect(local.pending()).toHaveLength(1);
+    elapse(320);
+    expect(perform(w, loser, sent[1])).toBe(true);
+    publish({ ok: [2] });
+    expect(local.pending()).toHaveLength(0);
+    expect(coins(w, winner)).toBe(101);
+    expect(coins(w, loser)).toBe(100);
+    expect(c.assertById(loser).POSITION).toEqual(w.assertById(loser).POSITION);
+  }
+);
+
+it("keeps an authoritative base, private bags and a moving strip across the seam", () => {
+  const { w, a, b, move, elapse, action } = pair();
+  action(b, "equip");
+  const other = w.assertById(b);
+  const first = project(w, a);
+  expect(first.rows.has(other.PLAYER!.popup!)).toBe(false);
+  for (const item of other.INVENTORY!.items) {
+    expect(first.rows.has(item)).toBe(Object.values(other.EQUIPPABLE!).includes(item));
+  }
+  for (const stock of w.getEntities(["FISHABLE"]))
+    expect(first.rows.has(w.getEntityId(stock))).toBe(false);
+  const { c, publish } = client(w, a);
+  expect(isPassable(c, { x: 0, y: 5 })).toBe(false);
+  const before = checkpoint(c, first);
+  const hero = w.assertByIdAndComponents(a, ["STATS"]);
+  hero.STATS.hp--;
+  const hp = publish();
+  expect(hp.patch?.some(([id, , , value]) => id === a && value === 98)).toBe(true);
+  expect(c.assertById(a).STATS?.hp).toBe(98);
+  expect(() => applyUpdate({ ...hp, patch: [...hp.patch!, ...hp.patch!] }, first)).toThrow();
+  restore(c, before);
+  expect(c.assertById(a).STATS?.hp).toBe(99);
+  restore(c, project(w, a));
+  let seam;
+  for (const x of [55, 71, 0, 1, 71, 54, 36]) {
+    move(a, x, 36);
+    elapse();
+    const diff = publish();
+    if (x === 0) seam = diff.cells?.add[0].slice(2);
+    expect(c.metadata.gameEntity.LEVEL.initialized.flat().filter(Boolean)).toHaveLength(41 * 27);
+    expect(c.assertById(a).POSITION).toEqual({ x, y: 36 });
+    expect(c.getEntityById(b) !== undefined).toBe(x === 55 || x === 54 || x === 36);
+  }
+  expect(seam).toEqual([1, 27]);
+});
+
+it("keeps two independent selections and settles the last offer once", () => {
+  const { w, a, b, move, elapse, action } = pair();
+  move(a, 38, 28);
+  move(b, 40, 28);
+  elapse();
+  action(a, "interact");
+  action(b, "interact");
+  const one = w.assertById(w.assertById(a).PLAYER!.popup!).POPUP!;
+  const two = w.assertById(w.assertById(b).PLAYER!.popup!).POPUP!;
+  expect(one).not.toBe(two);
+  expect(one.deals[0].stock).toBe(1);
+  action(b, "right");
+  action(a, "right");
+  expect([one.deals[0].stock, two.deals[0].stock]).toEqual([0, 0]);
+  expect([coins(w, a), coins(w, b)]).toEqual([100, 99]);
+  action(b, "tab");
+  expect([one.horizontalIndex, two.horizontalIndex]).toEqual([0, 1]);
+  for (let i = 0; i < 3; i++) action(b, "down");
+  action(b, "right");
+  expect(countItems(w, w.assertByIdAndComponents(b, ["INVENTORY"]), { stackable: "worm" })).toBe(9);
+  expect(coins(w, b)).toBe(100);
+  action(a, "close");
+  move(a, 34, 28);
+  elapse();
+  action(a, "interact");
+  action(a, "right");
+  const hero = w.assertByIdAndComponents(a, ["INVENTORY"]);
+  expect(countItems(w, hero, { stackable: "leaf" })).toBe(3);
+  expect(countItems(w, hero, { stackable: "stick" })).toBe(11);
+});
+
+it("locks the Eye's switch for two turns after a repeated closer challenger", () => {
+  const { w, a, b, move, elapse } = pair();
+  move(a, 49, 31);
+  move(b, 48, 31);
+  elapse(1400);
+  const eye = w.getEntities(["NPC", "BEHAVIOUR", "POSITION"]).find((e) => e.NPC.type === "eye")!;
+  moveEntity(w, eye, { x: 51, y: 31 });
+  eye.BEHAVIOUR.target = a;
+  move(b, 50, 31);
+  expect(selectTarget(w, eye, 11)).toBe(w.assertById(a));
+  expect(selectTarget(w, eye, 12)).toBe(w.assertById(a));
+  expect(eye.BEHAVIOUR.switchAt).toBe(14);
+  move(b, 48, 31);
+  expect(selectTarget(w, eye, 13)).toBe(w.assertById(a));
+  expect(selectTarget(w, eye, 14)).toBe(w.assertById(b));
+});
+
+it("restores a missed lethal hit without another swing or sound", () => {
+  const { w, a, move, elapse } = pair();
+  move(a, 50, 31);
+  elapse();
+  const eye = findEntityAt(w, { x: 51, y: 31 }, ["NPC", "STATS", "POSITION"])!;
+  const id = w.getEntityId(eye);
+  const { c, local, publish } = client(w, a);
+  local.controller.move(["right"]);
+  expect(c.assertById(id).STATS?.hp).toBe(0);
+  const sounds = playedSounds.length;
+  expect(playedSounds).toContain("hit");
+  local.controller.advance();
+  expect(local.pending()).toHaveLength(1);
+  moveEntity(w, eye, { x: 52, y: 31 });
+  publish();
+  expect(c.assertById(id).STATS?.hp).toBe(1);
+  expect(playedSounds).toHaveLength(sounds);
+  expect(c.assertById(a).POSITION?.x).toBe(51);
+});
+
+it("can resume and expire a beam cast by another player at the edge of a view", () => {
+  const { w, a, b, move, elapse, action } = pair();
+  move(b, 56, 36);
+  w.assertById(b).ORIENTABLE!.facing = "right";
+  action(b, "spell");
+  elapse(450);
+  const { c, clock, local, publish } = client(w, a);
+  expect(c.getEntities(["CASTABLE"]).length).toBeGreaterThan(0);
+  for (let i = 0; i < 10; i++) {
+    clock.now += 250;
+    local.controller.advance();
+    elapse(250);
+    publish();
+  }
+  const expected = project(w, a);
+  expect(checkpoint(c, expected).rows).toEqual(expected.rows);
+});
+
+it.each([0, 400, 1000])(
+  "presents one coin receipt after landing even when confirmation takes %i ms",
+  (delay) => {
+    const { w, a, move, elapse } = pair();
+    move(a, 36, 35);
+    elapse(2450);
+    const { c, local, clock, publish, sent } = client(w, a);
+    const hero = c.assertByIdAndComponents(a, ["SEQUENCABLE"]);
+    local.controller.act({ move: "up" });
+    expect(perform(w, a, sent[0])).toBe(true);
+    clock.now += delay;
+    local.controller.advance();
+    expect(getMessages(c, hero)).toHaveLength(0);
+    const update = publish({ ok: [1] });
+    expect(update.events).toHaveLength(1);
+    const text = hero.SEQUENCABLE.states.message!;
+    expect(Object.keys(text.particles)).toHaveLength(0);
+    clock.now += 250;
+    local.controller.advance();
+    expect(Object.keys(text.particles).length).toBeGreaterThan(0);
+    elapse(350);
+    expect(publish().events).toBeUndefined();
+    expect(getMessages(c, hero)).toHaveLength(1);
+    expect(coins(c, a)).toBe(101);
+  }
+);
+
+it("loses a key and reverses an unlock while retaining the following step", () => {
+  const { w, a, b, move, elapse } = pair();
+  move(a, 45, 38);
+  move(b, 43, 38);
+  elapse(1400);
+  const { c, local, sent, clock, publish } = client(w, a);
+  const locked = () => findEntityAt(c, { x: 45, y: 37 }, ["LOCKABLE"])?.LOCKABLE.locked;
+  local.controller.act({ move: "left" });
+  clock.now += 350;
+  local.controller.act({ action: "interact" });
+  clock.now += 650;
+  local.controller.advance();
+  expect(locked()).toBe(false);
+  local.controller.act({ move: "right" });
+  expect(perform(w, b, { move: "right" })).toBe(true);
+  elapse(100);
+  expect(perform(w, a, sent[0])).toBe(false);
+  publish({ reject: [1] });
+  expect(locked()).toBe(true);
+  expect(c.assertById(a).POSITION).toEqual({ x: 46, y: 38 });
+  for (const command of sent.slice(1)) {
+    elapse(350);
+    expect(perform(w, a, command)).toBe(true);
+    publish({ ok: [command.seq] });
+  }
+  expect(local.pending()).toHaveLength(0);
+  expect(c.assertById(a).POSITION).toEqual(w.assertById(a).POSITION);
+  expect(countItems(w, w.assertByIdAndComponents(b, ["INVENTORY"]), { consume: "key" })).toBe(1);
+});
+
+it("shares one stump and mines the mountain with a tool selected through the bag", () => {
+  const { w, a, b, move, action, elapse } = pair();
+  move(a, 31, 36);
+  move(b, 29, 36);
+  action(a, "skill");
+  action(b, "skill");
+  for (let i = 0; i < 4; i++) {
+    elapse();
+    perform(w, a, { move: "left" });
+    perform(w, b, { move: "right" });
+  }
+  elapse();
+  expect(findEntityAt(w, { x: 30, y: 36 }, ["HARVESTABLE"])?.HARVESTABLE.resource).toBe("stump");
+  move(a, 33, 38);
+  action(a, "skill");
+  action(a, "equip");
+  action(a, "right");
+  action(a, "skill");
+  for (let i = 0; i < 8; i++) {
+    elapse();
+    perform(w, a, { move: "left" });
+  }
+  expect(findEntityAt(w, { x: 32, y: 38 }, ["HARVESTABLE"])?.HARVESTABLE.resource).toBe("rubble");
+});
+
+it("casts a bait from shore, reels in the catch and retrieves it once", () => {
+  const { a, w, move, action, elapse } = pair();
+  move(a, 37, 38);
+  action(a, "equip");
+  for (let i = 0; i < 2; i++) {
+    elapse();
+    perform(w, a, { move: "down" });
+  }
+  action(a, "right");
+  action(a, "skill");
+  elapse();
+  perform(w, a, { move: "down" });
+  for (let i = 0; i < 100 && !w.getEntities(["BAITABLE"]).some((e) => e.BAITABLE.caught); i++)
+    elapse(100);
+  expect(w.getEntities(["BAITABLE"])[0]?.BAITABLE.caught).toBeDefined();
+  perform(w, a, { action: "skill" });
+  elapse(720);
+  perform(w, a, { move: "down" });
+  elapse();
+  const hero = w.assertByIdAndComponents(a, ["INVENTORY"]);
+  expect(countItems(w, hero, { stackable: "worm" })).toBe(9);
+  expect(countItems(w, hero, { stackable: "salmon" })).toBe(1);
+});
+
+it("keeps the last tap near readiness and does not repeat a released direction", () => {
+  const { w, a, elapse } = pair();
+  elapse();
+  const { c, local, clock, sent } = client(w, a);
+  local.controller.move(["right"]);
+  const due = readyIn(c, a);
+  clock.now += due - 20;
+  local.controller.advance();
+  local.controller.move(["left"]);
+  local.controller.move([]);
+  expect(sent).toHaveLength(1);
+  clock.now += 20;
+  local.controller.advance();
+  expect(sent).toHaveLength(2);
+  expect(c.assertById(a).POSITION).toEqual({ x: 36, y: 36 });
+  clock.now += 500;
+  local.controller.advance();
+  expect(sent).toHaveLength(2);
+});
+
+it("holds a Prism at an unknown strip without picking a new direction", () => {
+  const { w, a, move, elapse } = pair();
+  elapse(1400);
+  move(a, 51, 38);
+  const prism = w
+    .getEntities(["NPC", "POSITION", "ORIENTABLE"])
+    .find((e) => e.NPC.type === "prism")!;
+  const id = w.getEntityId(prism);
+  moveEntity(w, prism, { x: 71, y: 38 });
+  prism.ORIENTABLE.facing = "right";
+  const { c, local, clock, publish } = client(w, a);
+  clock.now += 350;
+  local.controller.advance();
+  expect(c.assertById(id).POSITION).toEqual({ x: 71, y: 38 });
+  expect(c.assertById(id).ORIENTABLE?.facing).toBe("right");
+  move(a, 52, 38);
+  elapse();
+  publish();
+  expect(c.assertById(id).POSITION).toEqual({ x: 0, y: 38 });
+  expect(c.assertById(id).ORIENTABLE).toEqual(prism.ORIENTABLE);
+});
+
+it("restores the shovel and dig result through a burst of delayed updates", () => {
+  const { w, a, move, elapse } = pair();
+  move(a, 35, 38);
+  elapse();
+  const { c, local, clock, sent } = client(w, a);
+  let base = project(w, a);
+  const updates: Update[] = [];
+  for (const action of ["equip", "down", "right", "skill"] as const) {
+    local.controller.act({ action });
+    const command = sent[sent.length - 1];
+    expect(perform(w, a, command)).toBe(true);
+    elapse(300);
+    const next = project(w, a);
+    updates.push({ ...difference(next, base), ok: [command.seq] });
+    base = next;
+    clock.now += 300;
+    local.controller.advance();
+  }
+  expect(local.pending()).toHaveLength(4);
+  local.receive(...updates);
+  expect(local.pending()).toHaveLength(0);
+  expect(findEntityAt(c, { x: 35, y: 38 }, ["FARMABLE"])).toBeDefined();
+  expect(c.assertById(a).EQUIPPABLE).toEqual(w.assertById(a).EQUIPPABLE);
+  expect(c.metadata.ecs.deferredRemovals.entities.size).toBe(0);
+});
+
+it("restores the unresolved inventory and clock when a connection is interrupted", () => {
+  const { w, a, move, elapse } = pair();
+  move(a, 36, 35);
+  elapse(2450);
+  const { c, local, clock } = client(w, a);
+  const time = c.metadata.elapsed;
+  const before = checkpoint(c, project(w, a));
+  local.controller.act({ move: "up" });
+  clock.now += 350;
+  local.controller.act({ move: "right" });
+  expect(coins(c, a)).toBe(101);
+  local.disconnect();
+  expect(local.pending()).toHaveLength(0);
+  expect(c.metadata.elapsed).toBe(time);
+  expect(coins(c, a)).toBe(100);
+  expect(checkpoint(c, before).rows).toEqual(before.rows);
+});

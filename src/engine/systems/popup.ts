@@ -144,6 +144,7 @@ export const isInTab = (
 
 export const isPopupAvailable = (world: World, entity: TypedEntity) =>
   hasComponent(entity, POPUP) &&
+  (!entity[POPUP].owner || entity[POPUP].owner === (world.metadata.reader ?? world.metadata.controlled)) &&
   entity[IDENTIFIABLE]?.name !== "use" &&
   !isDead(world, entity) &&
   (!isEnemy(world, entity) || isNeutral(world, entity));
@@ -1155,22 +1156,11 @@ export const updatePopupSelection = (
 };
 
 export default function setupPopup(world: World) {
-  let heroGeneration = -1;
+  let generations = new WeakMap<TypedEntity, number>();
+  if (world.metadata.controlled) world.metadata.restoreClocks.push(() => { generations = new WeakMap(); });
 
-  const onUpdate = (delta: number) => {
-    const heroEntity = world.getEntity([
-      ACTIONABLE,
-      EQUIPPABLE,
-      MOVABLE,
-      PLAYER,
-      POSITION,
-      RENDERABLE,
-      INVENTORY,
-      TOOLTIP,
-    ]);
-
-    if (!heroEntity) return;
-
+  const updatePlayer = (heroEntity: TypedEntity<"ACTIONABLE" | "EQUIPPABLE" | "MOVABLE" | "PLAYER" | "POSITION" | "RENDERABLE" | "INVENTORY" | "TOOLTIP">) => {
+    const heroGeneration = generations.get(heroEntity);
     const heroReference = world.assertByIdAndComponents(
       heroEntity[MOVABLE].reference,
       [RENDERABLE, REFERENCE]
@@ -1188,7 +1178,7 @@ export default function setupPopup(world: World) {
       !forgingCompleted(anvil);
     if (!striking && heroGeneration === generation) return;
 
-    heroGeneration = generation;
+    generations.set(heroEntity, generation);
 
     const popupEntity = world.getEntityByIdAndComponents(
       heroEntity[PLAYER].popup,
@@ -1976,5 +1966,12 @@ export default function setupPopup(world: World) {
     rerenderEntity(world, popupEntity);
   };
 
+  const onUpdate = () => {
+    for (const hero of world.getEntities([ACTIONABLE, EQUIPPABLE, MOVABLE, PLAYER, POSITION, RENDERABLE, INVENTORY, TOOLTIP])) {
+      if (world.metadata.multiplayer) world.metadata.reader = world.getEntityId(hero);
+      updatePlayer(hero);
+    }
+    world.metadata.reader = undefined;
+  };
   return { onUpdate };
 }

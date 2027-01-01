@@ -381,6 +381,29 @@ export default function Controls({
       )
         return;
 
+      if (active && !active.disabled) {
+        if (action === "spell") {
+          setSpell(active);
+        } else if (action === "skill") {
+          setSkill(active);
+        }
+        actionRef.current = active;
+        setTimeout(() => {
+          if (action === "spell") {
+            setSpell(undefined);
+          } else if (action === "skill") {
+            setSkill(undefined);
+          }
+          actionRef.current = undefined;
+        }, reference.tick);
+      }
+
+      if (ecs.metadata.controller) {
+        if (action !== "type" && action !== "chat") {
+          ecs.metadata.controller.act({action,index,offset,tab});
+        }
+        return;
+      }
       if (action === "spell") {
         requireComponent(heroEntity, ACTIONABLE).spellTriggered = true;
       } else if (action === "skill") {
@@ -410,23 +433,6 @@ export default function Controls({
           ? -1
           : reference.suspensionCounter + 1;
       reference.suspended = false;
-
-      if (active && !active.disabled) {
-        if (action === "spell") {
-          setSpell(active);
-        } else if (action === "skill") {
-          setSkill(active);
-        }
-        actionRef.current = active;
-        setTimeout(() => {
-          if (action === "spell") {
-            setSpell(undefined);
-          } else if (action === "skill") {
-            setSkill(undefined);
-          }
-          actionRef.current = undefined;
-        }, reference.tick);
-      }
     },
     [ecs]
   );
@@ -748,7 +754,8 @@ export default function Controls({
     (orientations: Orientation[]) => {
       const heroEntity = heroRef.current;
       if (ecs && heroEntity && !isDead(ecs, heroEntity)) {
-        setMovementOrientations(ecs, heroEntity, orientations);
+        if (ecs.metadata.controller) ecs.metadata.controller.move(orientations);
+        else setMovementOrientations(ecs, heroEntity, orientations);
       }
     },
     [ecs]

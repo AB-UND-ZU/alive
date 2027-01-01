@@ -175,6 +175,8 @@ export default function setupSequence(world: World) {
 
       for (const sequenceName in states) {
         const sequenceType = sequenceName as keyof Sequencable["states"];
+        if (sequenceType === "message" && world.metadata.controller?.replaying &&
+            world.getEntityId(entity) === world.metadata.controlled) continue;
         const sequenceState = states[sequenceType]!;
         const sequenceEntity = world.assertByIdAndComponents(
           sequenceState.reference,
@@ -182,6 +184,7 @@ export default function setupSequence(world: World) {
         );
         sequenceState.elapsed += delta;
         const sequence = sequences[sequenceState.name] as Sequence<unknown>;
+        if (world.metadata.multiplayer) world.metadata.reader = entity.POPUP?.owner ?? entity.IDENTIFIABLE?.owner;
         const result = sequence(world, entity, sequenceState);
 
         // ignore newly added sequence frames

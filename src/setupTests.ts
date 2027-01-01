@@ -123,6 +123,7 @@ jest.mock("./game/sound", () => {
     ...actual,
     loadSounds: jest.fn(() => Promise.resolve()),
     play: (...[world, origin, preset]: Parameters<typeof import("./game/sound").play>) => {
+      if (world?.metadata.controller?.replaying) return false;
       if (
         !origin || (world && getSoundSource(world, origin, preset))
       ) {

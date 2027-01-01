@@ -1,3 +1,4 @@
+import { trackTurns } from "./tick";
 import { HOMING } from "../components/homing";
 import { resolveSprite } from "../../game/assets/spriteIds";
 import { bumpEntity } from "../motion";
@@ -224,8 +225,12 @@ export const isLimbWalkable = (
       return true;
   }
 
-  const pet = entity[PLAYER] && getAttackable(world, position);
-  return isWalkable(world, position, pet && pet[TAMEABLE]?.owner === world.getEntityId(entity) ? pet : undefined);
+  const occupant = entity[PLAYER] && getAttackable(world, position);
+  const friendly = occupant && (
+    occupant[TAMEABLE]?.owner === world.getEntityId(entity) ||
+    (occupant[PLAYER] && isFriendlyFire(world, entity, occupant))
+  );
+  return isWalkable(world, position, friendly ? occupant : undefined);
 };
 
 export const isFlyable = (world: World, position: Position) => {
@@ -273,7 +278,7 @@ export const getBiome = (world: World, position: Position): BiomeName => {
 
 export default function setupMovement(world: World) {
   let referenceGenerations = -1;
-  const entityReferences: Record<string, number> = {};
+  const entityReferences = trackTurns(world, () => { referenceGenerations = -1; });
   const nextSail: Record<string, number> = {};
 
   const onUpdate = (delta: number) => {

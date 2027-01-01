@@ -1178,8 +1178,10 @@ const messageDelay = 250;
 export const queueMessage = (
   world: World,
   entity: TypedEntity,
-  message: Message
+  message: Message,
+  confirmed = false
 ) => {
+  if (world.metadata.controlled && !confirmed && world.metadata.controlled === world.getEntityId(entity)) return message.delay;
   const messageState = getSequence(world, entity, "message") as
     | SequenceState<MessageSequence>
     | undefined;

@@ -1,3 +1,4 @@
+import { trackTurns } from "./tick";
 import { getEffectiveStatLimit } from "./consume";
 import { TAMEABLE } from "../components/tameable";
 import { bumpEntity } from "../motion";
@@ -525,7 +526,7 @@ export const addToInventory = (
 
 export default function setupCollect(world: World) {
   let referenceGenerations = -1;
-  const entityReferences: Record<string, number> = {};
+  const entityReferences = trackTurns(world, () => { referenceGenerations = -1; });
 
   const onUpdate = (delta: number) => {
     const generation = world

@@ -4,7 +4,7 @@ import { hasComponent, TypedEntity } from "../../engine/entities";
 import { LAYER } from "../../engine/components/layer";
 import { LIGHT } from "../../engine/components/light";
 import { Position, POSITION } from "../../engine/components/position";
-import { PLAYER } from "../../engine/components/player";
+import { localPlayer, PLAYER } from "../../engine/components/player";
 import { SOUL } from "../../engine/components/soul";
 import { VIEWABLE } from "../../engine/components/viewable";
 import { aspectRatio } from "../../renderers/interface/dimensions";
@@ -25,7 +25,7 @@ type Listener = Position & { visibility: number; centered: boolean };
 
 const getPlayer = (world: World) =>
   world.getEntity([PLAYER, SOUL, POSITION]) ??
-  world.getEntity([PLAYER, POSITION]);
+  localPlayer(world);
 
 function getListener(
   world: World,

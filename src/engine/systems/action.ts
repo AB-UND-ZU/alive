@@ -206,6 +206,7 @@ export const castableSkill = (
 
 export default function setupAction(world: World) {
   let referenceGenerations = -1;
+  if (world.metadata.controlled) world.metadata.restoreClocks.push(() => { referenceGenerations = -1; });
 
   const onUpdate = (delta: number) => {
     const generation = world
@@ -222,6 +223,7 @@ export default function setupAction(world: World) {
       MOVABLE,
       RENDERABLE,
     ])) {
+      if (world.metadata.multiplayer) world.metadata.reader = entity[PLAYER] ? world.getEntityId(entity) : undefined;
       let action: TypedEntity | undefined = undefined;
       let warp: TypedEntity | undefined = undefined;
       let unlock: TypedEntity | undefined = undefined;

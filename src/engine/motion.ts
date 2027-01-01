@@ -230,8 +230,10 @@ export const moveMotion = (
   x: number,
   y: number,
   size: number,
-  animate: boolean
+  animate: boolean,
+  from = entity[POSITION]
 ) => {
+  if (world.metadata.controller?.replaying) return;
   if (!animate) {
     motions.delete(entity);
     return;
@@ -242,8 +244,8 @@ export const moveMotion = (
   let motion = motions.get(entity);
   if (!motion) {
     motion = createMotion(
-      entity[POSITION].x,
-      entity[POSITION].y,
+      from.x,
+      from.y,
       world.metadata.elapsed,
       config
     );
@@ -251,8 +253,8 @@ export const moveMotion = (
   }
   retargetMotion(
     motion,
-    motion.x + signedDistance(entity[POSITION].x, x, size),
-    motion.y + signedDistance(entity[POSITION].y, y, size),
+    motion.x + signedDistance(from.x, x, size),
+    motion.y + signedDistance(from.y, y, size),
     world.metadata.elapsed,
     config
   );
@@ -304,6 +306,7 @@ export const cameraSpring = { mass: 1, friction: 30, tension: 100 };
 const cameras = new WeakMap<World, { motion: Motion; level: string }>();
 
 export const updateCameraMotion = (world: World, initialize = false) => {
+  if (world.metadata.controller?.replaying) return;
   let camera = cameras.get(world);
   if (!camera && initialize) {
     camera = {

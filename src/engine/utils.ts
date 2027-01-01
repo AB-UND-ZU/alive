@@ -58,7 +58,11 @@ export const getIdentifier = (world: World, identifier?: string) =>
   identifier
     ? world
         .getEntities([IDENTIFIABLE])
-        .find((entity) => entity[IDENTIFIABLE].name === identifier)
+        .find((entity) => {
+          const {name, owner} = entity[IDENTIFIABLE];
+          const reader = world.metadata.reader ?? world.metadata.controlled;
+          return name === identifier && (!reader || !owner || reader === owner);
+        })
     : undefined;
 
 export const getIdentifiers = (world: World, identifier?: string) =>

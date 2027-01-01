@@ -1594,7 +1594,7 @@ export const play = <P extends SoundPreset>(
     ...options
   }: SfxOptions<P> = {}
 ) => {
-  if (!isPlaying()) return false;
+  if (world?.metadata.controller?.replaying || !isPlaying()) return false;
   const source =
     world && origin && getSoundSource(world, origin, preset, range);
   if (origin && !source) return false;

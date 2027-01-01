@@ -66,6 +66,9 @@ export type Pattern = {
 };
 
 export type Behaviour = {
+  target?: number;
+  pendingTarget?: number;
+  switchAt?: number;
   patterns: Pattern[];
 };
 

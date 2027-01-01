@@ -1288,7 +1288,7 @@ export const createCell = (
       SPAWNABLE,
       PLAYER,
     ]);
-    if (hero) {
+    if (hero && !world.metadata.multiplayer) {
       all.push(hero);
       hero[POSITION] = { x, y };
       hero[SPAWNABLE].position = { x, y };

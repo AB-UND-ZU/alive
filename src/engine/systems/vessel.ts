@@ -1,3 +1,4 @@
+import { trackTurns } from "./tick";
 import { syncMovementSpring } from "../motion";
 import { requireComponent, hasComponent, TypedEntity } from "../entities";
 import { World } from "../ecs";
@@ -184,7 +185,7 @@ export default function setupVessel(world: World) {
   let referenceGenerations = -1;
   let lastDrift = -1;
   const routes = new WeakMap<TypedEntity, { position: Position; steps: Position[]; retry: number }>();
-  const entityReferences: Record<string, number> = {};
+  const entityReferences = trackTurns(world, () => { referenceGenerations = -1; });
 
   const onUpdate = (delta: number) => {
     const generation = world
