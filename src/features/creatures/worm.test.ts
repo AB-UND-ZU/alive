@@ -1,3 +1,4 @@
+import * as simulation from "../../engine/simulation";
 import { resolveSprite } from "../../game/assets/spriteIds";
 import { createHero } from "../../engine/systems/fate";
 import {
@@ -2081,7 +2082,7 @@ describe("worm cave encounter", () => {
     ] as const) {
       delete memory.rageAttack;
       memory.ticks = 0;
-      const spy = jest.spyOn(Math, "random").mockReturnValue(value);
+      const spy = jest.spyOn(simulation, "decisionDraw").mockReturnValue(value);
       try {
         advanceUntil(world, () => !!memory.rageAttack);
       } finally {

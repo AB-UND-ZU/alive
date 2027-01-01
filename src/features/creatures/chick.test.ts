@@ -1,3 +1,4 @@
+import * as simulation from "../../engine/simulation";
 import { World, entities } from "../../engine";
 import { BUMPABLE } from "../../engine/components/bumpable";
 import { ITEM } from "../../engine/components/item";
@@ -45,7 +46,7 @@ const setup = (area: string) => {
 };
 
 const decide = (world: World, ...rolls: number[]) => {
-  const random = jest.spyOn(Math, "random").mockReturnValue(0.9);
+  const random = jest.spyOn(simulation, "decisionDraw").mockReturnValue(0.9);
   rolls.forEach((roll) => random.mockReturnValueOnce(roll));
   try {
     advanceTicks(world, 1);
@@ -380,6 +381,16 @@ describe("chick", () => {
   });
 });
 
+const rollHatch = (world: World, ...rolls: number[]) => {
+  const random = jest.spyOn(Math, "random").mockReturnValue(0.9);
+  rolls.forEach((roll) => random.mockReturnValueOnce(roll));
+  try {
+    advanceTicks(world, 1);
+  } finally {
+    random.mockRestore();
+  }
+};
+
 describe("ground eggs", () => {
   const setupEgg = (amount = 1, atHero = false) => {
     const { world, hero } = createCreatureWorld("|♀   |");
@@ -396,18 +407,18 @@ describe("ground eggs", () => {
 
   it("shows three crack frames one world tick apart and hatches at the egg's position after a reload", () => {
     const { world, egg, position } = setupEgg();
-    decide(world, 0.001);
+    rollHatch(world, 0.001);
     expect(egg.SPRITE.id).toBe(getItemSprite(egg.ITEM).id);
-    decide(world, 0.0009);
+    rollHatch(world, 0.0009);
     expect(getFacingLayers(resolveSprite(egg.SPRITE), undefined, egg.SPRITE.amount)).toEqual(getFacingLayers(eggCrack, undefined, 1));
     const id = world.getEntityId(egg);
     const loaded = saveAndLoad(world);
     const savedEgg = loaded.assertByIdAndComponents(id, [SPRITE]);
     for (const stage of [2, 3]) {
-      decide(loaded);
+      rollHatch(loaded);
       expect(getFacingLayers(resolveSprite(savedEgg.SPRITE), undefined, savedEgg.SPRITE.amount)).toEqual(getFacingLayers(eggCrack, undefined, stage));
     }
-    decide(loaded);
+    rollHatch(loaded);
     expect(countDrops(loaded, { stackable: "egg" })).toBe(0);
     expect(getCreature(loaded, "chick").POSITION).toEqual(position);
   });
@@ -421,7 +432,7 @@ describe("ground eggs", () => {
 
   it("keeps the test menu's infinite egg supply from hatching", () => {
     const { world, egg } = setupEgg(Infinity);
-    for (let tick = 0; tick < 5; tick++) decide(world, 0);
+    for (let tick = 0; tick < 5; tick++) rollHatch(world, 0);
     expect(world.getEntities(["NPC"]).some(entity => entity.NPC.type === "chick")).toBe(false);
     expect(egg.ITEM.amount).toBe(Infinity);
     expect(egg.SPRITE.id).toBe(getItemSprite(egg.ITEM).id);
@@ -429,10 +440,10 @@ describe("ground eggs", () => {
 
   it("leaves the rest of a ground stack intact when one egg hatches", () => {
     const { world, egg } = setupEgg(2);
-    decide(world, 0);
+    rollHatch(world, 0);
     const dotsKey = `loot${world.getEntityId(egg)}:dots`;
     expect(getSceneFrame(world, 21, 13).find(entry => entry.key.endsWith(dotsKey))?.dots).toBe(2);
-    for (let tick = 0; tick < 3; tick++) decide(world);
+    for (let tick = 0; tick < 3; tick++) rollHatch(world);
     expect(getCreature(world, "chick")).toBeDefined();
     expect(egg.ITEM.amount).toBe(1);
     expect(egg.SPRITE.id).toBe(getItemSprite(egg.ITEM).id);
@@ -440,7 +451,7 @@ describe("ground eggs", () => {
 
   it.each([0, 1, 2, 3])("collecting at crack stage %i prevents hatching", (stage) => {
     const { world, hero, carrier, egg } = setupEgg();
-    for (let n = 1; n <= stage; n++) decide(world, 0);
+    for (let n = 1; n <= stage; n++) rollHatch(world, 0);
     expect(getFacingLayers(resolveSprite(egg.SPRITE), undefined, egg.SPRITE.amount)).toEqual(getFacingLayers(eggCrack, undefined, stage));
     expect(collectItem(world, hero, carrier)).toBe(true);
     advanceTicks(world, 8);
