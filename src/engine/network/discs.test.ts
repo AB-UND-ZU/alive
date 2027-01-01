@@ -1,4 +1,5 @@
 import { createCreatureWorld, toughen } from "../../features/creatures/helpers";
+import { createFrameClock } from "../../renderers/interface/clock";
 import { getMotion, getRenderedPosition } from "../motion";
 import { shootHoming } from "../systems/homing";
 import { advance, advanceUntil, assertHero, createAreaWorld, FRAME, holdMove, step } from "../../testing/harness";
@@ -88,6 +89,7 @@ it.each(["ironDisc", "fireOrbit", "rubyDisc", "oakLily"] as const)(
     const positions = [{ x: 4, y: 1 }, { x: 4, y: 2 }];
     if (type !== "fireOrbit") positions.push({ x: 6, y: 2 });
     const shot = shootHoming(world, hero, { type, positions }, origin);
+    const clock = createFrameClock(world);
     shot.FOG!.visibility = "visible";
     const replica = createReplica();
     const view = replica.world;
@@ -106,15 +108,15 @@ it.each(["ironDisc", "fireOrbit", "rubyDisc", "oakLily"] as const)(
     expect(copy.HOMING.positions).toEqual(positions);
     expect(getMotion(copy)!.fromX).toBeCloseTo(positions[0].x);
     const start = getMotion(copy)!.startedAt;
-    step(world, 3);
+    clock.advance(3 * FRAME);
     expect(shot.POSITION).toEqual(positions[0]);
     send(2);
     expect(getRenderedPosition(copy)).toEqual(positions[1]);
     expect(getMotion(copy)!.startedAt).toBe(start);
-    step(world, 11);
+    clock.advance(11 * FRAME);
     expect(getRenderedPosition(copy)).toEqual(shot.POSITION);
     expect(presentationFacings.get(copy)).toBe(shot.ORIENTABLE?.facing);
-    step(world, 9);
+    clock.advance(9 * FRAME);
     replica.render(9 * FRAME);
     expect(getMotion(copy)!.fromY).toBeCloseTo(positions[1].y);
     expect(getRenderedPosition(copy)).toEqual(shot.POSITION);

@@ -9,6 +9,7 @@ import {
   GivenItem,
   countItems,
 } from "../../testing/harness";
+import { createFrameClock } from "../../renderers/interface/clock";
 import { collectItem } from "../systems/collect";
 import { createBubble } from "../systems/water";
 import { displayedStats } from "../systems/consume";
@@ -217,7 +218,8 @@ it("keeps diagonal XP in flight until the first world turn after landing", () =>
 
 it("keeps the same burst when the flight frame retires on a world turn", () => {
   const host = createAreaWorld("|        |\n|  ♀     |\n|        |", { size: 32 });
-  step(host, 41);
+  const clock = createFrameClock(host);
+  clock.advance(41 * FRAME);
   host.metadata.headless = true;
   const ground = placeDrop(host, { x: 4, y: 2 }, [{ stat: "xp", amount: 1 }]);
   createSequence(host, ground, "collect", "itemCollect", {
@@ -232,7 +234,7 @@ it("keeps the same burst when the flight frame retires on a world turn", () => {
   send(1);
   const copy = view.assertById(host.getEntityId(ground));
   for (let frame = 1; frame < 20; frame++) {
-    step(host);
+    clock.advance(FRAME);
     if (frame === 10) send(2);
     replica.render(FRAME);
   }

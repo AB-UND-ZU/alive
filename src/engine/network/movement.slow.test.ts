@@ -63,7 +63,7 @@ const play = (rtt: number) => {
     const { sequence: tick, realm, snapshot, cells, visibleCells } = host.frame("motion");
     const reset = { view: 1, scope: session.scope, actor: actorId, realm, tick };
     deliver({ type: "reset", ...reset, reason: "join" });
-    const body = { snapshot, removed: [], removedComponents: [], cells: cells ?? [], visibleCells, motion: null, events: [] };
+    const body = { time: host.serverTime, next: host.nextEvent(), snapshot, removed: [], removedComponents: [], cells: cells ?? [], visibleCells, motion: null, events: [] };
     const text = Buffer.from(JSON.stringify(encodeWireState(body)));
     const parts: string[] = [];
     for (let start = 0; start < text.length;) {
@@ -87,7 +87,7 @@ const play = (rtt: number) => {
         steps.push({ ...hero.POSITION });
       if (frame % 3 === 0) {
         // Supply the owner's actual movement result and clock with each pose.
-        const changed = { ...body, motion: host.motion("motion"), cells: null, visibleCells: null, snapshot: {
+        const changed = { ...body, time: host.serverTime, next: host.nextEvent(), motion: host.motion("motion"), cells: null, visibleCells: null, snapshot: {
           ...snapshot, entities: [
             [actorId, { POSITION: hero.POSITION, MOVABLE: hero.MOVABLE }],
             [ref, { REFERENCE: reference.REFERENCE }],
