@@ -16,6 +16,7 @@ export type Cue = {
 };
 export type SoundEvent = {
   cue?: Cue;
+  direct?: true;
   preset: SoundPreset;
   options: Omit<SfxOptions<SoundPreset>, "actor">;
   source?: SoundSource;
@@ -98,6 +99,7 @@ export const captureSound = (
   if (fatal && origin) lethal.delete(origin);
   sink({
     preset,
+    ...(actor?.PLAYER && actor !== origin && origin ? { direct: true } : {}),
     options: audio,
     source: emitter || owner !== undefined ? { ...emitter, owner } : undefined,
   }, cause ?? fatal ?? actor, phase ?? (preset === "hit" && actor ? "contact" : preset));

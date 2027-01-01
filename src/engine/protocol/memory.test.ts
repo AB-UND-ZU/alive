@@ -8,6 +8,7 @@ import { BranchSequence } from "../components/sequencable";
 import { queueMessage } from "../../game/assets/utils";
 import { createText } from "../../game/assets/ui";
 import { displayedStats } from "../systems/consume";
+import { playedSounds } from "../../testing/env";
 import { previewCast } from "../actionPreviews";
 import { renderPresentations } from "../network/presentation";
 import { getBrightness, presentations, predictedHealth } from "../presentation";
@@ -972,7 +973,9 @@ it("retracts lethal spell decay without removing the confirmed occupant or award
     connection.render(0);
     const target = world.assertByIdAndComponents(id, ["STATS", "INVENTORY"]);
     const items = [...target.INVENTORY.items];
-    const reject = previewCast(world, "spell", "right");
+    playedSounds.length = 0;
+    const reject = previewCast(world, "spell", "right", 0);
+    expect(playedSounds).toEqual(["beam"]);
     for (let n = 0; n < 28; n++) renderPresentations(world, world.metadata.elapsed + 700, 25, 700);
     const decay = presentations.get(world)?.get(id)?.decay;
     expect(decay?.name).toBe("creatureDecay");
@@ -990,6 +993,7 @@ it("retracts lethal spell decay without removing the confirmed occupant or award
     expect(world.assertById(id)).toBe(target);
     expect(target.STATS.hp).toBe(1);
     expect(target.INVENTORY.items).toEqual(items);
+    expect(playedSounds.filter(name => name === "magic")).toHaveLength(1);
   } finally { connection.close(); }
 });
 

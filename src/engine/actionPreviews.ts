@@ -26,7 +26,7 @@ import { pendingMana, previewOwners, previewImpacts } from "./presentation";
 
 // Run the real cast against detached components. Only its initial sequence
 // and reversible resource display leave the fork. The outcome binds its ID.
-export const previewCast = (world: World, kind: "spell" | "skill", direction?: Orientation) => {
+export const previewCast = (world: World, kind: "spell" | "skill", direction?: Orientation, seq?: number) => {
   const hero = getLocalPlayer(world, ["ACTIONABLE", "INVENTORY", "MOVABLE", "ORIENTABLE", "POSITION"]);
   const tool = kind === "skill" && hero?.ACTIONABLE.toolEquipped;
   const item = world.getEntityByIdAndComponents(tool ? hero?.ACTIONABLE.tool : hero?.ACTIONABLE[kind], ["ITEM"]);
@@ -40,6 +40,7 @@ export const previewCast = (world: World, kind: "spell" | "skill", direction?: O
   const { material, element } = item.ITEM;
   const turn = localTurn(world, { kind, direction: orientation });
   if (!turn) return;
+  if (seq !== undefined) turn.sounds.flush(world, seq);
   const { actor, effect } = turn;
   if (!effect) {
     const condition = actor.SEQUENCABLE?.states.condition;
@@ -86,7 +87,7 @@ export const previewCast = (world: World, kind: "spell" | "skill", direction?: O
   const state = initial[type];
   if (!state) return;
   if (effect.CASTABLE) {
-    const impacts = forecastCast(world, turn, effect, state);
+    const impacts = forecastCast(world, turn, effect, state, seq);
     if (impacts) previewImpacts.set(state, impacts);
   }
   delete state.started;
@@ -250,6 +251,7 @@ function previewLoadout(world: World, action: InputAction, tab?: string) {
   const id = world.getEntityId(item);
   let restore: (() => void) | undefined;
   return {
+    sounds: turn.sounds,
     show() {
       if (restore || !hero.INVENTORY.items.includes(id) || world.getEntityById(id) !== item) return;
       const before = { EQUIPPABLE: hero.EQUIPPABLE, CONDITIONABLE: hero.CONDITIONABLE,
@@ -333,6 +335,7 @@ export const createActionPreviews = (world: World) => {
       const gear = previewLoadout(world, action, tab);
       if (gear) {
         loadouts.set(seq, { action, tab, view: gear });
+        gear.sounds.flush(world, seq);
         gear.show();
         effects.set(seq, { finish: rejected => {
           hideLoadouts();

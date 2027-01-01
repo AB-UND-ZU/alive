@@ -45,6 +45,7 @@ export function localTurn(view: World, verb: NativeVerb) {
   const id = view.getEntityId(hero);
   try {
     const fork = createRegion(view);
+    const sounds = soundBatch();
     return fork.run(world => {
       const actor = world.assertByIdAndComponents(id, ["POSITION", "MOVABLE", "ACTIONABLE", "PLAYER"]);
       const menu = getPlayerInterface(view, hero, "use", ["POPUP", "VIEWABLE"]);
@@ -95,8 +96,8 @@ export function localTurn(view: World, verb: NativeVerb) {
         }
       } else if (effect?.SEQUENCABLE.states.aura?.name === "totemAura" && effect.POSITION)
         path.push({ ...effect.POSITION });
-      return { actor, effect, fork, bytes: fork.bytes, path, interval };
-    });
+      return { actor, effect, fork, sounds, bytes: fork.bytes, path, interval };
+    }, sounds.collect);
   } catch (error) {
     if (error instanceof Unresolved) return;
     throw error;

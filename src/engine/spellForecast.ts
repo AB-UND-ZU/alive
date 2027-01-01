@@ -8,6 +8,7 @@ import { actorTick } from "./network/axes";
 import { createTurnPreview, refresh } from "./network/turnPreview";
 import { predictedHealth, previewImpacts } from "./presentation";
 import { amountMessage } from "./systems/damage";
+import { isDecaying, playDeath } from "./systems/drop";
 import setupMagic from "./systems/magic";
 import { Unresolved } from "./region";
 
@@ -16,7 +17,7 @@ type Target = TypedEntity<"POSITION" | "STATS">;
 // Presentation advances independently of the host. Only visit the cast's
 // native deadlines while waiting for the authoritative effect ID.
 export function forecastCast(view: World, turn: NonNullable<ReturnType<typeof localTurn>>,
-  effect: TypedEntity<"SEQUENCABLE" | "RENDERABLE">, launch: SequenceState<unknown>) {
+  effect: TypedEntity<"SEQUENCABLE" | "RENDERABLE">, launch: SequenceState<unknown>, seq?: number) {
   const { fork } = turn;
   const world = fork.world;
   const start = world.metadata.elapsed;
@@ -74,6 +75,8 @@ export function forecastCast(view: World, turn: NonNullable<ReturnType<typeof lo
         };
       }
       if (hit.STATS.hp === 0) {
+        if (hit.DROPPABLE && hit.TAMEABLE?.owner === undefined && !hit.BURNABLE?.burning &&
+            !hit.BURNABLE?.combusted && isDecaying(world, hit)) playDeath(world, hit);
         const death = previewDeath(view, target, target.POSITION, 0);
         const markerDone = finish;
         finish = accepted => {
@@ -113,7 +116,18 @@ export function forecastCast(view: World, turn: NonNullable<ReturnType<typeof lo
             const delay = sequences.sequenceDelay(world, effect, state);
             due = delay > 0 ? Math.max(due + 0.001, Math.round((due + delay) * 1000) / 1000) : Infinity;
           }
+        }, (sound, cause, phase) => {
+          const id = sound.source?.entity;
+          if (sound.preset === "magic") {
+            const target = view.getEntityByIdAndComponents(id, ["POSITION", "FOG"]);
+            if (!target || target.FOG.visibility !== "visible" ||
+                target.POSITION.x !== sound.source?.position?.x ||
+                target.POSITION.y !== sound.source.position.y) return;
+          }
+          if (cause === effect || id === world.getEntityId(effect))
+            turn.sounds.collect(sound, cause, phase);
         });
+        if (seq !== undefined) turn.sounds.flush(view, seq);
       } catch (error) {
         if (!(error instanceof Unresolved)) throw error;
         due = Infinity;

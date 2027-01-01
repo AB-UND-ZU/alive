@@ -339,7 +339,7 @@ export const createPrediction = (
           world.metadata.renderTime +
           (world.getEntityById(hero.MOVABLE.reference)?.REFERENCE?.tick || worldTickMs);
         if (kind === "skill" && opensBuildMenu(world, hero)) return;
-        return previewCast(world, kind, queued ? queued.direction : steering.direction);
+        return previewCast(world, kind, queued ? queued.direction : steering.direction, seq);
       }
     },
     receive(frame: StateFrame, reset: boolean) {

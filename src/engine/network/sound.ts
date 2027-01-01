@@ -42,7 +42,7 @@ function output(world: World, sound: SoundEvent, own: boolean, age = 0) {
     (sound.source?.position && { POSITION: sound.source.position });
   play(world, origin, sound.preset, {
     ...sound.options,
-    actor: own && sound.preset === "hit" ? player : origin,
+    actor: own && sound.direct ? player : origin,
     delay: Math.max(0, (sound.options.delay || 0) - age),
   });
 }
