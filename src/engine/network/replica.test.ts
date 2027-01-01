@@ -1004,3 +1004,36 @@ it("isolates a missing pursuit target from an independent chase on the same tick
   expect(turn.positions.get(view.assertById(near))).toEqual(server.assertById(near).POSITION);
   expect(server.assertById(near).POSITION).not.toEqual(view.assertById(near).POSITION);
 });
+
+it.each(["prism", "tumbleweed"] as const)("replays %s near the desert edge without a biome map", type => {
+  const { server } = setup(undefined, 32);
+  server.metadata.role = "authority";
+  const game = server.metadata.gameEntity;
+  game.LEVEL.biomes = Array.from({ length: 32 }, (_, x) => Array(32).fill(x < 5 ? "desert" : "jungle"));
+  const entity = createCell(server, { x: 3, y: 1 }, type, "visible", false).cell!;
+  const unit = server.assertComponents(entity, ["BEHAVIOUR", "POSITION", "ORIENTABLE"]);
+  unit.ORIENTABLE.facing = "right";
+  unit.BEHAVIOUR.patterns = [{ name: type, memory: {} }];
+  registerEntity(server, unit);
+  server.cleanup();
+  const viewer = server.getEntityId(assertHero(server));
+  for (const x of [3, 4]) {
+    game.REFERENCE.delta = game.REFERENCE.tick - 1;
+    const replica = createReplica();
+    const area = selectNetworkView(server, viewer);
+    const snapshot = createSnapshot(server, area);
+    replica.receive({ sequence: x, serverTime: server.metadata.elapsed, snapshot, cells: area.sorted });
+    const view = replica.world;
+    const actor = view.assertById(server.getEntityId(unit));
+    expect(view.metadata.gameEntity.LEVEL.biomes).toEqual([]);
+    expect(actor.BEHAVIOUR?.biomeDirections?.includes("right")).toBe(x === 3);
+    const turn = forecastTurn(view);
+    if (turn.unresolved) throw turn.unresolved;
+    const next = nextMobCell(view, actor);
+    server.update(1);
+    expect(actor.POSITION?.x).toBe(x);
+    expect(next ?? actor.POSITION).toEqual(unit.POSITION);
+    expect(turn.positions.get(actor)).toEqual(unit.POSITION);
+    expect(unit.POSITION.x).toBe(type === "prism" ? 4 : x + 1);
+  }
+});

@@ -335,6 +335,18 @@ export const getBiome = (world: World, position: Position): BiomeName => {
   );
 };
 
+export function biomeDirections(world: World, entity: TypedEntity) {
+  if (!entity.POSITION || !entity.BEHAVIOUR) return;
+  const pattern = entity.BEHAVIOUR.patterns.find(p => p.name === "prism" || p.name === "tumbleweed");
+  if (!pattern) return;
+  const position = entity.POSITION;
+  const desert = pattern.name === "tumbleweed";
+  const choices = desert ? ["right"] as const : orientations;
+  const biome = desert ? "desert" : getBiome(world, position);
+  return choices.filter(direction =>
+    getBiome(world, combine(world.metadata.gameEntity.LEVEL.size, position, orientationPoints[direction])) === biome);
+}
+
 export default function setupMovement(world: World) {
   let referenceGenerations = -1;
   const entityReferences: Record<string, number> = {};

@@ -120,7 +120,7 @@ export const createWorldTurns = (world: World) => {
       const hero = getLocalPlayer(world, ["POSITION", "PLAYER", "MOVABLE", "STATS"]);
       const size = game.LEVEL.size;
       let changed = false;
-      for (const actor of world.getEntities(["BEHAVIOUR", "NPC", "POSITION", "STATS"])) {
+      for (const actor of world.getEntities(["BEHAVIOUR", "POSITION", "STATS"])) {
         const current = actor.BEHAVIOUR.patterns[0];
         if (current?.name === "passive" && actor.CLICKABLE?.clicked && actor.TOOLTIP &&
             !actor.BURNABLE?.combusted && !waking.has(actor)) {
@@ -141,11 +141,11 @@ export const createWorldTurns = (world: World) => {
           refresh(actor);
           changed = true;
         }
-        if ((synchronized || actor.NPC.type === "rose") && actor.STATS.hp > 0 && getRenderedPosition(actor) === actor.POSITION) {
+        if ((synchronized || actor.NPC?.type === "rose") && actor.STATS.hp > 0 && getRenderedPosition(actor) === actor.POSITION) {
           const cell = nextMobCell(world, actor);
           if (cell) show(actor, cell, at);
         }
-        if ((actor.NPC.type !== "golem" && actor.NPC.type !== "goldGolem") || actor.STATS.hp <= 0) continue;
+        if ((actor.NPC?.type !== "golem" && actor.NPC?.type !== "goldGolem") || actor.STATS.hp <= 0) continue;
         const pattern = actor.BEHAVIOUR.patterns.find(p =>
           p.name !== "dialog" && !(p.name === "wait" && p.memory.ticks === 0));
         if (pattern?.name !== "golem") continue;

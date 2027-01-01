@@ -22,7 +22,7 @@ export function pursuitTarget(world: World, unit: TypedEntity) {
 }
 
 export const nextMobCell = (world: World, unit: TypedEntity) => {
-  if (!unit.POSITION || !unit.NPC || !onWorldClock(world, unit)) return;
+  if (!unit.POSITION || !unit.BEHAVIOUR || !onWorldClock(world, unit)) return;
   const next = forecastTurn(world).positions.get(unit);
   if (next && (unit.POSITION.x !== next.x || unit.POSITION.y !== next.y)) return next;
 };

@@ -7,7 +7,7 @@ import { Position, POSITION } from "../components/position";
 import { LEVEL } from "../components/level";
 import { LIGHT } from "../components/light";
 import { add, normalize } from "../../game/math/std";
-import { isPathable } from "./movement";
+import { biomeDirections, isPathable } from "./movement";
 import {
   getOverlappingCell,
   iterateMatrixFromCenter,
@@ -97,6 +97,12 @@ export const registerEntity = (world: World, entity: TypedEntity) => {
   // ensure position is normalized
   writing(entity[POSITION]).x = normalizedX;
   writing(entity[POSITION]).y = normalizedY;
+
+  // The publication worker and speculative worlds have no biome grid.
+  if (entity.BEHAVIOUR && world.metadata.role === "authority") {
+    const directions = biomeDirections(world, entity);
+    if (directions) writing(entity.BEHAVIOUR).biomeDirections = directions;
+  }
 
   if ((entity[LIGHT]?.darkness ?? 0) > 0) invalidateOcclusion(world);
   updateWalkable(world, position);

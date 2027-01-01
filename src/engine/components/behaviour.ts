@@ -67,6 +67,7 @@ export type Pattern = {
 
 export type Behaviour = {
   patterns: Pattern[];
+  biomeDirections?: import("./orientable").Orientation[];
   birth?: import("../simulation").Spawn;
   challenger?: { id: number; generation: number };
   // A null identity is outside this viewer's sight.

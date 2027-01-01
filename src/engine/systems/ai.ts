@@ -309,8 +309,12 @@ export const golemPose = (world: World, entity: TypedEntity<"POSITION">, phase: 
   });
 };
 
-export const canAdvancePrism = (world: World, entity: TypedEntity<"POSITION">, target: Position) =>
-  getBiome(world, entity[POSITION]) === getBiome(world, target) &&
+const canAdvancePrism = (
+  world: World, entity: TypedEntity<"POSITION" | "BEHAVIOUR">, target: Position, facing: Orientation
+) =>
+  (world.metadata.region && entity.BEHAVIOUR.biomeDirections
+    ? entity.BEHAVIOUR.biomeDirections.includes(facing)
+    : getBiome(world, entity.POSITION) === getBiome(world, target)) &&
   isRoamable(world, entity, target) &&
   !(entity[IDENTIFIABLE]?.name === "giant:prism" && getEnterable(world, target));
 
@@ -380,8 +384,8 @@ function regenerate(world: World, entity: TypedEntity<"STATS">, memory: { heal?:
   }
 }
 
-const canRollTumbleweed = (world: World, position: Position) =>
-  getBiome(world, position) === "desert" &&
+const canRollTumbleweed = (world: World, position: Position, allowed?: boolean) =>
+  (allowed ?? getBiome(world, position) === "desert") &&
   isFlyable(world, position) &&
   !isImmersible(world, position);
 
@@ -894,6 +898,8 @@ export default function setupAi(world: World) {
           const facingPosition = add(entity[POSITION], orientationPoints.right);
 
           if (pattern.memory.hidden === true) {
+            // The respawn scan can cross the entire desert outside this view.
+            if (world.metadata.region) break;
             const spawnPosition = copy(entity[POSITION]);
             for (let step = 0; step < size; step += 1) {
               writing(spawnPosition).x = normalize(spawnPosition.x - 1, size);
@@ -921,7 +927,7 @@ export default function setupAi(world: World) {
               )
             )
           ) {
-            if (!canRollTumbleweed(world, facingPosition)) {
+            if (!canRollTumbleweed(world, facingPosition, entity.BEHAVIOUR.biomeDirections?.includes("right"))) {
               writing(entity[FOG]).fixed = true;
               writing(entity[FOG]).visibility = "hidden";
               writing(pattern.memory).hidden = true;
@@ -1408,7 +1414,7 @@ export default function setupAi(world: World) {
           const delta = orientationPoints[facing];
           const target = add(entity[POSITION], delta);
 
-          if (!canAdvancePrism(world, entity, target)) {
+          if (!canAdvancePrism(world, entity, target, facing)) {
             const preferredFacing =
               orientations[
                 (orientations.indexOf(facing) + 1 + random(0, 1) * 2) %
