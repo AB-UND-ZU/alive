@@ -1026,3 +1026,25 @@ it.each([true, false])("replays consecutive shortcuts across the first result (r
     expect(actor.EQUIPPABLE?.spell).toBe(bolt);
   } finally { connection.close(); }
 });
+
+it("stops sounding beam impacts when the trailing edge passes the target", () => {
+  const area = "|               |\n|   ♀  A        |\n|               |";
+  const { world, hero } = setupHero(area, [
+    { spell: "beam", material: "wood", amount: 1 },
+  ], { size: 48, legend: { A: "dummy" } });
+  hero.STATS.mp = hero.STATS.maxMp = 10;
+  step(world, 70);
+  face(world, "right");
+  const target = getUnit(world, area, "A");
+  const hp = target.STATS.hp;
+  const client = connectLocal(world);
+  try {
+    client.render(0);
+    playedSounds.length = 0;
+    client.action({ kind: "spell" });
+    for (let i = 0; i < 125; i++) client.render(systemsFrame);
+    expect(playedSounds.filter(sound => sound === "beam")).toHaveLength(1);
+    expect(playedSounds.filter(sound => sound === "magic")).toHaveLength(3);
+    expect(hp - target.STATS.hp).toBe(6);
+  } finally { client.close(); }
+});

@@ -122,6 +122,9 @@ export function forecastCast(view: World, turn: NonNullable<ReturnType<typeof lo
             world.metadata.elapsed = start + due;
             state.elapsed = due;
             const { finished } = sequence(world, effect, state);
+            // Sequence disposal is deferred until the end of each update.
+            // Retired beam cells must not participate in the next pulse.
+            world.cleanup();
             if (world.metadata.pendingMagic || beam) impact();
             if (finished) {
               due = Infinity;
