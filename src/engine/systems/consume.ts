@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { noteEffect } from "../effectEvents";
 import { disposeEntity } from "./map";
 import { pendingXp } from "../presentation";
@@ -222,7 +223,7 @@ export const consumeItem = (
   }
 
   // remove from inventory
-  consumption.item[ITEM].amount -= 1;
+  writing(consumption.item[ITEM]).amount -= 1;
 
   const consumed = consumption.item[ITEM].amount === 0;
   if (consumed) removeFromInventory(world, entity, consumption.item);
@@ -244,7 +245,7 @@ export const consumeItem = (
 
   // hurt like true damage to shake screen, gains play existing pickup sounds
   if (entity[PLAYER] && amount < 0) {
-    entity[PLAYER].receivedStats.true -= amount;
+    writing(entity[PLAYER].receivedStats).true -= amount;
     play(world, entity, "hit", { intensity: -amount, variant: 1 });
   }
 
@@ -298,7 +299,7 @@ export default function setupConsume(world: World) {
   const initializePlayer = (entity: TypedEntity<"PLAYER" | "STATS">) => {
     const entityId = world.getEntityId(entity);
     const equipmentStats = getEntityEquipmentStats(world, entity);
-    entityVision[entityId] =
+    writing(entityVision)[entityId] =
       getSequence(world, entity, "vision")?.args.light?.visibility ??
       getEntityVision(world, entity).visibility;
     rememberEquipmentLimits(entity, equipmentStats);
@@ -356,7 +357,7 @@ export default function setupConsume(world: World) {
           maxCountable
         ) {
           if (nextConsumption) {
-            delete nextConsumptions[entityId][consumableId];
+            delete writing(nextConsumptions[entityId])[consumableId];
           }
           continue;
         }
@@ -371,8 +372,8 @@ export default function setupConsume(world: World) {
           });
         } else if (!nextConsumption) {
           const entityConsumptions = nextConsumptions[entityId] || {};
-          nextConsumptions[entityId] = entityConsumptions;
-          entityConsumptions[consumableId] =
+          writing(nextConsumptions)[entityId] = entityConsumptions;
+          writing(entityConsumptions)[consumableId] =
             worldGeneration + consumptionConfig.cooldown * 3;
         }
       }
@@ -383,9 +384,9 @@ export default function setupConsume(world: World) {
       if (!consumption) continue;
 
       const { consume, material, stat } = consumption.consumable[ITEM];
-      consumption.consumable[ITEM].amount -= 1;
+      writing(consumption.consumable[ITEM]).amount -= 1;
       rerenderEntity(world, entity);
-      delete nextConsumptions[entityId];
+      delete writing(nextConsumptions)[entityId];
 
       if (consumption.consumable[ITEM].amount === 0) {
         removeFromInventory(world, entity, consumption.consumable);
@@ -411,7 +412,7 @@ export default function setupConsume(world: World) {
       const equipmentStats = getEntityEquipmentStats(world, entity);
       if (haste !== entityHaste[entityId]) {
         updateMovementInterval(world, entity);
-        entityHaste[entityId] = haste;
+        writing(entityHaste)[entityId] = haste;
         rerenderEntity(world, entity);
       }
 
@@ -430,7 +431,7 @@ export default function setupConsume(world: World) {
             { fast: false, light: vision }
           );
         }
-        entityVision[entityId] = vision.visibility;
+        writing(entityVision)[entityId] = vision.visibility;
         rerenderEntity(world, entity);
       }
 
@@ -438,23 +439,23 @@ export default function setupConsume(world: World) {
       const previous = appliedEquipmentLimits.get(entity);
       if (maxHp !== previous?.maxHp) {
         const hpDelta = maxHp - (previous?.maxHp ?? 0);
-        entity[STATS].maxHp = clamp(
+        writing(entity[STATS]).maxHp = clamp(
           entity[STATS].maxHp + hpDelta,
           1,
           entity[STATS].maxHpCap + maxHp
         );
-        entity[STATS].hp = clamp(entity[STATS].hp, 0, entity[STATS].maxHp);
+        writing(entity[STATS]).hp = clamp(entity[STATS].hp, 0, entity[STATS].maxHp);
         rerenderEntity(world, entity);
       }
 
       if (maxMp !== previous?.maxMp) {
         const mpDelta = maxMp - (previous?.maxMp ?? 0);
-        entity[STATS].maxMp = clamp(
+        writing(entity[STATS]).maxMp = clamp(
           entity[STATS].maxMp + mpDelta,
           0,
           entity[STATS].maxMpCap + maxMp
         );
-        entity[STATS].mp = clamp(entity[STATS].mp, 0, entity[STATS].maxMp);
+        writing(entity[STATS]).mp = clamp(entity[STATS].mp, 0, entity[STATS].maxMp);
         rerenderEntity(world, entity);
       }
 

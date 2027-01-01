@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { orderNativeAttempts, reportNativeMotion } from "../nativeOrder";
 import { bumpEntity } from "../motion";
 import { requireComponent, hasComponent, TypedEntity } from "../entities";
@@ -62,11 +63,11 @@ export const clickEntity = (
   orientation: Orientation
 ) => {
   if (entity[ORIENTABLE] && !getRoot(world, entity)[STRUCTURABLE]?.rigid) {
-    entity[ORIENTABLE].facing = orientation;
+    writing(entity[ORIENTABLE]).facing = orientation;
   }
   if (entity[BUMPABLE]) bumpEntity(world, entity, orientation);
   if (!world.metadata.warpPlayer || !target.IDENTIFIABLE?.name.startsWith("settings_"))
-    requireComponent(target, CLICKABLE).clicked = true;
+    writing(requireComponent(target, CLICKABLE)).clicked = true;
   rerenderEntity(world, entity);
 };
 
@@ -118,7 +119,7 @@ export default function setupClick(world: World) {
 
         clickEntity(world, limb, target, targetOrientation);
         reportNativeMotion(world, entity, entityReference, "idle");
-        entity[MOVABLE].lastInteraction = entityReference;
+        writing(entity[MOVABLE]).lastInteraction = entityReference;
       }
     }
   };

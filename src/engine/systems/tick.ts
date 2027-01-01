@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { World } from "../ecs";
 import { isProcessable, REFERENCE, Reference } from "../components/reference";
 import { rerenderEntity } from "./renderer";
@@ -6,6 +7,7 @@ import { rerenderEntity } from "./renderer";
 // a private copy through exactly the same fixed updates as the simulation.
 export const advanceReference = (reference: Reference, delta: number) => {
   if (reference.suspended && isProcessable(reference)) return false;
+  writing(reference);
   reference.delta += Math.min(delta, reference.tick);
   if (reference.suspended) {
     reference.delta = Math.min(reference.delta, reference.tick);

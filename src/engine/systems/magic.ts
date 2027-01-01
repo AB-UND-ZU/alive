@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { stumpFossilTree } from "../../bindings/creation";
 import { noteEffect } from "../effectEvents";
 import { recordPetOpponent } from "./petSkills";
@@ -209,7 +210,7 @@ export const getParticleAmount = (world: World, amount: number) => {
 
 export const attemptBubbleAbsorb = (world: World, entity: TypedEntity, silent = false) => {
   if (entity[CONDITIONABLE]?.block) {
-    entity[CONDITIONABLE].block.amount -= 1;
+    writing(entity[CONDITIONABLE].block).amount -= 1;
 
     queueMessage(world, entity, {
       line: createText("BLOCKED", colors.grey),
@@ -219,7 +220,7 @@ export const attemptBubbleAbsorb = (world: World, entity: TypedEntity, silent = 
     });
 
     const depleted = entity[CONDITIONABLE].block.amount <= 0;
-    if (depleted) delete entity[CONDITIONABLE].block;
+    if (depleted) delete writing(entity[CONDITIONABLE]).block;
     if (!silent) play(world, entity, "block", { variant: depleted ? 3 : 2 });
     return true;
   }
@@ -367,8 +368,8 @@ export const summonTotem = (world: World, entity: TypedEntity, totem: TypedEntit
     [SPRITE]: totemUnit.sprite,
     [SWIMMABLE]: { swimming: false },
   });
-  totemEntity[CASTABLE].caster = world.getEntityId(entity);
-  totemEntity[EXERTABLE].castable = world.getEntityId(totemEntity);
+  writing(totemEntity[CASTABLE]).caster = world.getEntityId(entity);
+  writing(totemEntity[EXERTABLE]).castable = world.getEntityId(totemEntity);
 
   // cast totem aura
   createSequence<"aura", AuraSequence>(
@@ -430,7 +431,7 @@ export default function setupMagic(world: World) {
     receivedStats.set(player, { ...player[PLAYER].receivedStats });
   const entityDots: Record<number, number> = {};
   for (const entity of world.getEntities([AFFECTABLE])) {
-    entityDots[world.getEntityId(entity)] = entity[AFFECTABLE].dot;
+    writing(entityDots)[world.getEntityId(entity)] = entity[AFFECTABLE].dot;
   }
 
   const onUpdate = (delta: number) => {
@@ -468,10 +469,10 @@ export default function setupMagic(world: World) {
               const frameId = entity[CASTABLE].affected[entityId].frame;
               if (frameId) {
                 disposeFrame(world, world.assertByIdAndComponents(frameId, [RENDERABLE]));
-                delete entity[CASTABLE].affected[entityId].frame;
+                delete writing(entity[CASTABLE].affected[entityId]).frame;
               }
 
-              delete entity[CASTABLE].affected[entityId];
+              delete writing(entity[CASTABLE].affected)[entityId];
             }
           }
         );
@@ -583,13 +584,14 @@ export default function setupMagic(world: World) {
                   castableEntity[CASTABLE].heal
                 ).healing > 0))
           ) {
-            trap.args.memory = { triggered: true };
-            trap.started = world.metadata.elapsed;
-            trap.elapsed = -delta; // The sequence starts its warning at zero this update.
+            writing(trap.args).memory = { triggered: true };
+            writing(trap).started = world.metadata.elapsed;
+            writing(trap).elapsed = -delta; // The sequence starts its warning at zero this update.
             // Wake magic at detonation even when nothing else is moving.
             const clock = world.assertByIdAndComponents(trap.reference, [
               REFERENCE,
             ])[REFERENCE];
+            writing(clock);
             clock.tick = trap.args.delay * trapWarningStep;
             clock.delta = 0;
           }
@@ -633,7 +635,7 @@ export default function setupMagic(world: World) {
 
             // create hit marker
             if (healing > 0) {
-              targetEntity[STATS].hp = hp;
+              writing(targetEntity[STATS]).hp = hp;
               createAmountMarker(world, fragmentEntity, healing, "up", "heal");
               play(world, fragmentEntity, "pickup", { ...pickupOptions.hp });
               hasAffected = true;
@@ -656,7 +658,7 @@ export default function setupMagic(world: World) {
               casterEntity || {},
               targetEntity
             );
-            requireComponent(targetEntity, STATS).hp = hp;
+            writing(requireComponent(targetEntity, STATS)).hp = hp;
 
             // propagate damage
             if (targetEntity !== rootEntity) {
@@ -666,7 +668,7 @@ export default function setupMagic(world: World) {
                 {},
                 rootEntity
               );
-              requireComponent(rootEntity, STATS).hp = hp;
+              writing(requireComponent(rootEntity, STATS)).hp = hp;
               rerenderEntity(world, rootEntity);
             }
 
@@ -696,7 +698,7 @@ export default function setupMagic(world: World) {
               const route = findPath(level.walkable, from, to, true, true);
               const steps = route.length || Math.abs(signedDistance(from.x, to.x, level.size)) +
                 Math.abs(signedDistance(from.y, to.y, level.size));
-              castableEntity[CASTABLE].freeze = steps + 7;
+              writing(castableEntity[CASTABLE]).freeze = steps + 7;
             }
             if (casterEntity && castableEntity[CASTABLE].burstBurn)
               castFireBurst(world, casterEntity, entity[POSITION], castableEntity[CASTABLE].burstBurn!);
@@ -728,13 +730,14 @@ export default function setupMagic(world: World) {
           const reveal = entity[EXERTABLE].revealOnHit;
           if (reveal) {
             if (entity[SPRITE]?.id === none.id) {
+              writing(entity);
               entity[SPRITE] = reveal;
               rerenderEntity(world, entity);
             }
-            delete entity[EXERTABLE].revealOnHit;
+            delete writing(entity[EXERTABLE]).revealOnHit;
           }
           // set affected generation
-          castableEntity[CASTABLE].affected[affectableId] = previousAffected
+          writing(castableEntity[CASTABLE].affected)[affectableId] = previousAffected
             ? {
                 ...previousAffected,
                 generation:
@@ -747,7 +750,7 @@ export default function setupMagic(world: World) {
               };
 
           if (projectile)
-            projectile.affected[affectableId] = {
+            writing(projectile.affected)[affectableId] = {
               generation: worldGeneration,
               delta: worldDelta,
             };
@@ -769,7 +772,7 @@ export default function setupMagic(world: World) {
               [RENDERABLE]: { generation: 1 },
             });
 
-            castableEntity[CASTABLE].affected[affectableId].frame =
+            writing(castableEntity[CASTABLE].affected[affectableId]).frame =
               world.getEntityId(retriggerEntity);
           }
         }
@@ -791,8 +794,8 @@ export default function setupMagic(world: World) {
               relativeOrientations(world, projectile ? entity[POSITION] : castableEntity[POSITION], drop[POSITION])[0];
           knockEntity(world, drop, direction, spell.knock, casterEntity);
           const impact = { generation: worldGeneration, delta: worldDelta };
-          spell.affected[id] = impact;
-          if (projectile) projectile.affected[id] = impact;
+          writing(spell.affected)[id] = impact;
+          if (projectile) writing(projectile.affected)[id] = impact;
         }
       }
 
@@ -813,7 +816,7 @@ export default function setupMagic(world: World) {
 
         // set terrain on fire
         if (targetBurn > 0 && !isBurning) {
-          burnableEntity[BURNABLE].burning = true;
+          writing(burnableEntity[BURNABLE]).burning = true;
         }
 
         // extinguish burning fires
@@ -843,7 +846,7 @@ export default function setupMagic(world: World) {
         const statName = key as keyof Player["receivedStats"];
         const statValue = entity[PLAYER].receivedStats[statName];
         const pendingStat = statValue - playerStats[statName];
-        playerStats[statName] = statValue;
+        writing(playerStats)[statName] = statValue;
 
         if (pendingStat <= 0) continue;
 
@@ -886,12 +889,12 @@ export default function setupMagic(world: World) {
       const entityId = world.getEntityId(entity);
       const dot = entity[AFFECTABLE].dot;
       if (entity[PLAYER]?.connected === false) {
-        entityDots[entityId] = dot;
+        writing(entityDots)[entityId] = dot;
         continue;
       }
       const delta = dot - (entityDots[entityId] || 0);
 
-      entityDots[entityId] = dot;
+      writing(entityDots)[entityId] = dot;
       if (delta <= 0) continue;
 
       // burst bubble on dot
@@ -903,13 +906,13 @@ export default function setupMagic(world: World) {
         {},
         entity
       );
-      entity[STATS].hp = hp;
+      writing(entity[STATS]).hp = hp;
 
       // propagate damage
       const rootEntity = getRoot(world, entity);
       if (entity !== rootEntity) {
         const { hp } = calculateDamage(world, { true: damage }, {}, rootEntity);
-        requireComponent(rootEntity, STATS).hp = hp;
+        writing(requireComponent(rootEntity, STATS)).hp = hp;
         rerenderEntity(world, rootEntity);
       }
 

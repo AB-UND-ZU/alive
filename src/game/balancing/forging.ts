@@ -1,3 +1,4 @@
+import { writing } from "../../engine/changes";
 import { requireComponent, TypedEntity } from "../../engine/entities";
 import { getPopupPlayer } from "../../engine/players";
 import { World } from "../../engine";
@@ -387,10 +388,11 @@ export const performForgeHit = (world: World, entity: TypedEntity<"FORGABLE">) =
 
   if (hitIndex < hittingOffset || hitIndex >= hittingArea + hittingOffset) {
     // outside of anvil, hit self
+    writing(forge);
     forge.lastAction = "ouch";
 
     const { damage, hp } = calculateDamage(world, { true: 1 }, {}, heroEntity);
-    heroEntity[STATS].hp = hp;
+    writing(heroEntity[STATS]).hp = hp;
 
     play(world, undefined, "magic", { intensity: damage });
 
@@ -401,16 +403,19 @@ export const performForgeHit = (world: World, entity: TypedEntity<"FORGABLE">) =
     hitIndex >= hittingOffset + step.offset + step.width
   ) {
     // miss
+    writing(forge);
     forge.lastAction = "miss";
     play(world, undefined, "anvil");
     play(world, undefined, "cling");
   } else {
+    writing(forge);
     forge.lastAction = "hit";
     play(world, undefined, "anvil");
   }
 
   const perfect = hitIndex === hittingOffset + (forge.target ?? step.offset);
   if (forge.lastAction === "hit") {
+    writing(step);
     step.result = perfect ? "ace" : "hit";
     if (perfect) play(world, undefined, "ace", { delay: 90 });
   } else {
@@ -418,9 +423,11 @@ export const performForgeHit = (world: World, entity: TypedEntity<"FORGABLE">) =
       (slots, step) => slots + 1 + (step.misses?.length ?? 0),
       0
     );
+    writing(step);
     if (occupied >= forgeSlots) step.result = "failed";
-    else (step.misses ??= []).push(forge.lastAction);
+    else writing((step.misses ??= [])).push(forge.lastAction);
   }
+  writing(forge);
   if (!perfect) forge.imperfect = true;
   forge.xp = Math.max(
     0,

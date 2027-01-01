@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { getEffectiveStatLimit } from "./consume";
 import { TAMEABLE } from "../components/tameable";
 import { TRACKABLE } from "../components/trackable";
@@ -120,7 +121,7 @@ export const consumeChickenFeed = (world: World, bird: TypedEntity) => {
 const mergeStack = (world: World, entity: TypedEntity, item: TypedEntity<"ITEM">, amount: number) => {
   const stack = getStackable(world, entity, item[ITEM]);
   if (!stack) return;
-  stack[ITEM].amount += amount;
+  writing(stack[ITEM]).amount += amount;
   if (item[IDENTIFIABLE]) setIdentifier(world, stack, item[IDENTIFIABLE].name);
   return stack;
 };
@@ -200,7 +201,7 @@ export const collectItem = (
   if (carried && getSequence(world, entity, "collect")) return false;
   const itemEntity = findPickup(world, target, entity, selected);
   if (!itemEntity) return false;
-  if (target.BREWABLE) delete itemEntity.ITEM.brewer;
+  if (target.BREWABLE) delete writing(itemEntity.ITEM).brewer;
   const itemId = world.getEntityId(itemEntity);
   // reduce counter items
   const stat = itemEntity[ITEM].stat;
@@ -216,27 +217,27 @@ export const collectItem = (
   if (world.metadata.warpPlayer && (target.LOOTABLE?.personal || target.IDENTIFIABLE?.name === "spawn_key")) {
     const id = world.getEntityId(target);
     if (!entity.PLAYER || collectedDrop(world, entity, id)) return false;
-    const receipts = entity.PLAYER.questDrops ??= {};
-    (receipts[world.metadata.gameEntity.LEVEL.name] ??= {})[id] = true;
+    const receipts = writing(entity.PLAYER).questDrops ??= {};
+    writing((writing(receipts)[world.metadata.gameEntity.LEVEL.name] ??= {}))[id] = true;
     // Grant with the receipt so a portal or death during the animation
     // cannot leave a character with a claimed but missing quest item.
     grantInventoryItem(world, entity, itemEntity.ITEM);
   } else if (carried || isEquipment) {
     removeFromInventory(world, target, itemEntity);
-    itemEntity[ITEM].carrier = world.getEntityId(entity);
+    writing(itemEntity[ITEM]).carrier = world.getEntityId(entity);
     if (carried) {
       const stack = !isEquipment && mergeStack(world, entity, itemEntity, collectAmount);
       if (stack) {
         collectedId = world.getEntityId(stack);
         disposeEntity(world, itemEntity);
       } else {
-        if (stackable && itemEntity[SPRITE]) itemEntity[SPRITE] = spriteRef(getItemBaseSprite(itemEntity[ITEM]));
-        requireComponent(entity, INVENTORY).items.push(itemId);
+        if (stackable && itemEntity[SPRITE]) writing(itemEntity)[SPRITE] = spriteRef(getItemBaseSprite(itemEntity[ITEM]));
+        writing(requireComponent(entity, INVENTORY).items).push(itemId);
       }
     }
   } else if (isFinite(itemEntity[ITEM].amount)) {
     // mark stacks as empty
-    itemEntity[ITEM].amount = 0;
+    writing(itemEntity[ITEM]).amount = 0;
     removeFromInventory(world, target, itemEntity);
   }
 
@@ -351,17 +352,17 @@ export const equipItem = (
       if (existingId) {
         unequippedId ??= existingId;
         const existingItem = world.assertByIdAndComponents(existingId, [ITEM]);
-        requireComponent(itemEntity, RENDERABLE).generation += getEntityGeneration(
+        writing(requireComponent(itemEntity, RENDERABLE)).generation += getEntityGeneration(
           world,
           existingItem
         );
         unequipItem(world, entity, existingItem);
       }
-      entity[EQUIPPABLE][equipment] = itemId;
+      writing(entity[EQUIPPABLE])[equipment] = itemId;
     }
 
     if (equipment === "tool" || equipment === "skill") {
-      requireComponent(entity, ACTIONABLE).toolEquipped = equipment === "tool";
+      writing(requireComponent(entity, ACTIONABLE)).toolEquipped = equipment === "tool";
       if (activeSlot !== equipment) {
         inactiveId = entity[EQUIPPABLE][activeSlot];
         if (inactiveId) resetConditionables(world, entity, true);
@@ -414,7 +415,7 @@ export const unequipItem = (
   resetConditionables(world, entity, true);
 
   for (const slot of equipments) {
-    if (entity[EQUIPPABLE][slot] === itemId) entity[EQUIPPABLE][slot] = undefined;
+    if (entity[EQUIPPABLE][slot] === itemId) writing(entity[EQUIPPABLE])[slot] = undefined;
   }
 };
 
@@ -437,7 +438,7 @@ const addEquipment = (
 ) => {
   attemptEquipItem(world, entity, item, delay);
   if (entity[PLAYER]) assignQuickItem(world, entity, item[ITEM]);
-  requireComponent(entity, INVENTORY).items.push(world.getEntityId(item));
+  writing(requireComponent(entity, INVENTORY).items).push(world.getEntityId(item));
 };
 
 export const addToInventory = (
@@ -490,6 +491,7 @@ export const addToInventory = (
     const overflow = Math.max(newAmount, maximum) - maximum;
     const displayAmount = Math.ceil(amount - overflow);
 
+    writing(stats);
     stats[targetStat] = clamp(newAmount, 0, maximum);
 
     if (
@@ -516,7 +518,7 @@ export const addToInventory = (
       (targetStat === "hp" || targetStat === "mp" || targetStat === "maxHp" || targetStat === "maxMp") &&
       !targetMaterial
     ) {
-      entity[PLAYER].receivedStats[targetStat] += displayAmount;
+      writing(entity[PLAYER].receivedStats)[targetStat] += displayAmount;
     }
   } else if (
     (targetStackable === "grain" || targetStackable === "worm") &&
@@ -525,11 +527,11 @@ export const addToInventory = (
   ) {
     consumeChickenFeed(world, entity);
     const { hp, healing } = calculateHealing(entity[STATS], targetStackable === "grain" ? 3 : 5);
-    entity[STATS].hp = hp;
+    writing(entity[STATS]).hp = hp;
     const bird = entity.BEHAVIOUR?.patterns.find(pattern => pattern.name === "chick");
-    if (bird) bird.memory.calmHp = hp;
+    if (bird) writing(bird.memory).calmHp = hp;
     showStatGain(world, entity, "hp", healing);
-    if (entity.BELONGABLE) entity.BELONGABLE.faction = "animal";
+    if (entity.BELONGABLE) writing(entity.BELONGABLE).faction = "animal";
     rerenderEntity(world, entity);
   } else if (targetStackable || targetConsume || (targetStat && entity[TAMEABLE])) {
     if (!mergeStack(world, entity, itemEntity, amount)) {
@@ -538,7 +540,7 @@ export const addToInventory = (
         [SPRITE]: getItemBaseSprite(itemEntity[ITEM]),
         [RENDERABLE]: { generation: 0 },
       });
-      requireComponent(entity, INVENTORY).items.push(world.getEntityId(stack));
+      writing(requireComponent(entity, INVENTORY).items).push(world.getEntityId(stack));
       if (itemEntity[IDENTIFIABLE]) setIdentifier(world, stack, itemEntity[IDENTIFIABLE].name);
     }
     if (targetStackable === "gem" && entity[PLAYER]) checkUnlocks(world, undefined, entity);
@@ -647,15 +649,15 @@ export default function setupCollect(world: World) {
 
       // perform bump animation
       if (collected && entity[ORIENTABLE]) {
-        entity[ORIENTABLE].facing = targetOrientation;
+        writing(entity[ORIENTABLE]).facing = targetOrientation;
       }
       if (collected && entity[BUMPABLE]) {
         bumpEntity(world, entity, targetOrientation);
       }
 
       // mark as interacted
-      entity[MOVABLE].pendingOrientation = undefined;
-      entity[MOVABLE].lastInteraction = entityReference;
+      writing(entity[MOVABLE]).pendingOrientation = undefined;
+      writing(entity[MOVABLE]).lastInteraction = entityReference;
       reportNativeMotion(world, entity, entityReference, collected ? "idle" : "blocked");
     }
   };

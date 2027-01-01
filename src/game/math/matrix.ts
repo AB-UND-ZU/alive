@@ -1,3 +1,4 @@
+import { writing } from "../../engine/changes";
 import { aspectRatio } from "../../renderers/interface/dimensions";
 import {
   getDistance,
@@ -346,7 +347,7 @@ export const setMatrix = <T>(
   const height = matrix[0].length;
   const normalizedX = normalize(x, width);
   const normalizedY = normalize(y, height);
-  matrix[normalizedX][normalizedY] = value;
+  writing(matrix[normalizedX])[normalizedY] = value;
 };
 
 export const setPath = <T>(

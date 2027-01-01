@@ -1,3 +1,4 @@
+import { writing } from "../../../engine/changes";
 import { createCell } from "../../../bindings/creation";
 import { World } from "../../../engine";
 import { TypedEntity } from "../../../engine/entities";
@@ -40,7 +41,7 @@ function startRoosters(world: World, room: GlacierRoom) {
   return shuffle(positions).slice(0, 10).map(position => {
     const spawner = world.assertComponents(createCell(world, position, "spawner", "fog", false).cell, ["BEHAVIOUR"]);
     setIdentifier(world, spawner, waveName + ":spawner");
-    spawner.BEHAVIOUR.patterns = [{ name: "spawner", memory: { name: waveName, types: ["evilRooster"] } }];
+    writing(spawner.BEHAVIOUR).patterns = [{ name: "spawner", memory: { name: waveName, types: ["evilRooster"] } }];
     registerEntity(world, spawner);
     return world.getEntityId(spawner);
   });
@@ -57,6 +58,7 @@ export function updateChickenRoom(world: World, room: GlacierRoom, state: Chicke
   const tick = clock.RENDERABLE.generation;
   if (state.spawners) {
     if (state.tick !== tick) {
+      writing(state);
       state.tick = tick;
       if (state.target !== target) {
         const flock = getIdentifiersAndComponents(world, waveName + ":mob", ["BEHAVIOUR"]);
@@ -65,9 +67,10 @@ export function updateChickenRoom(world: World, room: GlacierRoom, state: Chicke
             const patterns = rooster.BEHAVIOUR.patterns;
             const attack = patterns.find(p => p.name === "kill" && p.memory.target === state.target);
             const chase = patterns.findIndex(p => p.name === "chase");
-            if (attack) attack.memory.target = target;
-            else if (chase >= 0) patterns.splice(chase, 0, { name: "kill", memory: { target } });
+            if (attack) writing(attack.memory).target = target;
+            else if (chase >= 0) writing(patterns).splice(chase, 0, { name: "kill", memory: { target } });
           }
+          writing(state);
           state.target = target;
         }
       }
@@ -76,6 +79,7 @@ export function updateChickenRoom(world: World, room: GlacierRoom, state: Chicke
     return !!state.done;
   }
 
+  writing(state);
   state.family ??= getIdentifiersAndComponents(world, familyName, ["NPC"]).map(world.getEntityId);
   const family = state.family.flatMap(id => {
     const bird = world.getEntityByIdAndComponents(id, ["NPC", "STATS", "BEHAVIOUR", "TOOLTIP", "POSITION", "INVENTORY"]);
@@ -84,16 +88,17 @@ export function updateChickenRoom(world: World, room: GlacierRoom, state: Chicke
   const injured = state.peaceful && family.some((bird, i) => {
     const previous = state.peaceful![i];
     const current = wounds(bird);
-    state.peaceful![i] = current;
+    writing(state.peaceful!)[i] = current;
     return current.hp < previous.hp || (current.hit !== undefined && current.hit !== previous.hit);
   });
   const nest = world.getEntityByIdAndComponents(state.egg, ["LOOTABLE", "POSITION", "INVENTORY"]);
   if (family.length < 2 || family.length !== state.family.length || family.some(b => b.STATS.hp <= 0) || injured) {
     if (nest) {
       const item = world.getEntityByIdAndComponents(nest.INVENTORY.items[0] ?? nest.SEQUENCABLE?.states.collect?.args.itemId, ["ITEM"]);
-      if (item) item.ITEM.bound = false;
+      if (item) writing(item.ITEM).bound = false;
       world.addComponentToEntity(nest, "HOOKABLE", { escaping: false });
     }
+    writing(state);
     delete state.peaceful;
     state.spawners = startRoosters(world, room);
     return false;
@@ -114,10 +119,12 @@ export function updateChickenRoom(world: World, room: GlacierRoom, state: Chicke
             .find(item => item?.ITEM.consume === "key");
           if (key) dropBagItem(world, parent, key);
         }
-        state.family.push(world.getEntityId(chick));
+        writing(state.family).push(world.getEntityId(chick));
+        writing(state);
         state.peaceful = [...family, world.assertComponents(chick, ["STATS"])].map(wounds);
       }
     }
+    writing(state);
     state.tick = tick;
     return !!state.peaceful;
   }
@@ -125,29 +132,30 @@ export function updateChickenRoom(world: World, room: GlacierRoom, state: Chicke
   const fed = state.fed ??= [];
   for (const bird of family) {
     const id = world.getEntityId(bird);
-    if (consumeChickenFeed(world, bird) && !fed.includes(id)) fed.push(id);
+    if (consumeChickenFeed(world, bird) && !fed.includes(id)) writing(fed).push(id);
   }
   if (fed.length < 2) return false;
   const growing = family[0].NPC.type === "chick";
   if (!state.at) {
     const ticks = waitTicks();
+    writing(state);
     state.at = tick + ticks;
     for (const bird of family) {
-      bird.BEHAVIOUR.patterns.unshift({ name: "wait", memory: { ticks } });
-      Object.assign(bird.TOOLTIP, { idle: undefined, override: undefined, changed: true });
+      writing(bird.BEHAVIOUR.patterns).unshift({ name: "wait", memory: { ticks } });
+      Object.assign(writing(bird.TOOLTIP), { idle: undefined, override: undefined, changed: true });
     }
     if (!growing) {
       const hen = family.find(b => b.NPC.type === "hen")!;
       const mate = family.find(b => b !== hen)!;
       const approach = findPath(clock.LEVEL.walkable, mate.POSITION, hen.POSITION, true, true).at(-2);
-      if (approach) mate.BEHAVIOUR.patterns.unshift({ name: "move", memory: { targetPosition: approach } });
+      if (approach) writing(mate.BEHAVIOUR.patterns).unshift({ name: "move", memory: { targetPosition: approach } });
     }
   }
   if (tick < state.at) return false;
   delete state.fed;
   delete state.at;
   for (const bird of family) {
-    bird.BEHAVIOUR.patterns = bird.BEHAVIOUR.patterns.filter(p => p.name !== "wait" && p.name !== "move");
+    writing(bird.BEHAVIOUR).patterns = bird.BEHAVIOUR.patterns.filter(p => p.name !== "wait" && p.name !== "move");
     const chicken = bird.BEHAVIOUR.patterns.find(p => p.name === "chick");
     if (chicken) chickenEmote(bird, chicken.memory, tick + 1, growing ? growthAlert : heart);
   }
@@ -156,8 +164,9 @@ export function updateChickenRoom(world: World, room: GlacierRoom, state: Chicke
   } else {
     const { egg, nest } = layEgg(world, family.find(b => b.NPC.type === "hen")!);
     // The hen broods this egg until its three crack frames finish.
-    egg.ITEM.bound = true;
+    writing(egg.ITEM).bound = true;
     if (nest.HOOKABLE) world.removeComponentFromEntity(world.assertComponents(nest, ["HOOKABLE"]), "HOOKABLE", false);
+    writing(state);
     state.egg = world.getEntityId(nest);
     state.at = tick + waitTicks() - 3;
   }

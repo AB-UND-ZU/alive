@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
 import type { Popup, QuestId } from "../components/popup";
@@ -41,10 +42,11 @@ export const claimQuest = (world: World, player: TypedEntity, view: Popup) => {
   if (!player.PLAYER || !popup || !view.active || view.owner !== world.getEntityId(player) ||
       playerPopup(popup, player)?.questId !== view.questId) return false;
 
-  (player.PLAYER.completedQuests ||= {})[view.questId] = true;
+  writing((writing(player.PLAYER).completedQuests ||= {}))[view.questId] = true;
   if (popup.questId === view.questId && hasPendingPopup(source)) {
     const { questId, lines, builds, deals, targets, focuses, choices, revision } = popup;
-    (popup.previousQuests ||= []).push({
+    writing(popup);
+    writing((popup.previousQuests ||= [])).push({
       questId, lines, builds, deals, targets, focuses, choices, revision,
     });
   }
@@ -56,15 +58,15 @@ export const recordDefeat = (world: World, unit: UnitKey, attacker?: number) => 
   if (hosted && (unit === "ilexElite" || unit === "oakBoss" || unit === "wormBoss" ||
       unit === "giantBoss" || unit === "tutorialBoss" || unit === "chestBoss" ||
       unit === "fireNomad")) {
-    (world.metadata.gameEntity.LEVEL.defeatedBosses ||= {})[unit] = true;
+    writing((writing(world.metadata.gameEntity.LEVEL).defeatedBosses ||= {}))[unit] = true;
   }
   const player = hosted
     ? world.getEntityByIdAndComponents(attacker, ["PLAYER"])
     : world.getEntity(["PLAYER"]);
   if (!player) return;
   const defeats = player.PLAYER.defeatedUnits;
-  defeats[unit] = (defeats[unit] || 0) + 1;
-  player.PLAYER.kills++;
+  writing(defeats)[unit] = (defeats[unit] || 0) + 1;
+  writing(player.PLAYER).kills++;
   if (hosted && (unit === "tutorialBoss" || unit === "chestBoss" || unit === "fireNomad"))
     checkUnlocks(world, undefined, player);
   rerenderEntity(world, player);

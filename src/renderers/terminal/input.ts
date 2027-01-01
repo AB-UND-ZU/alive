@@ -1,3 +1,4 @@
+import { writing } from "../../engine/changes";
 import { isRemote } from "../../engine/mode";
 import type { InputAction } from "../../engine/network/input";
 import {
@@ -194,7 +195,7 @@ export const createTerminalInput = (
     }
     if (!world.metadata.network && action === "close" && popup) {
       stop();
-      hero[PLAYER].actionTriggered = undefined;
+      writing(hero[PLAYER]).actionTriggered = undefined;
       if (chat && getTabSelections(world, popup).length) {
         clearChat(world, popup);
         play(world, undefined, "back");

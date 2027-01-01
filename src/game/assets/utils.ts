@@ -1,3 +1,4 @@
+import { writing } from "../../engine/changes";
 import { getElementalVariant } from "./templates";
 import { customSprite, spriteRef } from "./spriteIds";
 import { displayTurn, getPresentations } from "../../engine/presentation";
@@ -183,10 +184,10 @@ export const step = <T extends StepAnimations>({
       );
 
     if (shouldEnter) {
-      stage.state.args.lastStep = name;
+      writing(stage.state.args).lastStep = name;
 
       if (forced) {
-        stage.state.args.step = name;
+        writing(stage.state.args).step = name;
       }
     }
   }
@@ -194,7 +195,7 @@ export const step = <T extends StepAnimations>({
   // leave if condition is met and calculate next step
   if (isCompleted()) {
     const nextStep = onLeave();
-    stage.state.args.step = nextStep;
+    writing(stage.state.args).step = nextStep;
     stage.updated = true;
 
     if (STEP_DEBUG)
@@ -286,11 +287,11 @@ const quickSprites = Object.fromEntries(
     }),
   ])
 );
-quickSprites.side = quickSide;
-quickSprites.corner = quickCorner;
-quickSprites.separatorSelected = quickSeparatorSelected;
-quickSprites.centerStart = quickCenterStart;
-quickSprites.centerEnd = quickCenterEnd;
+writing(quickSprites).side = quickSide;
+writing(quickSprites).corner = quickCorner;
+writing(quickSprites).separatorSelected = quickSeparatorSelected;
+writing(quickSprites).centerStart = quickCenterStart;
+writing(quickSprites).centerEnd = quickCenterEnd;
 
 export function displayPopupView(
   build: (
@@ -330,6 +331,7 @@ export const renderPopup = (
   } = cached.view;
   let updated = false;
   let finished = !isShowingPopup(world, entity);
+  writing(state.args);
   state.args.backButton = !!leftButton?.some((sprite) =>
     sprite.layers.some((layer) => layer.char === "\u011a")
   );
@@ -434,6 +436,7 @@ export const renderPopup = (
 
   // reset entire popup on window height change
   if (windowChanged) {
+    writing(state.args);
     state.args.windowHeight = windowHeight;
 
     for (const particleName in state.particles) {
@@ -443,13 +446,14 @@ export const renderPopup = (
       );
 
       disposeEntity(world, particleEntity);
-      delete state.particles[particleName];
+      delete writing(state.particles)[particleName];
     }
     updated = true;
   }
 
   // create popup
   if (initial || windowChanged) {
+    writing(state.args);
     state.args.generation = generation;
 
     for (const iteration of iterations) {
@@ -471,7 +475,7 @@ export const renderPopup = (
         [RENDERABLE]: { generation: 1 },
         [SPRITE]: spriteConfig.corner,
       });
-      state.particles[`popup-${iteration.orientation}-corner`] =
+      writing(state.particles)[`popup-${iteration.orientation}-corner`] =
         world.getEntityId(cornerParticle);
 
       // sides
@@ -501,7 +505,7 @@ export const renderPopup = (
           [RENDERABLE]: { generation: 1 },
           [SPRITE]: spriteConfig.side,
         });
-        state.particles[`popup-${iteration.orientation}-${i}`] =
+        writing(state.particles)[`popup-${iteration.orientation}-${i}`] =
           world.getEntityId(sideParticle);
       }
     }
@@ -512,18 +516,18 @@ export const renderPopup = (
         state.particles[`popup-down-${(frameWidth - 3) / 2 + 1}`],
         [PARTICLE]
       );
-      downStartParticle[SPRITE] = spriteRef(spriteConfig.downStart);
+      writing(downStartParticle)[SPRITE] = spriteRef(spriteConfig.downStart);
       const downEndParticle = world.assertByIdAndComponents(
         state.particles[`popup-down-${(frameWidth - 3) / 2 - 1}`],
         [PARTICLE]
       );
-      downEndParticle[SPRITE] = spriteRef(spriteConfig.downEnd);
+      writing(downEndParticle)[SPRITE] = spriteRef(spriteConfig.downEnd);
       const downCenterName = `popup-down-${(frameWidth - 3) / 2}`;
       const downCenterParticle = world.assertByIdAndComponents(
         state.particles[downCenterName],
         [PARTICLE]
       );
-      downCenterParticle[SPRITE] = spriteRef(addBackground([icon], colors.black)[0]);
+      writing(downCenterParticle)[SPRITE] = spriteRef(addBackground([icon], colors.black)[0]);
     }
 
     // add background
@@ -539,7 +543,7 @@ export const renderPopup = (
           [RENDERABLE]: { generation: 1 },
           [SPRITE]: spriteConfig.background,
         });
-        state.particles[`popup-content-${row}-${column}`] =
+        writing(state.particles)[`popup-content-${row}-${column}`] =
           world.getEntityId(charParticle);
       }
     }
@@ -556,7 +560,7 @@ export const renderPopup = (
         [RENDERABLE]: { generation: 1 },
         [SPRITE]: none,
       });
-      state.particles[`popup-tab-${column}`] = world.getEntityId(tabParticle);
+      writing(state.particles)[`popup-tab-${column}`] = world.getEntityId(tabParticle);
     }
 
     renderTabs = true;
@@ -568,19 +572,19 @@ export const renderPopup = (
   // rerender scroll handle and bars
   if (renderScroll) {
     // top and bottom handles
-    world.assertByIdAndComponents(state.particles["popup-right-0"], [PARTICLE])[
+    writing(world.assertByIdAndComponents(state.particles["popup-right-0"], [PARTICLE]))[
       SPRITE
     ] = spriteRef(spriteConfig.scrollBarTop);
-    world.assertByIdAndComponents(
+    writing(world.assertByIdAndComponents(
       state.particles[`popup-right-${windowHeight - 3}`],
       [PARTICLE]
-    )[SPRITE] = spriteRef(spriteConfig.scrollBarBottom);
+    ))[SPRITE] = spriteRef(spriteConfig.scrollBarBottom);
 
     // render bar
     for (let row = 1; row < windowHeight - 3; row += 1) {
-      world.assertByIdAndComponents(state.particles[`popup-right-${row}`], [
+      writing(world.assertByIdAndComponents(state.particles[`popup-right-${row}`], [
         PARTICLE,
-      ])[SPRITE] = spriteRef(spriteConfig.scrollBar);
+      ]))[SPRITE] = spriteRef(spriteConfig.scrollBar);
     }
 
     const progress = Math.floor(lerp(2, (windowHeight - 5) * 2, scrollRatio));
@@ -590,21 +594,22 @@ export const renderPopup = (
       state.particles[`popup-right-${Math.floor(progress / 2)}`],
       [PARTICLE, ORIENTABLE]
     );
-    handleStart[SPRITE] = spriteRef(spriteConfig.scrollHandle);
-    handleStart[ORIENTABLE].facing = progress % 2 === 1 ? "down" : undefined;
+    writing(handleStart)[SPRITE] = spriteRef(spriteConfig.scrollHandle);
+    writing(handleStart[ORIENTABLE]).facing = progress % 2 === 1 ? "down" : undefined;
     const handleCenter = world.assertByIdAndComponents(
       state.particles[`popup-right-${Math.floor(progress / 2) + 1}`],
       [PARTICLE, ORIENTABLE]
     );
-    handleCenter[SPRITE] = spriteRef(spriteConfig.scrollHandle);
-    handleCenter[ORIENTABLE].facing = undefined;
+    writing(handleCenter)[SPRITE] = spriteRef(spriteConfig.scrollHandle);
+    writing(handleCenter[ORIENTABLE]).facing = undefined;
     const handleEnd = world.assertByIdAndComponents(
       state.particles[`popup-right-${Math.ceil(progress / 2) + 1}`],
       [PARTICLE, ORIENTABLE]
     );
-    handleEnd[SPRITE] = spriteRef(spriteConfig.scrollHandle);
-    handleEnd[ORIENTABLE].facing = progress % 2 === 1 ? "up" : undefined;
+    writing(handleEnd)[SPRITE] = spriteRef(spriteConfig.scrollHandle);
+    writing(handleEnd[ORIENTABLE]).facing = progress % 2 === 1 ? "up" : undefined;
 
+    writing(state.args);
     state.args.scrollIndex = scrollIndex;
     renderContent = true;
   } else if (
@@ -617,14 +622,15 @@ export const renderPopup = (
         state.particles[`popup-right-${row}`],
         [PARTICLE, ORIENTABLE]
       );
-      sideParticle[SPRITE] = spriteRef(spriteConfig.side);
-      sideParticle[ORIENTABLE].facing = "right";
+      writing(sideParticle)[SPRITE] = spriteRef(spriteConfig.side);
+      writing(sideParticle[ORIENTABLE]).facing = "right";
     }
 
     renderContent = true;
   }
 
   if (renderTabs) {
+    writing(state.args);
     state.args.horizontalIndex = horizontalIndex;
 
     // add top decoration
@@ -640,12 +646,12 @@ export const renderPopup = (
         state.particles[`popup-tab-${offset}`],
         [PARTICLE, ORIENTABLE]
       );
-      upStartParticle[SPRITE] = spriteRef(selected
+      writing(upStartParticle)[SPRITE] = spriteRef(selected
         ? spriteConfig.separatorSelected
         : tabIndex === displayedHorizontalIndex + 1
         ? spriteConfig.separatorInverted
         : spriteConfig.separator);
-      upStartParticle[ORIENTABLE].facing =
+      writing(upStartParticle[ORIENTABLE]).facing =
         tabIndex === 0
           ? displayedTabs.length === 3
             ? "up"
@@ -656,10 +662,10 @@ export const renderPopup = (
           state.particles[`popup-tab-${offset + 6}`],
           [PARTICLE, ORIENTABLE]
         );
-        upEndParticle[SPRITE] = spriteRef(selected
+        writing(upEndParticle)[SPRITE] = spriteRef(selected
           ? spriteConfig.separatorSelected
           : spriteConfig.separator);
-        upEndParticle[ORIENTABLE].facing = tabIndex === 2 ? "down" : "left";
+        writing(upEndParticle[ORIENTABLE]).facing = tabIndex === 2 ? "down" : "left";
       }
       const transaction = displayedTabs[tabIndex];
       const title = getPopupTitle(world, entity, transaction);
@@ -669,13 +675,14 @@ export const renderPopup = (
           state.particles[`popup-tab-${offset + index + 1}`],
           [PARTICLE]
         );
-        charParticle[SPRITE] = spriteRef(char);
+        writing(charParticle)[SPRITE] = spriteRef(char);
       });
     }
     updated = true;
   }
 
   if (renderTabs || heightChanged || detailsChanged) {
+    writing(state.args);
     state.args.contentHeight = content.length;
 
     // add center decoration
@@ -683,7 +690,7 @@ export const renderPopup = (
       state.particles[`popup-left-${detailsHeight}`],
       [PARTICLE]
     );
-    centerStartParticle[SPRITE] = spriteRef(details
+    writing(centerStartParticle)[SPRITE] = spriteRef(details
       ? spriteConfig.centerStart
       : spriteConfig.side);
     if (!visibleScroll) {
@@ -691,7 +698,7 @@ export const renderPopup = (
         state.particles[`popup-right-${windowHeight - detailsHeight - 3}`],
         [PARTICLE]
       );
-      centerEndParticle[SPRITE] = spriteRef(details
+      writing(centerEndParticle)[SPRITE] = spriteRef(details
         ? spriteConfig.centerEnd
         : spriteConfig.side);
     }
@@ -704,6 +711,7 @@ export const renderPopup = (
     (generationChanged || scrollChanged) &&
     (state.elapsed > popupTime || state.args.instant)
   ) {
+    writing(state.args);
     state.args.generation = generation;
     state.args.scrollIndex = scrollIndex;
 
@@ -723,7 +731,7 @@ export const renderPopup = (
         [PARTICLE, SPRITE]
       );
 
-      particleEntity[SPRITE] = spriteRef(spriteConfig.background);
+      writing(particleEntity)[SPRITE] = spriteRef(spriteConfig.background);
     }
 
     renderContent = true;
@@ -739,7 +747,7 @@ export const renderPopup = (
         ],
         [PARTICLE]
       );
-      centerParticle[SPRITE] = spriteRef(details
+      writing(centerParticle)[SPRITE] = spriteRef(details
         ? spriteConfig.center
         : spriteConfig.background);
     }
@@ -786,7 +794,7 @@ export const renderPopup = (
           lines >= windowHeight - 2 - detailsHeight - overscan &&
           row === scrollContent.length - 1 &&
           scrollContent.length > windowHeight - detailsHeight - 3;
-        charParticle[SPRITE] = spriteRef(cropContent
+        writing(charParticle)[SPRITE] = spriteRef(cropContent
           ? customSprite({
               ...mergeSprites(char, spriteConfig.centerCrop),
               terminal: { layers: spriteConfig.center.layers },
@@ -814,6 +822,7 @@ export const renderPopup = (
       });
     }
 
+    writing(state.args);
     if (!renderContent) state.args.contentIndex = contentIndex;
 
     updated = true;
@@ -834,7 +843,7 @@ export const renderPopup = (
           ],
           [PARTICLE, SPRITE]
         );
-        charParticle[SPRITE] = spriteRef(char);
+        writing(charParticle)[SPRITE] = spriteRef(char);
         rerenderEntity(world, charParticle);
       }
     }
@@ -863,7 +872,7 @@ export const renderPopup = (
           [RENDERABLE]: { generation: 1 },
           [SPRITE]: closeButton[column],
         });
-        state.particles[`popup-close-${column}`] =
+        writing(state.particles)[`popup-close-${column}`] =
           world.getEntityId(closeParticle);
       }
     }
@@ -879,7 +888,7 @@ export const renderPopup = (
         );
         if (leftParticle) {
           disposeEntity(world, leftParticle);
-          delete state.particles[leftName];
+          delete writing(state.particles)[leftName];
         }
         continue;
       }
@@ -898,9 +907,9 @@ export const renderPopup = (
           [RENDERABLE]: { generation: 1 },
           [SPRITE]: leftSprite,
         });
-      leftParticle[SPRITE] = spriteRef(leftSprite);
+      writing(leftParticle)[SPRITE] = spriteRef(leftSprite);
       rerenderEntity(world, leftParticle);
-      state.particles[leftName] = world.getEntityId(leftParticle);
+      writing(state.particles)[leftName] = world.getEntityId(leftParticle);
     }
 
     for (let column = 0; column < buttonWidth; column += 1) {
@@ -914,7 +923,7 @@ export const renderPopup = (
         );
         if (rightParticle) {
           disposeEntity(world, rightParticle);
-          delete state.particles[rightName];
+          delete writing(state.particles)[rightName];
         }
         continue;
       }
@@ -933,11 +942,11 @@ export const renderPopup = (
           [RENDERABLE]: { generation: 1 },
           [SPRITE]: rightSprite,
         });
-      rightParticle[SPRITE] = spriteRef(rightSprite);
-      rightParticle[PARTICLE].offsetX =
+      writing(rightParticle)[SPRITE] = spriteRef(rightSprite);
+      writing(rightParticle[PARTICLE]).offsetX =
         (frameWidth - 1) / 2 + column - rightButton.length + 2;
       rerenderEntity(world, rightParticle);
-      state.particles[rightName] = world.getEntityId(rightParticle);
+      writing(state.particles)[rightName] = world.getEntityId(rightParticle);
     }
   }
 
@@ -955,17 +964,17 @@ export const renderPopup = (
 
       const { offsetX, offsetY } = particleEntity[PARTICLE];
       if (offsetY <= -windowHeight + windowOffset) {
-        particleEntity[PARTICLE].animatedOrigin = {
+        writing(particleEntity[PARTICLE]).animatedOrigin = {
           x: offsetX,
           y: -3 + windowOffset,
         };
-        particleEntity[PARTICLE].duration = (windowHeight - 1) * popupDelay;
+        writing(particleEntity[PARTICLE]).duration = (windowHeight - 1) * popupDelay;
       } else if (offsetY < -1 + windowOffset) {
-        particleEntity[PARTICLE].animatedOrigin = {
+        writing(particleEntity[PARTICLE]).animatedOrigin = {
           x: offsetX,
           y: -2 + windowOffset,
         };
-        particleEntity[PARTICLE].duration = -offsetY * popupDelay;
+        writing(particleEntity[PARTICLE]).duration = -offsetY * popupDelay;
       }
       if (!replica) updateParticleMotion(world, particleEntity);
     }
@@ -978,7 +987,7 @@ export const renderPopup = (
         state.particles[particleName],
         [PARTICLE]
       );
-      delete particleEntity[PARTICLE].animatedOrigin;
+      delete writing(particleEntity[PARTICLE]).animatedOrigin;
     }
   }
   if (unfolding || cached.unfolding) {
@@ -991,13 +1000,13 @@ export const renderPopup = (
       if (!animatedOrigin || !duration) continue;
       const motion = getMotion(particle);
       if (motion)
-        motion.startedAt = unfolding ? started : world.metadata.renderTime - duration;
+        writing(motion).startedAt = unfolding ? started : world.metadata.renderTime - duration;
       else if (unfolding)
         setParticleMotion(particle, animatedOrigin.x, animatedOrigin.y, started, duration);
-      if (!unfolding) delete particle[PARTICLE].animatedOrigin;
+      if (!unfolding) delete writing(particle[PARTICLE]).animatedOrigin;
     }
   }
-  cached.unfolding = unfolding;
+  writing(cached).unfolding = unfolding;
 
   // vertical selection
   const popupOrigin = { x: 0, y: (windowHeight + 1) / -2 };
@@ -1028,7 +1037,7 @@ export const renderPopup = (
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: selectionSprites[selection],
     });
-    state.particles.selection = world.getEntityId(selectionParticle);
+    writing(state.particles).selection = world.getEntityId(selectionParticle);
   }
 
   // move selection
@@ -1042,13 +1051,13 @@ export const renderPopup = (
       state.particles.selection,
       [PARTICLE]
     );
-    selectionParticle[PARTICLE].offsetY =
+    writing(selectionParticle[PARTICLE]).offsetY =
       selectionY + (verticalIndex - scrollIndex) + windowOffset;
 
     // update selection type if needed
     const selectionSprite = selectionSprites[selection];
     if (selectionParticle[SPRITE]?.id !== selectionSprite.id) {
-      selectionParticle[SPRITE] = spriteRef(selectionSprite);
+      writing(selectionParticle)[SPRITE] = spriteRef(selectionSprite);
       rerenderEntity(world, selectionParticle);
     }
 
@@ -1062,7 +1071,7 @@ export const renderPopup = (
       [PARTICLE]
     );
     disposeEntity(world, selectionParticle);
-    delete state.particles.selection;
+    delete writing(state.particles).selection;
     updated = true;
   }
 
@@ -1086,7 +1095,7 @@ export const renderPopup = (
           [RENDERABLE]: { generation: 1 },
           [SPRITE]: popupOverlay,
         });
-        state.particles[`popup-overlay-up-${overlayIndex}`] =
+        writing(state.particles)[`popup-overlay-up-${overlayIndex}`] =
           world.getEntityId(overlayParticle);
       }
     }
@@ -1100,8 +1109,8 @@ export const renderPopup = (
         state.particles[`popup-overlay-up-${overlayIndex}`],
         [PARTICLE, ORIENTABLE]
       );
-      overlayParticle[PARTICLE].amount = topOverlayTarget;
-      overlayParticle[ORIENTABLE].facing =
+      writing(overlayParticle[PARTICLE]).amount = topOverlayTarget;
+      writing(overlayParticle[ORIENTABLE]).facing =
         topOverlayTarget > 0 ? "up" : undefined;
       rerenderEntity(world, overlayParticle);
     }
@@ -1128,7 +1137,7 @@ export const renderPopup = (
           [RENDERABLE]: { generation: 1 },
           [SPRITE]: popupOverlay,
         });
-        state.particles[`popup-overlay-down-${overlayIndex}`] =
+        writing(state.particles)[`popup-overlay-down-${overlayIndex}`] =
           world.getEntityId(overlayParticle);
       }
     }
@@ -1142,8 +1151,8 @@ export const renderPopup = (
         state.particles[`popup-overlay-down-${overlayIndex}`],
         [PARTICLE, ORIENTABLE]
       );
-      overlayParticle[PARTICLE].amount = bottomOverlayTarget;
-      overlayParticle[ORIENTABLE].facing =
+      writing(overlayParticle[PARTICLE]).amount = bottomOverlayTarget;
+      writing(overlayParticle[ORIENTABLE]).facing =
         bottomOverlayTarget > 0 ? "down" : undefined;
       rerenderEntity(world, overlayParticle);
     }
@@ -1164,7 +1173,7 @@ export const renderPopup = (
           [RENDERABLE]: { generation: 1 },
           [SPRITE]: popupHint,
         });
-        state.particles[`popup-hint-${hintIndex}`] =
+        writing(state.particles)[`popup-hint-${hintIndex}`] =
           world.getEntityId(hintParticle);
       }
     }
@@ -1174,12 +1183,12 @@ export const renderPopup = (
         state.particles[`popup-hint-${hintIndex}`],
         [PARTICLE]
       );
-      hintParticle[PARTICLE].amount = hintAmount;
+      writing(hintParticle[PARTICLE]).amount = hintAmount;
       rerenderEntity(world, hintParticle);
     }
   }
 
-  cached.settled =
+  writing(cached).settled =
     settled && (state.args.instant || (!initial && !windowChanged));
   state.args.generation = generation;
   return { finished, updated };
@@ -1213,7 +1222,7 @@ export const queueMessage = (
   // Publish the full schedule together so a quiet connection need not
   // wait for another world tick to start each line.
   if (world.metadata.headless)
-    message = { ...message, stack: messageState ? messageState.args.index++ : 0 };
+    message = { ...message, stack: messageState ? writing(messageState.args).index++ : 0 };
 
   if (messageState) {
     let delay = messageState.elapsed + message.delay;
@@ -1225,10 +1234,10 @@ export const queueMessage = (
         messageState.args.lastMessage + messageDelay
       );
       delay = lastMessage;
-      messageState.args.lastMessage = lastMessage;
+      writing(messageState.args).lastMessage = lastMessage;
     }
 
-    messageState.args.messages.push({
+    writing(messageState.args.messages).push({
       ...message,
       orientation:
         messageState.args.messages[0]?.orientation ?? message.orientation,
@@ -1239,7 +1248,7 @@ export const queueMessage = (
 
   const args = { messages: [message], index: world.metadata.headless ? 1 : 0, lastMessage: message.delay };
   if (local && states) {
-    states.notice = { name: "transientMessage", reference: id, elapsed: 0, args, particles: {} };
+    writing(states).notice = { name: "transientMessage", reference: id, elapsed: 0, args, particles: {} };
     local.set(id, states);
   } else {
     createSequence<"message", MessageSequence>(world, entity, "message", "transientMessage", args);

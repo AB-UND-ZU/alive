@@ -1,3 +1,4 @@
+import { writing } from "../engine/changes";
 import type { TypedEntity } from "../engine/entities";
 import type { World } from "../engine";
 import { INVENTORY } from "../engine/components/inventory";
@@ -48,8 +49,8 @@ const unlock = (key: Unlock) => {
 export const setUnlocks = (value: boolean, player?: TypedEntity) => {
   const account = player?.[PLAYER];
   if (account?.accountId) {
-    account.unlockedClasses = value ? [...classes] : [];
-    account.unlockedLevels = value ? [...levels] : [];
+    writing(account).unlockedClasses = value ? [...classes] : [];
+    writing(account).unlockedLevels = value ? [...levels] : [];
     return;
   }
   for (const key of unlockable) {
@@ -74,8 +75,8 @@ export const checkUnlocks = (
     if (hasUnlock(key, player)) return;
     if (!account.accountId) grant(key);
     else if (key === "LEVEL_GLACIER" || key === "LEVEL_ISLAND")
-      (account.unlockedLevels ??= []).push(key);
-    else (account.unlockedClasses ??= []).push(key);
+      writing((writing(account).unlockedLevels ??= [])).push(key);
+    else writing((writing(account).unlockedClasses ??= [])).push(key);
   };
   const level = world.metadata.gameEntity.LEVEL.name;
   if (

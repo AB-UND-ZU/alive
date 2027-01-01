@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { createCell, createNpc } from "../../bindings/creation";
 import { namedSprite, customSprite, resolveSprite, spriteRef } from "../../game/assets/spriteIds";
 import { colors } from "../../game/assets/colors";
@@ -78,7 +79,7 @@ export function startGiantRevival(world: World, boss: TypedEntity<"POSITION">) {
     SEQUENCABLE: { states: {} },
     SPRITE: none,
   });
-  actor.CASTABLE.caster = world.getEntityId(actor);
+  writing(actor.CASTABLE).caster = world.getEntityId(actor);
   world.addComponentToEntity(actor, "FOG", { type: "float", visibility: "visible", fixed: true });
   world.addComponentToEntity(actor, "LAYER", { structure: door.FRAGMENT?.structure });
   world.addComponentToEntity(actor, "TOOLTIP", { dialogs: [], enemy: true, persistent: true, nextDialog: -1, override: "hidden" });
@@ -107,15 +108,15 @@ function createRevivedGiant(world: World, point: Position) {
   const rootX = 3;
   const rootY = rows.length - 3;
   const root = createNpc(world, "giantBoss", position(rootX, rootY), "giant_revived");
-  root.BEHAVIOUR.patterns = [];
+  writing(root.BEHAVIOUR).patterns = [];
   const weapon = world.assertByIdAndComponents(root.EQUIPPABLE.weapon, ["ITEM", "SPRITE"]);
-  weapon.ITEM.material = "diamond";
-  weapon.SPRITE = spriteRef(getItemBaseSprite(weapon.ITEM));
-  root.SPRITE = spriteRef(customSprite({ ...rows[rootY][rootX], name: "" }));
-  root.BELONGABLE.faction = "wild";
-  root.FOG = { type: "float", visibility: "visible", fixed: true };
+  writing(weapon.ITEM).material = "diamond";
+  writing(weapon).SPRITE = spriteRef(getItemBaseSprite(weapon.ITEM));
+  writing(root).SPRITE = spriteRef(customSprite({ ...rows[rootY][rootX], name: "" }));
+  writing(root.BELONGABLE).faction = "wild";
+  writing(root).FOG = { type: "float", visibility: "visible", fixed: true };
   const scale = width + 2;
-  Object.assign(root.STATS, { hp: 500, maxHp: 500, armor: 2, scale, offsetX: (scale - 1) / 2 - rootX, offsetY: rows.length - 1 - rootY });
+  Object.assign(writing(root.STATS), { hp: 500, maxHp: 500, armor: 2, scale, offsetX: (scale - 1) / 2 - rootX, offsetY: rows.length - 1 - rootY });
   const id = world.getEntityId(root);
   world.addComponentToEntity(root, "FRAGMENT", { structure: id });
   world.addComponentToEntity(root, "STRUCTURABLE", {});
@@ -171,9 +172,9 @@ function awakenGiantFountains(world: World) {
         createCell(world, source.POSITION, "giantTower", "visible", false).cell,
         ["POSITION", "SPRITE", "BEHAVIOUR", "FOG"]
       );
-      fountain.SPRITE = source.SPRITE;
-      fountain.FOG = { type: "float", visibility: "visible", fixed: true };
-      fountain.BEHAVIOUR.patterns = [];
+      writing(fountain).SPRITE = source.SPRITE;
+      writing(fountain).FOG = { type: "float", visibility: "visible", fixed: true };
+      writing(fountain.BEHAVIOUR).patterns = [];
       if (hasComponent(fountain, "NPC")) world.removeComponentFromEntity(fountain, "NPC", false);
       if (hasComponent(fountain, "SHADOWABLE")) world.removeComponentFromEntity(fountain, "SHADOWABLE", false);
       if (hasComponent(fountain, "MOVABLE")) world.removeComponentFromEntity(fountain, "MOVABLE", false);
@@ -206,7 +207,7 @@ function collapseIgloo(world: World, structure: number | undefined, scratch: (po
   if (!building) return;
   for (const actor of world.getEntities(["LAYER", "RENDERABLE"])) {
     if (actor.LAYER.structure !== structure) continue;
-    delete actor.LAYER.structure;
+    delete writing(actor.LAYER).structure;
     changeSoundLayer(world, actor);
     rerenderEntity(world, actor);
   }
@@ -225,18 +226,18 @@ function collapseIgloo(world: World, structure: number | undefined, scratch: (po
     const sprite = part.ENTERABLE.sprite;
     if (sprite.id === none.id) {
       const { x, y } = part.POSITION;
-      world.metadata.gameEntity.LEVEL.cells[x][y] = "air";
+      writing(world.metadata.gameEntity.LEVEL.cells[x])[y] = "air";
       disposeEntity(world, part);
       continue;
     }
-    part.SPRITE = sprite;
+    writing(part).SPRITE = sprite;
     setIdentifier(world, part, "giant:iglooWall");
     world.removeComponentFromEntity(part, "ENTERABLE", false);
     world.removeComponentFromEntity(part, "FRAGMENT", false);
     if (hasComponent(part, "LIGHT")) world.removeComponentFromEntity(part, "LIGHT", false);
     rerenderEntity(world, part);
   }
-  building.VIEWABLE.active = false;
+  writing(building.VIEWABLE).active = false;
   disposeEntity(world, building);
   invalidateOcclusion(world);
 }
@@ -256,7 +257,7 @@ export const giantDemolition: Sequence<Demolition, "POSITION" | "TOOLTIP"> = (wo
       const scratch = (position: Position, color: string, sides: Orientation[]) => {
         const offset = { x: position.x - giant.POSITION.x, y: position.y - giant.POSITION.y };
         for (const side of sides) {
-          state.args.scratches[`scratch-${position.x}-${position.y}-${side}`] = {
+          writing(state.args.scratches)[`scratch-${position.x}-${position.y}-${side}`] = {
             offset, side, color, end: state.elapsed + hitScratchDuration,
           };
         }
@@ -266,25 +267,27 @@ export const giantDemolition: Sequence<Demolition, "POSITION" | "TOOLTIP"> = (wo
         const door = world.getEntityById(memory.door);
         if (door) disposeEntity(world, door);
         const { x, y } = memory.doorway;
-        world.metadata.gameEntity.LEVEL.cells[x][y] = "rubble";
+        writing(world.metadata.gameEntity.LEVEL.cells[x])[y] = "rubble";
         const rubble = createCell(world, memory.doorway, "rubble", "visible", false).cell;
         registerEntity(world, rubble);
       } else collapseIgloo(world, memory.building, scratch);
       if (!world.metadata.headless) updateScratches(world, state);
       for (const view of world.getEntities(["VIEWABLE", "RENDERABLE"])) {
         if (!view.VIEWABLE.active) continue;
-        view.VIEWABLE.quake = tick + 2;
+        writing(view.VIEWABLE).quake = tick + 2;
         rerenderEntity(world, view);
       }
+      writing(memory);
       memory.hit = true;
     }
     if (spell) return { finished: false, updated: false };
+    writing(memory);
     if (++memory.shot === 3) {
-      giant.STRUCTURABLE!.rigid = true;
+      writing(giant.STRUCTURABLE!).rigid = true;
       world.addComponentToEntity(giant, "VANISHABLE", {
         type: "plant", color: colors.aqua, cells: [], decayed: false,
       });
-      giant.BEHAVIOUR!.patterns = [{
+      writing(giant.BEHAVIOUR!).patterns = [{
         name: "giant_revived",
         memory: {
           center: add(memory.doorway, { x: 0, y: -1 }),
@@ -294,6 +297,7 @@ export const giantDemolition: Sequence<Demolition, "POSITION" | "TOOLTIP"> = (wo
       }];
       return { finished: true, updated: true };
     }
+    writing(state.args);
     state.args.step = "wait";
     memory.next = tick + 2;
     return { finished: false, updated: false };
@@ -301,9 +305,11 @@ export const giantDemolition: Sequence<Demolition, "POSITION" | "TOOLTIP"> = (wo
 
   if (tick < memory.next) return { finished: false, updated: false };
   if (step !== "charge") {
-    giant.TOOLTIP.dialogs = [];
+    writing(giant.TOOLTIP).dialogs = [];
     setGiantCharge(world, giant, true);
+    writing(state.args);
     state.args.step = "charge";
+    writing(memory);
     memory.next = tick + 4;
     return { finished: false, updated: true };
   }
@@ -313,8 +319,11 @@ export const giantDemolition: Sequence<Demolition, "POSITION" | "TOOLTIP"> = (wo
     carrier: world.getEntityId(giant), bound: true, amount: 1, spell: "blast", material: "diamond",
   } }, "up", { origin });
   const { args } = getSequence(world, cast, "spell")!;
+  writing(args);
   if (memory.shot < 2) args.range = args.duration = doorDistance - 1;
+  writing(state.args);
   state.args.step = "blast";
+  writing(memory);
   memory.blast = world.getEntityId(cast);
   memory.hit = false;
   return { finished: false, updated: true };
@@ -329,12 +338,15 @@ export const giantRevival: Sequence<Revival, "CASTABLE" | "POSITION" | "SPRITE">
   const age = state.elapsed - memory.phaseStarted;
   const tick = world.metadata.gameEntity.REFERENCE.tick;
   const advance = (next: Revival["step"]) => {
+    writing(state.args);
     state.args.step = next;
+    writing(memory);
     memory.phaseStarted = state.elapsed;
     return { finished: false, updated: true };
   };
   const say = (text?: string) => {
     const tooltip = actor.TOOLTIP!;
+    writing(tooltip);
     tooltip.dialogs = text ? [createShout(text)] : [];
     tooltip.override = text ? "visible" : "hidden";
     tooltip.changed = true;
@@ -343,6 +355,7 @@ export const giantRevival: Sequence<Revival, "CASTABLE" | "POSITION" | "SPRITE">
     if (state.elapsed < (memory.nextMove ?? 0)) return false;
     const facing = relativeOrientations(world, actor.POSITION, target, 1)[0];
     if (!facing) return false;
+    writing(memory);
     memory.nextMove = state.elapsed + tick;
     moveEntity(world, actor, add(actor.POSITION, orientationPoints[facing]));
     return true;
@@ -352,6 +365,7 @@ export const giantRevival: Sequence<Revival, "CASTABLE" | "POSITION" | "SPRITE">
     const chest = world.getEntityByIdAndComponents(memory.chest, ["STATS"]);
     if (chest && !isDead(world, chest)) return { finished: false, updated: false };
     sealGiantIgloo(world, door);
+    writing(actor);
     actor.SPRITE = ghost;
     readyGiantTowers(world);
     return advance("summon");
@@ -369,44 +383,46 @@ export const giantRevival: Sequence<Revival, "CASTABLE" | "POSITION" | "SPRITE">
       if (actor.LAYER?.structure === world.getEntityId(igloo)) {
         const north = center.y - 2;
         const west = center.x - 3;
+        writing(memory);
         memory.path = [
           { x: actor.POSITION.x, y: north }, { x: west, y: north },
           { x: west, y: center.y + 2 }, { x: center.x, y: center.y + 2 },
         ];
       }
-      igloo.VIEWABLE.fraction = { x: igloo.VIEWABLE.fraction?.x ?? 0, y: 4 };
+      writing(igloo.VIEWABLE).fraction = { x: igloo.VIEWABLE.fraction?.x ?? 0, y: 4 };
       rerenderEntity(world, igloo);
     }
-    actor.MOVABLE!.flying = true;
+    writing(actor.MOVABLE!).flying = true;
     return advance("approach");
   }
   if (step === "approach") {
-    if (memory.path?.[0] && at(actor.POSITION, memory.path[0])) memory.path.shift();
+    if (memory.path?.[0] && at(actor.POSITION, memory.path[0])) writing(memory.path).shift();
     if (!at(actor.POSITION, site))
       return { finished: false, updated: stepToward(memory.path?.[0] ?? site) };
     for (const position of giantFountainSites(center)) {
       const source = getCellEntities(world, position).find(entity => entity.SPRITE?.id === fountain.id);
       if (!source) continue;
       disposeSequence(world, source, "fountain");
-      source.SPRITE = spriteRef(frozenFountain);
-      source.FOG = { type: "float", visibility: "visible", fixed: true };
+      writing(source).SPRITE = spriteRef(frozenFountain);
+      writing(source).FOG = { type: "float", visibility: "visible", fixed: true };
       setIdentifier(world, source, "giant:frozenFountain");
       for (const tile of getLimbs(world, source)) {
         if (tile === source) continue;
         const sprite = resolveSprite(tile.SPRITE!);
         const facing = tile.ORIENTABLE?.facing;
-        tile.SPRITE = spriteRef(customSprite({
+        writing(tile).SPRITE = spriteRef(customSprite({
           ...sprite,
           facing: undefined,
           layers: [...ice.layers, ...getFacingLayers(sprite, facing).slice(1)],
           terminal: { layers: [...ice.layers, ...getFacingLayers(sprite.terminal!, facing).slice(1)] },
         }));
-        tile.FOG = { type: "object", visibility: "visible", fixed: true };
+        writing(tile).FOG = { type: "object", visibility: "visible", fixed: true };
         rerenderEntity(world, tile);
       }
       rerenderEntity(world, source);
     }
     say(choice(...revivals));
+    writing(memory);
     memory.nextZap = [0, 1000, 2000, 3000];
     return advance("charge");
   }
@@ -423,6 +439,7 @@ export const giantRevival: Sequence<Revival, "CASTABLE" | "POSITION" | "SPRITE">
     });
     if (age < tick || index < 0 || index % 2 !== 0 || memory.zapPause === index)
       return { finished: false, updated: false };
+    writing(memory);
     memory.zapPause = index;
     const jumps = Math.min(5, 1 + Math.floor(5 * index / (intervals.length - extraFastBlinks)));
     const { rows, position } = revivedGiantLayout(add(site, { x: 0, y: 1 }));
@@ -437,6 +454,7 @@ export const giantRevival: Sequence<Revival, "CASTABLE" | "POSITION" | "SPRITE">
     return { finished: false, updated: true };
   }
   const fountains = giantFountainSites(center);
+  writing(memory);
   const zaps = memory.zaps ??= [];
   const zap = (index: number, duration: number, synchronized = false) => {
     let anchor = world.getEntityByIdAndComponents(zaps[index], ["SEQUENCABLE"]);
@@ -451,7 +469,7 @@ export const giantRevival: Sequence<Revival, "CASTABLE" | "POSITION" | "SPRITE">
         SPRITE: none,
       });
       registerEntity(world, spell);
-      zaps[index] = world.getEntityId(spell);
+      writing(zaps)[index] = world.getEntityId(spell);
       anchor = spell;
     }
     replaceSequence<"flash", FlashSequence>(world, anchor, "flash", "lightningFlash", {
@@ -467,6 +485,7 @@ export const giantRevival: Sequence<Revival, "CASTABLE" | "POSITION" | "SPRITE">
     }
     let updated = false;
     if (age >= 5000 && !memory.announced) {
+      writing(memory);
       memory.announced = true;
       updated = true;
       say(choice(...triumphs));
@@ -475,12 +494,12 @@ export const giantRevival: Sequence<Revival, "CASTABLE" | "POSITION" | "SPRITE">
       if (age < memory.nextZap![index]) continue;
       zap(index, 200);
       updated = true;
-      memory.nextZap![index] = age + random(1, 3) * tick;
+      writing(memory.nextZap!)[index] = age + random(1, 3) * tick;
     }
     return { finished: false, updated };
   }
   const giant = createRevivedGiant(world, add(site, { x: 0, y: 1 }));
-  Object.assign(giant.TOOLTIP!, {
+  Object.assign(writing(giant.TOOLTIP!), {
     dialogs: [createShout(choice("DESTROY\u0112", "CRUSH\u0112"))],
     enemy: true, override: "visible", changed: true,
   });
@@ -492,7 +511,8 @@ export const giantRevival: Sequence<Revival, "CASTABLE" | "POSITION" | "SPRITE">
     },
   });
   say();
+  writing(actor);
   actor.SPRITE = none;
-  actor.CASTABLE.caster = -1;
+  writing(actor.CASTABLE).caster = -1;
   return { finished: true, updated: true };
 };

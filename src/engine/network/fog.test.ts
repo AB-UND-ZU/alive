@@ -6,7 +6,7 @@ import { ensurePlayerInterface } from "../../bindings/interface";
 import { placeDrop } from "../../features/items/helpers";
 import { sendHostCommand } from "../../testing/hostCommands";
 import { assertHero, createAreaWorld, giveItems } from "../../testing/harness";
-import { fogVisibility } from "../components/fog";
+import { exploredCell, fogVisibility } from "../components/fog";
 import { mapData } from "../mapPresentation";
 import { createSnapshot } from "../snapshot";
 import { createHero } from "../systems/fate";
@@ -193,14 +193,14 @@ it("keeps covers and room memory per visitor, including wrapped boundaries", () 
   revealRoom(world, at(-2, -1), at(8, 2), a, "vault");
   expect(fogVisibility(world, cover, a)).toBe("hidden");
   expect(fogVisibility(world, cover, b)).toBe("fog");
-  expect(a.PLAYER.explored?.LEVEL_ISLAND?.cells[index(30, 31)]).toBe(true);
-  expect(b.PLAYER.explored?.LEVEL_ISLAND?.cells[index(30, 31)]).toBeUndefined();
+  expect(exploredCell(a.PLAYER.explored?.LEVEL_ISLAND?.cells, index(30, 31))).toBe(true);
+  expect(exploredCell(b.PLAYER.explored?.LEVEL_ISLAND?.cells, index(30, 31))).toBeUndefined();
   expect(a.PLAYER.sight?.[index(7)]).toBeUndefined();
   revealRoom(world, at(-2, -1), at(8, 2), b, "vault");
   expect(fogVisibility(world, cover, b)).toBe("hidden");
   forgetCell(world, index(30, 31));
   for (const player of [a, b])
-    expect(player.PLAYER.explored?.LEVEL_ISLAND?.cells[index(30, 31)]).toBeUndefined();
+    expect(exploredCell(player.PLAYER.explored?.LEVEL_ISLAND?.cells, index(30, 31))).toBeUndefined();
 });
 
 it("remembers a whole structure from a fragment but grants interior sight only to its occupant", () => {

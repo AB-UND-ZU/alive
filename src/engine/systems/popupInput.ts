@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { signedDistance } from "../../game/math/std";
 import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
@@ -148,21 +149,23 @@ export const applyPopupTarget = (world: World, hero: TypedEntity<"PLAYER">, acti
   if (!same(target.items, current.items)) return false;
   const previous = popup.horizontalIndex;
   const previousPath = popup.selections[tab];
-  if (draft) popup.selections[tab] = [...draft];
+  if (draft) writing(popup.selections)[tab] = [...draft];
+  writing(popup);
   popup.horizontalIndex = tab;
   if (row >= Math.max(1, getPopupLength(world, hero, view)) ||
       (submit && name === "forge" && !canForge(world, hero, view))) {
+    writing(popup);
     popup.horizontalIndex = previous;
-    popup.selections[tab] = previousPath;
+    writing(popup.selections)[tab] = previousPath;
     return false;
   }
   if (appearance) {
-    popup.selections[popup.tabs.indexOf("class")] = [target.path[0]];
-    popup.selections[popup.tabs.indexOf("style")] = [target.path[1]];
+    writing(popup.selections)[popup.tabs.indexOf("class")] = [target.path[0]];
+    writing(popup.selections)[popup.tabs.indexOf("style")] = [target.path[1]];
   }
-  if (action.kind === "right" && target.swing) hero.PLAYER.offsetTriggered = target.swing.hit - target.swing.start;
-  if (indices) popup.selections[tab] = [...indices];
-  popup.verticalIndezes[tab] = row;
+  if (action.kind === "right" && target.swing) writing(hero.PLAYER).offsetTriggered = target.swing.hit - target.swing.start;
+  if (indices) writing(popup.selections)[tab] = [...indices];
+  writing(popup.verticalIndezes)[tab] = row;
   if (previous !== tab) updateMovementInterval(world, hero);
   updateActions(world, [world.assertComponents(hero, ["POSITION", "ACTIONABLE", "MOVABLE", "RENDERABLE"])]);
   rerenderEntity(world, view);
@@ -241,12 +244,12 @@ export const popupInput = (world: World, hero: TypedEntity, action: InputAction)
     const row = getVerticalIndex(world, view);
     if (action.kind === "right" && !path.length && view.POPUP.dialogs?.[row]) {
       path.push(row);
-      view.POPUP.verticalIndezes[view.POPUP.horizontalIndex] = 0;
+      writing(view.POPUP.verticalIndezes)[view.POPUP.horizontalIndex] = 0;
       rerenderEntity(world, view);
       return;
     }
     if (action.kind === "left" && path.length) {
-      view.POPUP.verticalIndezes[view.POPUP.horizontalIndex] = path.pop()!;
+      writing(view.POPUP.verticalIndezes)[view.POPUP.horizontalIndex] = path.pop()!;
       rerenderEntity(world, view);
       return;
     }
@@ -282,8 +285,8 @@ export const preservePopup = (world: World) => {
     if (!next.active) {
       // A shared reader remembers its last tab and scroll positions on reopen.
       if (popup.tabs.includes("class")) {
-        next.horizontalIndex = tab;
-        next.verticalIndezes = [...popup.verticalIndezes];
+        writing(next).horizontalIndex = tab;
+        writing(next).verticalIndezes = [...popup.verticalIndezes];
       }
       return;
     }
@@ -293,25 +296,25 @@ export const preservePopup = (world: World) => {
     if (quick >= 0) {
       const path = popup.selections[quick];
       if (path.length === 2 && hero.PLAYER.quickItems[path[1]]) {
-        popup.selections[quick] = [];
-        popup.verticalIndezes[quick] = 0;
+        writing(popup.selections)[quick] = [];
+        writing(popup.verticalIndezes)[quick] = 0;
       }
-      next.selections[quick] = popup.selections[quick];
+      writing(next.selections)[quick] = popup.selections[quick];
     }
     if (next === popup) return;
-    if (popup.tabs.includes("class")) next.selections = popup.selections;
-    if (popup.tabs[tab] === "server" && popup.server?.adding && next.server?.adding && popup.server.address === next.server.address) next.selections[tab] = [...popup.selections[tab]];
+    if (popup.tabs.includes("class")) writing(next).selections = popup.selections;
+    if (popup.tabs[tab] === "server" && popup.server?.adding && next.server?.adding && popup.server.address === next.server.address) writing(next.selections)[tab] = [...popup.selections[tab]];
     for (const [index, name] of popup.tabs.entries()) {
       if (browsing(name, popup.selections[index].length) && browsing(name, next.selections[index].length))
-        next.selections[index] = [...popup.selections[index]];
+        writing(next.selections)[index] = [...popup.selections[index]];
     }
     if (!same(popup.selections[tab], next.selections[tab]) && tab !== chat && popup.tabs[tab] !== "dialog") return;
-    if (popup.tabs[tab] === "dialog") next.selections[tab] = [...popup.selections[tab]];
-    next.horizontalIndex = tab;
-    next.verticalIndezes = [...popup.verticalIndezes];
+    if (popup.tabs[tab] === "dialog") writing(next.selections)[tab] = [...popup.selections[tab]];
+    writing(next).horizontalIndex = tab;
+    writing(next).verticalIndezes = [...popup.verticalIndezes];
     if (chat >= 0) {
-      next.selections[chat] = [...popup.selections[chat]];
-      next.chatSuggestion = popup.chatSuggestion;
+      writing(next.selections)[chat] = [...popup.selections[chat]];
+      writing(next).chatSuggestion = popup.chatSuggestion;
     }
     updatePopupSelection(world, hero, view);
   };
@@ -345,9 +348,11 @@ export const createPopupControl = (world: World) => {
       if (!held) return;
       // The first frame also includes time before keydown.
       if (held.remaining === undefined) {
+        writing(held);
         held.remaining = getHasteInterval(world, popupHaste);
         return;
       }
+      writing(held);
       if ((held.remaining -= delta) > 0) return;
       const reader = current();
       if (reader?.source !== held.source) { held = undefined; return; }

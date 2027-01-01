@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { RENDERABLE } from "../components/renderable";
 import { World } from "../ecs";
 import { petKnockout, revivePet } from "./petCare";
@@ -88,8 +89,9 @@ export const canRevive = (world: World, entity: TypedEntity, target: TypedEntity
 
 export const reviveEntity = (world: World, entity: TypedEntity, target: TypedEntity) => {
   const spawn = requireComponent(target, SPAWNABLE);
-  requireComponent(entity, REVIVABLE).available = false;
+  writing(requireComponent(entity, REVIVABLE)).available = false;
   const tooltip = requireComponent(entity, TOOLTIP);
+  writing(tooltip);
   tooltip.dialogs = [];
   tooltip.changed = true;
   tooltip.override = undefined;
@@ -124,14 +126,15 @@ const transferPets = (world: World, previous: TypedEntity, next: TypedEntity) =>
   for (const pet of world.getEntities([TAMEABLE, STATS, FOG])) {
     if (pet[TAMEABLE].owner !== owner) continue;
     if (next[PLAYER]?.ghost) {
-      pet[STATS].hp = 0;
+      writing(pet[STATS]).hp = 0;
       petKnockout(world, pet);
+      writing(pet);
       pet[FOG] = { type: "float", visibility: "visible", fixed: true };
     } else {
-      delete pet[FOG].fixed;
+      delete writing(pet[FOG]).fixed;
       revivePet(world, pet);
     }
-    pet[TAMEABLE].owner = world.getEntityId(next);
+    writing(pet[TAMEABLE]).owner = world.getEntityId(next);
   }
 };
 
@@ -248,7 +251,7 @@ export const createHero = (world: World, halo: TypedEntity<"BELONGABLE" | "POSIT
   );
 
   if (heroEntity[PLAYER].accountId)
-    heroEntity[VIEWABLE].owner = world.getEntityId(heroEntity);
+    writing(heroEntity[VIEWABLE]).owner = world.getEntityId(heroEntity);
   return heroEntity;
 };
 
@@ -331,19 +334,21 @@ export default function setupFate(world: World) {
         if (belongings.length) {
           const position = findAdjacentDroppable(world, tombstonePosition, MAX_DROP_RADIUS, false);
           const chest = createChest(world, "woodChest", position, []);
-          chest[SPRITE] = spriteRef(graveChest);
-          chest[FOG].visibility = "visible";
-          chest[LAYER].structure = entity[LAYER].structure;
-          chest[INVENTORY].items = belongings;
+          writing(chest)[SPRITE] = spriteRef(graveChest);
+          writing(chest[FOG]).visibility = "visible";
+          writing(chest[LAYER]).structure = entity[LAYER].structure;
+          writing(chest[INVENTORY]).items = belongings;
           const chestId = world.getEntityId(chest);
           for (const id of belongings) {
             const { ITEM: item } = world.assertByIdAndComponents(id, [ITEM]);
+            writing(item);
             item.carrier = chestId;
             item.bound = false;
           }
           registerEntity(world, chest);
         }
-        entity[INVENTORY].items = [];
+        writing(entity[INVENTORY]).items = [];
+        writing(entity);
         entity[EQUIPPABLE] = {};
 
         // create halo and reduce vision radius
@@ -451,7 +456,7 @@ export default function setupFate(world: World) {
         );
         const haloId = world.getEntityId(haloEntity);
         for (const id of carried)
-          world.assertByIdAndComponents(id, [ITEM])[ITEM].carrier = haloId;
+          writing(world.assertByIdAndComponents(id, [ITEM])[ITEM]).carrier = haloId;
         transferPets(world, entity, haloEntity);
         registerEntity(world, haloEntity);
       }
@@ -478,17 +483,18 @@ export default function setupFate(world: World) {
       transferPets(world, entity, heroEntity);
 
       const heroId = world.getEntityId(heroEntity);
-      heroEntity[EQUIPPABLE] = entity[SOUL].equipment ?? entity[EQUIPPABLE];
-      heroEntity[INVENTORY].items = entity[INVENTORY].items;
-      entity[INVENTORY].items = [];
+      writing(heroEntity)[EQUIPPABLE] = entity[SOUL].equipment ?? entity[EQUIPPABLE];
+      writing(heroEntity[INVENTORY]).items = entity[INVENTORY].items;
+      writing(entity[INVENTORY]).items = [];
+      writing(entity);
       entity[EQUIPPABLE] = {};
       for (const id of heroEntity[INVENTORY].items)
-        world.assertByIdAndComponents(id, [ITEM])[ITEM].carrier = heroId;
+        writing(world.assertByIdAndComponents(id, [ITEM])[ITEM]).carrier = heroId;
       rememberEquipmentLimits(heroEntity, getEntityEquipmentStats(world, heroEntity));
 
       const compass = world.getEntityByIdAndComponents(heroEntity[EQUIPPABLE].compass, [TRACKABLE]);
       const spawn = getIdentifier(world, "spawn");
-      if (compass && spawn) compass[TRACKABLE].target = world.getEntityId(spawn);
+      if (compass && spawn) writing(compass[TRACKABLE]).target = world.getEntityId(spawn);
 
       // set waypoint quest to tombstone
       const tombstoneEntity = world.getEntityById(entity[SOUL].tombstoneId);
@@ -499,7 +505,7 @@ export default function setupFate(world: World) {
       registerEntity(world, heroEntity);
 
       // dispose soul
-      entity[SOUL].ready = false;
+      writing(entity[SOUL]).ready = false;
       disposeEntity(world, entity);
     }
   };

@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { resolveSprite } from "../../game/assets/spriteIds";
 import { orderNativeAttempts, reportNativeMotion } from "../nativeOrder";
 import { noteEffect } from "../effectEvents";
@@ -182,7 +183,7 @@ export const triggerSpear = (
     [STRUCTURABLE]: {},
   });
   const spellId = world.getEntityId(spellEntity);
-  spellEntity[FRAGMENT].structure = spellId;
+  writing(spellEntity[FRAGMENT]).structure = spellId;
   const tick = world.assertByIdAndComponents(requireComponent(entity, MOVABLE).reference, [
     REFERENCE,
   ])[REFERENCE].tick;
@@ -339,7 +340,7 @@ export const getEntityEquipmentStats = (
     const itemStats = getItemStats(item[ITEM], entity[NPC]?.type);
 
     attributes.forEach((attribute) => {
-      equipmentStats[attribute] += itemStats[attribute];
+      writing(equipmentStats)[attribute] += itemStats[attribute];
     });
   });
 
@@ -355,10 +356,10 @@ export const getEntityBaseStats = (
   attributes.forEach((attribute) => {
     // Consume already applies equipment capacity to the stored HP/MP limits.
     if (!entity[PLAYER] || (attribute !== "maxHp" && attribute !== "maxMp"))
-      entityStats[attribute] += equipmentStats[attribute];
+      writing(entityStats)[attribute] += equipmentStats[attribute];
   });
 
-  if (entity[PLAYER]) entityStats.haste += heroBaseHaste;
+  if (entity[PLAYER]) writing(entityStats).haste += heroBaseHaste;
   return entityStats;
 };
 
@@ -389,13 +390,13 @@ export const getEntityStats = (
     Object.entries(statModifiers).forEach(([modifier, target]) => {
       const value = castable[CASTABLE][modifier as keyof BuffStats];
       if ((value > 0 && allied) || (value < 0 && !allied)) {
-        aggregated[target] += value;
+        writing(aggregated)[target] += value;
       }
     });
     return aggregated;
   }, baseStats) as UnitStats;
 
-  exertableStats.haste += getTempo(world, entity[POSITION]);
+  writing(exertableStats).haste += getTempo(world, entity[POSITION]);
 
   return exertableStats;
 };
@@ -511,7 +512,7 @@ export const triggerZap = (
   const ordered = [];
   while (ordered.length < count) {
     const sorted = shuffle(targets);
-    sorted.sort(
+    writing(sorted).sort(
       (left, right) =>
         getDistance(requireComponent(fragmentEntity, POSITION), requireComponent(left, POSITION), size, 1) -
         getDistance(requireComponent(fragmentEntity, POSITION), requireComponent(right, POSITION), size, 1)
@@ -534,16 +535,16 @@ export const triggerZap = (
       attackerEntity,
       zapRoot
     );
-    requireComponent(zapRoot, STATS).hp = hp;
+    writing(requireComponent(zapRoot, STATS)).hp = hp;
     rerenderEntity(world, zapRoot);
 
     // add hit marker
     const zapId = world.getEntityId(zapRoot);
     if (!(zapId in zapCounts)) {
       zapTargets.push(zapTarget);
-      zapCounts[zapId] = 0;
+      writing(zapCounts)[zapId] = 0;
     }
-    zapCounts[zapId] += 1;
+    writing(zapCounts)[zapId] += 1;
 
     createAmountMarker(
       world,
@@ -581,7 +582,7 @@ export const triggerZap = (
     })
   );
 
-  delete attackerEntity[CONDITIONABLE]?.zap;
+  delete writing(attackerEntity[CONDITIONABLE])?.zap;
   rerenderEntity(world, attackerEntity);
 };
 
@@ -607,8 +608,8 @@ export const applyEffects = (
     !isDead(world, targetEntity)
   ) {
     hasAffected = true;
-    targetEntity[AFFECTABLE].burn = targetBurn;
-    if (targetEntity[BURNABLE]) targetEntity[BURNABLE].burning = true;
+    writing(targetEntity[AFFECTABLE]).burn = targetBurn;
+    if (targetEntity[BURNABLE]) writing(targetEntity[BURNABLE]).burning = true;
   }
 
   // freeze affected units
@@ -621,11 +622,11 @@ export const applyEffects = (
     !isDead(world, targetEntity)
   ) {
     hasAffected = true;
-    targetEntity[AFFECTABLE].freeze = targetFreeze;
+    writing(targetEntity[AFFECTABLE]).freeze = targetFreeze;
     const sequence = getSequence(world, targetEntity, "freeze");
     if (sequence) {
-      sequence.args.total = targetFreeze;
-      sequence.elapsed = 0;
+      writing(sequence.args).total = targetFreeze;
+      writing(sequence).elapsed = 0;
     }
   }
 
@@ -635,7 +636,7 @@ export const applyEffects = (
     targetEntity[AFFECTABLE].burn > 0
   ) {
     hasAffected = true;
-    targetEntity[AFFECTABLE].freeze = 0;
+    writing(targetEntity[AFFECTABLE]).freeze = 0;
     extinguishEntity(world, targetEntity);
   }
 
@@ -711,7 +712,7 @@ export const applyProcs = (
   if (attackerEntity && attackerStats && drain) {
     const { healing, hp } = calculateHealing(attackerStats, drain, getEntityStats(world, attackerEntity).bless);
     if (healing > 0) {
-      attackerStats.hp = hp;
+      writing(attackerStats).hp = hp;
       hasAffected = true;
       createAmountMarker(world, attackerEntity, healing, "up", "heal");
       play(world, attackerEntity, "pickup", { ...pickupOptions.hp });
@@ -722,7 +723,7 @@ export const applyProcs = (
     const mana = Math.min(attackerStats.maxMp, attackerStats.mp + itemStats.flux);
     const restored = mana - attackerStats.mp;
     if (restored > 0) {
-      attackerStats.mp = mana;
+      writing(attackerStats).mp = mana;
       hasAffected = true;
       showStatGain(world, attackerEntity, "mp", restored);
       play(world, attackerEntity, "pickup", { ...pickupOptions.mp });
@@ -740,7 +741,7 @@ export const applyProcs = (
   );
 
   // mark proc as handled
-  targetEntity[AFFECTABLE].procs[procId] = generation;
+  writing(targetEntity[AFFECTABLE].procs)[procId] = generation;
 
   // clean up stale procs
   Object.entries(otherProcs).forEach(([procId, procGeneration]) => {
@@ -748,7 +749,7 @@ export const applyProcs = (
       procGeneration + procDelay <= generation ||
       !world.getEntityById(parseInt(procId))
     ) {
-      delete requireComponent(targetEntity, AFFECTABLE).procs[procId];
+      delete writing(requireComponent(targetEntity, AFFECTABLE).procs)[procId];
     }
   });
 
@@ -898,7 +899,7 @@ export const createAmountMarker = (
 
   // increase total damage counter
   if (entity[PLAYER] && amount < 0) {
-    entity[PLAYER].receivedStats[type] -= amount;
+    writing(entity[PLAYER].receivedStats)[type] -= amount;
   }
 };
 
@@ -1013,8 +1014,12 @@ export default function setupDamage(world: World) {
               weaponStats.heal + petTerrainBonus(world, entity),
               getEntityStats(world, entity).bless
             );
+            writing(stats);
             stats.hp = hp;
-            if (entity[TAMEABLE]?.healingHits) entity[TAMEABLE].healingHits--;
+            if (entity[TAMEABLE]?.healingHits) {
+        writing(entity[TAMEABLE]);
+        entity[TAMEABLE].healingHits--;
+      }
 
             displayedDamage = -healing;
           } else {
@@ -1025,7 +1030,7 @@ export default function setupDamage(world: World) {
               targetEntity
             );
 
-            requireComponent(targetEntity, STATS).hp = hp;
+            writing(requireComponent(targetEntity, STATS)).hp = hp;
 
             // propagate damage
             const rootEntity = getRoot(world, targetEntity);
@@ -1036,7 +1041,7 @@ export default function setupDamage(world: World) {
                 {},
                 rootEntity
               );
-              requireComponent(rootEntity, STATS).hp = hp;
+              writing(requireComponent(rootEntity, STATS)).hp = hp;
               rerenderEntity(world, rootEntity);
             }
 
@@ -1064,7 +1069,7 @@ export default function setupDamage(world: World) {
             const shouldRecharge = canRecharge(world, entity);
 
             if (shouldRecharge && targetEntity[RECHARGABLE]) {
-              targetEntity[RECHARGABLE].hit = true;
+              writing(targetEntity[RECHARGABLE]).hit = true;
             }
 
             displayedDamage = damage;
@@ -1091,16 +1096,16 @@ export default function setupDamage(world: World) {
 
       if (interacted) {
         // mark as interacted
-        entity[MOVABLE].pendingOrientation = undefined;
-        entity[MOVABLE].lastInteraction = entityGeneration;
+        writing(entity[MOVABLE]).pendingOrientation = undefined;
+        writing(entity[MOVABLE]).lastInteraction = entityGeneration;
         // A dead target consumes the turn too. Movement cannot acknowledge it again.
         reportNativeMotion(world, entity, entityGeneration, attacked ? "idle" : "blocked");
       }
 
       if (attacked) {
         // perform bump
-        entity[MELEE].facing = targetOrientation;
-        entity[MELEE].hits += 1;
+        writing(entity[MELEE]).facing = targetOrientation;
+        writing(entity[MELEE]).hits += 1;
 
         for (const limb of limbs) {
           if (limb[BUMPABLE]) {
@@ -1113,7 +1118,7 @@ export default function setupDamage(world: World) {
           }
 
           if (!rigid && limb[ORIENTABLE]) {
-            limb[ORIENTABLE].facing = targetOrientation;
+            writing(limb[ORIENTABLE]).facing = targetOrientation;
           }
         }
 

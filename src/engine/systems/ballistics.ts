@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { recordPetOpponent } from "./petSkills";
 import { groundShadow, SHADOWABLE } from "../components/shadowable";
 import { PLAYER } from "../components/player";
@@ -244,7 +245,7 @@ export default function setupBallistics(world: World) {
             {},
             targetEntity
           );
-          requireComponent(targetEntity, STATS).hp = hp;
+          writing(requireComponent(targetEntity, STATS)).hp = hp;
 
           // propagate damage
           const rootEntity = getRoot(world, targetEntity);
@@ -255,13 +256,13 @@ export default function setupBallistics(world: World) {
               {},
               rootEntity
             );
-            requireComponent(rootEntity, STATS).hp = hp;
+            writing(requireComponent(rootEntity, STATS)).hp = hp;
             rerenderEntity(world, rootEntity);
           }
 
           // increment arrow hit counter on target
           if (!isEnemy(world, entity)) {
-            requireComponent(fragmentEntity, SHOOTABLE).shots += 1;
+            writing(requireComponent(fragmentEntity, SHOOTABLE)).shots += 1;
           }
           hit = true;
           noteEffect(world, "impact", world.getEntityId(entity), hitBox, [
@@ -300,6 +301,7 @@ export default function setupBallistics(world: World) {
       const arrowStack = getStackableArrow(world, entity[POSITION]);
       if (arrowStack) {
         const item = requireComponent(arrowStack, ITEM);
+        writing(item);
         item.amount += 1;
         const containerEntity = world.assertById(item.carrier);
         rerenderEntity(world, containerEntity);

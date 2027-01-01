@@ -1,3 +1,4 @@
+import { writing } from "../engine/changes";
 import { createPlayerFocus } from "./creation";
 import { FOCUSABLE } from "../engine/components/focusable";
 import { entities, World } from "../engine";
@@ -83,7 +84,7 @@ export const ensurePlayerInterface = (
       use: world.getEntityId(useEntity),
       inspect: world.getEntityId(inspectEntity),
     };
-    player[PLAYER].interface = ids;
+    writing(player[PLAYER]).interface = ids;
   }
   if (
     world.metadata.warpPlayer &&
@@ -99,9 +100,9 @@ export const ensurePlayerInterface = (
   }
   if (ids.camera) {
     const camera = world.assertByIdAndComponents(ids.camera, [VIEWABLE]);
-    camera[VIEWABLE].owner = owner;
+    writing(camera[VIEWABLE]).owner = owner;
     if (player[PLAYER].ghost || player[PLAYER].connected === false)
-      camera[VIEWABLE].active = false;
+      writing(camera[VIEWABLE]).active = false;
   }
   if (!ids.focus || !world.getEntityById(ids.focus)) {
     const focus = createPlayerFocus(
@@ -112,15 +113,15 @@ export const ensurePlayerInterface = (
     registerEntity(world, focus);
     ids.focus = world.getEntityId(focus);
   }
-  world.assertByIdAndComponents(ids.focus, [FOCUSABLE])[FOCUSABLE].owner =
+  writing(world.assertByIdAndComponents(ids.focus, [FOCUSABLE])[FOCUSABLE]).owner =
     owner;
   for (const id of [ids.use, ids.server]) {
     const view = world.getEntityByIdAndComponents(id, [VIEWABLE, POPUP]);
     if (!view) continue;
-    view[POPUP].owner = owner;
-    view[VIEWABLE].owner = owner;
+    writing(view[POPUP]).owner = owner;
+    writing(view[VIEWABLE]).owner = owner;
   }
-  world.assertByIdAndComponents(ids.inspect, [VIEWABLE])[VIEWABLE].owner =
+  writing(world.assertByIdAndComponents(ids.inspect, [VIEWABLE])[VIEWABLE]).owner =
     owner;
   for (const id of Object.values(ids.prompts || {})) {
     const prompt = world.getEntityByIdAndComponents(id, [
@@ -128,9 +129,9 @@ export const ensurePlayerInterface = (
       VIEWABLE,
     ]);
     if (prompt) {
-      prompt[VIEWABLE].owner = owner;
+      writing(prompt[VIEWABLE]).owner = owner;
       const state = prompt[SEQUENCABLE].states.interact;
-      if (state) state.args.owner = owner;
+      if (state) writing(state.args).owner = owner;
     }
   }
   return ids;

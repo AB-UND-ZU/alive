@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { hasComponent, TypedEntity } from "../entities";
 import { resolveSprite, spriteRef } from "../../game/assets/spriteIds";
 import { IMMERSIBLE } from "../components/immersible";
@@ -75,11 +76,12 @@ export default function setupImmersion(world: World) {
       const shouldSwim = isImmersible(world, entity[POSITION]);
 
       if (isSwimming !== shouldSwim) {
-        entity[SWIMMABLE].swimming = shouldSwim;
+        writing(entity[SWIMMABLE]).swimming = shouldSwim;
 
         const swapSprite = entity[SWIMMABLE].sprite;
         if (swapSprite) {
-          entity[SWIMMABLE].sprite = resolveSprite(entity[SPRITE]);
+          writing(entity[SWIMMABLE]).sprite = resolveSprite(entity[SPRITE]);
+          writing(entity);
           entity[SPRITE] = spriteRef(swapSprite);
         }
         rerenderEntity(world, entity);

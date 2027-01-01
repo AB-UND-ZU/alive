@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { customSprite, spriteRef } from "../../game/assets/spriteIds";
 import { presentationNames, presentations } from "../presentation";
 import { soundSource, withSoundSource } from "../../game/sound/events";
@@ -65,18 +66,18 @@ export function updateScratches(world: World, state: SequenceState<{ scratches: 
   let updated = false;
   if (!world.metadata.presentation)
     for (const [name, scratch] of Object.entries(scratches))
-      if (scratch.end <= state.elapsed) delete scratches[name];
+      if (scratch.end <= state.elapsed) delete writing(scratches)[name];
   if (!world.metadata.headless) {
     for (const [name, id] of Object.entries(state.particles)) {
       if (scratches[name]?.end > state.elapsed) continue;
       disposeEntity(world, world.assertById(id));
-      delete state.particles[name];
+      delete writing(state.particles)[name];
       updated = true;
     }
     for (const [name, { offset, side, color, end }] of Object.entries(scratches)) {
       if (state.particles[name] || end <= state.elapsed) continue;
       const part = createScratchParticle(world, offset, orientationPoints[side], color, end - state.elapsed);
-      state.particles[name] = world.getEntityId(part);
+      writing(state.particles)[name] = world.getEntityId(part);
       updated = true;
     }
   }
@@ -109,7 +110,7 @@ export function drawArtilleryTrail(
         facing: { up: [{ char: "║", color }] },
       }),
     });
-    particles[`artillery${line}`] = world.getEntityId(shot);
+    writing(particles)[`artillery${line}`] = world.getEntityId(shot);
   }
 }
 
@@ -189,15 +190,15 @@ export const getParticles = (world: World, entity: TypedEntity, revealed = false
         const { offsetX, offsetY } = particle[PARTICLE];
         if (!inSight(world, entity.POSITION, offsetX, offsetY)) continue;
       }
-      particles.push(particle);
+      writing(particles).push(particle);
     }
   }
-  if (idle && showIdle) particles.push({
+  if (idle && showIdle) writing(particles).push({
     PARTICLE: { offsetX: 0, offsetY: -1, offsetZ: idleHeight },
     RENDERABLE: { generation: 1 },
     SPRITE: spriteRef(idle),
   });
-  if (!hidden && (entity[SHOOTABLE]?.shots ?? 0) > 0) particles.push(shotParticle);
+  if (!hidden && (entity[SHOOTABLE]?.shots ?? 0) > 0) writing(particles).push(shotParticle);
   return particles;
 };
 
@@ -242,6 +243,7 @@ export const resumePresentations = (world: World) => {
     for (const type of Object.keys(states) as (keyof Sequencable["states"])[]) {
       const state: SequenceState<unknown> = states[type]!;
       if (!presentationNames.has(state.name)) continue;
+      writing(state);
       if (state.started === undefined || world.metadata.elapsed === 0)
         state.started = world.metadata.elapsed - state.elapsed;
       state.initialArgs ??= type === "popup" && states.popup
@@ -282,7 +284,7 @@ export const createSequence = <T extends keyof Sequencable["states"], A>(
     disposeSequence(world, entity, type);
   }
 
-  (states[type] as SequenceState<A>) = {
+  (writing(states)[type] as SequenceState<A>) = {
     name,
     ...(presentationNames.has(name)
       ? {
@@ -332,6 +334,7 @@ export default function setupSequence(world: World) {
         );
         // An effect created earlier in this update already spends its first
         // frame here. Effects created later start on the following update.
+        writing(sequenceState);
         if (sequenceState.elapsed === 0 && sequenceState.started === world.metadata.elapsed)
           sequenceState.started -= delta;
         sequenceState.elapsed += delta;
@@ -343,7 +346,7 @@ export default function setupSequence(world: World) {
             ? sequencable.states.interact?.args.owner
             : undefined;
         const source = soundSource(world, entity);
-        source.owner =
+        writing(source).owner =
           owner ??
           (sequenceType === "quest" && entity[PLAYER]
             ? world.getEntityId(entity)
@@ -354,7 +357,7 @@ export default function setupSequence(world: World) {
         if (owner !== undefined || sequenceType === "focus") {
           for (const id of Object.values(sequenceState.particles)) {
             const particle = world.getEntityByIdAndComponents(id, [PARTICLE]);
-            if (particle) particle[PARTICLE].owner = owner;
+            if (particle) writing(particle[PARTICLE]).owner = owner;
           }
         }
 
@@ -386,7 +389,7 @@ export default function setupSequence(world: World) {
           disposeParticles(world, sequenceState);
 
           removeSequenceState(world, entity, sequenceType);
-          entity[RENDERABLE].generation +=
+          writing(entity[RENDERABLE]).generation +=
             sequenceEntity[RENDERABLE].generation;
         }
       }

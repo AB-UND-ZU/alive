@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { colors } from "../../game/assets/colors";
 import { swimmingFish } from "../../game/balancing/fishing";
 import { getEmptyAffectable } from "../components/affectable";
@@ -49,7 +50,7 @@ export function moveEvilPet(
     hero && ((x, y, terrain) => x % level.size === hero.x && y % level.size === hero.y ? 0 : terrain)
   )[0];
   if (!next || (hero && next.x === hero.x && next.y === hero.y)) return false;
-  pet.MOVABLE.orientations = relativeOrientations(world, pet.POSITION, next, 1);
+  writing(pet.MOVABLE).orientations = relativeOrientations(world, pet.POSITION, next, 1);
   return true;
 }
 
@@ -83,10 +84,10 @@ function fishTargets(world: World, pet: CombatPet, center: Position, hero: Posit
 export function makePondFish(world: World, pet: number, fish: TypedEntity<"ITEM">) {
   const drop = world.getEntityByIdAndComponents(fish.ITEM.carrier, ["POSITION", "LOOTABLE"]);
   if (!drop || drop.ATTACKABLE) return;
-  fish.ITEM.bound = true;
-  drop.SPRITE = spriteRef(getItemBaseSprite(fish.ITEM));
+  writing(fish.ITEM).bound = true;
+  writing(drop).SPRITE = spriteRef(getItemBaseSprite(fish.ITEM));
   if (!drop.SHADOWABLE) world.addComponentToEntity(drop, SHADOWABLE, groundShadow);
-  drop.LOOTABLE.offering = { pet, owner: pet };
+  writing(drop.LOOTABLE).offering = { pet, owner: pet };
   if (drop.HOOKABLE)
     world.removeComponentFromEntity(world.assertComponents(drop, ["HOOKABLE"]), "HOOKABLE");
   world.addComponentToEntity(drop, "BELONGABLE", { faction: "hostile" });
@@ -101,16 +102,17 @@ export function makePondFish(world: World, pet: number, fish: TypedEntity<"ITEM"
 function fishAttack(world: World, pet: CombatPet, hero: Position, center: Position, state: EvilPetCombat, tick: number) {
   const { size } = world.metadata.gameEntity.LEVEL;
   if (tick === 1) {
-    pet.TOOLTIP.idle = rage;
-    pet.TOOLTIP.override = "idle";
-    pet.TOOLTIP.changed = true;
+    writing(pet.TOOLTIP).idle = rage;
+    writing(pet.TOOLTIP).override = "idle";
+    writing(pet.TOOLTIP).changed = true;
   }
   if (tick >= 4 && !state.targets) {
-    pet.TOOLTIP.idle = undefined;
-    pet.TOOLTIP.override = undefined;
-    pet.TOOLTIP.changed = true;
+    writing(pet.TOOLTIP).idle = undefined;
+    writing(pet.TOOLTIP).override = undefined;
+    writing(pet.TOOLTIP).changed = true;
     const wave = castSpell(world, pet, { ITEM: { spell: "wave", material: "iron", amount: 1 } });
     registerEntity(world, wave);
+    writing(state);
     state.targets = fishTargets(world, pet, center, hero);
     for (const position of state.targets) {
       const marker = entities.createGround(world, {
@@ -123,14 +125,15 @@ function fishAttack(world: World, pet: CombatPet, hero: Position, center: Positi
     }
   }
   if (tick === 10) {
+    writing(state);
     state.fish = state.targets!.map(position => {
       const spell = castSpell(world, pet, { ITEM: { spell: "wave", material: "iron", carrier: -1, bound: true, amount: 1 } });
       registerEntity(world, spell);
       moveEntity(world, spell, position, false);
-      Object.assign(spell.CASTABLE, { magic: 4, knock: 0, retrigger: 0 });
+      Object.assign(writing(spell.CASTABLE), { magic: 4, knock: 0, retrigger: 0 });
       const wave = getSequence(world, spell, "spell")!;
-      wave.args.range = 2;
-      wave.args.duration = 2;
+      writing(wave.args).range = 2;
+      writing(wave.args).duration = 2;
       const item = { stackable: choice(...swimmingFish), amount: 1, bound: true };
       const fish = createItemAsDrop(world, position, entities.createItem, {
         ITEM: item, SPRITE: getItemBaseSprite(item),
@@ -144,6 +147,7 @@ function fishAttack(world: World, pet: CombatPet, hero: Position, center: Positi
     const meal = world.getEntityByIdAndComponents(state.meal, ["ITEM"]);
     const food = meal && getItemConsumption(meal);
     if (food) consumeItem(world, pet, { ...food, countable: "hp", amount: food.amount * 4 });
+    writing(state);
     delete state.meal;
   }
   const steps = (p: Position) => Math.abs(signedDistance(p.x, pet.POSITION.x, size)) +
@@ -155,11 +159,12 @@ function fishAttack(world: World, pet: CombatPet, hero: Position, center: Positi
   }).sort((a, b) => steps(a.drop.POSITION) - steps(b.drop.POSITION));
   for (const { id, drop, item } of remaining) {
     if (steps(drop.POSITION) <= 1) {
-      item.ITEM.bound = false;
+      writing(item.ITEM).bound = false;
       if (collectItem(world, pet, drop, undefined, id)) {
+        writing(state);
         state.meal = getSequence(world, pet, "collect")!.args.itemId;
         if (!drop.INVENTORY.items.length) disposeEntity(world, drop);
-      } else item.ITEM.bound = true;
+      } else writing(item.ITEM).bound = true;
       return false;
     }
     if (moveEvilPet(world, pet, drop.POSITION, undefined, true)) return false;
@@ -175,15 +180,16 @@ function discAttack(world: World, pet: CombatPet, center: Position, state: EvilP
     play(world, pet, "block", { variant: 1 });
   }
   if (tick <= 17 && (tick - 1) % 4 === 0) {
+    writing(state);
     state.discs ??= [];
     for (const x of [-1, 1]) for (const y of [-1, 1]) {
       const target = combine(size, center, {
         x: x * random(1, roomSize.x / 2 - 2), y: y * random(1, roomSize.y / 2 - 2),
       });
       const disc = shootHoming(world, pet, { type: "ironDisc", positions: [target] }, pet.POSITION, x === -1 && y === -1);
-      state.discs.push(world.getEntityId(disc));
+      writing(state.discs).push(world.getEntityId(disc));
     }
-    if (tick === 17 && pet.CONDITIONABLE) delete pet.CONDITIONABLE.block;
+    if (tick === 17 && pet.CONDITIONABLE) delete writing(pet.CONDITIONABLE).block;
   }
   return tick > 17 && !state.discs!.some(id => world.getEntityById(id));
 }
@@ -192,9 +198,9 @@ function hunt(world: World, pet: CombatPet, hero: Position, tick: number) {
   const cycle = (tick - 1) % 26;
   const idle = cycle < 2 ? rage : cycle >= 14 ? (cycle % 2 ? sleep2 : sleep1) : undefined;
   if (pet.TOOLTIP.idle?.id !== idle?.id) {
-    pet.TOOLTIP.idle = idle;
-    pet.TOOLTIP.override = idle ? "idle" : undefined;
-    pet.TOOLTIP.changed = true;
+    writing(pet.TOOLTIP).idle = idle;
+    writing(pet.TOOLTIP).override = idle ? "idle" : undefined;
+    writing(pet.TOOLTIP).changed = true;
   }
   if (!idle && !getActiveSpell(world, pet, "castDash")) {
     const { size } = world.metadata.gameEntity.LEVEL;
@@ -214,9 +220,9 @@ export function updateEvilPetCombat(
 ) {
   if (!state.phase) {
     if (state.previous === "hunt" && pet.TOOLTIP.idle) {
-      pet.TOOLTIP.idle = undefined;
-      pet.TOOLTIP.override = undefined;
-      pet.TOOLTIP.changed = true;
+      writing(pet.TOOLTIP).idle = undefined;
+      writing(pet.TOOLTIP).override = undefined;
+      writing(pet.TOOLTIP).changed = true;
     }
     const { size } = world.metadata.gameEntity.LEVEL;
     const distance = Math.abs(signedDistance(pet.POSITION.x, center.x, size)) +
@@ -225,12 +231,15 @@ export function updateEvilPetCombat(
       moveEvilPet(world, pet, center, hero.POSITION, true);
       return;
     }
+    writing(state);
     state.phase = choice(...phases.filter(phase => phase !== state.previous));
   }
+  writing(state);
   const tick = state.ticks = (state.ticks ?? 0) + 1;
   const finished = state.phase === "fish" ? fishAttack(world, pet, hero.POSITION, center, state, tick) :
     state.phase === "discs" ? discAttack(world, pet, center, state, tick) : hunt(world, pet, hero.POSITION, tick);
   if (finished) {
+    writing(state);
     state.previous = state.phase;
     delete state.phase;
     delete state.ticks;

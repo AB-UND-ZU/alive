@@ -25,7 +25,7 @@ export type Player = {
   // Cell indices are local to the level. Only exploration travels between realms.
   sight?: Record<number, true>;
   explored?: Partial<Record<LevelName, {
-    cells: Record<number, true>;
+    cells: Record<number, Record<number, true>>;
     rooms: Record<string, true>;
   }>>;
   username?: string;

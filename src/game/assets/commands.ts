@@ -1,3 +1,4 @@
+import { writing } from "../../engine/changes";
 import { completeOption, completeServerCommand } from "./cheatCommands";
 import { bringPetsToHero } from "../levels/tutorial/barrier";
 import { hasTrap } from "../../engine/systems/magic";
@@ -206,10 +207,11 @@ const executeStat = (
       const next = classes.find((key) => key === input);
       if (!next) return `No class "${input}"!`;
       if (next === appearance.classKey) return;
+      writing(entity);
       entity[STATS] = getChangedClassStats(
         requireComponent(entity, STATS), appearance.classKey, next, getEntityEquipmentStats(world, entity)
       );
-      appearance.classKey = next;
+      writing(appearance).classKey = next;
       refreshOwnedPetStats(world, world.assertComponents(entity, [SPAWNABLE]));
     } else {
       if (input === undefined) {
@@ -218,13 +220,14 @@ const executeStat = (
       }
       const hair = hairColors.find(({ name }) => name.toLowerCase() === input.toLowerCase());
       if (!hair) return `No hair "${input}"!`;
-      appearance.hairColor = hair.color;
+      writing(appearance).hairColor = hair.color;
     }
     const { sprite, swimming } = getClassData(
       appearance.classKey, appearance.hairColor
     );
+    writing(entity);
     entity[SPRITE] = spriteRef(sprite);
-    requireComponent(entity, SWIMMABLE).sprite = swimming;
+    writing(requireComponent(entity, SWIMMABLE)).sprite = swimming;
     rerenderEntity(world, entity);
     return;
   }
@@ -248,19 +251,19 @@ const executeStat = (
     if (isReading) {
       value = requireComponent(entity, STATS)[stat as UnitStat];
     } else {
-      requireComponent(entity, STATS)[stat as UnitStat] = amount;
+      writing(requireComponent(entity, STATS))[stat as UnitStat] = amount;
     }
   } else if (isUnit) {
     if (isReading) {
       value = requireComponent(entity, PLAYER).defeatedUnits[stat as NpcType] || 0;
     } else {
-      requireComponent(entity, PLAYER).defeatedUnits[stat as NpcType] = amount;
+      writing(requireComponent(entity, PLAYER).defeatedUnits)[stat as NpcType] = amount;
     }
   } else if (stat === "view") {
     if (isReading) {
       value = requireComponent(entity, VIEWABLE).priority;
     } else {
-      requireComponent(entity, VIEWABLE).priority = amount;
+      writing(requireComponent(entity, VIEWABLE)).priority = amount;
     }
   }
 
@@ -337,32 +340,35 @@ export const commandMods = [
 const executeMod = (world: World, entity: TypedEntity, mod: string) => {
   if (mod === "walk") {
     const movement = requireComponent(entity, MOVABLE);
+    writing(movement);
     movement.swimming = false;
     movement.flying = false;
   } else if (mod === "fly") {
     const movement = requireComponent(entity, MOVABLE);
+    writing(movement);
     movement.swimming = false;
     movement.flying = true;
   } else if (mod === "swim") {
     const movement = requireComponent(entity, MOVABLE);
+    writing(movement);
     movement.swimming = true;
     movement.flying = false;
   } else if (mod === "pvp") {
-    requireComponent(entity, BELONGABLE).faction = "hostile";
+    writing(requireComponent(entity, BELONGABLE)).faction = "hostile";
   } else if (mod === "pve") {
-    requireComponent(entity, BELONGABLE).faction = "settler";
+    writing(requireComponent(entity, BELONGABLE)).faction = "settler";
   } else if (mod === "god") {
     const entityStats = requireComponent(entity, STATS);
-    entityStats.maxHp = 99;
-    entityStats.hp = 99;
-    entityStats.maxMp = 99;
-    entityStats.mp = 99;
-    entityStats.maxXp = Infinity;
-    entityStats.haste = 99;
-    entityStats.power = 99;
-    entityStats.armor = 99;
-    entityStats.wisdom = 99;
-    entityStats.resist = 99;
+    writing(entityStats).maxHp = 99;
+    writing(entityStats).hp = 99;
+    writing(entityStats).maxMp = 99;
+    writing(entityStats).mp = 99;
+    writing(entityStats).maxXp = Infinity;
+    writing(entityStats).haste = 99;
+    writing(entityStats).power = 99;
+    writing(entityStats).armor = 99;
+    writing(entityStats).wisdom = 99;
+    writing(entityStats).resist = 99;
   } else if (mod === "lock" || mod === "unlock") {
     setUnlocks(mod === "unlock", entity);
     rerenderEntity(world, entity);
@@ -372,17 +378,17 @@ const executeMod = (world: World, entity: TypedEntity, mod: string) => {
       requireComponent(entity, SPAWNABLE).classKey,
       entityStats.level
     );
-    entityStats.maxHp = stats.maxHp;
-    entityStats.hp = stats.maxHp;
-    entityStats.maxMp = stats.maxMp;
-    entityStats.mp = stats.maxMp;
-    entityStats.maxXp = stats.maxXp;
-    entityStats.xp = 0;
-    entityStats.haste = stats.haste;
-    entityStats.power = stats.power;
-    entityStats.armor = stats.armor;
-    entityStats.wisdom = stats.wisdom;
-    entityStats.resist = stats.resist;
+    writing(entityStats).maxHp = stats.maxHp;
+    writing(entityStats).hp = stats.maxHp;
+    writing(entityStats).maxMp = stats.maxMp;
+    writing(entityStats).mp = stats.maxMp;
+    writing(entityStats).maxXp = stats.maxXp;
+    writing(entityStats).xp = 0;
+    writing(entityStats).haste = stats.haste;
+    writing(entityStats).power = stats.power;
+    writing(entityStats).armor = stats.armor;
+    writing(entityStats).wisdom = stats.wisdom;
+    writing(entityStats).resist = stats.resist;
   } else {
     return `No mod "${mod}"!`;
   }
@@ -556,13 +562,13 @@ const executeNew = (
           return;
         disposeEntity(world, cellEntity);
       });
-      world.metadata.gameEntity[LEVEL].cells[target.x][target.y] = "air";
+      writing(world.metadata.gameEntity[LEVEL].cells[target.x])[target.y] = "air";
     } else {
       const { all } = createCell(world, target, cell, "hidden");
       all.forEach((unit) => {
         if (unit[POSITION]) registerEntity(world, unit);
       });
-      world.metadata.gameEntity[LEVEL].cells[target.x][target.y] =
+      writing(world.metadata.gameEntity[LEVEL].cells[target.x])[target.y] =
         cell === "water" ? "water_deep" : cell;
     }
 
@@ -595,77 +601,77 @@ const executePin = (world: World, entity: TypedEntity, id: string, loc?: string)
   setIdentifier(world, pinEntity, id);
 };
 
-commandSignatures.help = {
+writing(commandSignatures).help = {
   short: "h",
   executor: executeHelp,
   minArgs: 0,
   maxArgs: 1,
   usage: "/list│/help [cmd]",
 };
-commandSignatures.give = {
+writing(commandSignatures).give = {
   short: "g",
   executor: executeGive,
   minArgs: 1,
   maxArgs: itemArgumentCount,
   usage: "/give <item> [num] [mat] [ele] [ele2] [ele3]",
 };
-commandSignatures.kit = {
+writing(commandSignatures).kit = {
   short: "k",
   executor: (world, entity, ...args) => executeKit(world, entity, args, stat => classStat(entity, stat)),
   minArgs: 0,
   maxArgs: 3 + itemArgumentCount,
   usage: kitUsage,
 };
-commandSignatures.stat = {
+writing(commandSignatures).stat = {
   short: "s",
   executor: executeStat,
   minArgs: 1,
   maxArgs: 2,
   usage: "/stat <type> [value]",
 };
-commandSignatures.cast = {
+writing(commandSignatures).cast = {
   short: "c",
   executor: executeCast,
   minArgs: 1,
   maxArgs: itemArgumentCount - 1,
   usage: "/cast <item> [mat] [ele] [ele2] [ele3]",
 };
-commandSignatures.tp = {
+writing(commandSignatures).tp = {
   short: "t",
   executor: executeTp,
   minArgs: 0,
   maxArgs: 1,
   usage: "/tp [id|x,y]",
 };
-commandSignatures.mod = {
+writing(commandSignatures).mod = {
   short: "m",
   executor: executeMod,
   minArgs: 1,
   maxArgs: 1,
   usage: "/mod <type>",
 };
-commandSignatures.list = {
+writing(commandSignatures).list = {
   short: "l",
   executor: executeList,
   minArgs: 0,
   maxArgs: 1,
   usage: "/list [type]",
 };
-commandSignatures.focus = {
+writing(commandSignatures).focus = {
   short: "f",
   executor: executeFocus,
   minArgs: 0,
   maxArgs: 1,
   usage: "/focus [id]",
 };
-commandSignatures.new = {
+writing(commandSignatures).new = {
   short: "n",
   executor: executeNew,
   minArgs: 1,
   maxArgs: 3,
   usage: "/new <cell> [num] [dir]",
 };
-commandSignatures.pin = {
+writing(commandSignatures).pin = {
   short: "p",
   executor: executePin,
   minArgs: 1,
@@ -673,7 +679,7 @@ commandSignatures.pin = {
   usage: "/pin <name> [x,y]",
 };
 
-commandSignatures.server = {
+writing(commandSignatures).server = {
   short: "server",
   executor: (world, entity, ...args) =>
     world.metadata.serverCommand?.(entity[PLAYER]!.accountId!, args) ||

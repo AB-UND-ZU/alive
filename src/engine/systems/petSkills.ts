@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { getAbilityStats } from "../../game/balancing/abilities";
 import { BuffStats, CASTABLE, emptyBuffStats, getEmptyCastable } from "../components/castable";
 import { AuraSequence } from "../components/sequencable";
@@ -75,7 +76,7 @@ export function startPetAura(world: World, pet: Pet) {
     const aura = getEmptyCastable(world, pet);
     const totem = getAbilityStats({ skill: "totem" });
     const buffs = (Object.keys(emptyBuffStats) as (keyof BuffStats)[]).filter(stat => totem[stat] > 0);
-    for (const stat of shuffle(buffs).slice(0, 2)) aura[stat] = totem[stat];
+    for (const stat of shuffle(buffs).slice(0, 2)) writing(aura)[stat] = totem[stat];
     world.addComponentToEntity(pet, CASTABLE, aura);
   }
   createSequence<"aura", AuraSequence>(world, pet, "aura", "totemAura", {
@@ -109,7 +110,7 @@ export const recordPetOpponent = (
   if (!attacker) return;
   if (world.metadata.warpPlayer && victim.ATTACKABLE && victim.NPC) {
     const owner = attacker.PLAYER ? world.getEntityId(attacker) : attacker.TAMEABLE?.owner;
-    if (owner !== undefined) victim.ATTACKABLE.lastAttacker = owner;
+    if (owner !== undefined) writing(victim.ATTACKABLE).lastAttacker = owner;
   }
   if (
     victim[TAMEABLE] &&
@@ -117,6 +118,7 @@ export const recordPetOpponent = (
   ) {
     const memory = petMemory(victim);
     if (memory) {
+      writing(memory);
       memory.attacker = world.getEntityId(attacker);
       memory.hp = Math.max(memory.hp ?? 0, victim[STATS]?.hp ?? 0);
       memory.fleeUntil = world.metadata.gameEntity[RENDERABLE].generation + 4;
@@ -134,6 +136,7 @@ export const recordPetOpponent = (
     if (!pet[TAMEABLE].skills.includes("disc") &&
       (pet[TAMEABLE].attributes.aggression === false) !== defending) continue;
     const memory = petMemory(pet);
+    writing(memory);
     if (memory) memory.opponent = world.getEntityId(enemy);
   }
 };
@@ -159,9 +162,11 @@ export const rewardPetKill = (
     )
       continue;
     if (tame.skills.includes("heal")) {
+      writing(tame);
       tame.healingHits = (tame.healingHits ?? 0) + 1;
     }
     if (tame.skills.includes("mana")) {
+      writing(tame);
       tame.kills = ((tame.kills || 0) + 1) % 2;
       if (tame.kills === 0) {
         addToInventory(world, pet, { [ITEM]: { stat: "mp", amount: 1 } }, 1);
@@ -183,8 +188,9 @@ export const shootPetDisc = (
     target: world.getEntityId(target),
     positions: [],
   });
-  disc[BELONGABLE].faction = pet[BELONGABLE]!.faction;
-  disc[CASTABLE].magic = 4;
+  writing(disc[BELONGABLE]).faction = pet[BELONGABLE]!.faction;
+  writing(disc[CASTABLE]).magic = 4;
+  writing(memory);
   memory.nextDisc = generation + 6;
 };
 
@@ -209,7 +215,7 @@ export const deliverItem = (
   if (!destination || destination === true) return !!destination;
   const drop = dropBagItem(world, pet, item, destination, amount);
   const stat = vitalStat(item[ITEM]);
-  if (stat) petMemory(pet)[stat + "Drop"] = world.getEntityId(drop);
+  if (stat) writing(petMemory(pet))[stat + "Drop"] = world.getEntityId(drop);
   return true;
 };
 
@@ -251,8 +257,10 @@ export function followFetchRoute(
       if (moveTo(waypoint, true, true)) return true;
       // Skip blocked parts of the ring when playing in a narrow space.
     }
+    writing(fetch);
     fetch.step++;
   }
+  writing(fetch);
   fetch.waitUntil ??= generation + 2;
   return generation < fetch.waitUntil;
 }
@@ -290,6 +298,7 @@ export const runPetForaging = (
 
   if (memory.offering !== undefined) {
     const offering = world.getEntityByIdAndComponents(memory.offering, [ITEM]);
+    writing(memory);
     delete memory.offering;
     if (offering && feedPet(world, pet, hero, offering)) return true;
   }
@@ -304,10 +313,12 @@ export const runPetForaging = (
           dropPetXp(world, pet, world.getEntityId(hero), 1);
           showPetHeart(world, pet);
         }
+        writing(memory);
         delete memory.fetch;
       }
       return true;
     }
+    writing(memory);
     delete memory.fetch;
   }
   const level = world.metadata.gameEntity[LEVEL];
@@ -315,6 +326,7 @@ export const runPetForaging = (
   const resting = mode === "resting";
   const { candidates, full, cargo, canGather, heroId, wantLoot, reserve } =
     petLoot(world, pet, hero, sight, { carried, isHungry, needsHp }, mode);
+  writing(memory);
   if (full) memory.delivering = true;
   for (const candidate of candidates) {
     if (candidate.distance > 1) {
@@ -335,11 +347,14 @@ export const runPetForaging = (
     ) {
       noteEffect(world, "launch", world.getEntityId(pet), pet.POSITION);
       const collected = getSequence(world, pet, "collect")?.args.itemId;
+      writing(memory);
       if (candidate.priority === 0) memory.offering = collected;
       if (!tame.ghost && candidate.carrier[LOOTABLE]?.droppedBy === heroId &&
         world.getEntityById(collected)?.[ITEM]?.stackable === "stick") {
+        writing(memory);
         memory.fetch = { step: 0, playing: canGather && memory.playSince !== undefined };
         if (memory.fetch.playing) {
+          writing(memory);
           delete memory.playSince;
           setPetDialog(world, pet);
         }
@@ -368,6 +383,7 @@ export const runPetForaging = (
         keep = 1;
     }
     if (item[ITEM].amount <= keep) continue;
+    writing(memory);
     memory.delivering = true;
     const amount = item[ITEM].stat && !item[ITEM].material ? 1 : item[ITEM].amount - keep;
     return deliverItem(world, pet, hero, item, amount, moveTo);
@@ -385,6 +401,7 @@ export const runPetForaging = (
     addToInventory(world, pet, { [ITEM]: { stackable, amount: 1 } }, 1);
   } else {
     harvestResource(world, target, 1);
+    writing(memory);
     memory.dug = position;
   }
   if (pet[BUMPABLE]) bumpEntity(world, pet, facing);

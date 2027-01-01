@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { playerPopup } from "./cooperation";
 import type { InputAction } from "../network/input";
 import { spriteRef } from "../../game/assets/spriteIds";
@@ -188,7 +189,7 @@ export const setVerticalIndex = (
   popupEntity: TypedEntity<"POPUP">,
   value: number
 ) => {
-  popupEntity[POPUP].verticalIndezes[popupEntity[POPUP].horizontalIndex] =
+  writing(popupEntity[POPUP].verticalIndezes)[popupEntity[POPUP].horizontalIndex] =
     value;
   rerenderEntity(world, popupEntity);
 };
@@ -206,7 +207,8 @@ export const getPickedClass = (popupEntity: TypedEntity<"POPUP">, player?: Typed
 
 export const pickAppearance = (world: World, entity: TypedEntity<"POPUP">) => {
   const popup = entity[POPUP];
-  popup.selections[popup.horizontalIndex] = [getVerticalIndex(world, entity)];
+  writing(popup.selections)[popup.horizontalIndex] = [getVerticalIndex(world, entity)];
+  writing(popup);
   popup.horizontalIndex++;
   rerenderEntity(world, entity);
   play(world, undefined, "confirm");
@@ -218,7 +220,7 @@ export const pushTabSelection = (
   value?: number
 ) => {
   const verticalIndex = getVerticalIndex(world, popupEntity);
-  popupEntity[POPUP].selections[popupEntity[POPUP].horizontalIndex].push(
+  writing(popupEntity[POPUP].selections[popupEntity[POPUP].horizontalIndex]).push(
     value ?? verticalIndex
   );
   rerenderEntity(world, popupEntity);
@@ -226,7 +228,7 @@ export const pushTabSelection = (
 
 export const popTabSelection = (world: World, popupEntity: TypedEntity<"POPUP">) => {
   const value =
-    popupEntity[POPUP].selections[popupEntity[POPUP].horizontalIndex].pop();
+    writing(popupEntity[POPUP].selections[popupEntity[POPUP].horizontalIndex]).pop();
   rerenderEntity(world, popupEntity);
   return value;
 };
@@ -238,12 +240,12 @@ const cancelServerJoin = (world: World) => {
 
 const resetChatCursor = (world: World, popup: TypedEntity<"POPUP">) => {
   if (getTab(world, popup) === "server") cancelServerJoin(world);
-  popup[POPUP].chatSuggestion = 0;
+  writing(popup[POPUP]).chatSuggestion = 0;
   setVerticalIndex(world, popup, 0);
 };
 
 export const clearChat = (world: World, popupEntity: TypedEntity<"POPUP">) => {
-  popupEntity[POPUP].selections[popupEntity[POPUP].horizontalIndex] = [];
+  writing(popupEntity[POPUP].selections)[popupEntity[POPUP].horizontalIndex] = [];
   resetChatCursor(world, popupEntity);
 };
 
@@ -284,6 +286,7 @@ export const typeChat = (
       requireComponent(heroEntity, MOVABLE).reference,
       [REFERENCE]
     )[REFERENCE];
+    writing(reference);
     reference.suspensionCounter =
       reference.suspensionCounter === -1 ? -1 : reference.suspensionCounter + 1;
     reference.suspended = false;
@@ -313,7 +316,7 @@ export const navigateChat = (
   const historyIndex = getVerticalIndex(world, popup);
   if (input.trim() && historyIndex === 0) {
     if (isTestMode(world, heroEntity) && completeChatCommand(world, input)) {
-      popup[POPUP].chatSuggestion =
+      writing(popup[POPUP]).chatSuggestion =
         (popup[POPUP].chatSuggestion || 0) + direction;
       rerenderEntity(world, popup);
       play(world, undefined, "select", { variant: direction === -1 ? 2 : 1 });
@@ -323,13 +326,13 @@ export const navigateChat = (
   const history = isMultiplayer(world)
     ? heroEntity[PLAYER].chatHistory
     : loadChatHistory(heroEntity[PLAYER].chatHistory);
-  heroEntity[PLAYER].chatHistory = history;
+  writing(heroEntity[PLAYER]).chatHistory = history;
   const next = clamp(historyIndex - direction, 0, history.length);
   setVerticalIndex(world, popup, next);
-  popup[POPUP].selections[popup[POPUP].horizontalIndex] = next
+  writing(popup[POPUP].selections)[popup[POPUP].horizontalIndex] = next
     ? [...history[next - 1]]
     : [];
-  popup[POPUP].chatSuggestion = 0;
+  writing(popup[POPUP]).chatSuggestion = 0;
   if (next !== historyIndex)
     play(world, undefined, "select", { variant: direction === -1 ? 2 : 1 });
 };
@@ -369,27 +372,27 @@ export const submitChat = (
   if (serverPopup && getTab(world, serverPopup) === "server") {
     if (isMultiplayer(world)) return;
     const input = [...line].join("").trim();
-    const config = (serverPopup[POPUP].server ||= {});
+    const config = (writing(serverPopup[POPUP]).server ||= {});
     cancelServerJoin(world);
     if (!config.adding) {
       const address =
         world.metadata.listServers()[getVerticalIndex(world, serverPopup)];
       if (address) world.metadata.connectServer?.(address);
       else {
-        config.adding = true;
+        writing(config).adding = true;
         setVerticalIndex(world, serverPopup, 0);
       }
       rerenderEntity(world, serverPopup);
       return;
     }
     // The local view owns the draft. A submitted name must not turn BACK into CLEAR.
-    serverPopup[POPUP].selections[serverPopup[POPUP].horizontalIndex] = [];
+    writing(serverPopup[POPUP].selections)[serverPopup[POPUP].horizontalIndex] = [];
     try {
       if (!config.address) {
         const address = serverUrl(input);
         if (world.metadata.hasServerPlayer(address))
           world.metadata.connectServer?.(address);
-        else config.address = address;
+        else writing(config).address = address;
       } else if (isUsername(input)) {
         world.metadata.connectServer?.(config.address, input);
       } else {
@@ -408,7 +411,7 @@ export const submitChat = (
       heroEntity[PLAYER].accountId!,
       [...line].join("").trim()
     );
-    heroEntity[PLAYER].nameError = error;
+    writing(heroEntity[PLAYER]).nameError = error;
     rerenderEntity(world, heroEntity);
     return error;
   }
@@ -424,6 +427,7 @@ export const submitChat = (
   }
   if (!keys.length) {
     const tooltip = requireComponent(heroEntity, TOOLTIP);
+    writing(tooltip);
     tooltip.dialogs = [];
     tooltip.changed = true;
     tooltip.override = undefined;
@@ -442,12 +446,12 @@ export const submitChat = (
       : [];
   });
   if (!world.metadata.warpPlayer)
-    heroEntity[PLAYER].chatHistory = loadChatHistory(
+    writing(heroEntity[PLAYER]).chatHistory = loadChatHistory(
       heroEntity[PLAYER].chatHistory
     );
-  heroEntity[PLAYER].chatHistory.unshift(selections);
+  writing(heroEntity[PLAYER].chatHistory).unshift(selections);
   if (world.metadata.warpPlayer)
-    heroEntity[PLAYER].chatHistory.length = Math.min(
+    writing(heroEntity[PLAYER].chatHistory).length = Math.min(
       32,
       heroEntity[PLAYER].chatHistory.length
     );
@@ -483,6 +487,7 @@ export const submitChat = (
   if (getSequence(world, heroEntity, "dialog"))
     disposeSequence(world, heroEntity, "dialog");
   const tooltip = requireComponent(heroEntity, TOOLTIP);
+  writing(tooltip);
   tooltip.lastTooltip = undefined;
   tooltip.enemy = !!command;
   tooltip.dialogs = dialog.length
@@ -593,7 +598,7 @@ export const shopDeals = (hero: TypedEntity, shop: TypedEntity<"POPUP">) => {
   const deals = shop.POPUP.deals.slice();
   for (const { shop: view, row } of pending.values())
     if (view === shop && row !== undefined && deals[row])
-      deals[row] = { ...deals[row], stock: Math.max(0, deals[row].stock - 1) };
+      writing(deals)[row] = { ...deals[row], stock: Math.max(0, deals[row].stock - 1) };
   return deals;
 };
 
@@ -928,12 +933,12 @@ export const createPopup = <E extends TypedEntity>(
 
   if (entity[POPUP]) {
     if (entity[POPUP].questId) {
-      Object.assign(entity[POPUP], {
+      Object.assign(writing(entity[POPUP]), {
         questId: undefined, lines: [], deals: [], targets: [], focuses: [],
         choices: [], builds: undefined,
       });
     }
-    Object.assign(entity[POPUP], component);
+    Object.assign(writing(entity[POPUP]), component);
   } else {
     addPopup(world, entity, {
       lines: [],
@@ -963,7 +968,7 @@ export const removePopup = (world: World, entity: TypedEntity) => {
   const { source, owner } = entity[POPUP];
   if (source !== undefined && owner !== undefined) {
     const viewers = world.getEntityById(source)?.[POPUP]?.viewers;
-    if (viewers?.[owner] === entityId) delete viewers[owner];
+    if (viewers?.[owner] === entityId) delete writing(viewers)[owner];
   }
 
   // remove viewpoint
@@ -1007,10 +1012,10 @@ const bindPopupView = (view: TypedEntity<"POPUP">, source: TypedEntity<"POPUP">)
       enumerable: true,
       get: () => (source[POPUP] || original)[key],
       set: (value) => {
-        (source[POPUP] || original)[key] = value;
+        writing((source[POPUP] || original))[key] = value;
       },
     });
-  view[POPUP].sourceRevision = original.revision;
+  writing(view[POPUP]).sourceRevision = original.revision;
 };
 
 export const createPopupView = (world: World, position: Position, owner: number) => {
@@ -1031,7 +1036,7 @@ const getPopupView = (world: World, player: TypedEntity, source: TypedEntity<"PO
     sourceId = world.getEntityId(source);
   const offer = playerPopup(source[POPUP], player);
   if (!offer) return;
-  const viewers = (source[POPUP].viewers ||= {});
+  const viewers = (writing(source[POPUP]).viewers ||= {});
   let view = world.getEntityByIdAndComponents(viewers[owner], [POPUP]);
   if (view && view.POPUP.questId !== offer.questId) {
     disposeEntity(world, view, false, false);
@@ -1064,15 +1069,15 @@ const getPopupView = (world: World, player: TypedEntity, source: TypedEntity<"PO
         steps: [...source[FORGABLE].steps],
       });
     if (source[RESTORABLE]) world.addComponentToEntity(view, RESTORABLE, {});
-    viewers[owner] = world.getEntityId(view);
+    writing(viewers)[owner] = world.getEntityId(view);
   }
   if (source.NPC?.type === "guide") {
     // The only finite stock here is the key for the dungeon door.
-    view.POPUP.lines = offer.lines;
-    view.POPUP.deals = offer.deals.map(deal => deal.item.consume === "key"
+    writing(view.POPUP).lines = offer.lines;
+    writing(view.POPUP).deals = offer.deals.map(deal => deal.item.consume === "key"
       ? { ...deal, stock: player.PLAYER?.completedQuests?.guideKey ? 0 : deal.stock }
       : deal);
-    view.POPUP.sourceRevision = offer.revision;
+    writing(view.POPUP).sourceRevision = offer.revision;
   } else if (!offer.questId) bindPopupView(view, source);
   return view;
 };
@@ -1103,8 +1108,8 @@ export const openPopup = (
   ) {
     const view = getPopupView(world, heroEntity, popupEntity);
     if (!view) return false;
-    popupEntity[POPUP].active = true;
-    popupEntity[POPUP].owner ??= world.getEntityId(heroEntity);
+    writing(popupEntity[POPUP]).active = true;
+    writing(popupEntity[POPUP]).owner ??= world.getEntityId(heroEntity);
     return openPopup(world, heroEntity, view, instant);
   }
   const owner = world.getEntityId(heroEntity);
@@ -1114,13 +1119,14 @@ export const openPopup = (
   ) {
     if (popupEntity[POPUP].active || isPrivatePopup(popupEntity)) return false;
     const popup = popupEntity[POPUP];
+    writing(popup);
     popup.selections = popup.tabs.map(() => []);
     popup.verticalIndezes = popup.tabs.map((tab, index) =>
       tab === "warp" ? popup.verticalIndezes[index] : 0
     );
     popup.horizontalIndex = 0;
   }
-  popupEntity[POPUP].owner = owner;
+  writing(popupEntity[POPUP]).owner = owner;
   if (popupEntity[POPUP].tabs.includes("class")) {
     if (!world.metadata.warpPlayer) loadUnlocks();
     checkUnlocks(world, undefined, heroEntity);
@@ -1132,34 +1138,35 @@ export const openPopup = (
     !world.metadata.warpPlayer &&
     !world.metadata.network
   ) {
-    popupEntity[POPUP].server = {};
-    popupEntity[POPUP].selections[popupEntity[POPUP].tabs.indexOf("server")] =
+    writing(popupEntity[POPUP]).server = {};
+    writing(popupEntity[POPUP].selections)[popupEntity[POPUP].tabs.indexOf("server")] =
       [];
     setVerticalIndex(world, popupEntity, 0);
     world.metadata.serverError = "";
   }
-  requireComponent(heroEntity, PLAYER).popup = popupId;
+  writing(requireComponent(heroEntity, PLAYER)).popup = popupId;
   updateMovementInterval(world, heroEntity);
-  popupEntity[POPUP].active = true;
+  writing(popupEntity[POPUP]).active = true;
   rerenderEntity(world, heroEntity);
 
   // reset pending movements
   const movement = requireComponent(heroEntity, MOVABLE);
+  writing(movement);
   movement.orientations = [];
   movement.pendingOrientation = undefined;
   resetConditionables(world, heroEntity);
 
   if (popupEntity[TOOLTIP]) {
-    popupEntity[TOOLTIP].override = "hidden";
-    popupEntity[TOOLTIP].changed = true;
+    writing(popupEntity[TOOLTIP]).override = "hidden";
+    writing(popupEntity[TOOLTIP]).changed = true;
   }
 
   const viewpointEntity = world.assertByIdAndComponents(
     popupEntity[POPUP].viewpoint,
     [VIEWABLE, POSITION]
   );
-  viewpointEntity[VIEWABLE].active = true;
-  viewpointEntity[VIEWABLE].owner = world.getEntityId(heroEntity);
+  writing(viewpointEntity[VIEWABLE]).active = true;
+  writing(viewpointEntity[VIEWABLE]).owner = world.getEntityId(heroEntity);
   rerenderEntity(world, popupEntity);
 
   // ensure viewpoint is placed correctly if entity moved
@@ -1180,10 +1187,10 @@ export const openPopup = (
   const discovery = getSequence(world, source || popupEntity, "discovery");
   if ((transaction === "info" || transaction === "talk") && discovery) {
     const ui = heroEntity[PLAYER]?.interface;
-    if (!source) discovery.args.idle = none;
+    if (!source) writing(discovery.args).idle = none;
     else if (ui) {
-      const read = (ui.readSigns ||= []);
-      if (!read.includes(discovery.reference)) read.push(discovery.reference);
+      const read = (writing(ui).readSigns ||= []);
+      if (!read.includes(discovery.reference)) writing(read).push(discovery.reference);
     }
   }
 
@@ -1232,11 +1239,11 @@ export const closePopup = (
   const tab = getTab(world, popupEntity);
   const selections = getTabSelections(world, popupEntity);
   if (tab === "server") cancelServerJoin(world);
-  if (popupEntity[RESTORABLE]) popupEntity[RESTORABLE].saveId = undefined;
+  if (popupEntity[RESTORABLE]) writing(popupEntity[RESTORABLE]).saveId = undefined;
 
-  requireComponent(heroEntity, PLAYER).popup = undefined;
+  writing(requireComponent(heroEntity, PLAYER)).popup = undefined;
   updateMovementInterval(world, heroEntity);
-  popupEntity[POPUP].active = false;
+  writing(popupEntity[POPUP]).active = false;
   const source = world.getEntityByIdAndComponents(popupEntity[POPUP].source, [
     POPUP,
   ]);
@@ -1244,25 +1251,25 @@ export const closePopup = (
     const active = Object.values(source[POPUP].viewers || {})
       .map((id) => world.getEntityByIdAndComponents(id, [POPUP]))
       .find((view) => view?.[POPUP].active);
-    source[POPUP].active = !!active;
-    source[POPUP].owner = active?.[POPUP].owner;
+    writing(source[POPUP]).active = !!active;
+    writing(source[POPUP]).owner = active?.[POPUP].owner;
   }
-  popupEntity[POPUP].chatSuggestion = 0;
-  popupEntity[POPUP].selections = Array.from(
+  writing(popupEntity[POPUP]).chatSuggestion = 0;
+  writing(popupEntity[POPUP]).selections = Array.from(
     { length: popupEntity[POPUP].tabs.length },
     () => []
   );
 
   if (popupEntity[TOOLTIP]) {
-    popupEntity[TOOLTIP].override = undefined;
-    popupEntity[TOOLTIP].changed = true;
+    writing(popupEntity[TOOLTIP]).override = undefined;
+    writing(popupEntity[TOOLTIP]).changed = true;
   }
 
   const viewpointEntity = world.assertByIdAndComponents(
     popupEntity[POPUP].viewpoint,
     [VIEWABLE]
   );
-  viewpointEntity[VIEWABLE].active = false;
+  writing(viewpointEntity[VIEWABLE]).active = false;
   rerenderEntity(world, popupEntity);
 
   // clear quest after closing completed screen
@@ -1409,11 +1416,11 @@ export const setQuickItem = (
     return;
 
   const { amount, carrier, bound, ...quickItem } = item;
-  items[assignedSlot] = quickItem;
+  writing(items)[assignedSlot] = quickItem;
 
   // clear existing slot to prevent duplicates
   if (existingSlot !== undefined && existingSlot !== assignedSlot) {
-    items[existingSlot] = undefined;
+    writing(items)[existingSlot] = undefined;
   }
   return true;
 };
@@ -1447,9 +1454,9 @@ export const updateInventorySelections = (
       if (!selections.slice(0, 2).some((index) => index >= removedIndex))
         return;
       const removedSelection = selections.slice(0, 2).indexOf(removedIndex);
-      if (removedSelection !== -1) selections.splice(removedSelection);
+      if (removedSelection !== -1) writing(selections).splice(removedSelection);
       for (let index = 0; index < Math.min(2, selections.length); index += 1) {
-        if (selections[index] > removedIndex) selections[index] -= 1;
+        if (selections[index] > removedIndex) writing(selections)[index] -= 1;
       }
       rerenderEntity(world, entity);
     });
@@ -1567,7 +1574,7 @@ export const updatePopupSelection = (
     selections.length === 1 &&
     !isQuestCompleted(world, hero, entity)
   ) {
-    selections.length = 0;
+    writing(selections).length = 0;
     setVerticalIndex(world, entity, 0);
   }
   if (
@@ -1576,7 +1583,7 @@ export const updatePopupSelection = (
     selections.length < 4 &&
     !getForgeStatus(world, hero, selections[0], selections[1]).forgeable
   ) {
-    selections.splice(1);
+    writing(selections).splice(1);
     rerenderEntity(world, entity);
   }
   const index = getVerticalIndex(world, entity);
@@ -1604,11 +1611,12 @@ export const navigatePopup = (
   if (getTab(world, view) === "use" && navigateQuickMenu(world, hero, view, action)) return "handled";
   if (kind === "tab" || kind === "backtab") {
     const previous = popup.horizontalIndex;
+    writing(popup);
     popup.horizontalIndex = normalize(tab ?? previous + (kind === "backtab" ? -1 : 1), popup.tabs.length);
     if (!world.metadata.network) updateMovementInterval(world, hero);
     if (previous !== popup.horizontalIndex && sequence) {
-      sequence.elapsed = sequence.args.windowHeight * popupDelay;
-      sequence.args.contentIndex = 0;
+      writing(sequence).elapsed = sequence.args.windowHeight * popupDelay;
+      writing(sequence.args).contentIndex = 0;
       rerenderEntity(world, view);
       play(world, undefined, "tab", { variant: kind === "backtab" ? 2 : 1 });
     }
@@ -1622,7 +1630,7 @@ export const navigatePopup = (
       const maximum = sequence?.args.scrollMax;
       if (maximum === undefined) return "handled";
       next = Math.round(clamp(index ?? 0, 0, 1) * maximum);
-      if (popup.sprite && getTab(world, view) === "pack") popup.sprite.selected = next;
+      if (popup.sprite && getTab(world, view) === "pack") writing(popup.sprite).selected = next;
     } else if (kind === "content") {
       if (!sequence?.args.contentClickable || index === undefined || sequence.args.scrollIndex === undefined ||
           index >= frameHeight - 2 - (sequence.args.detailsPadding || 0)) return "handled";
@@ -1682,17 +1690,17 @@ export default function setupPopup(world: World) {
       popupEntity[POPUP].owner !== undefined &&
       popupEntity[POPUP].owner !== owner
     ) {
-      heroEntity[PLAYER].popup = undefined;
+      writing(heroEntity[PLAYER]).popup = undefined;
       updateMovementInterval(world, heroEntity);
       rerenderEntity(world, heroEntity);
       return;
     }
-    popupEntity[POPUP].owner = owner;
+    writing(popupEntity[POPUP]).owner = owner;
     const viewpoint = world.getEntityByIdAndComponents(
       popupEntity[POPUP].viewpoint,
       [VIEWABLE]
     );
-    if (viewpoint) viewpoint[VIEWABLE].owner = owner;
+    if (viewpoint) writing(viewpoint[VIEWABLE]).owner = owner;
 
     if (!striking && heroEntity[MOVABLE].lastInteraction === referenceGeneration) return;
 
@@ -1706,10 +1714,10 @@ export default function setupPopup(world: World) {
     if (heroEntity[PLAYER].actionTriggered === "scroll") {
       committed();
       navigatePopup(world, heroEntity, popupEntity, { kind: "scroll", index: heroEntity[PLAYER].contentTriggered });
-      heroEntity[PLAYER].actionTriggered = undefined;
-      heroEntity[PLAYER].contentTriggered = undefined;
-      heroEntity[MOVABLE].pendingOrientation = undefined;
-      heroEntity[MOVABLE].lastInteraction = referenceGeneration;
+      writing(heroEntity[PLAYER]).actionTriggered = undefined;
+      writing(heroEntity[PLAYER]).contentTriggered = undefined;
+      writing(heroEntity[MOVABLE]).pendingOrientation = undefined;
+      writing(heroEntity[MOVABLE]).lastInteraction = referenceGeneration;
       return;
     }
 
@@ -1723,8 +1731,8 @@ export default function setupPopup(world: World) {
         if (heroEntity[PLAYER].actionTriggered) committed();
         updateSpriteBuilder(world, heroEntity, popupEntity, targetOrientation);
         if (targetOrientation) reportNativeMotion(world, heroEntity, referenceGeneration, "idle");
-        heroEntity[MOVABLE].pendingOrientation = undefined;
-        heroEntity[MOVABLE].lastInteraction = referenceGeneration;
+        writing(heroEntity[MOVABLE]).pendingOrientation = undefined;
+        writing(heroEntity[MOVABLE]).lastInteraction = referenceGeneration;
         rerenderEntity(world, popupEntity);
       }
       return;
@@ -1777,6 +1785,7 @@ export default function setupPopup(world: World) {
       });
       if (result) {
         if (result === "handled") committed();
+        writing(player);
         player.actionTriggered = result === "confirm" ? "right" : undefined;
         player.contentTriggered = player.tabTriggered = player.offsetTriggered = undefined;
       }
@@ -1789,14 +1798,14 @@ export default function setupPopup(world: World) {
     // handle actions
     if (heroEntity[PLAYER].actionTriggered === "close") {
       // close popup
-      heroEntity[PLAYER].actionTriggered = undefined;
+      writing(heroEntity[PLAYER]).actionTriggered = undefined;
       if (popupSequence) {
         closePopup(world, heroEntity, popupEntity);
         play(world, undefined, "close");
         committed();
       }
     } else if (heroEntity[PLAYER].actionTriggered === "right") {
-      heroEntity[PLAYER].actionTriggered = undefined;
+      writing(heroEntity[PLAYER]).actionTriggered = undefined;
 
       const verticalIndex = getVerticalIndex(world, popupEntity);
       const tab = getTab(world, popupEntity);
@@ -1919,12 +1928,12 @@ export default function setupPopup(world: World) {
           selections.length === 3 &&
           forgingCompleted(tradeEntity)
         ) {
-          tradeEntity[FORGABLE].steps = [];
-          tradeEntity[FORGABLE].progress = 0;
-          tradeEntity[FORGABLE].completed = resultItem;
-          tradeEntity[FORGABLE].lastElapsed = 0;
-          tradeEntity[FORGABLE].lastAction = undefined;
-          tradeEntity[FORGABLE].hitIndex = undefined;
+          writing(tradeEntity[FORGABLE]).steps = [];
+          writing(tradeEntity[FORGABLE]).progress = 0;
+          writing(tradeEntity[FORGABLE]).completed = resultItem;
+          writing(tradeEntity[FORGABLE]).lastElapsed = 0;
+          writing(tradeEntity[FORGABLE]).lastAction = undefined;
+          writing(tradeEntity[FORGABLE]).hitIndex = undefined;
           const items = heroEntity[INVENTORY].items;
           const base = world.assertByIdAndComponents(items[firstIndex], [
             ITEM,
@@ -1941,8 +1950,8 @@ export default function setupPopup(world: World) {
           );
           pushTabSelection(world, tradeEntity);
           spendItem(world, heroEntity, addItem, ingredient);
-          Object.assign(base[ITEM], resultItem);
-          base[SPRITE] = spriteRef(getItemBaseSprite(base[ITEM]));
+          Object.assign(writing(base[ITEM]), resultItem);
+          writing(base)[SPRITE] = spriteRef(getItemBaseSprite(base[ITEM]));
           if (hotKey !== undefined)
             assignQuickItem(world, heroEntity, base[ITEM], Number(hotKey));
           const xp = tradeEntity[FORGABLE].xp ?? 0;
@@ -1971,6 +1980,7 @@ export default function setupPopup(world: World) {
           popupSequence
         ) {
           const forge = popupEntity[FORGABLE];
+          writing(forge);
           forge.steps = getForgingSteps(forgeStatus);
           forge.progress = 0;
           forge.xp = 0;
@@ -2019,6 +2029,7 @@ export default function setupPopup(world: World) {
           if (useEntity[FORGABLE].lastAction === "swing" && popupSequence) {
             const forge = useEntity[FORGABLE];
             const elapsed = player.offsetTriggered ?? (popupSequence.elapsed - forge.lastElapsed);
+            writing(forge);
             forge.hitIndex = forgeHitIndex(elapsed, world.metadata.gameEntity[REFERENCE].tick);
             forge.lastElapsed = popupSequence.elapsed;
             forge.lastAction = "trigger";
@@ -2242,7 +2253,7 @@ export default function setupPopup(world: World) {
           // stay at the same row, which then shows the next save
           setVerticalIndex(world, popupEntity, selections[0]);
           popTabSelection(world, popupEntity);
-          restorable.saveId = undefined;
+          writing(restorable).saveId = undefined;
           if (save && !world.metadata.readOnlySaves) {
             removeSaveSummary(save.id);
             world.metadata.eraseGame(save.id);
@@ -2308,7 +2319,7 @@ export default function setupPopup(world: World) {
         }
       }
     } else if (heroEntity[PLAYER].actionTriggered === "left") {
-      heroEntity[PLAYER].actionTriggered = undefined;
+      writing(heroEntity[PLAYER]).actionTriggered = undefined;
       const tab = getTab(world, popupEntity);
       const questCompleted =
         isQuestCompleted(world, heroEntity, popupEntity) &&
@@ -2317,18 +2328,18 @@ export default function setupPopup(world: World) {
 
       if (tab === "server") {
         cancelServerJoin(world);
-        const config = (popupEntity[POPUP].server ||= {});
+        const config = (writing(popupEntity[POPUP]).server ||= {});
         if (!config.adding) {
           const address =
             world.metadata.listServers()[getVerticalIndex(world, popupEntity)];
           if (address) world.metadata.eraseServer(address);
         } else if (selections.length) {
-          popupEntity[POPUP].selections[popupEntity[POPUP].horizontalIndex] =
+          writing(popupEntity[POPUP].selections)[popupEntity[POPUP].horizontalIndex] =
             [];
         } else if (config.address) {
-          delete config.address;
+          delete writing(config).address;
         } else {
-          popupEntity[POPUP].server = {};
+          writing(popupEntity[POPUP]).server = {};
         }
         committed();
       } else if (tab === "chat") {
@@ -2351,7 +2362,7 @@ export default function setupPopup(world: World) {
           committed();
         }
       } else if (tab === "use" && selections.length === 0) {
-        popupEntity[POPUP].horizontalIndex = popupEntity[POPUP].tabs.indexOf("chat");
+        writing(popupEntity[POPUP]).horizontalIndex = popupEntity[POPUP].tabs.indexOf("chat");
         play(world, undefined, "open", { actor: heroEntity });
         committed();
       } else if (tab === "load" && selections.length === 0) {
@@ -2359,7 +2370,7 @@ export default function setupPopup(world: World) {
         const save = getSaveSummaries()[getVerticalIndex(world, popupEntity)];
         if (save && !world.metadata.readOnlySaves) {
           // the confirmation only shows the selected save in the first row
-          world.assertComponents(popupEntity, [RESTORABLE])[RESTORABLE].saveId = save.id;
+          writing(world.assertComponents(popupEntity, [RESTORABLE])[RESTORABLE]).saveId = save.id;
           pushTabSelection(world, popupEntity);
           setVerticalIndex(world, popupEntity, 0);
           play(world, undefined, "confirm");
@@ -2375,7 +2386,7 @@ export default function setupPopup(world: World) {
         // don't allow going back from completed screen or customizations
         const verticalIndex = popTabSelection(world, popupEntity);
         if (tab === "load")
-          world.assertComponents(popupEntity, [RESTORABLE])[RESTORABLE].saveId =
+          writing(world.assertComponents(popupEntity, [RESTORABLE])[RESTORABLE]).saveId =
             undefined;
         setVerticalIndex(world, popupEntity, verticalIndex ?? 0);
         play(world, undefined, "back");
@@ -2390,8 +2401,8 @@ export default function setupPopup(world: World) {
 
     // mark as interacted
     if (targetOrientation) reportNativeMotion(world, heroEntity, referenceGeneration, "idle");
-    heroEntity[MOVABLE].pendingOrientation = undefined;
-    heroEntity[MOVABLE].lastInteraction = referenceGeneration;
+    writing(heroEntity[MOVABLE]).pendingOrientation = undefined;
+    writing(heroEntity[MOVABLE]).lastInteraction = referenceGeneration;
 
     rerenderEntity(world, popupEntity);
   };
@@ -2405,13 +2416,13 @@ export default function setupPopup(world: World) {
         disposeEntity(world, view, false, false);
         continue;
       }
-      (source[POPUP].viewers ||= {})[view[POPUP].owner!] =
+      writing((writing(source[POPUP]).viewers ||= {}))[view[POPUP].owner!] =
         world.getEntityId(view);
       if (!view.POPUP.questId && source[POPUP].revision !== view[POPUP].sourceRevision) {
         bindPopupView(view, source);
-        view[POPUP].horizontalIndex = 0;
-        view[POPUP].verticalIndezes = [...source[POPUP].verticalIndezes];
-        view[POPUP].selections = source[POPUP].tabs.map(() => []);
+        writing(view[POPUP]).horizontalIndex = 0;
+        writing(view[POPUP]).verticalIndezes = [...source[POPUP].verticalIndezes];
+        writing(view[POPUP]).selections = source[POPUP].tabs.map(() => []);
         rerenderEntity(world, view);
       }
       if (

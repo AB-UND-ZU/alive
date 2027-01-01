@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { resolveSprite, spriteRef } from "../../game/assets/spriteIds";
 import { bumpEntity } from "../motion";
 import { requireComponent, hasComponent, TypedEntity } from "../entities";
@@ -246,6 +247,7 @@ export const triggerTool = (world: World, entity: TypedEntity<"CONDITIONABLE" | 
   const condition = conditionName && entity[CONDITIONABLE][conditionName];
   if (!harvestable || toolCondition?.name !== "toolCondition" || !condition) return;
 
+  writing(condition);
   condition.modifier = toolCondition.elapsed;
   condition.orientation = orientation;
 };
@@ -272,7 +274,7 @@ export const performDig = (
   ) {
     const facing = entity[ORIENTABLE]?.facing || "down";
     for (const target of performHarvest(world, entity, toolEntity, harvestable, facing)) {
-      if (target.HARVESTABLE?.amount === 0) target.HARVESTABLE.dropFacing = facing;
+      if (target.HARVESTABLE?.amount === 0) writing(target.HARVESTABLE).dropFacing = facing;
     }
   } else if (harvestable && adjacentWater) {
     performTrench(world, entity, toolEntity, entity[POSITION]);
@@ -287,11 +289,11 @@ export const harvestResource = (
   amount: number
 ) => {
   const harvestable = requireComponent(target, HARVESTABLE);
-  harvestable.amount = Math.max(0, harvestable.amount - amount);
+  writing(harvestable).amount = Math.max(0, harvestable.amount - amount);
   if (!harvestable.amount) {
     if (target.BREWABLE && target.INVENTORY) {
-      target.BREWABLE.queue.length = 0;
-      for (const id of target.INVENTORY.items.splice(0)) disposeEntity(world, world.assertById(id));
+      writing(target.BREWABLE.queue).length = 0;
+      for (const id of writing(target.INVENTORY.items).splice(0)) disposeEntity(world, world.assertById(id));
     }
     world.addComponentToEntity(target, DROPPABLE_PENDING, true);
   }
@@ -299,10 +301,10 @@ export const harvestResource = (
 
   const farmable = getFarmable(world, requireComponent(target, POSITION));
   if (farmable) {
-    farmable[FARMABLE].planted = undefined;
-    farmable[FARMABLE].progress = undefined;
-    farmable[FARMABLE].sapling = undefined;
-    farmable[FARMABLE].nextGeneration = undefined;
+    writing(farmable[FARMABLE]).planted = undefined;
+    writing(farmable[FARMABLE]).progress = undefined;
+    writing(farmable[FARMABLE]).sapling = undefined;
+    writing(farmable[FARMABLE]).nextGeneration = undefined;
   }
 };
 
@@ -497,7 +499,7 @@ export const performFill = (
   disposeEntity(world, immersible);
 
   // place cell
-  world.metadata.gameEntity[LEVEL].cells[position.x][position.y] = "beach";
+  writing(world.metadata.gameEntity[LEVEL].cells[position.x])[position.y] = "beach";
   const fillEntity = createCell(
     world,
     copy(position),
@@ -531,7 +533,7 @@ export const performTrench = (
 };
 
 export const placeTrenchWater = (world: World, position: Position) => {
-  world.metadata.gameEntity[LEVEL].cells[position.x][position.y] =
+  writing(world.metadata.gameEntity[LEVEL].cells[position.x])[position.y] =
     "water_shallow";
   const waterEntity = createCell(
     world,
@@ -597,11 +599,11 @@ export const plantSeed = (world: World, entity: TypedEntity, item: TypedEntity<"
   });
 
   // mark as planted
-  farmable[SPRITE] = spriteRef(soil);
-  farmable[FARMABLE].watered = false;
-  farmable[FARMABLE].planted = stackable;
-  farmable[FARMABLE].sapling = world.getEntityId(saplingEntity);
-  farmable[FARMABLE].progress = 0;
+  writing(farmable)[SPRITE] = spriteRef(soil);
+  writing(farmable[FARMABLE]).watered = false;
+  writing(farmable[FARMABLE]).planted = stackable;
+  writing(farmable[FARMABLE]).sapling = world.getEntityId(saplingEntity);
+  writing(farmable[FARMABLE]).progress = 0;
   rerenderEntity(world, farmable);
 };
 
@@ -655,7 +657,7 @@ export const queueBrew = (
     spendItem(world, entity, priceItem);
   }
 
-  (brewing[BREWABLE] as Brewable).queue.push({
+  writing((brewing[BREWABLE] as Brewable).queue).push({
     item: { ...deal.item, brewer: entity.PLAYER?.accountId },
     duration: recipe.duration,
   });
@@ -727,6 +729,7 @@ export default function setupHarvest(world: World) {
 
         // prevent growth if covered by snow
         if (!isSnowy(world, entity[POSITION])) {
+          writing(entity[FARMABLE]);
           entity[FARMABLE].progress += 1;
           noteEffect(world, "terrain", world.getEntityId(entity), entity.POSITION);
         }
@@ -743,15 +746,15 @@ export default function setupHarvest(world: World) {
             createCell(world, entity[POSITION], plantConfig.cell, "fog");
             disposeEntity(world, entity);
           }
-          entity[FARMABLE].planted = undefined;
-          entity[FARMABLE].progress = undefined;
-          entity[FARMABLE].sapling = undefined;
-          entity[FARMABLE].nextGeneration = undefined;
+          writing(entity[FARMABLE]).planted = undefined;
+          writing(entity[FARMABLE]).progress = undefined;
+          writing(entity[FARMABLE]).sapling = undefined;
+          writing(entity[FARMABLE]).nextGeneration = undefined;
           disposeEntity(world, saplingEntity);
           continue;
         } else {
           // grow sapling
-          saplingEntity[SPRITE] = spriteRef(
+          writing(saplingEntity)[SPRITE] = spriteRef(
             saplings[entity[FARMABLE].progress]
           );
           rerenderEntity(world, saplingEntity);
@@ -762,7 +765,7 @@ export default function setupHarvest(world: World) {
       // independent of random draws made by other players and particles.
       const rng = createRng(worldGeneration * 31 + plantConfig.duration);
       const duration = plantConfig.duration * harvestDurationFactor / saplings.length;
-      entity[FARMABLE].nextGeneration =
+      writing(entity[FARMABLE]).nextGeneration =
         worldGeneration + Math.floor(duration * (7 + Math.floor(rng() * 7)) / 10);
     }
 
@@ -780,9 +783,9 @@ export default function setupHarvest(world: World) {
       // ensure kettle is simmering when active
       const shouldSimmer = !!queuedItem;
       if (entity[BURNABLE].simmer !== shouldSimmer) {
-        entity[BURNABLE].burning = shouldSimmer;
-        entity[BURNABLE].eternal = shouldSimmer;
-        entity[BURNABLE].simmer = shouldSimmer;
+        writing(entity[BURNABLE]).burning = shouldSimmer;
+        writing(entity[BURNABLE]).eternal = shouldSimmer;
+        writing(entity[BURNABLE]).simmer = shouldSimmer;
         rerenderEntity(world, entity);
       }
 
@@ -791,7 +794,7 @@ export default function setupHarvest(world: World) {
       // start brewing
       const worldGeneration = world.metadata.gameEntity[RENDERABLE].generation;
       if (!queuedItem.generation) {
-        queuedItem.generation = worldGeneration;
+        writing(queuedItem).generation = worldGeneration;
         continue;
       }
 
@@ -802,7 +805,7 @@ export default function setupHarvest(world: World) {
       )
         continue;
 
-      entity[BREWABLE].queue.shift();
+      writing(entity[BREWABLE].queue).shift();
       noteEffect(world, "presentation", world.getEntityId(entity), entity.POSITION);
       addToInventory(
         world,
@@ -818,7 +821,7 @@ export default function setupHarvest(world: World) {
           RENDERABLE,
           SPRITE,
         ]);
-        itemEntity[SPRITE] = spriteRef(brewItem);
+        writing(itemEntity)[SPRITE] = spriteRef(brewItem);
         rerenderEntity(world, itemEntity);
       });
 
@@ -855,8 +858,8 @@ export default function setupHarvest(world: World) {
           );
 
         if (waterBucket) {
-          soil[SPRITE] = spriteRef(soilWet);
-          soil[FARMABLE].watered = true;
+          writing(soil)[SPRITE] = spriteRef(soilWet);
+          writing(soil[FARMABLE]).watered = true;
           rerenderEntity(world, soil);
           queueMessage(world, entity, {
             delay: 0,
@@ -867,7 +870,7 @@ export default function setupHarvest(world: World) {
               ...createItemText({ ...waterBucket[ITEM], amount: 1 }),
             ],
           });
-          waterBucket[ITEM].amount -= 1;
+          writing(waterBucket[ITEM]).amount -= 1;
           if (waterBucket[ITEM].amount === 0) {
             removeFromInventory(world, entity, waterBucket);
           }
@@ -919,7 +922,7 @@ export default function setupHarvest(world: World) {
 
       if (!targetOrientation) continue;
 
-      entity[ORIENTABLE].facing = targetOrientation;
+      writing(entity[ORIENTABLE]).facing = targetOrientation;
       const delta = orientationPoints[targetOrientation];
       const targetPosition = add(entity[POSITION], delta);
       if (isSnowy(world, targetPosition)) continue;
@@ -933,7 +936,7 @@ export default function setupHarvest(world: World) {
         triggerTool(world, entity, harvestItem);
       } else if (!blocksTool(world, entity, targetPosition)) continue;
 
-      entity[MOVABLE].lastInteraction = entityReference;
+      writing(entity[MOVABLE]).lastInteraction = entityReference;
       reportNativeMotion(world, entity, entityReference, targetEntity ? "idle" : "blocked");
     }
   };

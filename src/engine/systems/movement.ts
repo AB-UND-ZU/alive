@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { noteEffect } from "../effectEvents";
 import { HOMING } from "../components/homing";
 import { resolveSprite } from "../../game/assets/spriteIds";
@@ -99,6 +100,7 @@ export const setMovementOrientations = (
     !movable.orientations.length &&
     isInPopup(world, entity)
   ) {
+    writing(reference);
     reference.delta = reference.tick;
   }
   steer(movable, reference, orientations, !!entity[MOVABLE],
@@ -113,6 +115,7 @@ export const steer = (
   canTap = true,
   actionPending = false
 ) => {
+  writing(movable);
   movable.orientations = orientations;
   if (!canTap) movable.pendingOrientation = undefined;
   else if (orientations[0]) movable.pendingOrientation = orientations[0];
@@ -120,10 +123,13 @@ export const steer = (
   if (!orientations.length && !movable.momentum) {
     // A release early in cooldown cancels the tap. Keep late taps and actions.
     const late = reference.tick - reference.delta < 50 && movable.pendingOrientation;
+    writing(reference);
     reference.suspensionCounter = late || actionPending ? 1 : 0;
     // A canceled tap must not resurface when another action wakes the clock.
+    writing(movable);
     if (!late && !actionPending) movable.pendingOrientation = undefined;
   } else {
+    writing(reference);
     reference.suspensionCounter = -1;
     reference.suspended = false;
   }
@@ -152,6 +158,7 @@ export const updateMovementInterval = (
 ) => {
   const interval = getHasteInterval(world, getEntityHaste(world, entity));
   if (reference.tick === interval) return;
+  writing(reference);
   reference.delta = Math.min(reference.delta / reference.tick, 1) * interval;
   reference.tick = interval;
 };
@@ -362,9 +369,9 @@ export default function setupMovement(world: World) {
       entityReferences[entityId] = entityReference;
 
       const pushSound = entity[DISPLACABLE]?.pushSound;
-      delete entity[DISPLACABLE]?.pushSound;
+      delete writing(entity[DISPLACABLE])?.pushSound;
       const pendingOrientation = entity[MOVABLE].pendingOrientation;
-      entity[MOVABLE].pendingOrientation = undefined;
+      writing(entity[MOVABLE]).pendingOrientation = undefined;
 
       // skip if immovable or not sliding
       if (
@@ -382,11 +389,11 @@ export default function setupMovement(world: World) {
         pendingOrientation &&
         !attemptedOrientations.includes(pendingOrientation)
       ) {
-        attemptedOrientations.push(pendingOrientation);
+        writing(attemptedOrientations).push(pendingOrientation);
       }
 
       if (entity[MOVABLE].momentum) {
-        attemptedOrientations.unshift(entity[MOVABLE].momentum);
+        writing(attemptedOrientations).unshift(entity[MOVABLE].momentum);
       }
 
       // skip if no attempted movement
@@ -395,7 +402,7 @@ export default function setupMovement(world: World) {
       // set facing regardless of movement
       const rigid = entity[STRUCTURABLE]?.rigid;
       if (entity[ORIENTABLE] && !entity[MOVABLE].flying && !rigid)
-        entity[ORIENTABLE].facing = attemptedOrientations[0];
+        writing(entity[ORIENTABLE]).facing = attemptedOrientations[0];
 
       // skip if already interacted
       if (
@@ -464,13 +471,13 @@ export default function setupMovement(world: World) {
           isImmersible(world, entity[POSITION])
         ) {
           play(world, entity, "sail");
-          nextSail[entityId] = entityReference + 5;
+          writing(nextSail)[entityId] = entityReference + 5;
         }
 
         if (entity[PLAYER]) {
           const destination = getCellEntities(world, rootPosition);
           const pet = destination.find(other => other[TAMEABLE]?.owner === entityId);
-          if (pet?.[MOVABLE]) pet[MOVABLE].pendingOrientation = invertOrientation(movedOrientation);
+          if (pet?.[MOVABLE]) writing(pet[MOVABLE]).pendingOrientation = invertOrientation(movedOrientation);
           const variant = isImmersible(world, rootPosition)
             ? 3
             : getTempo(world, rootPosition) < 0
@@ -513,7 +520,7 @@ export default function setupMovement(world: World) {
 
           // set facing to actual movement
           if (!rigid && part[ORIENTABLE] && (!requireComponent(part, MOVABLE).flying || part[HOMING])) {
-            part[ORIENTABLE].facing = movedOrientation;
+            writing(part[ORIENTABLE]).facing = movedOrientation;
           }
 
           const limbPosition = combine(size, position, delta);
@@ -551,7 +558,7 @@ export default function setupMovement(world: World) {
       freezeMomentum(world, entity, movedOrientation);
 
       // mark as interacted but keep pending movement
-      entity[MOVABLE].lastInteraction = entityReference;
+      writing(entity[MOVABLE]).lastInteraction = entityReference;
     }
   };
 

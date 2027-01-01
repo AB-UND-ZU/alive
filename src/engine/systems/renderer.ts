@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { presentationGenerations } from "../presentation";
 import { updateParticleMotion } from "../motion";
 import { requireComponent, TypedEntity } from "../entities";
@@ -13,7 +14,7 @@ export const rerenderEntity = (world: World, entity: TypedEntity) => {
   updateParticleMotion(world, entity);
   if (world.metadata.presentation && world.getEntityId(entity) > 0)
     presentationGenerations.set(entity, (presentationGenerations.get(entity) || 0) + 1);
-  else requireComponent(entity, RENDERABLE).generation += 1;
+  else writing(requireComponent(entity, RENDERABLE)).generation += 1;
 };
 
 export const getEntityGeneration = (world: World, entity: TypedEntity) => {

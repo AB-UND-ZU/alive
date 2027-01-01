@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { noteEffect } from "../effectEvents";
 import { recordPetOpponent } from "./petSkills";
 import { bumpEntity } from "../motion";
@@ -72,13 +73,13 @@ export const stingEntity = (world: World, entity: TypedEntity<"POSITION">, targe
       target
     );
 
-    requireComponent(target, STATS).hp = hp;
+    writing(requireComponent(target, STATS)).hp = hp;
 
     // propagate damage
     const rootEntity = getRoot(world, target);
     if (target !== rootEntity) {
       const { hp } = calculateDamage(world, { true: damage }, {}, rootEntity);
-      requireComponent(rootEntity, STATS).hp = hp;
+      writing(requireComponent(rootEntity, STATS)).hp = hp;
       rerenderEntity(world, rootEntity);
     }
 
@@ -162,8 +163,8 @@ export default function setupSpike(world: World) {
 
       // already mark as interacted if not able to attack after stinging
       if (interacted) {
-        entity[MOVABLE].pendingOrientation = undefined;
-        entity[MOVABLE].lastInteraction = entityReference;
+        writing(entity[MOVABLE]).pendingOrientation = undefined;
+        writing(entity[MOVABLE]).lastInteraction = entityReference;
 
         if (entity[BUMPABLE]) {
           bumpEntity(world, entity, targetOrientation);

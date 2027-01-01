@@ -1,3 +1,4 @@
+import { writing } from "../../../engine/changes";
 import { getClosestPlayer } from "../../../engine/players";
 import { createCell } from "../../../bindings/creation";
 import { World } from "../../../engine";
@@ -81,7 +82,7 @@ export function placeGlacierCombat(world: World, room: GlacierRoom) {
     const result = place(world, pos, type);
     if (room.kind === "golems") {
       const chase = result.cell.BEHAVIOUR?.patterns.find(pattern => pattern.name === "chase_slow");
-      if (chase) chase.memory.range = roomSize.x;
+      if (chase) writing(chase.memory).range = roomSize.x;
     }
     if (type === "full_bandit_camp") {
       for (const member of result.all)
@@ -112,7 +113,7 @@ export function placeGlacierCombat(world: World, room: GlacierRoom) {
           const plant = spawn(sites[i], type);
           for (const pattern of plant.BEHAVIOUR!.patterns) {
             if (["clover", "chase_slow", "violet"].includes(pattern.name))
-              pattern.memory.range = roomSize.x;
+              writing(pattern.memory).range = roomSize.x;
           }
         }
       );
@@ -139,7 +140,7 @@ export function placeGlacierCombat(world: World, room: GlacierRoom) {
 function startWave(world: World, name: string, types: string[]) {
   const spawners = getIdentifiersAndComponents(world, `${name}:spawner`, ["BEHAVIOUR"]);
   for (const spawner of spawners) {
-    spawner.BEHAVIOUR.patterns = [
+    writing(spawner.BEHAVIOUR).patterns = [
       { name: "spawner", memory: { name, types: [...types] } },
     ];
   }
@@ -151,6 +152,7 @@ function unblock(world: World, state: Combat) {
     const blocker = world.getEntityById(id);
     if (blocker) disposeEntity(world, blocker);
   }
+  writing(state);
   state.blockers = [];
 }
 
@@ -168,11 +170,13 @@ export function updateGlacierCombat(
     return false;
   }
 
+  writing(memory);
   const state: Combat = memory.combat ??= {
     foes: getIdentifiersAndComponents(world, `${name}:mob`, ["BEHAVIOUR", "STATS"]).map(world.getEntityId),
     blockers: [],
   };
   if (room.kind === "miniboss2") {
+    writing(state);
     const chickens: ChickenRoomState = state.chickens ??= {};
     const done = updateChickenRoom(world, room, chickens, world.getEntityId(hero));
     if (done || !chickens.spawners) {
@@ -186,6 +190,7 @@ export function updateGlacierCombat(
         if (room.keyChest === undefined) return false;
         const chest = world.getEntityById(room.keyChest);
         if (chest?.INVENTORY?.items.some(id => world.getEntityById(id)?.ITEM?.consume === "key")) return false;
+        writing(state);
         state.foes = startWave(world, name, room.kind === "knock"
           ? ["glacierTower"] : shuffle(["diamondEye", "diamondPrism", "diamondOrb"]));
       } else {
@@ -205,21 +210,25 @@ export function updateGlacierCombat(
         }
         for (const mob of mobs) {
           const dormant = mob.BEHAVIOUR.patterns.find(p => p.name === "passive" || p.name === "golem");
-          if (dormant) dormant.memory.awake = true;
+          if (dormant) writing(dormant.memory).awake = true;
         }
       }
+      writing(state);
       state.started = true;
     }
+    writing(state);
     state.foes = state.foes.filter(id => {
       const entity = world.getEntityById(id);
       return entity && !isDead(world, entity);
     });
     if (!state.foes.length) {
       unblock(world, state);
+      writing(state);
       state.cleared = true;
       return true;
     }
   }
+  writing(state);
   if (!state.blockers.length)
     state.blockers = createRoomBarrier(world, room.center).map(world.getEntityId);
 
@@ -261,7 +270,7 @@ export function updateGlacierCombat(
           (a, b) => a.STATS.hp / a.STATS.maxHp - b.STATS.hp / b.STATS.maxHp
         )[0];
       if (wounded)
-        plant.BEHAVIOUR.patterns.unshift({
+        writing(plant.BEHAVIOUR.patterns).unshift({
           name: "heal",
           memory: { target: world.getEntityId(wounded), halfStep: true },
         });
@@ -269,6 +278,7 @@ export function updateGlacierCombat(
   } else if (room.kind === "knock") {
     const living = getIdentifiersAndComponents(world, `${name}:mob`, ["NPC", "STATS", "POSITION"])
       .filter(tower => !isDead(world, tower));
+    writing(state);
     const paths = state.discPaths ??= {};
     const aim = (tower: { POSITION: Position }, previous?: Position) => {
       const origin = tower.POSITION;
@@ -285,14 +295,15 @@ export function updateGlacierCombat(
     };
     if (tick % 8 < 3) {
       for (const tower of living) {
-        const positions = paths[world.getEntityId(tower)] ??= aim(tower);
+        const positions = writing(paths)[world.getEntityId(tower)] ??= aim(tower);
         const disc = shootHoming(world, tower, { type: "ironDisc", positions: [...positions], ttl: positions.length + 1 });
-        disc.CASTABLE.magic = 2;
+        writing(disc.CASTABLE).magic = 2;
       }
     }
     if (state.spell) {
       if (world.getEntityById(state.spell)) return false;
       // A lone tower skips the turn a second tower would have taken.
+      writing(state);
       state.restUntil = tick + (tick - state.castAt!) + 3;
       delete state.spell;
     }
@@ -302,8 +313,8 @@ export function updateGlacierCombat(
     ]);
     if (pending && !isDead(world, pending)) {
       if (tick >= state.castAt!) {
-        pending.TOOLTIP.idle = undefined;
-        pending.TOOLTIP.changed = true;
+        writing(pending.TOOLTIP).idle = undefined;
+        writing(pending.TOOLTIP).changed = true;
         const spell = castSpell(world, pending, {
           ITEM: {
             spell: "wave",
@@ -313,6 +324,7 @@ export function updateGlacierCombat(
             bound: true,
           },
         });
+        writing(state);
         state.spell = spell && world.getEntityId(spell);
         state.previous = state.tower;
         state.tower = undefined;
@@ -324,11 +336,12 @@ export function updateGlacierCombat(
       );
       if (candidates.length) {
         const tower = world.assertComponents(choice(...candidates), ["TOOLTIP"]);
+        writing(state);
         state.tower = world.getEntityId(tower);
-        paths[state.tower] = aim(tower, paths[state.tower]?.at(-1));
+        writing(paths)[state.tower] = aim(tower, paths[state.tower]?.at(-1));
         state.castAt = tick + 3;
-        tower.TOOLTIP.idle = rage2;
-        tower.TOOLTIP.changed = true;
+        writing(tower.TOOLTIP).idle = rage2;
+        writing(tower.TOOLTIP).changed = true;
         play(world, tower, "danger", { intensity: 2 });
       }
     }

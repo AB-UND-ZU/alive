@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { getClosestPlayer } from "../players";
 import { getIdentifierAndComponents } from "../utils";
 import { boardPet } from "./vessel";
@@ -231,6 +232,7 @@ export function updatePet(
     Math.abs(signedDistance(a.x, b.x, size)) + Math.abs(signedDistance(a.y, b.y, size));
   const wake = () => {
     if (memory.sleeping === undefined) return;
+    writing(memory);
     delete memory.sleeping;
     delete memory.nextRecovery;
     memory.idle = 0;
@@ -239,7 +241,7 @@ export function updatePet(
   };
   const steer = (direction: Orientation) => {
     wake();
-    pet[MOVABLE].orientations = [direction];
+    writing(pet[MOVABLE]).orientations = [direction];
   };
   const moveTo = (target: Position, following = false, mustReach = false, stopAt = 0) => {
     if (distance(position, target) === 0) return false;
@@ -329,6 +331,7 @@ export function updatePet(
       if (exit) moveTo(exit, true);
       return;
     }
+    writing(memory);
     delete memory.portal;
   }
   const preference = Number(!!tame.ghost) + (tame.attributes.distance === true
@@ -365,7 +368,7 @@ export function updatePet(
     if (!hero) return false;
     const crossing = pet[MOVABLE].pendingOrientation;
     if (crossing) {
-      delete pet[MOVABLE].pendingOrientation;
+      delete writing(pet[MOVABLE]).pendingOrientation;
       if (openStep(crossing)) {
         steer(crossing);
         return true;
@@ -379,19 +382,22 @@ export function updatePet(
   };
   const rest = (showIdle: boolean) => {
     if (memory.sleeping === undefined) {
+      writing(memory);
       memory.sleeping = tick;
       memory.nextRecovery = tick + 3;
     }
     const idle = (tick - memory.sleeping) % 2 ? sleep2 : sleep1;
     if (showIdle && pet[TOOLTIP].idle !== idle) {
-      pet[TOOLTIP].idle = idle;
-      pet[TOOLTIP].override = "idle";
-      pet[TOOLTIP].changed = true;
+      writing(pet[TOOLTIP]).idle = idle;
+      writing(pet[TOOLTIP]).override = "idle";
+      writing(pet[TOOLTIP]).changed = true;
     }
     if (tick >= (memory.nextRecovery ?? tick + 3)) {
+      writing(memory);
       memory.nextRecovery = tick + 3;
       if (stats.hp < stats.maxHp) {
         const { hp, healing } = calculateHealing(stats, 4);
+        writing(stats);
         stats.hp = hp;
         showStatGain(world, pet, "hp", healing);
         rerenderEntity(world, pet);
@@ -406,6 +412,7 @@ export function updatePet(
     .map(unit => `${world.getEntityId(unit)}@${p.x},${p.y}`));
   const stirred = neighbors.some(key => !memory.neighbors?.includes(key));
   const moved = memory.position && distance(position, memory.position) > 0;
+  writing(memory);
   memory.position = { ...position };
   memory.neighbors = neighbors;
   memory.idle = moved || stirred ? 0 : (memory.idle ?? 0) + 1;
@@ -421,6 +428,7 @@ export function updatePet(
   const boat = world.getEntityByIdAndComponents(mount, ["MOUNTABLE", POSITION]);
   if (memory.waitingAshore && hero && (!boat ||
     stepsBetween(position, boat[POSITION]) <= 1)) {
+    writing(memory);
     delete memory.waitingAshore;
     wake();
     setPetDialog(world, pet);
@@ -448,6 +456,7 @@ export function updatePet(
     }
     if (gap >= 5 && (boat[MOVABLE]?.orientations.length ||
       (boat.MOUNTABLE.boardedAt && distance(berth, boat.MOUNTABLE.boardedAt)))) {
+      writing(memory);
       memory.waitingAshore = true;
       wake();
       setPetDialog(world, pet, ":(", 8);
@@ -456,6 +465,7 @@ export function updatePet(
         // The owner and the boat occupy this last step. Keep the pet visible during it.
         wake();
         moveEntity(world, pet, berth);
+        writing(memory);
         memory.boarding = mount;
       } else {
         moveTo(berth, true);
@@ -480,7 +490,7 @@ export function updatePet(
             return;
           }
           visited.add(key);
-          water.push({ point: next, first: direction });
+          writing(water).push({ point: next, first: direction });
         }
       }
     } else {
@@ -495,6 +505,7 @@ export function updatePet(
         .sort((a, b) => distance(position, a) - distance(position, b));
       if (shore.some(p => moveTo(p, true, true))) return;
     } else {
+      writing(memory);
       delete memory.landing;
     }
   }
@@ -504,12 +515,14 @@ export function updatePet(
   const besideHero = observer && beside(observer[POSITION]);
   if ((tame.owner === undefined || tame.ghost) && tame.expressionUntil === undefined) {
     if (!besideHero) {
+      writing(memory);
       delete memory.requested;
       delete memory.nextSpeech;
       setPetDialog(world, pet);
     } else if (tame.ghost) {
       if (memory.requested === undefined || tick >= (memory.nextSpeech ?? 0)) {
         setPetDialog(world, pet, tame.favourites.map(({ item }) => getItemSprite(item)), 9);
+        writing(memory);
         memory.requested = 0;
         memory.nextSpeech = tick + random(12, 16);
       }
@@ -521,7 +534,8 @@ export function updatePet(
           ...createText(String(remaining)),
           getItemSprite(favourite.item),
         ]);
-        pet[TOOLTIP].override = "visible";
+        writing(pet[TOOLTIP]).override = "visible";
+        writing(memory);
         memory.requested = remaining;
       }
     }
@@ -539,6 +553,7 @@ export function updatePet(
         return false;
       }
       if (structure !== memory.structure) {
+        writing(memory);
         memory.structure = structure;
         memory.door = world
           .getEntities([LOCKABLE, POSITION])
@@ -560,6 +575,7 @@ export function updatePet(
       }
       return true;
     }
+    writing(memory);
     memory.structure = undefined;
     return false;
   };
@@ -569,6 +585,7 @@ export function updatePet(
   );
   if (offscreen && tick >= (memory.stubbornUntil ?? 0) && tick >= (memory.refuseUntil ?? 0)) {
     wake();
+    writing(memory);
     memory.idle = 0;
     memory.circle = undefined;
     if (!showingExpression) setPetDialog(world, pet);
@@ -603,9 +620,11 @@ export function updatePet(
     dodge || attacker || target || (nearest && distance(position, nearest[POSITION]) <= 3);
   if (memory.asks && ((!tame.thirsty && memory.playSince === undefined) ||
     (memory.stubbornUntil !== undefined && tick >= memory.stubbornUntil))) {
+    writing(memory);
     delete memory.playSince;
     delete memory.asks;
     delete memory.stubbornUntil;
+    writing(tame);
     tame.thirsty = false;
     memory.idle = 0;
     memory.nextSpeech = tick + random(15, 45);
@@ -650,7 +669,7 @@ export function updatePet(
           .sort((a, b) => dangerAt(a) - dangerAt(b) || gap(a) - gap(b))[0];
         if (safest !== position) moveTo(safest);
       } else {
-        steps.sort((a, b) => getDistance(around(position, b), threat[POSITION], size, 1) -
+        writing(steps).sort((a, b) => getDistance(around(position, b), threat[POSITION], size, 1) -
           getDistance(around(position, a), threat[POSITION], size, 1));
         if (steps[0]) steer(steps[0]);
       }
@@ -658,6 +677,7 @@ export function updatePet(
     }
     if (target || attacker) { follow(); return; }
   } else if (target) {
+    writing(memory);
     memory.idle = 0;
     if (target === fairy) {
       ensurePetWeapon(world, pet);
@@ -670,6 +690,7 @@ export function updatePet(
       random(1, 32) === 1
     ) {
       if (!showingExpression) setPetDialog(world, pet, blocked, 6);
+      writing(memory);
       memory.refuseUntil = tick + 3;
     }
     if (tick < (memory.refuseUntil ?? 0)) return;
@@ -692,6 +713,7 @@ export function updatePet(
       stepsBetween(position, unit[POSITION]) === 1 && canFocus(unit) && isFightable(world, unit));
     if (chick && moveTo(chick[POSITION])) {
       ensurePetWeapon(world, pet);
+      writing(memory);
       memory.target = world.getEntityId(chick);
       return;
     }
@@ -701,13 +723,15 @@ export function updatePet(
     if (observer && runPetForaging(world, pet, observer, moveTo)) return;
     if (tame.owner !== undefined || besideHero) return;
     const patterns = pet[BEHAVIOUR].patterns;
+    writing(memory);
     memory.walkSpots ??= visible.filter(p => distance(position, p) <= 5 && canStep(p));
     if (tick >= (memory.nextWalk ?? 0)) {
       const walk = patterns.findIndex(pattern => pattern.name === "move");
-      if (walk !== -1) patterns.splice(walk, 1);
+      if (walk !== -1) writing(patterns).splice(walk, 1);
       const spots = memory.walkSpots.filter(p => distance(position, p) > 1 && canStep(p) &&
         (!waterShy || dry(p)));
-      if (spots.length) patterns.push({ name: "move", memory: { targetPosition: choice(...spots) } });
+      if (spots.length) writing(patterns).push({ name: "move", memory: { targetPosition: choice(...spots) } });
+      writing(memory);
       memory.nextWalk = tick + random(9, 20);
       return;
     }
@@ -721,6 +745,7 @@ export function updatePet(
   if (!showingExpression && tick >= memory.nextSpeech) {
     const quiet = tame.attributes.vocal === false;
     const chatty = tame.attributes.vocal === true;
+    writing(memory);
     memory.nextSpeech =
       tick +
       random(quiet ? 90 : chatty ? 28 : 55, quiet ? 180 : chatty ? 75 : 140);
@@ -728,13 +753,16 @@ export function updatePet(
       if (tame.favourites.length && (stats.hp < stats.maxHp * (quiet ? 0.25 : 0.5) ||
         (!quiet && random(1, 5) === 1))) {
         const thirst = tame.attributes.thirst === true ? 2 : tame.attributes.thirst === false ? 9 : 5;
+        writing(tame);
         tame.thirsty = random(1, thirst) === 1;
         if (!tame.thirsty) {
           const { item } = choice(...tame.favourites);
           setPetDialog(world, pet, getItemSprite(item), 9);
+          writing(tame);
           tame.requestedFood = item;
         }
       } else if (random(1, 8) === 1) {
+        writing(memory);
         memory.playSince = tick;
       } else if (!quiet && random(1, chatty ? 2 : 5) === 1) {
         const skills = tame.skills.map(petSkillSprite);
@@ -749,13 +777,16 @@ export function updatePet(
       }
     }
     if (tame.thirsty || memory.playSince !== undefined) {
+      writing(tame);
       delete tame.requestedFood;
       if (memory.asks === 3) {
         const duration = Math.ceil(8000 / world.metadata.gameEntity[REFERENCE].tick);
+        writing(memory);
         memory.stubbornUntil = tick + duration;
         setPetDialog(world, pet, blocked, duration);
         return;
       }
+      writing(memory);
       memory.asks = (memory.asks ?? 0) + 1;
       setPetDialog(world, pet, getItemSprite(tame.thirsty
         ? { consume: "bucket", material: "iron", element: "water" }
@@ -764,6 +795,7 @@ export function updatePet(
   }
   const gap = stepsBetween(position, hero[POSITION]);
   if (gap > preference + Number(!!memory.circle)) {
+    writing(memory);
     memory.circle = undefined;
     follow();
     return;
@@ -825,9 +857,11 @@ export function updatePet(
       (!waterShy || dry(around(position, side)))
     ) {
       steer(side);
+      writing(memory);
       memory.circle = index === 3 ? undefined : index + 1;
       return;
     }
+    writing(memory);
     memory.circle = undefined;
   }
   follow();

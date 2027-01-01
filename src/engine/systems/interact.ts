@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { playerPopup } from "./cooperation";
 import { World } from "../ecs";
 import { Position, POSITION } from "../components/position";
@@ -67,11 +68,11 @@ export default function setupInteract(world: World) {
       ? world.getEntityId(heroEntity)
       : undefined;
     const personal = preview ? undefined : heroEntity[PLAYER].interface;
-    if (personal) personal.prompts ||= {};
+    if (personal) writing(personal).prompts ||= {};
 
     let activated = false;
     if (interaction.active && !world.getEntityById(interaction.active))
-      interaction.active = undefined;
+      writing(interaction).active = undefined;
 
     // The hero's build action takes precedence over nearby interactions.
     for (let index = preview ? 0 : -1; index < interactEntities.length; index++) {
@@ -134,7 +135,7 @@ export default function setupInteract(world: World) {
         ((!isAdjacent && !isInPopup(world, heroEntity)) ||
           getDistance(position, interaction.origin, size) !== 0)
       ) {
-        interaction.last = undefined;
+        writing(interaction).last = undefined;
       }
 
       if (isAdjacent) {
@@ -203,7 +204,7 @@ export default function setupInteract(world: World) {
               RENDERABLE,
               SEQUENCABLE,
             ]);
-            personal.prompts![entityId] = world.getEntityId(prompt);
+            writing(personal.prompts!)[entityId] = world.getEntityId(prompt);
             registerEntity(world, prompt);
           }
           if (prompt) moveEntity(world, prompt, entity[POSITION]);
@@ -231,14 +232,14 @@ export default function setupInteract(world: World) {
                 : addBackground([sprite], colors.black)[0],
             offset: buildCondition ? delta : { x: 0, y: 0 },
           };
-          if (preview) preview.args = args;
+          if (preview) writing(preview).args = args;
           else createSequence<"interact", InteractSequence>(
             world, prompt || entity, "interact", "popupInteract", args
           );
         }
         // A save retains the prompt sequence, but the input target is session state.
         if (available && (!interactSequence || interactSequence.args.active)) {
-          Object.assign(interaction, {
+          Object.assign(writing(interaction), {
             position: targetPosition,
             size: { x: horizontal ? text.length + 2 : text.length, y: 1 },
             active: entityId,
@@ -255,14 +256,14 @@ export default function setupInteract(world: World) {
             targetPosition.y !== interaction.position.y)
         ) {
           // update position while building
-          interaction.position = targetPosition;
+          writing(interaction).position = targetPosition;
           rerenderEntity(world, heroEntity);
         }
       } else if (!isAdjacent && interactSequence?.args.active) {
         // abort sequence
-        interactSequence.args.active = false;
+        writing(interactSequence.args).active = false;
         if (!activated) {
-          interaction.active = undefined;
+          writing(interaction).active = undefined;
         }
       }
     }

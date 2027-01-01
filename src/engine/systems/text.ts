@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { shoutStart } from "../../game/assets/sprites";
 import { resolveSprite } from "../../game/assets/spriteIds";
 import { getInteraction } from "../players";
@@ -188,20 +189,20 @@ export default function setupText(world: World) {
       if (text.length === 0) continue;
 
       if (isTooltip) {
-        tooltipEntity[TOOLTIP].lastTooltip = worldGeneration;
+        writing(tooltipEntity[TOOLTIP]).lastTooltip = worldGeneration;
       }
 
       const textSequence = getSequence(world, tooltipEntity, "dialog");
       if (textSequence) {
         // let idle dialog disappear
         if (!textSequence.args.isIdle || !isIdle) {
-          tooltipEntity[TOOLTIP].changed = true;
+          writing(tooltipEntity[TOOLTIP]).changed = true;
         }
       } else {
         if (isIdle || isVisible) {
-          tooltipEntity[TOOLTIP].nextDialog = 0;
+          writing(tooltipEntity[TOOLTIP]).nextDialog = 0;
         }
-        tooltipEntity[TOOLTIP].changed = false;
+        writing(tooltipEntity[TOOLTIP]).changed = false;
 
         // create tooltip animation
         createSequence<"dialog", DialogSequence>(

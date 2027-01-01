@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { advanceSimulation, SimulationPoint, startSimulation } from "../simulation";
 import { systemsFrame } from "../../renderers/interface/clock";
 import { checkUnlocks } from "../../game/unlocks";
@@ -101,7 +102,7 @@ const transferInventory = (
   for (const [slot, id] of Object.entries(donor[EQUIPPABLE])) {
     const next = remap.get(id);
     if (next)
-      recipient[EQUIPPABLE][slot as keyof typeof recipient.EQUIPPABLE] = next;
+      writing(recipient[EQUIPPABLE])[slot as keyof typeof recipient.EQUIPPABLE] = next;
   }
 };
 
@@ -125,20 +126,20 @@ const transferPets = (
       [TAMEABLE, STATS, SPRITE, FOG, BELONGABLE, POSITION, INVENTORY, EQUIPPABLE]
     );
     const progress = pet[TAMEABLE];
-    next[TAMEABLE] = {
+    writing(next)[TAMEABLE] = {
       ...progress,
       owner: destination.getEntityId(player),
       expressionUntil: undefined,
       ghost: undefined,
     };
     const ghost = progress.ghost;
-    next[STATS] = { ...pet[STATS] };
-    next[SPRITE] = ghost ?? pet[SPRITE];
-    next[FOG].type = pet[FOG].type;
-    next[BELONGABLE].faction = pet[BELONGABLE].faction;
+    writing(next)[STATS] = { ...pet[STATS] };
+    writing(next)[SPRITE] = ghost ?? pet[SPRITE];
+    writing(next[FOG]).type = pet[FOG].type;
+    writing(next[BELONGABLE]).faction = pet[BELONGABLE].faction;
     if (ghost) {
       petKnockout(destination, next);
-      next[TAMEABLE].requestedFood = progress.requestedFood;
+      writing(next[TAMEABLE]).requestedFood = progress.requestedFood;
     }
     refreshPetClock(destination, next, next[STATS], next[TAMEABLE]);
     transferInventory(source, pet, destination, next);
@@ -240,8 +241,8 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     world.metadata.serverCommand = (...args) => serverCommand?.(...args);
     world.metadata.chooseUsername = (...args) => chooseUsername?.(...args);
     const level = world.metadata.gameEntity[LEVEL];
-    level.defeatedBosses = Object.assign(defeatedBosses, level.defeatedBosses);
-    level.serverPlayers = roster;
+    writing(level).defeatedBosses = Object.assign(writing(defeatedBosses), level.defeatedBosses);
+    writing(level).serverPlayers = roster;
     world.metadata.warpPlayer = (
       id,
       level,
@@ -280,18 +281,18 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     world.metadata.elapsed = elapsed;
     for (const source of world.getEntities([POPUP]))
       if (source[POPUP].viewers) {
-        source[POPUP].viewers = {};
-        source[POPUP].active = false;
-        source[POPUP].owner = undefined;
+        writing(source[POPUP]).viewers = {};
+        writing(source[POPUP]).active = false;
+        writing(source[POPUP]).owner = undefined;
       }
     for (const player of world.getEntities([PLAYER]))
       if (player[PLAYER].accountId) {
-        player[PLAYER].connected = false;
-        delete player[PLAYER].sight;
-        player[PLAYER].admin = false;
+        writing(player[PLAYER]).connected = false;
+        delete writing(player[PLAYER]).sight;
+        writing(player[PLAYER]).admin = false;
         const popup = world.getEntityById(player[PLAYER].popup);
         if (popup) closePopup(world, player, popup);
-        player[PLAYER].popup = undefined;
+        writing(player[PLAYER]).popup = undefined;
       }
     createSystems(world);
     world.metadata.initial = false;
@@ -389,17 +390,18 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
         sight,
         ...persistent
       } = donor[PLAYER];
+      writing(player);
       player[PLAYER] = {
         ...persistent,
         receivedStats: { ...emptyReceivedStats },
       };
       if (!transfer?.resetClass) player[STATS] = { ...donor[STATS] };
     }
-    player[PLAYER].accountId = accountId;
-    player[PLAYER].connected = donor?.[PLAYER].connected !== false;
-    player[VIEWABLE].active = true;
-    player[VIEWABLE].owner = world.getEntityId(player);
-    if (!donor) player[PLAYER].visitedLevels = [level];
+    writing(player[PLAYER]).accountId = accountId;
+    writing(player[PLAYER]).connected = donor?.[PLAYER].connected !== false;
+    writing(player[VIEWABLE]).active = true;
+    writing(player[VIEWABLE]).owner = world.getEntityId(player);
+    if (!donor) writing(player[PLAYER]).visitedLevels = [level];
     registerEntity(world, player);
     ensurePlayerInterface(world, player);
     if (enteringIsland) questSequence(world, player, "spawnQuest", {});
@@ -417,7 +419,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     const current = actor(accountId) ?? { ...menu, player: createActor(menu, accountId) };
     if (!local) {
       closeCommands(accountId);
-      current.player[PLAYER].connected = true;
+      writing(current.player[PLAYER]).connected = true;
       updateWalkable(current.world, current.player[POSITION]);
       rerenderEntity(current.world, current.player);
     }
@@ -491,12 +493,14 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     const visited = player[PLAYER].visitedLevels ?? [];
     if (visited.includes(transfer.level)) {
       disposeSequence(destination.world, player, "vision");
+      writing(player);
       player[LIGHT] = light;
     } else {
-      player[PLAYER].visitedLevels = [...visited, transfer.level];
+      writing(player[PLAYER]).visitedLevels = [...visited, transfer.level];
+      writing(player);
       player[LIGHT] = { ...portalLight };
       const opening = player.SEQUENCABLE.states.vision;
-      if (opening) opening.args.light = light;
+      if (opening) writing(opening.args).light = light;
     }
     transferPets(
       current.world,
@@ -574,23 +578,23 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       if (!current) return;
       if (current.player[PLAYER].username === username && current.player[PLAYER].admin === admin)
         return;
-      Object.assign(current.player[PLAYER], { username, admin });
+      Object.assign(writing(current.player[PLAYER]), { username, admin });
       rerenderEntity(current.world, current.player);
     },
     roster(players: typeof roster) {
       roster = players;
       for (const { world } of realms.values())
-        world.metadata.gameEntity[LEVEL].serverPlayers = roster;
+        writing(world.metadata.gameEntity[LEVEL]).serverPlayers = roster;
     },
     requestUsername(accountId: string, error?: string) {
       const current = actor(accountId);
       if (!current) return;
       const { world, player } = current;
-      player[PLAYER].naming = true;
-      player[PLAYER].nameError = error;
+      writing(player[PLAYER]).naming = true;
+      writing(player[PLAYER]).nameError = error;
       const ui = ensurePlayerInterface(world, player);
       const popup = world.assertByIdAndComponents(ui.use, [POPUP]);
-      popup[POPUP].horizontalIndex = popup[POPUP].tabs.indexOf("chat");
+      writing(popup[POPUP]).horizontalIndex = popup[POPUP].tabs.indexOf("chat");
       moveEntity(world, popup, {
         x: player[POSITION].x,
         y: player[POSITION].y + (frameHeight + 1) / 2,
@@ -607,8 +611,8 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       const current = actor(accountId);
       if (!current) return;
       const { world, player } = current;
-      player[PLAYER].naming = false;
-      player[PLAYER].nameError = undefined;
+      writing(player[PLAYER]).naming = false;
+      writing(player[PLAYER]).nameError = undefined;
       const popup = world.getEntityById(player[PLAYER].popup);
       if (popup) closePopup(world, player, popup);
       rerenderEntity(world, player);
@@ -621,7 +625,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       const owner = world.getEntityId(player);
       const output = world.getEntityByIdAndComponents(ui.server, [POSITION]) ??
         createPopupView(world, player[POSITION], owner);
-      ui.server = world.getEntityId(output);
+      writing(ui).server = world.getEntityId(output);
       const popup = world.getEntityById(player[PLAYER].popup);
       if (popup) closePopup(world, player, popup);
       moveEntity(world, output, {
@@ -674,12 +678,12 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       closeCommands(accountId, now);
       const current = actor(accountId);
       if (!current) return;
-      current.player[PLAYER].connected = false;
-      delete current.player[PLAYER].sight;
+      writing(current.player[PLAYER]).connected = false;
+      delete writing(current.player[PLAYER]).sight;
       const popup = current.world.getEntityById(current.player[PLAYER].popup);
       if (popup) closePopup(current.world, current.player, popup);
       if (current.player[PLAYER].interact)
-        current.player[PLAYER].interact!.active = undefined;
+        writing(current.player[PLAYER].interact!).active = undefined;
       updateWalkable(current.world, current.player[POSITION]);
       rerenderEntity(current.world, current.player);
     },

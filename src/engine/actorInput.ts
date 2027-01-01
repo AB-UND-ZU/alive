@@ -1,3 +1,4 @@
+import { writing } from "./changes";
 import { applyPopupTarget } from "./systems/popupInput";
 import { requestAction } from "./playerInput";
 import { setMovementOrientations } from "./systems/movement";
@@ -48,7 +49,7 @@ export const createPlayerInput = (world: World, playerId: number) => {
     queued.resolve?.(effectId === undefined
       ? { status: "applied", reason: "ok", attemptTick: tick, commitTick: tick }
       : { status: "started", reason: "ok", attemptTick: tick, commitTick: tick, effectId });
-    queued.resolve = undefined;
+    writing(queued).resolve = undefined;
   };
 
   const settle = (queued: QueuedInput | undefined, reason: "invalid-target" | "native-block" | "cooldown" | "paused" | "disconnect" | "transfer") => {
@@ -69,23 +70,23 @@ export const createPlayerInput = (world: World, playerId: number) => {
   };
 
   const enqueueStep = (dirs: Orientation[], ordinal: number, seq: number, arrival: number, resolve: NonNullable<QueuedInput["resolve"]>) => {
-    steps.push({ dirs, ordinal, seq, deadline: arrival + 750, resolve });
+    writing(steps).push({ dirs, ordinal, seq, deadline: arrival + 750, resolve });
   };
   const clearSteps = (reason: "disconnect" | "transfer" | "paused" | "cooldown" = "transfer") => {
-    for (const step of steps.splice(0)) settle(step, reason);
+    for (const step of writing(steps).splice(0)) settle(step, reason);
     attempted = undefined;
   };
   const clearTriggers = (player = world.getEntityById(playerId)) => {
     if (player?.[ACTIONABLE]) {
-      player[ACTIONABLE].spellTriggered = false;
-      player[ACTIONABLE].skillTriggered = false;
-      player[ACTIONABLE].interactTriggered = false;
+      writing(player[ACTIONABLE]).spellTriggered = false;
+      writing(player[ACTIONABLE]).skillTriggered = false;
+      writing(player[ACTIONABLE]).interactTriggered = false;
     }
     if (player?.[PLAYER]) {
-      player[PLAYER].actionTriggered = undefined;
-      player[PLAYER].tabTriggered = undefined;
-      player[PLAYER].contentTriggered = undefined;
-      player[PLAYER].offsetTriggered = undefined;
+      writing(player[PLAYER]).actionTriggered = undefined;
+      writing(player[PLAYER]).tabTriggered = undefined;
+      writing(player[PLAYER]).contentTriggered = undefined;
+      writing(player[PLAYER]).offsetTriggered = undefined;
     }
   };
   const isTriggered = (player: ReturnType<typeof world.getEntityById> | undefined) =>
@@ -102,14 +103,14 @@ export const createPlayerInput = (world: World, playerId: number) => {
     const player = world.getEntityById(playerId);
     clearTriggers(player);
     if (player?.[MOVABLE]) {
-      player[MOVABLE].orientations = [];
-      player[MOVABLE].pendingOrientation = undefined;
+      writing(player[MOVABLE]).orientations = [];
+      writing(player[MOVABLE]).pendingOrientation = undefined;
       const frame = world.getEntityByIdAndComponents(
         player[MOVABLE].reference,
         [REFERENCE]
       );
       if (frame && !player[MOVABLE].momentum)
-        frame[REFERENCE].suspensionCounter = 0;
+        writing(frame[REFERENCE]).suspensionCounter = 0;
     }
   };
   const onUpdate = () => {
@@ -142,7 +143,7 @@ export const createPlayerInput = (world: World, playerId: number) => {
       activeAction = undefined;
     }
     while (steps.length && (player.PLAYER.naming || commandNow >= steps[0].deadline))
-      settle(steps.shift(), player.PLAYER.naming ? "invalid-target" : "cooldown");
+      settle(writing(steps).shift(), player.PLAYER.naming ? "invalid-target" : "cooldown");
     // Frozen turns consume held input. Never walk old directions after thawing.
     if (steps.length && isFrozen(world, player)) clearSteps("cooldown");
     const step = steps[0];
@@ -154,7 +155,7 @@ export const createPlayerInput = (world: World, playerId: number) => {
     }
     if (player[MOVABLE].orientations.length) {
       setMovementOrientations(world, player, []);
-      player[MOVABLE].pendingOrientation = undefined;
+      writing(player[MOVABLE]).pendingOrientation = undefined;
     }
     if (!isActionable(world, player)) {
       const dead = isDead(world, player);
@@ -165,15 +166,15 @@ export const createPlayerInput = (world: World, playerId: number) => {
         settle(activeAction, "native-block");
         activeAction = undefined;
       }
-      player[ACTIONABLE].spellTriggered = false;
-      player[ACTIONABLE].skillTriggered = false;
-      if (!dead) player[ACTIONABLE].interactTriggered = false;
-      player[PLAYER].actionTriggered = undefined;
+      writing(player[ACTIONABLE]).spellTriggered = false;
+      writing(player[ACTIONABLE]).skillTriggered = false;
+      if (!dead) writing(player[ACTIONABLE]).interactTriggered = false;
+      writing(player[PLAYER]).actionTriggered = undefined;
     }
     if (actions.length || triggered()) {
       if (frame[REFERENCE].suspensionCounter === 0)
-        frame[REFERENCE].suspensionCounter = 1;
-      frame[REFERENCE].suspended = false;
+        writing(frame[REFERENCE]).suspensionCounter = 1;
+      writing(frame[REFERENCE]).suspended = false;
     }
     if (
       !actions.length ||
@@ -223,11 +224,11 @@ export const createPlayerInput = (world: World, playerId: number) => {
     }
     if (pending && actionReady) {
       if ("direction" in pending.action && pending.action.direction && player.ORIENTABLE)
-        player.ORIENTABLE.facing = pending.action.direction;
+        writing(player.ORIENTABLE).facing = pending.action.direction;
       intents.push({
         kind: "verb",
         verb: pending.action.kind,
-        rank: { ordinal: pending.ordinal, eligible: pending.eligible ??= tick },
+        rank: { ordinal: pending.ordinal, eligible: writing(pending).eligible ??= tick },
         resolve: pending.resolve && ((effectId) => commit(pending, effectId)),
         defer: () => {
           clearTriggers(player);
@@ -258,10 +259,11 @@ export const createPlayerInput = (world: World, playerId: number) => {
           commit(current);
         }),
         defer: () => {
+          writing(movement);
           movement.orientations = [];
           movement.pendingOrientation = undefined;
           attempted = undefined;
-          if (current) current.eligible = eligible;
+          if (current) writing(current).eligible = eligible;
         },
       });
     }
@@ -275,7 +277,7 @@ export const createPlayerInput = (world: World, playerId: number) => {
       // Combat or another system may have consumed this turn before Movement.
       if (attempted) {
         settle(attempted, "native-block");
-        steps.shift();
+        writing(steps).shift();
         attempted = undefined;
       }
       if (activeAction?.resolve && !isTriggered(world.getEntityById(playerId))) {

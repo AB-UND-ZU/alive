@@ -1,3 +1,4 @@
+import { writing } from "./changes";
 import type { World } from "./ecs";
 import type { Entity, TypedEntity } from "./entities";
 import { isPrivatePopup, POPUP } from "./components/popup";
@@ -142,7 +143,7 @@ export const getInteraction = (world: World, player: Partial<Entity>) => {
   if (world.metadata.network)
     return predictedInteractions.get(player) || player[PLAYER]?.interact || world.metadata.interact;
   if (!player[PLAYER]?.accountId) return world.metadata.interact;
-  return (player[PLAYER].interact ||= {
+  return (writing(player[PLAYER]).interact ||= {
     position: { x: 0, y: 0 },
     size: { x: 0, y: 0 },
     origin: { x: 0, y: 0 },

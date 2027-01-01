@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { hasComponent } from "../entities";
 import { maxPendingAxes } from "../protocol";
 import { PLAYER } from "../components/player";
@@ -31,7 +32,7 @@ export const initializeCell = (world: World, x: number, y: number) => {
     }
   }
 
-  world.metadata.gameEntity[LEVEL].initialized[x][y] = true;
+  writing(world.metadata.gameEntity[LEVEL].initialized[x])[y] = true;
 };
 
 const queueCells = (
@@ -171,7 +172,7 @@ export default function setupInitialize(world: World) {
 
     // initally create walkable matrix
     if (level.walkable.length === 0) {
-      level.walkable = getWalkableMatrix(world);
+      writing(level).walkable = getWalkableMatrix(world);
     }
   };
 

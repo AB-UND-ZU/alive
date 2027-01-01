@@ -1,3 +1,4 @@
+import { writing } from "../../../engine/changes";
 import { entities, World } from "../../../engine";
 import { Position } from "../../../engine/components/position";
 import { isDead } from "../../../engine/systems/damage";
@@ -23,8 +24,8 @@ export function bringPetsToHero(world: World, center: Position, border?: Positio
     const hero = world.getEntityByIdAndComponents(pet.TAMEABLE.owner, ["PLAYER", "POSITION"]);
     if (!hero || hero.PLAYER.connected === false || isDead(world, hero)) continue;
     if (border && (inside(pet.POSITION, border) || !inside(hero.POSITION, border))) continue;
-    pet.MOVABLE.orientations = [];
-    delete pet.MOVABLE.pendingOrientation;
+    writing(pet.MOVABLE).orientations = [];
+    delete writing(pet.MOVABLE).pendingOrientation;
     moveEntity(world, pet, hero.POSITION, false);
     rerenderEntity(world, pet);
   }

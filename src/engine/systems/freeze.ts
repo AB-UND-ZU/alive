@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { spriteRef } from "../../game/assets/spriteIds";
 import { World } from "../ecs";
 import { Position, POSITION } from "../components/position";
@@ -103,14 +104,15 @@ export const freezeTerrain = (world: World, entity: TypedEntity) => {
   if (isFrozen(world, entity))
     return entity;
 
-  requireComponent(entity, FREEZABLE).frozen = true;
+  writing(requireComponent(entity, FREEZABLE)).frozen = true;
+  writing(entity);
   entity[SPRITE] = spriteRef(
     frozenSprites[(entity[IMMERSIBLE] as Immersible).type]
   );
 
   // replace water with ice terrain
   if (entity[IMMERSIBLE] && entity[TEMPO]) {
-    entity[TEMPO].amount = 0;
+    writing(entity[TEMPO]).amount = 0;
 
     world.removeComponentFromEntity(
       entity as TypedEntity<"IMMERSIBLE">,
@@ -119,7 +121,7 @@ export const freezeTerrain = (world: World, entity: TypedEntity) => {
     );
     const position = requireComponent(entity, POSITION);
     const { x, y } = position;
-    world.metadata.gameEntity[LEVEL].cells[x][y] = "ice";
+    writing(world.metadata.gameEntity[LEVEL].cells[x])[y] = "ice";
     updateWalkable(world, position);
     updateShoreline(world, position);
 
@@ -144,18 +146,19 @@ export const freezeTerrain = (world: World, entity: TypedEntity) => {
 export const thawTerrain = (world: World, entity: TypedEntity) => {
   if (!isFrozen(world, entity)) return entity;
 
-  requireComponent(entity, FREEZABLE).frozen = false;
+  writing(requireComponent(entity, FREEZABLE)).frozen = false;
+  writing(entity);
   entity[SPRITE] = spriteRef(waterDeep);
 
   // replace ice with water terrain
   if (entity[TEMPO]) {
-    entity[TEMPO].amount = -4;
+    writing(entity[TEMPO]).amount = -4;
 
     addImmersible(world, entity, { type: "water", deep: true });
     if (!entity[REFILLABLE]) world.addComponentToEntity(entity, REFILLABLE, { element: "water" });
     const position = requireComponent(entity, POSITION);
     const { x, y } = position;
-    world.metadata.gameEntity[LEVEL].cells[x][y] = "water_deep";
+    writing(world.metadata.gameEntity[LEVEL].cells[x])[y] = "water_deep";
     updateWalkable(world, position);
     updateShoreline(world, position);
 
@@ -202,22 +205,22 @@ export const freezeMomentum = (
 
   if (sliding && !entity[MOVABLE].momentum && targetMovable && orientation) {
     // let units slide
-    entity[MOVABLE].momentum = orientation;
+    writing(entity[MOVABLE]).momentum = orientation;
   } else if (
     (!sliding || !targetMovable) &&
     (entity[MOVABLE].momentum || !orientation)
   ) {
     // stop sliding
-    entity[MOVABLE].momentum = undefined;
+    writing(entity[MOVABLE]).momentum = undefined;
   }
 
   // freeze on ice
   if (frozen && entity[AFFECTABLE] && targetMovable) {
     if (entity[AFFECTABLE].freeze === 1 && entity[SEQUENCABLE]?.states.freeze) {
       // extend sequence rather than retriggering
-      entity[SEQUENCABLE].states.freeze.elapsed = 0;
+      writing(entity[SEQUENCABLE].states.freeze).elapsed = 0;
     }
-    entity[AFFECTABLE].freeze = Math.max(entity[AFFECTABLE].freeze, 1);
+    writing(entity[AFFECTABLE]).freeze = Math.max(entity[AFFECTABLE].freeze, 1);
   }
 
   // ensure suspendable references keep on sliding
@@ -233,13 +236,13 @@ export const freezeMomentum = (
     movableReference[REFERENCE].suspensionCounter === 0 &&
     (entity[PLAYER] || entity[DISPLACABLE])
   ) {
-    movableReference[REFERENCE].suspensionCounter = -1;
+    writing(movableReference[REFERENCE]).suspensionCounter = -1;
   } else if (
     (entity[PLAYER] || entity[DISPLACABLE]) &&
     !entity[MOVABLE].momentum &&
     entity[MOVABLE].orientations.length === 0
   ) {
-    movableReference[REFERENCE].suspensionCounter = 0;
+    writing(movableReference[REFERENCE]).suspensionCounter = 0;
   }
 };
 
@@ -404,16 +407,16 @@ export default function setupFreeze(world: World) {
       }
 
       if (entity[ACTIONABLE]) {
-        entity[ACTIONABLE].spellTriggered = false;
-        entity[ACTIONABLE].skillTriggered = false;
-        entity[ACTIONABLE].interactTriggered = false;
+        writing(entity[ACTIONABLE]).spellTriggered = false;
+        writing(entity[ACTIONABLE]).skillTriggered = false;
+        writing(entity[ACTIONABLE]).interactTriggered = false;
       }
 
       if (entity[PLAYER]?.actionTriggered) {
-        entity[PLAYER].actionTriggered = undefined;
-        entity[PLAYER].tabTriggered = undefined;
-        entity[PLAYER].contentTriggered = undefined;
-        entity[PLAYER].offsetTriggered = undefined;
+        writing(entity[PLAYER]).actionTriggered = undefined;
+        writing(entity[PLAYER]).tabTriggered = undefined;
+        writing(entity[PLAYER]).contentTriggered = undefined;
+        writing(entity[PLAYER]).offsetTriggered = undefined;
       }
 
       // prevent movements
@@ -423,8 +426,8 @@ export default function setupFreeze(world: World) {
           [RENDERABLE]
         )[RENDERABLE].generation;
 
-        entity[MOVABLE].lastInteraction = entityReference;
-        entity[MOVABLE].pendingOrientation = undefined;
+        writing(entity[MOVABLE]).lastInteraction = entityReference;
+        writing(entity[MOVABLE]).pendingOrientation = undefined;
       }
     }
 

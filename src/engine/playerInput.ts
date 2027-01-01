@@ -1,3 +1,4 @@
+import { writing } from "./changes";
 import { navigatePopup } from "./systems/popup";
 import { isMultiplayer } from "./mode";
 import { popupInput } from "./systems/popupInput";
@@ -38,6 +39,7 @@ export const requestAction = (
   else if (kind === "skill") actions.skillTriggered = true;
   else if (kind === "interact") actions.interactTriggered = true;
   else {
+    writing(player);
     player.actionTriggered = kind;
     player.contentTriggered = index;
     player.offsetTriggered = offset;
@@ -46,6 +48,7 @@ export const requestAction = (
   const reference = frame[REFERENCE];
   // Local steering keeps a running clock through an action. Suspending only
   // the actor can put an automatic step through a door one turn ahead.
+  writing(reference);
   if (!movement.orientations.length && !movement.momentum &&
       (reference.suspensionCounter !== -1 || isMultiplayer(world)))
     reference.suspensionCounter = 1;

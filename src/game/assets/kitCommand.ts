@@ -1,3 +1,4 @@
+import { writing } from "../../engine/changes";
 import { World } from "../../engine";
 import { elements, ITEM, materials } from "../../engine/components/item";
 import { slots } from "../../engine/components/equippable";
@@ -106,7 +107,7 @@ export function executeKit(
       } else if (item.amount > 0) {
         const equipment = slots.some((slot) => item[slot]);
         const stack = !equipment && getStackable(world, hero, item);
-        if (stack) stack[ITEM].amount += item.amount;
+        if (stack) writing(stack[ITEM]).amount += item.amount;
         else populateItems(world, hero, [item], equipment);
         if (item.stackable === "gem") checkUnlocks(world);
       }

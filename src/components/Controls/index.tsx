@@ -1,3 +1,4 @@
+import { writing } from "../../engine/changes";
 import { isRemote } from "../../engine/mode";
 import { requestAction } from "../../engine/playerInput";
 import { isChatInput, hasPopupBackButton } from "../../engine/systems/popup";
@@ -1036,7 +1037,7 @@ export default function Controls({
         releaseTouch();
         // Confirm the row shown when the player taps the button.
         if (popup && hero?.[MOVABLE] && target.closest(".PopupRight")) {
-          hero[MOVABLE].pendingOrientation = undefined;
+          writing(hero[MOVABLE]).pendingOrientation = undefined;
         }
       }
 

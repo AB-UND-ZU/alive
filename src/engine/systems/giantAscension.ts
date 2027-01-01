@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { createCell, createNpc } from "../../bindings/creation";
 import { characterWidth, composeCharacterPixels } from "../../components/Row/characters";
 import { previewBounds } from "../../game/assets/halfBlocks";
@@ -45,7 +46,7 @@ function giantOutline() {
     const kind = color === colors.aqua ? "hair" : "body";
     const column = 2 * (x - left) - (right - left + 1);
     const row = y - top - Math.floor((bottom - top) / 2);
-    outline.push({ position: { x: column, y: row }, kind },
+    writing(outline).push({ position: { x: column, y: row }, kind },
       { position: { x: column + 1, y: row }, kind });
   }
   return outline;
@@ -94,7 +95,7 @@ function makeRing(center: Position, cells: Position[], spawners: Position[]): Ri
       const gap = Math.abs(index - start);
       return Math.min(gap, circle.length - gap);
     }));
-    (steps[step] ??= []).push(point);
+    writing((writing(steps)[step] ??= [])).push(point);
   });
   return { steps, tiles: [] };
 }
@@ -108,7 +109,7 @@ function laySpawner(world: World, position: Position) {
     } else if (entity.HARVESTABLE?.resource === "rubble" || entity.HARVESTABLE?.resource === "stump" ||
       entity.SPRITE?.id.startsWith("fossil_tree")) disposeEntity(world, entity);
   }
-  world.metadata.gameEntity.LEVEL.cells[position.x][position.y] = "air";
+  writing(world.metadata.gameEntity.LEVEL.cells[position.x])[position.y] = "air";
   const floor = entities.createGround(world, {
     POSITION: copy(position), FOG: { type: "terrain", visibility: "visible" },
     RENDERABLE: { generation: 0 }, SPRITE: enemySpawner,
@@ -126,14 +127,14 @@ export function startGiantAscension(world: World, giant: TypedEntity<"POSITION">
     BELONGABLE: { faction: "wild" }, CASTABLE: getEmptyCastable(world, giant), ORIENTABLE: {},
     POSITION: copy(center), RENDERABLE: { generation: 0 }, SEQUENCABLE: { states: {} }, SPRITE: none,
   });
-  anchor.CASTABLE.caster = world.getEntityId(anchor);
+  writing(anchor.CASTABLE).caster = world.getEntityId(anchor);
   const rubble = iglooFloor(center).filter(point => !at(point, center));
   const rings = [...giantRingRadii].reverse().map(radius =>
     makeRing(center, giantRingCells(center, radius), giantRingSites(center, radius))
   );
   const inner = rubble.filter(point => Math.abs(point.x - center.x) === 2 || point.y !== center.y);
-  rings.push(makeRing(center, inner, inner.filter(point => isIglooCorner(center, point))));
-  rings.push({ steps: [[center]], tiles: [] });
+  writing(rings).push(makeRing(center, inner, inner.filter(point => isIglooCorner(center, point))));
+  writing(rings).push({ steps: [[center]], tiles: [] });
   createSequence<"npc", GiantAscensionSequence>(world, anchor, "npc", "giantAscension", {
     step: "wait", scratches: {},
     memory: {
@@ -151,7 +152,7 @@ function startGiantQuake(world: World, memory: AscensionMemory) {
   const clock = world.metadata.gameEntity;
   for (const view of world.getEntities(["VIEWABLE", "RENDERABLE"])) {
     if (!view.VIEWABLE.active) continue;
-    view.VIEWABLE.quake = clock.RENDERABLE.generation + 16;
+    writing(view.VIEWABLE).quake = clock.RENDERABLE.generation + 16;
     rerenderEntity(world, view);
   }
   const fountains = giantFountainSites(center).map(site => {
@@ -162,6 +163,7 @@ function startGiantQuake(world: World, memory: AscensionMemory) {
     .filter(({ POSITION, HARVESTABLE }) => HARVESTABLE.resource === "stump" &&
       Math.abs(POSITION.x - center.x) < giantSize.x / 2 && Math.abs(POSITION.y - center.y) < giantSize.y / 2)
     .map(({ POSITION }): Debris => ({ position: copy(POSITION), kind: "stump" }));
+  writing(memory);
   memory.debris = [
     shuffle(iglooFloor(center).filter(point => !at(point, center))
       .map((position): Debris => ({ position, kind: "igloo" }))),
@@ -183,8 +185,8 @@ function replaceDebris(world: World, memory: AscensionMemory, { position, kind }
   }
   const cell = kind === "fountain" ? "granite" : "rubble";
   const level = world.metadata.gameEntity.LEVEL;
-  level.cells[position.x][position.y] = cell;
-  if (kind === "fountain") level.objects[position.x][position.y] =
+  writing(level.cells[position.x])[position.y] = cell;
+  if (kind === "fountain") writing(level.objects[position.x])[position.y] =
     level.objects[position.x][position.y]?.filter(object => object !== "fountain");
   const ground = createCell(world, position, cell, "visible", false).cell;
   registerEntity(world, ground);
@@ -212,10 +214,10 @@ function placeGiantBlock(world: World, tile: Block) {
 
 function awakenLargeGiant(world: World, memory: AscensionMemory) {
   const root = createNpc(world, "giantBoss", add(memory.center, { x: -1, y: 1 }), "giant_large");
-  root.BEHAVIOUR.patterns = [];
-  root.SPRITE = block.body;
-  root.FOG = { type: "float", visibility: "visible", fixed: true };
-  Object.assign(root.STATS, {
+  writing(root.BEHAVIOUR).patterns = [];
+  writing(root).SPRITE = block.body;
+  writing(root).FOG = { type: "float", visibility: "visible", fixed: true };
+  Object.assign(writing(root.STATS), {
     hp: 2000, maxHp: 2000, armor: 0, resist: -4, scale: largeGiantWidth + 2,
     offsetX: memory.center.x + 0.5 - root.POSITION.x, offsetY: memory.center.y + 6 - root.POSITION.y,
   });
@@ -236,7 +238,7 @@ function awakenLargeGiant(world: World, memory: AscensionMemory) {
   world.addComponentToEntity(root, "FRAGMENT", { structure: rootId });
   const pieces = [...memory.built];
   const last = giantBody(memory.center).find(tile => at(tile.position, memory.grave));
-  if (last && !at(root.POSITION, memory.grave)) pieces.push(placeGiantBlock(world, last));
+  if (last && !at(root.POSITION, memory.grave)) writing(pieces).push(placeGiantBlock(world, last));
   for (const id of pieces) {
     const tile = world.assertByIdAndComponents(id, ["POSITION", "RENDERABLE"]);
     if (at(tile.POSITION, root.POSITION)) disposeEntity(world, tile);
@@ -259,7 +261,9 @@ export const giantAscension: Sequence<GiantAscensionSequence, "POSITION" | "CAST
   const tick = world.metadata.gameEntity.REFERENCE.tick;
   const age = state.elapsed - memory.since;
   const advance = (next: GiantAscensionSequence["step"]) => {
+    writing(state.args);
     state.args.step = next;
+    writing(memory);
     memory.since = state.elapsed;
     return { finished: false, updated: true };
   };
@@ -280,11 +284,11 @@ export const giantAscension: Sequence<GiantAscensionSequence, "POSITION" | "CAST
         const offset = { x: debris.position.x - anchor.POSITION.x, y: debris.position.y - anchor.POSITION.y };
         if (debris.kind === "igloo") for (const side of orientations) {
           const name = `rubble-${offset.x}-${offset.y}-${side}`;
-          state.args.scratches[name] = { offset, side, color: colors.aqua, end: state.elapsed + hitScratchDuration };
+          writing(state.args.scratches)[name] = { offset, side, color: colors.aqua, end: state.elapsed + hitScratchDuration };
         }
         updated = true;
       }
-      batch.applied = index;
+      writing(batch).applied = index;
     }
     if (updated && !world.metadata.headless) updateScratches(world, state);
     if (age < duration) return { finished: false, updated };
@@ -296,23 +300,25 @@ export const giantAscension: Sequence<GiantAscensionSequence, "POSITION" | "CAST
   }
   if (step === "rings") {
     if (age < tick / 5) return idle;
+    writing(memory);
     memory.since += tick / 5;
     const ring = memory.rings[memory.ring];
-    ring.tiles.push(...ring.steps[memory.ringStep].map(point => laySpawner(world, point)));
+    writing(ring.tiles).push(...ring.steps[memory.ringStep].map(point => laySpawner(world, point)));
     memory.ringStep += 1;
     if (memory.ringStep >= ring.steps.length) {
+      writing(memory);
       memory.ring += 1;
       memory.ringStep = 0;
       if (memory.ring >= memory.rings.length) {
         // The construction footprint pushes prisms as well as the hero.
-        anchor.BELONGABLE!.faction = "hostile";
-        Object.assign(anchor.CASTABLE, { knock: 1, retrigger: 1, reproc: 1, outwardKnock: true });
+        writing(anchor.BELONGABLE!).faction = "hostile";
+        Object.assign(writing(anchor.CASTABLE), { knock: 1, retrigger: 1, reproc: 1, outwardKnock: true });
         for (const { position } of giantBody(memory.center)) {
           const vent = entities.createAoe(world, {
             POSITION: position, EXERTABLE: { castable: world.getEntityId(anchor) },
           });
           registerEntity(world, vent);
-          memory.vents.push(world.getEntityId(vent));
+          writing(memory.vents).push(world.getEntityId(vent));
         }
         return advance("build");
       }
@@ -330,28 +336,31 @@ export const giantAscension: Sequence<GiantAscensionSequence, "POSITION" | "CAST
       for (const id of ring.tiles) {
         const tile = world.getEntityByIdAndComponents(id, ["SPRITE", "RENDERABLE"]);
         if (!tile) continue;
-        tile.SPRITE = index === pulse ? redSpawner : pulseSpawner;
+        writing(tile).SPRITE = index === pulse ? redSpawner : pulseSpawner;
         rerenderEntity(world, tile);
       }
     });
+    writing(memory);
     memory.pulse = pulse;
-    idle.updated = true;
+    writing(idle).updated = true;
   }
 
+  writing(memory);
   memory.shots = memory.shots.filter(shot => {
     const disc = world.getEntityByIdAndComponents(shot.id, ["POSITION"]);
     if (disc && at(disc.POSITION, shot.target.position)) {
-      memory.built.push(placeGiantBlock(world, shot.target));
+      writing(memory.built).push(placeGiantBlock(world, shot.target));
       return false;
     }
     if (disc) return true;
-    memory.queue.push(shot.target);
+    writing(memory.queue).push(shot.target);
     return false;
   });
   const finalShot = world.getEntityByIdAndComponents(memory.finishing, ["HOMING", "POSITION"]);
   if (memory.finishing !== undefined &&
       (!finalShot || (finalShot.HOMING.positions.length === 1 && at(finalShot.POSITION, memory.grave)))) {
     for (const vent of memory.vents) disposeEntity(world, world.assertById(vent));
+    writing(memory);
     memory.vents = [];
     awakenLargeGiant(world, memory);
     const caster = world.getEntityId(anchor);
@@ -361,7 +370,7 @@ export const giantAscension: Sequence<GiantAscensionSequence, "POSITION" | "CAST
       const tile = world.getEntityById(id);
       if (tile) disposeEntity(world, tile);
     }
-    anchor.CASTABLE.caster = -1;
+    writing(anchor.CASTABLE).caster = -1;
     return { finished: true, updated: true };
   }
   const beat = Math.floor(age / pulseLength);
@@ -371,12 +380,13 @@ export const giantAscension: Sequence<GiantAscensionSequence, "POSITION" | "CAST
   const body = giantBody(memory.center).filter(tile => !at(tile.position, memory.grave));
   const last = memory.queue.length === 0 && memory.shots.length === 0;
   for (const side of ["left", "down", "right"] as const) {
-    const target = memory.queue.pop();
+    const target = writing(memory.queue).pop();
     const destination = last ? memory.grave : (target ?? choice(...body)).position;
     const positions = last ? [add(memory.grave, orientationPoints[side]), destination] : [destination];
     const disc = shootHoming(world, anchor, { type: "giantBlock", positions, ttl: 40 }, memory.grave, side === "left");
     const id = world.getEntityId(disc);
-    if (target) memory.shots.push({ id, target });
+    if (target) writing(memory.shots).push({ id, target });
+    writing(memory);
     if (last && side === "right") memory.finishing = id;
   }
   return { finished: false, updated: true };

@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { changeSoundLayer } from "../../game/sound/spatial";
 import { hasComponent, TypedEntity } from "../entities";
 import { World } from "../ecs";
@@ -95,7 +96,7 @@ export default function setupEnter(world: World) {
       const currentStructure = structureAt(world, entity, entity[POSITION]);
 
       if (currentStructure !== previousStructure) {
-        entity[LAYER].structure = currentStructure;
+        writing(entity[LAYER]).structure = currentStructure;
         changeSoundLayer(world, entity);
         rerenderEntity(world, entity);
 
@@ -119,13 +120,13 @@ export default function setupEnter(world: World) {
               currentStructure,
               [STRUCTURABLE, VIEWABLE]
             );
-            currentEntity[VIEWABLE].active = true;
+            writing(currentEntity[VIEWABLE]).active = true;
           } else if (previousStructure) {
             const previousEntity = world.assertByIdAndComponents(
               previousStructure,
               [STRUCTURABLE, VIEWABLE]
             );
-            previousEntity[VIEWABLE].active = false;
+            writing(previousEntity[VIEWABLE]).active = false;
           }
         }
       }

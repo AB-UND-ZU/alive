@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { getPlayerInterface } from "../players";
 import { World } from "../ecs";
 import { Position, POSITION } from "../components/position";
@@ -454,18 +455,18 @@ export const updateActions = (
       entity[ACTIONABLE].skill !== skillId ||
       entity[ACTIONABLE].tool !== toolId
     ) {
-      entity[ACTIONABLE].warp = warpId;
-      entity[ACTIONABLE].unlock = unlockId;
-      entity[ACTIONABLE].plant = plantId;
-      entity[ACTIONABLE].mount = mountId;
-      entity[ACTIONABLE].popup = popupId;
-      entity[ACTIONABLE].trade = tradeId;
-      entity[ACTIONABLE].use = useId;
-      entity[ACTIONABLE].add = addId;
-      entity[ACTIONABLE].spawn = spawnId;
-      entity[ACTIONABLE].spell = spellId;
-      entity[ACTIONABLE].skill = skillId;
-      entity[ACTIONABLE].tool = toolId;
+      writing(entity[ACTIONABLE]).warp = warpId;
+      writing(entity[ACTIONABLE]).unlock = unlockId;
+      writing(entity[ACTIONABLE]).plant = plantId;
+      writing(entity[ACTIONABLE]).mount = mountId;
+      writing(entity[ACTIONABLE]).popup = popupId;
+      writing(entity[ACTIONABLE]).trade = tradeId;
+      writing(entity[ACTIONABLE]).use = useId;
+      writing(entity[ACTIONABLE]).add = addId;
+      writing(entity[ACTIONABLE]).spawn = spawnId;
+      writing(entity[ACTIONABLE]).spell = spellId;
+      writing(entity[ACTIONABLE]).skill = skillId;
+      writing(entity[ACTIONABLE]).tool = toolId;
       rerenderEntity(world, entity);
     }
   }

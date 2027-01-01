@@ -1,3 +1,4 @@
+import { exploredCell } from "./components/fog";
 import type { TypedEntity } from "./entities";
 import { fogVisibility } from "./components/fog";
 import type { Sprite } from "./components/sprite";
@@ -33,7 +34,7 @@ export function mapData(world: World, popup: number, viewer?: TypedEntity) {
     for (let y = 0; y < column.length; y++) {
       if (!column[y]) continue;
       if (world.metadata.warpPlayer
-        ? !explored?.cells[x * level.size + y]
+        ? !exploredCell(explored?.cells, x * level.size + y)
         : getCellEntities(world, { x, y }).some(e =>
             e.FOG?.type === "air" && e.FOG.visibility === "hidden")) continue;
       // Level-specific signs and structures use the same map color as open ground.

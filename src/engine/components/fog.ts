@@ -33,6 +33,12 @@ export function fogVisibility(world: World, entity: TypedEntity, viewer?: TypedE
   if (cover?.endsWith(":float"))
     return explored?.rooms[cover.slice(0, -6)] ? "hidden" : "fog";
   if (seesCell(world, index, viewer)) return "visible";
-  if (explored?.cells[index] || fog.visibility === "fog") return "fog";
+  if (exploredCell(explored?.cells, index) || fog.visibility === "fog") return "fog";
   return "hidden";
 }
+
+export const explorationPage = (index: number) => Math.floor(index / 256);
+
+export const exploredCell = (
+  cells: Record<number, Record<number, true>> | undefined, index: number
+) => cells?.[explorationPage(index)]?.[index];

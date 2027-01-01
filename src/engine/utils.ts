@@ -1,3 +1,4 @@
+import { writing } from "./changes";
 import { ITEM } from "./components/item";
 import { World } from ".";
 import { IDENTIFIABLE } from "./components/identifiable";
@@ -112,16 +113,16 @@ export const setHighlight = (
       : [getPlayerFocus(world, player)].filter(Boolean);
   for (const focus of focuses) {
     if (!focus) continue;
-    focus[FOCUSABLE].pendingTarget =
+    writing(focus[FOCUSABLE]).pendingTarget =
       highlight && entity ? world.getEntityId(entity) : undefined;
-    focus[FOCUSABLE].highlight = highlight;
+    writing(focus[FOCUSABLE]).highlight = highlight;
     const hero =
       player ||
       (focus[FOCUSABLE].owner
         ? world.getEntityById(focus[FOCUSABLE].owner)
         : getIdentifierAndComponents(world, "hero", [PLAYER]));
-    focus[TRACKABLE].target = hero && world.getEntityId(hero);
-    focus[TRACKABLE].quadrant = quadrant;
+    writing(focus[TRACKABLE]).target = hero && world.getEntityId(hero);
+    writing(focus[TRACKABLE]).quadrant = quadrant;
     rerenderEntity(world, focus);
   }
 };
@@ -144,7 +145,7 @@ export const setNeedle = (
       );
   for (const compass of compasses) {
     if (!compass) continue;
-    compass[TRACKABLE].target = entity && world.getEntityId(entity);
+    writing(compass[TRACKABLE]).target = entity && world.getEntityId(entity);
     rerenderEntity(world, compass);
   }
 };

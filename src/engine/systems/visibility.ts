@@ -1,10 +1,11 @@
+import { writing } from "../changes";
 import { noteEffect } from "../effectEvents";
 import { World } from "../ecs";
 import { Position, POSITION } from "../components/position";
 import { LEVEL } from "../components/level";
 import { RENDERABLE } from "../components/renderable";
 import { normalize } from "../../game/math/std";
-import { fogVisibility, FOG, Fog } from "../components/fog";
+import { explorationPage, fogVisibility, FOG, Fog } from "../components/fog";
 import { Light, LIGHT } from "../components/light";
 import { aspectRatio } from "../../renderers/interface/dimensions";
 import {
@@ -131,7 +132,7 @@ const commitVisibility = (world: World, changes: Change[]) => {
         .filter((fragment) => fragment[FRAGMENT].structure === structureId)
         .forEach((fragment) => {
           if (fragment[FOG].visibility === "hidden") {
-            fragment[FOG].visibility = "fog";
+            writing(fragment[FOG]).visibility = "fog";
             rerenderEntity(world, fragment);
 
             // also remove any air above fragments
@@ -147,12 +148,12 @@ const commitVisibility = (world: World, changes: Change[]) => {
           }
         });
 
-      structure[FOG].visibility = "fog";
+      writing(structure[FOG]).visibility = "fog";
       rerenderEntity(world, structure);
     }
 
     // reveal entity itself
-    entityFog.visibility = change.to;
+    writing(entityFog).visibility = change.to;
     // Pets and homing previews can react to a reveal before the next world tick.
     if (change.to === "visible" && (entity.LOOTABLE?.disposable || entity.NPC?.type === "ilexTulip"))
       noteEffect(world, "terrain", change.entityId, change);
@@ -161,16 +162,23 @@ const commitVisibility = (world: World, changes: Change[]) => {
 };
 
 function exploration(world: World, player: TypedEntity<"PLAYER">) {
-  const levels = player.PLAYER.explored ??= {};
-  return levels[world.metadata.gameEntity.LEVEL.name] ??= { cells: {}, rooms: {} };
+  const name = world.metadata.gameEntity.LEVEL.name;
+  const levels = player.PLAYER.explored ?? (writing(player.PLAYER).explored = {});
+  return levels[name] ?? (writing(levels)[name] = { cells: {}, rooms: {} });
+}
+
+function explore(cells: Record<number, Record<number, true>>, index: number) {
+  const page = explorationPage(index);
+  const values = cells[page] ?? (writing(cells)[page] = {});
+  if (!values[index]) writing(values)[index] = true;
 }
 
 export function forgetCell(world: World, index: number) {
   if (!world.metadata.warpPlayer) return;
   const level = world.metadata.gameEntity.LEVEL.name;
   for (const { PLAYER } of world.getEntities(["PLAYER"])) {
-    delete PLAYER.explored?.[level]?.cells[index];
-    delete PLAYER.sight?.[index];
+    delete writing(PLAYER.explored?.[level]?.cells[explorationPage(index)])?.[index];
+    delete writing(PLAYER.sight)?.[index];
   }
 }
 
@@ -182,18 +190,18 @@ export function revealRoom(
     if (!visitor || !room) return;
     const { cells, rooms } = exploration(world, visitor);
     if (rooms[room]) return;
-    rooms[room] = true;
+    writing(rooms)[room] = true;
     const { size } = world.metadata.gameEntity.LEVEL;
     for (let x = topLeft.x; x <= bottomRight.x; x++)
       for (let y = topLeft.y; y <= bottomRight.y; y++)
-        cells[normalize(x, size) * size + normalize(y, size)] = true;
+        explore(cells, normalize(x, size) * size + normalize(y, size));
     return;
   }
   for (let x = topLeft.x; x <= bottomRight.x; x++) {
     for (let y = topLeft.y; y <= bottomRight.y; y++) {
       for (const entity of getCellEntities(world, { x, y })) {
         if (entity[FOG]?.visibility !== "hidden" || !entity[RENDERABLE]) continue;
-        entity[FOG].visibility = "fog";
+        writing(entity[FOG]).visibility = "fog";
         rerenderEntity(world, entity);
       }
     }
@@ -265,23 +273,23 @@ export default function setupVisibility(world: World) {
     if (hosted) {
       for (const player of world.getEntities(["PLAYER"])) {
         if (player.PLAYER.connected === false) {
-          delete player.PLAYER.sight;
+          delete writing(player.PLAYER).sight;
           continue;
         }
         observers.set(world.getEntityId(player), player);
         previous.set(player, player.PLAYER.sight);
-        player.PLAYER.sight = {};
+        writing(player.PLAYER).sight = {};
       }
     }
 
     let viewers: TypedEntity<"PLAYER">[] = [];
     const reveal = (index: number) => {
       for (const viewer of viewers) {
-        viewer.PLAYER.sight![index] = true;
-        exploration(world, viewer).cells[index] = true;
+        writing(viewer.PLAYER.sight!)[index] = true;
+        explore(exploration(world, viewer).cells, index);
       }
       if (marks[index] === visibleMark) return;
-      marks[index] = visibleMark;
+      writing(marks)[index] = visibleMark;
       visibleCells.add(index);
     };
     const origins = new Map<number, Sight>();
@@ -362,7 +370,7 @@ export default function setupVisibility(world: World) {
           for (const player of observers.values()) {
             if (!player.PLAYER.sight![index]) continue;
             const { cells } = exploration(world, player);
-            for (const cell of outline) cells[cell] = true;
+            for (const cell of outline) explore(cells, cell);
           }
         }
       }
@@ -377,7 +385,7 @@ export default function setupVisibility(world: World) {
       if (marks[index] === checkedMark) return;
 
       const to = marks[index] === visibleMark ? "visible" : "fog";
-      marks[index] = checkedMark;
+      writing(marks)[index] = checkedMark;
 
       for (const entity of getCellEntities(world, { x, y })) {
         const visibility = entity[FOG]?.visibility;

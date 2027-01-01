@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { requireComponent, hasComponent, TypedEntity } from "../entities";
 import { spriteRef } from "../../game/assets/spriteIds";
 import { World } from "../ecs";
@@ -146,8 +147,8 @@ export const createBubble = (
     !soil[FARMABLE].watered &&
     !soil[FARMABLE].planted
   ) {
-    soil[SPRITE] = spriteRef(soilWet);
-    soil[FARMABLE].watered = true;
+    writing(soil)[SPRITE] = spriteRef(soilWet);
+    writing(soil[FARMABLE]).watered = true;
     rerenderEntity(world, soil);
     affected.push(world.getEntityId(soil));
   }
@@ -214,12 +215,12 @@ export const applyWaterCell = (world: World, position: Position) => {
     [-1, 0, 1].every((y) => hasLakeTerrain(world, add(position, { x, y })))
   );
   if (["water", "water_shallow", "water_deep"].includes(cells[x][y])) {
-    cells[x][y] = deep ? "water_deep" : "water_shallow";
+    writing(cells[x])[y] = deep ? "water_deep" : "water_shallow";
   }
   const water = getImmersible(world, position);
   if (water && requireComponent(water, IMMERSIBLE).deep !== deep) {
-    requireComponent(water, IMMERSIBLE).deep = deep;
-    water[SPRITE] = spriteRef(deep ? waterDeep : waterShallow);
+    writing(requireComponent(water, IMMERSIBLE)).deep = deep;
+    writing(water)[SPRITE] = spriteRef(deep ? waterDeep : waterShallow);
     rerenderEntity(world, water);
   }
   return true;
@@ -252,8 +253,8 @@ export const updateShoreline = (world: World, position: Position) => {
       );
       if (paving) {
         if (requireComponent(paving, HARVESTABLE).resource !== ground) {
-          requireComponent(paving, HARVESTABLE).resource = ground;
-          paving[SPRITE] = spriteRef(nearbyWater ? beach : sand);
+          writing(requireComponent(paving, HARVESTABLE)).resource = ground;
+          writing(paving)[SPRITE] = spriteRef(nearbyWater ? beach : sand);
           rerenderEntity(world, paving);
         }
       } else if (!level.initialized[x][y]) {
@@ -298,7 +299,7 @@ export const updateShoreline = (world: World, position: Position) => {
           createCell(world, target, ground, "hidden", false).cell
         );
       }
-      level.cells[x][y] = ground;
+      writing(level.cells[x])[y] = ground;
     }
   }
 };
