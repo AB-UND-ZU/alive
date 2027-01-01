@@ -29,6 +29,7 @@ import { assertIdentifierAndComponents } from "../../engine/utils";
 import { getSequence } from "../../engine/systems/sequence";
 import { POPUP } from "../../engine/components/popup";
 import { getLock, getPrompt } from "../../features/doors/helpers";
+import { connectLocal } from "../../engine/protocol/memory";
 import { playedSounds } from "../../testing/env";
 import {
   act as perform,
@@ -1358,6 +1359,40 @@ describe("touch controls", () => {
       ],
     });
   };
+
+  it.each(["touch", "keyboard"])("spends one hosted strike on rapid %s reversals", input => {
+    const host = createAreaWorld("|      |\n|  ♀A  |\n|      |", { size: 32, legend: { A: "dummy" } });
+    const hero = assertHero(host);
+    giveItems(host, hero, [{ weapon: "sword", material: "wood", amount: 1 }]);
+    step(host, 75);
+    const client = connectLocal(host);
+    try {
+      client.render(0);
+      renderHud(client.world, <Controls />);
+      playedSounds.length = 0;
+      const advanceClient = () => { client.render(1000 / 60); };
+      const frame = () => act(advanceClient);
+      if (input === "touch") {
+        touch("touchStart", [[100, 100]]);
+        touch("touchMove", [[150, 100]]);
+        frame();
+        touch("touchMove", [[50, 100]]);
+        touch("touchMove", [[150, 100]]);
+        touch("touchEnd", []);
+      } else {
+        press("ArrowRight");
+        frame();
+        release("ArrowRight");
+        press("ArrowLeft");
+        release("ArrowLeft");
+        press("ArrowRight");
+        release("ArrowRight");
+      }
+      for (let n = 0; n < 12; n++) frame();
+      expect(hero.MELEE?.hits).toBe(1);
+      expect(playedSounds.filter(name => name === "hit")).toHaveLength(1);
+    } finally { client.close(); }
+  });
 
   it("walks in the latest swipe direction after dash without another touchmove", () => {
     const { world, hero } = setup([

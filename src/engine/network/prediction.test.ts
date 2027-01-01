@@ -21,6 +21,8 @@ import { mountVessel } from "../systems/vessel";
 import { moveEntity, registerEntity } from "../systems/map";
 import { systemsFrame } from "../../renderers/interface/clock";
 import { createSteering, stepWindow } from "./axes";
+import { playedSounds } from "../../testing/env";
+import { createSoundPlayer } from "./sound";
 import { createReplica } from "./replica";
 import {
   getRenderedPosition,
@@ -532,6 +534,9 @@ it("stays in place when a hostile player blocks the sword hit", () => {
   const hp = enemy.STATS.hp;
   send(2);
   const shielded = replica.world.assertById(server.getEntityId(enemy));
+  const sound = createSoundPlayer();
+  sound.receive(replica.world, { sequence: 2, serverTime: 0, snapshot: createSnapshot(server) });
+  playedSounds.length = 0;
   replica.prediction.move(["right"]);
   replica.render(FRAME);
   expect(getRenderedPosition(actor).x).toBe(1);
@@ -540,6 +545,7 @@ it("stays in place when a hostile player blocks the sword hit", () => {
   expect(getSequence(replica.world, actor, "melee")).toBeDefined();
   expect(getSequence(replica.world, shielded, "message")?.args.messages).toHaveLength(1);
   expect(shielded.CONDITIONABLE?.block?.amount).toBe(2);
+  expect(playedSounds.filter(name => name === "block")).toHaveLength(2);
   expect(predictedHealth.get(shielded)).toBe(hp);
   expect(hero.POSITION.x).toBe(1);
   expect(enemy.CONDITIONABLE.block.amount).toBe(1);
