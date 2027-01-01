@@ -342,6 +342,21 @@ export function projectFog(world: World, snapshot: WorldSnapshot, player: TypedE
   const claimed = player.PLAYER?.questDrops?.[world.metadata.gameEntity.LEVEL.name];
   for (let row of snapshot.entities) {
     const entity = row[1] as TypedEntity;
+    const targeting = entity.BEHAVIOUR?.targeting;
+    if (targeting) {
+      const known = (id: number | null | undefined) => {
+        if (id == null) return id;
+        const p = world.getEntityById(id)?.POSITION;
+        return p && player.PLAYER?.sight?.[p.x * world.metadata.gameEntity.LEVEL.size + p.y] ? id : null;
+      };
+      const position = entity.POSITION;
+      const seen = position && player.PLAYER?.sight?.[position.x * world.metadata.gameEntity.LEVEL.size + position.y];
+      const active = seen ? known(targeting.active) ?? null : null;
+      const pending = seen ? known(targeting.pending) : undefined;
+      if (variants) key += `(${active}/${pending})`;
+      if (active !== targeting.active || pending !== targeting.pending)
+        row = [row[0], { ...row[1], BEHAVIOUR: { ...entity.BEHAVIOUR, targeting: seen ? { ...targeting, active, pending } : { active: null } } }];
+    }
     // Ownership is private to the viewer, not the shared broadcast window.
     if (entity.ITEM?.brewer !== undefined) {
       const { brewer, ...item } = entity.ITEM;

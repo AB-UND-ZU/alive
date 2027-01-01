@@ -1,3 +1,4 @@
+import { displayTurn } from "../presentation";
 import { relativeOrientations } from "../../game/math/path";
 import { combine, getDistance } from "../../game/math/std";
 import type { World } from "../ecs";
@@ -22,8 +23,13 @@ export const nextMobCell = (world: World, unit: TypedEntity) => {
   const pattern = unit.BEHAVIOUR?.patterns.find(p =>
     p.name !== "eye" && p.name !== "vulnerable" && !(p.name === "wait" && p.memory.ticks === 0));
   const size = world.metadata.gameEntity.LEVEL.size;
+  const plan = unit.BEHAVIOUR?.targeting;
+  const tick = displayTurn(world);
+  const id = plan?.effective !== undefined && tick >= plan.effective ? plan.pending : plan?.active;
+  const targetPlayer = plan ? world.getEntityByIdAndComponents(id ?? undefined, ["POSITION", "PLAYER", "STATS"]) : undefined;
+  if (plan && (!targetPlayer || targetPlayer.STATS.hp <= 0 || targetPlayer.PLAYER.ghost || targetPlayer.PLAYER.connected === false)) return;
   if (unit.BEHAVIOUR?.patterns.some(p => p.name === "eye")) {
-    const player = getClosestPlayer(world, unit.POSITION, ["POSITION"]);
+    const player = targetPlayer ?? getClosestPlayer(world, unit.POSITION, ["POSITION"]);
     if (!player || !eyeCanChase(getDistance(unit.POSITION, player.POSITION, size, 0.69), !unit.TOOLTIP?.idle)) return;
   }
   let direction;
@@ -35,14 +41,14 @@ export const nextMobCell = (world: World, unit: TypedEntity) => {
   } else if ((pattern?.name === "orb" || pattern?.name === "violet") &&
              !pattern.memory.stationary && !unit.ORIENTABLE?.facing && !unit.TOOLTIP?.idle) {
     // At melee range both casters flee straight away before trying a random sidestep.
-    const hero = getClosestPlayer(world, unit.POSITION, ["POSITION"]);
+    const hero = targetPlayer ?? getClosestPlayer(world, unit.POSITION, ["POSITION"]);
     if (!hero || getDistance(hero.POSITION, unit.POSITION, size, 1) !== 1) return;
     direction = relativeOrientations(world, hero.POSITION, unit.POSITION, 1)[0];
     if (!direction || !isMovable(world, unit, combine(size, unit.POSITION, orientationPoints[direction]))) return;
   } else if (pattern?.name === "rose" && !unit.ORIENTABLE?.facing) {
-    direction = roseEscape(world, unit.POSITION)?.[0];
+    direction = roseEscape(world, unit.POSITION, targetPlayer)?.[0];
   } else if (pattern?.name === "chase" || (pattern?.name === "chase_slow" && !pattern.memory.stepped)) {
-    const choices = chaseOrientations(world, unit.POSITION, pattern.memory.range);
+    const choices = chaseOrientations(world, unit.POSITION, pattern.memory.range, targetPlayer);
     if (choices?.length === 1) direction = choices[0];
   }
   if (!direction) return;

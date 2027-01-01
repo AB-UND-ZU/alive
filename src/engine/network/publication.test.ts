@@ -1,3 +1,6 @@
+import { chooseTarget } from "../systems/ai";
+import { createCell } from "../../bindings/creation";
+import { registerEntity } from "../systems/map";
 import { deserialize, serialize } from "v8";
 import { seedRandom } from "../../testing/env";
 import { savePages } from "../journal";
@@ -42,4 +45,49 @@ it("applies independent cuts without advancing saves or sharing private rows", (
   }
   expect(savePages(saving.cuts).length).toBeGreaterThan(0);
   saving.cuts.forEach(cut => cut.finish());
+});
+
+it("announces target switches two turns ahead, filters private identities and cancels invalid decisions", () => {
+  const host = createHost();
+  const { world } = host;
+  const a = host.join("a"), b = host.join("b");
+  const first = world.assertByIdAndComponents(a, ["POSITION", "PLAYER", "STATS"]);
+  const second = world.assertByIdAndComponents(b, ["POSITION", "PLAYER", "STATS"]);
+  const mob = world.assertComponents(createCell(world, { x: 4, y: 1 }, "orb", "visible", false).cell,
+    ["POSITION", "BEHAVIOUR"]);
+  registerEntity(world, mob);
+  const id = world.getEntityId(mob);
+  const size = world.metadata.gameEntity.LEVEL.size;
+  moveEntity(world, first, { x: 2, y: 1 });
+  moveEntity(world, second, { x: 8, y: 1 });
+  expect(chooseTarget(world, mob, 10)).toBe(first);
+  moveEntity(world, second, { x: 5, y: 1 });
+  expect(chooseTarget(world, mob, 11)).toBe(first);
+  expect(mob.BEHAVIOUR.targeting).toEqual({ active: a, pending: b, effective: 13 });
+  first.PLAYER.sight = { [4 * size + 1]: true, [2 * size + 1]: true };
+  second.PLAYER.sight = { ...first.PLAYER.sight, [5 * size + 1]: true };
+  const mirror = createPublication();
+  const capture = () => {
+    const { data, cuts } = host.capturePublication(mirror.tick < 0, mirror.tick);
+    mirror.apply(data, savePages(cuts));
+    cuts.forEach(c => c.finish());
+  };
+  capture();
+  const read = (viewer: string) => new Map(mirror.frame(viewer, -1, true).snapshot.entities)
+    .get(id)?.BEHAVIOUR;
+  const finish = mirror.beginPublication();
+  expect(read("a")).toMatchObject({ targeting: { active: a, pending: null, effective: 13 } });
+  expect(read("b")).toMatchObject({ targeting: { active: a, pending: b, effective: 13 } });
+  finish();
+  expect(chooseTarget(world, mob, 12)).toBe(first);
+  expect(chooseTarget(world, mob, 13)).toBe(second);
+  moveEntity(world, second, { x: 8, y: 1 });
+  expect(chooseTarget(world, mob, 14)).toBe(second);
+  moveEntity(world, second, { x: 5, y: 1 });
+  expect(chooseTarget(world, mob, 15)).toBe(second);
+  expect(mob.BEHAVIOUR.targeting).toEqual({ active: b });
+  writing(second.STATS).hp = 0;
+  expect(chooseTarget(world, mob, 16)).toBe(first);
+  capture();
+  expect(read("a")).toMatchObject({ targeting: { active: a } });
 });

@@ -326,8 +326,8 @@ export const chaseOrientations = (
     return relativeOrientations(world, position, hero[POSITION]);
 };
 
-export const roseEscape = (world: World, position: Position) => {
-  const hero = getClosestPlayer(world, position, [POSITION]);
+export const roseEscape = (world: World, position: Position,
+  hero: TypedEntity<"POSITION"> | undefined = getClosestPlayer(world, position, [POSITION])) => {
   if (hero && getDistance(position, hero.POSITION, world.metadata.gameEntity.LEVEL.size) < 4)
     return relativeOrientations(world, hero.POSITION, position);
 };
@@ -386,6 +386,34 @@ const canRollTumbleweed = (world: World, position: Position) =>
   isFlyable(world, position) &&
   !isImmersible(world, position);
 
+// Do not defer losing an invalid target. Voluntary switches require the
+// same candidate to remain eligible through the announced world tick.
+export function chooseTarget(world: World, entity: TypedEntity<"POSITION" | "BEHAVIOUR">, generation: number) {
+  const eye = entity.BEHAVIOUR.patterns.some(p => p.name === "eye");
+  const eligible = (player: TypedEntity<"POSITION" | "PLAYER">) =>
+    !eye || fogVisibility(world, entity, player) === "visible";
+  const nearest = getClosestPlayer(world, entity.POSITION, [PLAYER], eye ? (_, p) => eligible(p) : undefined);
+  if (!entity.NPC || entity.TAMEABLE || !isEnemy(world, entity)) return nearest;
+  const before = entity.BEHAVIOUR.targeting;
+  const current = before?.active == null ? undefined :
+    world.getEntityByIdAndComponents(before.active, [POSITION, PLAYER, STATS]);
+  const valid = current && current.PLAYER.connected !== false && !current.PLAYER.ghost &&
+    current.STATS.hp > 0 && eligible(current);
+  const candidate = nearest && world.getEntityId(nearest);
+  let next: Behaviour["targeting"];
+  if (!valid || current === nearest || candidate === undefined) {
+    if (candidate !== undefined) next = { active: candidate };
+  } else if (before?.pending === candidate && before.effective !== undefined) {
+    if (generation < before.effective) return current;
+    next = { active: candidate };
+  } else next = { active: world.getEntityId(current), pending: candidate, effective: generation + 2 };
+  if (next?.active !== before?.active || next?.pending !== before?.pending) {
+    writing(entity.BEHAVIOUR).targeting = next;
+    noteEffect(world, "presentation", world.getEntityId(entity), entity.POSITION);
+  }
+  return next?.pending !== undefined ? current : nearest;
+}
+
 export default function setupAi(world: World) {
   const onUpdate = (delta: number) => {
     const generation = world.metadata.gameEntity[RENDERABLE].generation;
@@ -408,9 +436,10 @@ export default function setupAi(world: World) {
       const entityId = world.getEntityId(entity);
       const size = world.metadata.gameEntity[LEVEL].size;
 
-      const localTarget = world.metadata.warpPlayer
-        ? getClosestPlayer(world, entity[POSITION], [PLAYER])
-        : rageHero;
+      const target = world.metadata.warpPlayer ? chooseTarget(world, entity, generation) : undefined;
+      const localTarget = world.metadata.warpPlayer ? target : rageHero;
+      const heroForPattern = () => world.metadata.warpPlayer
+        ? target : getClosestPlayer(world, entity[POSITION], [PLAYER]);
       if (entity[TAMEABLE]) {
         const memory = patterns.find(pattern => pattern.name === "pet")?.memory;
         const frame = world.getEntityByIdAndComponents(entity[MOVABLE].reference, [RENDERABLE]);
@@ -446,7 +475,7 @@ export default function setupAi(world: World) {
         continue;
       }
 
-      let chaseTarget: TypedEntity<"POSITION"> | undefined;
+      let chaseTarget: TypedEntity<"POSITION"> | undefined = target;
       for (const pattern of [...patterns]) {
         let movement = pattern.name;
         if (pattern.name === "pet") {
@@ -950,9 +979,7 @@ export default function setupAi(world: World) {
             pattern.memory.move = 0;
           }
 
-          const heroEntity = getClosestPlayer(world, entity[POSITION], [
-            POSITION,
-          ]);
+          const heroEntity = heroForPattern();
           const proximity = heroEntity
             ? getDistance(entity[POSITION], heroEntity[POSITION], size, 1)
             : Infinity;
@@ -1202,9 +1229,7 @@ export default function setupAi(world: World) {
           }
 
           // flee from hero
-          const heroEntity = getClosestPlayer(world, entity[POSITION], [
-            POSITION,
-          ]);
+          const heroEntity = heroForPattern();
           if (!movement && heroEntity) {
             const distance = getDistance(
               entity[POSITION],
@@ -1400,10 +1425,7 @@ export default function setupAi(world: World) {
         } else if (pattern.name === "eye") {
           if (!entity[TOOLTIP] || !entity[FOG]) continue;
 
-          const heroEntity = world.metadata.warpPlayer
-            ? getClosestPlayer(world, entity[POSITION], [POSITION], (_, player) =>
-                fogVisibility(world, entity, player) === "visible")
-            : getClosestPlayer(world, entity[POSITION], [POSITION]);
+          const heroEntity = heroForPattern();
           const distance = heroEntity
             ? getDistance(entity[POSITION], heroEntity[POSITION], size, 0.69)
             : Infinity;
@@ -1519,7 +1541,7 @@ export default function setupAi(world: World) {
               writing(entity[TOOLTIP]).changed = true;
             }
             const viewable = world.metadata.warpPlayer
-              ? getClosestPlayer(world, entity[POSITION], [PLAYER])
+              ? target
               : getActiveViewable(world.getEntities([VIEWABLE, POSITION]));
             if (!viewable) continue;
             const orientations = relativeOrientations(
@@ -1555,9 +1577,7 @@ export default function setupAi(world: World) {
             : 9;
           const gap = pattern.name === "violet" ? 1 : 2;
 
-          const heroEntity = getClosestPlayer(world, entity[POSITION], [
-            POSITION,
-          ]);
+          const heroEntity = heroForPattern();
           const circularDistance = heroEntity
             ? getDistance(entity[POSITION], heroEntity[POSITION], size)
             : Infinity;
@@ -1765,9 +1785,7 @@ export default function setupAi(world: World) {
           rerenderEntity(world, entity);
           break;
         } else if (pattern.name === "fairy") {
-          const heroEntity = getClosestPlayer(world, entity[POSITION], [
-            POSITION,
-          ]);
+          const heroEntity = heroForPattern();
           const distance = heroEntity
             ? getDistance(entity[POSITION], heroEntity[POSITION], size)
             : Infinity;
@@ -2285,7 +2303,7 @@ export default function setupAi(world: World) {
             continue;
           }
 
-          const fleeingOrientations = roseEscape(world, entity.POSITION);
+          const fleeingOrientations = roseEscape(world, entity.POSITION, target);
           if (fleeingOrientations) {
             // sidestep if against a wall
             if (fleeingOrientations.length === 1) {
@@ -2314,9 +2332,7 @@ export default function setupAi(world: World) {
             continue;
           }
 
-          const heroEntity = getClosestPlayer(world, entity[POSITION], [
-            POSITION,
-          ]);
+          const heroEntity = heroForPattern();
 
           if (!heroEntity) break;
 
@@ -2903,9 +2919,7 @@ export default function setupAi(world: World) {
             }
           }
         } else if (pattern.name === "ilex") {
-          const heroEntity = getClosestPlayer(world, entity[POSITION], [
-            POSITION,
-          ]);
+          const heroEntity = heroForPattern();
 
           if (!heroEntity || isDead(world, heroEntity)) continue;
           else if (!entity[STATS] || !entity[SPRITE] || !entity[TOOLTIP]) {
@@ -3178,9 +3192,7 @@ export default function setupAi(world: World) {
           });
           rerenderEntity(world, entity);
         } else if (pattern.name === "oak_boss") {
-          const heroEntity = getClosestPlayer(world, entity[POSITION], [
-            POSITION,
-          ]);
+          const heroEntity = heroForPattern();
           const castableEntity = getFragment(
             world,
             add(entity[POSITION], { x: 0, y: 1 })
@@ -4099,9 +4111,7 @@ export default function setupAi(world: World) {
           writing(pattern.memory).progress += 1;
           const progress = pattern.memory.progress;
 
-          const heroEntity = getClosestPlayer(world, entity[POSITION], [
-            POSITION,
-          ]);
+          const heroEntity = heroForPattern();
           const limbs = getLimbs(world, entity);
           const armEntities = (["left", "right"] as const)
             .map((orientation) =>
@@ -4896,9 +4906,7 @@ export default function setupAi(world: World) {
           }
           break;
         } else if (pattern.name === "worm_boss") {
-          const heroEntity = getClosestPlayer(world, entity[POSITION], [
-            POSITION,
-          ]);
+          const heroEntity = heroForPattern();
           const room = getIdentifierAndComponents(world, "wormRoom", [
             POSITION,
             VIEWABLE,
@@ -6219,9 +6227,7 @@ export default function setupAi(world: World) {
           const wavesTicks = 15;
           const wavesShots = 5;
 
-          const heroEntity = getClosestPlayer(world, entity[POSITION], [
-            PLAYER,
-          ]);
+          const heroEntity = heroForPattern();
           const heroId = heroEntity && world.getEntityId(heroEntity);
           const spellItem = world.getEntityByIdAndComponents(
             entity[INVENTORY]?.items.find(

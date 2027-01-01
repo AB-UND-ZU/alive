@@ -67,6 +67,8 @@ export type Pattern = {
 
 export type Behaviour = {
   patterns: Pattern[];
+  // A null identity is outside this viewer's sight.
+  targeting?: { active: number | null; pending?: number | null; effective?: number };
 };
 
 export const BEHAVIOUR = "BEHAVIOUR";
