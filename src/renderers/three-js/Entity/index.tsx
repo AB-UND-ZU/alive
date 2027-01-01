@@ -112,7 +112,7 @@ function Entity({
   const spring = useSpring({
     opacity: isTransparent ? 0 : 1,
     dotsOpacity: isDotsTransparent ? 0 : 1,
-    immediate: !!revealCell && isUnit,
+    immediate: !!revealCell,
     config: { duration: 200 },
     onRest: (result) => {
       setOpacity(result.value.opacity);
@@ -211,7 +211,7 @@ function Entity({
   const lootLayers = orderedLayers + getLayerCount(lootSegments) + 1;
 
   // particles are rendered in their own stack
-  const particleSegments: Segment[] = getParticles(ecs, entity).map(
+  const particleSegments: Segment[] = getParticles(ecs, entity, revealCell).map(
     (particle, index) => ({
       id: ecs.getEntityId(particle) || index,
       sprite: resolveSprite(particle[SPRITE]),

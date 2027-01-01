@@ -24,6 +24,7 @@ import { rerenderEntity } from "./renderer";
 import { hasComponent, requireComponent, TypedEntity } from "../entities";
 import { disposeEntity, disposeFrame, disposeParticles, disposeSequence, removeSequenceState } from "./map";
 import { entities } from "..";
+import { getInteraction, getLocalPlayer } from "../players";
 import { pendingPickups } from "../presentation";
 import { LOOTABLE } from "../components/lootable";
 import { PARTICLE } from "../components/particle";
@@ -144,10 +145,10 @@ const inSight = (world: World, origin: Position, x: number, y: number) => {
   );
 };
 
-export const getParticles = (world: World, entity: TypedEntity) => {
+export const getParticles = (world: World, entity: TypedEntity, revealed = false) => {
   const particles: (typeof shotParticle)[] = [];
   const remote = world.metadata.network && !world.metadata.network.local;
-  const hidden = remote && entity.FOG && entity.FOG.visibility !== "visible" &&
+  const hidden = remote && !revealed && entity.FOG && entity.FOG.visibility !== "visible" &&
     world.getEntityId(entity) !== world.metadata.localPlayerId;
   // A nearby reader can own the host's dialog while a different viewer
   // still needs the unit's warning. Idles follow the visible unit directly.
@@ -155,6 +156,13 @@ export const getParticles = (world: World, entity: TypedEntity) => {
     (entity.STATS?.hp !== 0 || entity.TAMEABLE?.ghost) && entity.TOOLTIP?.idle;
   let showIdle = !!idle;
   for (const sequence of getSequences(world, entity)) {
+    if (sequence.name === "dialogText") {
+      const label = sequence.args as DialogSequence;
+      if (!label.overridden && !label.isIdle && !label.isDialog) {
+        const viewer = getLocalPlayer(world, []);
+        if (viewer && getInteraction(world, viewer).active === world.getEntityId(entity)) continue;
+      }
+    }
     if (remote && sequence.name === "dialogText" && sequence.started !== undefined) {
       if ((sequence.args as DialogSequence).isIdle) continue;
       if (Object.keys(sequence.particles).length) showIdle = false;

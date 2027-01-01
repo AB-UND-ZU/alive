@@ -426,7 +426,7 @@ export const getSceneFrame = (
           ])
         : []
     );
-    for (const [index, particle] of getParticles(world, entity).entries()) {
+    for (const [index, particle] of getParticles(world, entity, visibility === "visible").entries()) {
       if (
         !particle?.[SPRITE] ||
         closingParticles?.has(world.getEntityId(particle))

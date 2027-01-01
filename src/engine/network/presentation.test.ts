@@ -795,6 +795,15 @@ it("can reveal the same tooltip to a second player who walks up later", () => {
   expect(replica.receive(host.frame("second"))).toBe(true);
   for (let frame = 0; frame < 8; frame++) replica.render(34);
   expect(visible()).toHaveLength(5);
+  replica.world.metadata.network = { action: jest.fn(), move: jest.fn(), render: jest.fn(), pause: jest.fn() };
+  const interaction = replica.world.assertByIdAndComponents(second, ["PLAYER"]).PLAYER.interact!;
+  interaction.active = first;
+  const label = getSequence(replica.world, local, "dialog")!;
+  const chars = () => getParticles(replica.world, local).filter(particle =>
+    Object.values(label.particles).includes(replica.world.getEntityId(particle)));
+  expect(chars()).toHaveLength(0);
+  interaction.active = undefined;
+  expect(chars().length).toBeGreaterThan(0);
   for (let frame = 0; frame < 50; frame++) replica.render(34);
   expect(visible()).toHaveLength(0);
   expect(getSequence(replica.world, local, "dialog")!.particles).toEqual({});
@@ -819,6 +828,10 @@ it("can reveal the same tooltip to a second player who walks up later", () => {
   host.step();
   replica.receive(host.frame("second"));
   for (let frame = 0; frame < 8; frame++) replica.render(34);
+  expect(visible()).toHaveLength(0);
+  // Re-entering the same friendly label observes the usual unit cooldown.
+  replica.world.metadata.gameEntity.RENDERABLE.generation += 15;
+  for (let frame = 0; frame < 8; frame++) replica.render(34);
   expect(visible()).toHaveLength(5);
 });
 
@@ -840,4 +853,5 @@ it("renders distant idle warnings over the unit without a nearby dialog, respect
   }
   actor.FOG.visibility = "hidden";
   expect(getParticles(world, actor)).toHaveLength(0);
+  expect(getParticles(world, actor, true)).toHaveLength(1);
 });

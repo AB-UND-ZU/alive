@@ -104,6 +104,16 @@ it.each([false, true])("previews the moving player's terrain and units and respe
   expect(view.metadata.visibleCells.has(index(7))).toBe(false);
   expect(a.PLAYER.sight?.[index(7)]).toBeUndefined();
 
+  // Missing terrain on the other side must not delay this direction.
+  const grid = view.metadata.gameEntity.LEVEL.initialized;
+  grid[4][1] = false;
+  const neighbor = view.assertByIdAndComponents(world.getEntityId(b), ["FOG"]);
+  neighbor.FOG.visibility = "fog";
+  expect(visible(world.getEntityId(b))).toBe(!wall);
+  neighbor.FOG.visibility = "hidden";
+  expect(visible(targetId)).toBe(!wall);
+  grid[4][1] = true;
+
   // An unloaded cell between the player and the bush might hide a wall.
   const level = view.metadata.gameEntity.LEVEL;
   level.initialized[6][1] = false;

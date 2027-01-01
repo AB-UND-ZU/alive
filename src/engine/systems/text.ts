@@ -30,8 +30,7 @@ export const getTooltip = (world: World, position: Position) =>
     | TypedEntity
     | undefined;
 
-const tooltipCooldown = 15;
-const persistentCooldown = 30;
+export const tooltipCooldown = (persistent: boolean) => persistent ? 30 : 15;
 
 export default function setupText(world: World) {
   let referencesGeneration = -1;
@@ -128,9 +127,12 @@ export default function setupText(world: World) {
       const showingPopup = isShowingPopup(world, tooltipEntity);
       const interactSequence = getSequence(world, tooltipEntity, "interact");
 
+      const interaction = hero ? getInteraction(world, hero) : world.metadata.interact;
+      const id = world.getEntityId(tooltipEntity);
       const isDone =
         interactSequence ||
-        (hero ? getInteraction(world, hero) : world.metadata.interact).last === world.getEntityId(tooltipEntity) ||
+        interaction.active === id ||
+        interaction.last === id ||
         (tooltipEntity[TOOLTIP].override !== "idle" &&
           tooltipEntity[TOOLTIP].lastTooltip &&
           !isIdle &&
@@ -139,9 +141,7 @@ export default function setupText(world: World) {
             tooltipEntity[TOOLTIP].dialogs.length === 0
           ) &&
           tooltipEntity[TOOLTIP].lastTooltip +
-            (tooltipEntity[TOOLTIP].persistent
-              ? persistentCooldown
-              : tooltipCooldown) >
+            tooltipCooldown(tooltipEntity[TOOLTIP].persistent) >
             worldGeneration) ||
         (isDead(world, tooltipEntity) && !tooltipEntity[TAMEABLE]?.ghost) ||
         (hero && isInPopup(world, hero)) ||

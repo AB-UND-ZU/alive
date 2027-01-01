@@ -380,7 +380,7 @@ export function projectFog(world: World, snapshot: WorldSnapshot, player: TypedE
     const states = (row[1] as TypedEntity).SEQUENCABLE?.states;
     const label = states?.dialog?.args;
     if (entity.POSITION && states && label && !label.overridden && !label.isIdle && !label.isDialog) {
-      const nearby = row[0] !== playerId && !player.PLAYER?.popup && !player.PLAYER?.ghost &&
+      const nearby = row[0] !== playerId && player.PLAYER?.interact?.active !== row[0] && !player.PLAYER?.popup && !player.PLAYER?.ghost &&
         player.POSITION && getDistance(player.POSITION, entity.POSITION, world.metadata.gameEntity.LEVEL.size, 1, false) <= 1;
       if (variants) key += nearby ? "t" : "-";
       if (!nearby) {

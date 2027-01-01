@@ -82,9 +82,8 @@ export const getPreviewSight = (world: World, hero?: TypedEntity<"POSITION"> | n
       return { cells, roomCover: room.name + ":float" };
     }
   }
-  for (const { x, y } of traceCircularVisiblity(world, position, radius)) {
-    // A missing cell could contain an obstruction.
-    if (!initialized[x]?.[y]) return;
+  if (!initialized[position.x]?.[position.y]) return;
+  for (const { x, y } of traceCircularVisiblity(world, position, radius, true)) {
     cells.add(x * size + y);
   }
   return { cells };

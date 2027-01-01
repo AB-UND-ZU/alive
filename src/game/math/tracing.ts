@@ -296,6 +296,7 @@ const processCell = ({
   world,
   level,
   visibleCells,
+  loadedOnly,
   radius,
   direction,
   normal,
@@ -306,6 +307,7 @@ const processCell = ({
   world: World;
   level: Level;
   visibleCells: Point[];
+  loadedOnly: boolean;
   radius: number;
   direction: number;
   normal: number;
@@ -328,9 +330,11 @@ const processCell = ({
     y: normalize(cell.y + delta.y, level.size),
   };
 
-  visibleCells.push(normalized);
+  // An unknown cell blocks its own rays without cancelling the rest of the view.
+  const known = !loadedOnly || level.initialized[normalized.x]?.[normalized.y];
+  if (known) visibleCells.push(normalized);
 
-  const obstruction = getObstruction(world, normalized);
+  const obstruction = known ? getObstruction(world, normalized) : "full";
   if (obstruction) {
     const cellIntervals = cellToIntervals(
       iteration,
@@ -400,7 +404,8 @@ const processCell = ({
 export const traceCircularVisiblity = (
   world: World,
   point: Point,
-  radius: number
+  radius: number,
+  loadedOnly = false
 ) => {
   if (radius === 0) return [];
 
@@ -410,7 +415,7 @@ export const traceCircularVisiblity = (
 
   const level = world.metadata.gameEntity[LEVEL];
   let visibleIntervals: Interval[] = [{ start: 0, end: 360 }];
-  const args = { world, level, visibleCells, radius };
+  const args = { world, level, visibleCells, radius, loadedOnly };
 
   for (let direction = 1; direction <= radius / aspectRatio; direction += 1) {
     // process side normals before corners

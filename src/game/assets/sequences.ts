@@ -1,5 +1,6 @@
 import { createRng } from "../math/rng";
-import { getClosestPlayer, getPopupPlayer, getScriptPlayer, getLocalPlayer } from "../../engine/players";
+import { tooltipCooldown } from "../../engine/systems/text";
+import { getClosestPlayer, getPopupPlayer, getScriptPlayer, getLocalPlayer, getInteraction } from "../../engine/players";
 import { noteEffect } from "../../engine/effectEvents";
 import { mapCellBase, mapData, mapView } from "../../engine/mapPresentation";
 import { tornadoSpeed } from "../../engine/systems/tornado";
@@ -9312,6 +9313,9 @@ const shoutSprites = {
   left: shoutLeft,
 };
 
+// Each replica sees a different subset of the host's proximity labels.
+const nextTooltip = new WeakMap<TypedEntity, number>();
+
 export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLTIP"> = (world, entity, state) => {
   const heroEntity = getScriptPlayer(world, entity, [POSITION]);
 
@@ -9338,8 +9342,10 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
         ? state.elapsed >= 3000
         : !state.args.overridden &&
           state.elapsed / charDelay > totalLength * 1.3 + 20));
+  const label = world.metadata.presentation && !state.args.overridden && !state.args.isIdle && !state.args.isDialog;
   const isCloseBy =
     isAdjacent &&
+    (!label || !heroEntity || getInteraction(world, heroEntity).active !== world.getEntityId(entity)) &&
     (!world.metadata.presentation || heroEntity !== entity) &&
     !!heroEntity &&
     !isDead(world, heroEntity) &&
@@ -9392,6 +9398,14 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
     return { finished: false, updated };
   }
   if (!world.metadata.headless && !hasChars && !expired) {
+    if (label) {
+      const turn = displayTurn(world);
+      if (turn < (nextTooltip.get(entity) ?? -Infinity)) {
+        state.elapsed = 0;
+        return { finished: false, updated };
+      }
+      nextTooltip.set(entity, turn + tooltipCooldown(entity[TOOLTIP].persistent));
+    }
     for (let i = 0; i < totalLength; i += 1) {
       const origin = add(orientationPoints[state.args.orientation], {
         x: -leftOffset,
