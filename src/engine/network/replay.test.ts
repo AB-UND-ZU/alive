@@ -128,10 +128,10 @@ it("matches one hundred more input outcomes after full and incremental restore",
   const full = original.save();
   const restored = capture();
   expect(restored).toEqual(full);
-  const run = (saved: HostedWorld) => {
+  const run = (saved?: HostedWorld) => {
     seedRandom(42);
-    const host = createHost(deserialize(serialize(saved)));
-    expect(host.join("one")).toBe(id);
+    const host = saved ? createHost(deserialize(serialize(saved))) : original;
+    expect(saved ? host.join("one") : host.actorId("one")).toBe(id);
     const seat = replaySeat(host, "one", 2);
     const actor = lifetime(host.progress, "LEVEL_ISLAND", id);
     return Array.from({ length: 100 }, (_, decision) => {
@@ -143,6 +143,16 @@ it("matches one hundred more input outcomes after full and incremental restore",
     });
   };
   const expected = run(full);
+  // A new connection starts its own command scope and receipt numbering.
+  const decisions = (samples: typeof expected) => samples.map(sample => ({
+    actor: sample.actor, turn: sample.turn, position: sample.position,
+    items: sample.items, result: sample.result, commit: sample.commit,
+    effects: sample.effects.map(({ effect, targets, cells }) => ({ effect, targets, cells })),
+    outcomes: sample.messages.map(message => message.type === "receipt"
+      ? [message.seq, message.assignedTick]
+      : [message.seq, message.status, message.reason, message.attemptTick, message.commitTick]),
+  }));
+  expect(decisions(run())).toEqual(decisions(expected));
   expect(expected.flatMap(s => s.messages).filter(m => m.type === "outcome")).toHaveLength(100);
   expect(firstDivergence(expected, run(restored))).toBeUndefined();
 });

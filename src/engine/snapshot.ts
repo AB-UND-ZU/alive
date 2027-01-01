@@ -510,14 +510,16 @@ export const createSnapshot = (
             const { viewers, ...popup } = data.POPUP;
             value = popup;
           }
-          if (componentName === LEVEL)
+          if (componentName === LEVEL) {
+            const { aiGeneration, ...level } = data.LEVEL!;
             value = {
-              ...(value as object),
+              ...level,
               map: {},
               walkable: [],
               initialized: [],
               cells: [], objects: [], biomes: [], cellPositions: {},
             };
+          }
           if (componentName === SEQUENCABLE) {
             const entries = Object.entries((value as Sequencable).states);
             const before = previous?.[SEQUENCABLE] as { states: object } | undefined;

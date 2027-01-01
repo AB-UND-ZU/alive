@@ -1,3 +1,6 @@
+import { serialize, deserialize } from "v8";
+import { savePages } from "../journal";
+import { restoreGraphs, SaveSegment } from "../saveGraph";
 import { portalDuration, portalLight } from "../../game/assets/warp";
 import { systemsFrame } from "../../renderers/interface/clock";
 import { recordDefeat } from "../systems/cooperation";
@@ -479,4 +482,51 @@ it("prepares realms independently of order and leaves unseen realms asleep throu
   const restarted = createHost(host.save());
   restarted.step(1000);
   expect(glacier(restarted)).toEqual(before);
+});
+
+it("keeps a portal transfer atomic when a clean save is still reading the source and destination", () => {
+  seedRandom(35);
+  const host = createHost();
+  host.prepare(["LEVEL_TUTORIAL"]);
+  host.join("first");
+  host.join("second");
+  const source = menuPortal(host);
+  selectDestination(source, "LEVEL_TUTORIAL");
+  const traveler = player(host, "first");
+  initiateWarp(host.world, source, traveler);
+  traveler.SEQUENCABLE!.states.portal!.elapsed = portalDuration;
+  const chain: SaveSegment[] = [];
+  const seal = () => {
+    const { cuts, progress, realms } = host.captureSave(!chain.length);
+    const expected = deserialize(serialize(host.save()));
+    return () => {
+      const pages = savePages(cuts);
+      cuts.forEach(cut => cut.finish());
+      chain.push(deserialize(serialize({
+        parent: chain.length || null, commit: chain.length + 1,
+        headers: cuts.map(cut => cut.header), pages,
+      })));
+      const snapshots = restoreGraphs(chain);
+      const restored = {
+        ...progress,
+        realms: realms.map(({ spawn, dormant }, i) => ({
+          spawn, ...(dormant && { dormant }), snapshot: snapshots[i],
+        })),
+      };
+      expect(restored).toEqual(expected);
+      return restored;
+    };
+  };
+  const before = seal();
+  host.step();
+  expect(host.worldFor("first")).not.toBe(host.world);
+  const previous = createHost(before());
+  expect(previous.worldFor("first")).toBe(previous.world);
+  const after = seal();
+  host.step();
+  const resumed = createHost(after());
+  expect(resumed.worldFor("first")!.metadata.gameEntity.LEVEL.name).toBe("LEVEL_TUTORIAL");
+  expect(resumed.worldFor("second")).toBe(resumed.world);
+  expect(resumed.world.getEntities([PLAYER])).toHaveLength(1);
+  expect(resumed.worldFor("first")!.getEntities([PLAYER])).toHaveLength(1);
 });

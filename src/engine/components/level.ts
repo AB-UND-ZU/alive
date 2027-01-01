@@ -14,6 +14,7 @@ export type BiomeName = "jungle" | "desert" | "ocean" | "glacier";
 
 export type Level = {
   name: LevelName;
+  aiGeneration?: number;
   departure?: {
     sequence: number;
     render: number;

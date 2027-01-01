@@ -387,12 +387,12 @@ const canRollTumbleweed = (world: World, position: Position) =>
   !isImmersible(world, position);
 
 export default function setupAi(world: World) {
-  let lastGeneration = -1;
-
   const onUpdate = (delta: number) => {
     const generation = world.metadata.gameEntity[RENDERABLE].generation;
-    const worldTick = lastGeneration !== generation;
-    lastGeneration = generation;
+    // Preloading a saved level must not choose another move for this tick.
+    const level = world.metadata.gameEntity[LEVEL];
+    const worldTick = level.aiGeneration !== generation;
+    if (worldTick) writing(level).aiGeneration = generation;
     const rageHero = worldTick ? world.getEntity([PLAYER, POSITION]) : undefined;
     let bandits: TypedEntity<"POSITION" | "STATS" | "BELONGABLE">[] | undefined;
     if (worldTick && (rageHero?.PLAYER.ghost ||
