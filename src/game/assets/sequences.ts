@@ -10711,7 +10711,9 @@ export function sequenceDelay(world: World, entity: TypedEntity, state: Sequence
     case "enterPortal": return after(portalDuration);
     case "changeRadius": {
       const duration = args.fast ? visionTime / 2 : visionTime;
-      return Math.min(every(duration / 40), after(duration + 0.001));
+      // Keep the two-second solo reveal at 30 Hz without adding server ticks.
+      const steps = args.fast || world.metadata.headless ? 40 : 60;
+      return Math.min(every(duration / steps), after(duration + 0.001));
     }
     case "tragicDeath": {
       const rip = (args.fast ? visionTime / 2 : visionTime) + 500;
