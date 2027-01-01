@@ -32,6 +32,7 @@ exports.createGameServer = async ({
   let simulation = engine.createHost(saved?.world);
   let checkpoint = saved && simulation.progress;
   if (persistence) simulation.prepare();
+  simulation.preparePublication();
   const accounts = new Map(
     (saved?.accounts || []).map((account) => [account.id, account])
   );
@@ -134,6 +135,7 @@ exports.createGameServer = async ({
           void publisher.restart();
           simulation = engine.createHost(data.world);
           simulation.prepare();
+          simulation.preparePublication();
           parent = null;
           configure();
           administration.reset();
@@ -272,7 +274,7 @@ exports.createGameServer = async ({
           }, socket.fence);
           socket.fence(commands.scope);
           socket.control({ type: "welcome", id, conn, token, resumed: !token });
-          const views = publisher.bind(socket, { conn, id, reason: token ? "join" : "resume" });
+          const views = publisher.bind(socket, { conn, id, scope: commands.scope, reason: token ? "join" : "resume" });
           client.wire = {
             close: views.close,
             receive(message, arrival, readyScope) {

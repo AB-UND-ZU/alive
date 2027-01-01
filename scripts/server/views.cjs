@@ -7,10 +7,10 @@ const clients = new Map();
 let request, graph, waiting = false, paused = false, now = 0;
 const clock = () => manual ? now : performance.now();
 
-function bind({ key, id, conn, reason }) {
+function bind({ key, id, conn, reason, scope }) {
   const pending = new Map();
   let write = 0;
-  const state = { id, pending, scope: undefined };
+  const state = { id, pending, scope };
   clients.set(key, state);
   const channel = {
     open: true, bufferedAmount: 0,
@@ -76,7 +76,7 @@ function pull() {
         return;
       }
       const seat = seats.get(value.id);
-      if (seat && seat.scope !== undefined) {
+      if (seat && seat.scope >= value.scope) {
         value.scope = seat.scope;
         value.peer.publish(compared, request.interval);
       }

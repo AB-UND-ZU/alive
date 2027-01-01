@@ -43,7 +43,12 @@ function createProjection() {
     // aliases, cycles and a replacement that reuses an earlier entity ID.
     for (const page of pages) for (const [key, row] of page.rows) {
       if (key > 0) {
-        if (!records.has(key)) {
+        if (!row) {
+          const old = records.get(key);
+          if (old) for (const value of Object.values(old)) unlink(value, key);
+          records.delete(key);
+          parents.delete(key);
+        } else if (!records.has(key)) {
           const value = (Array.isArray(row) ? [] : {}) as Fields;
           records.set(key, value);
           numbers.set(value, key);

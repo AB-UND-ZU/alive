@@ -20,6 +20,10 @@ export function createJournal(world: World, publication = false) {
   let replaced = new Set<number>();
   let dirty = new Set<object>();
   let ids = new WeakMap<object, number>();
+  // Component records may outlive their last entity link and be reused.
+  // Only retire a mirror record once its source is unreachable.
+  let retired: number[] = [];
+  let registry: FinalizationRegistry<number> | undefined;
   let next = 1;
   const roles = new WeakMap<object, string>();
   let busy = false;
@@ -46,6 +50,11 @@ export function createJournal(world: World, publication = false) {
     if (clean) {
       ids = new WeakMap();
       next = 1;
+      if (publication) {
+        retired = [];
+        const generation = retired;
+        registry = new FinalizationRegistry(id => generation.push(id));
+      }
     }
     const hosted = !!world.metadata.warpPlayer;
     const header: SaveHeader = {
@@ -56,6 +65,7 @@ export function createJournal(world: World, publication = false) {
       sequence: world.getEntityId(world.metadata.sequenceEntity),
       render: world.getEntityId(world.metadata.renderEntity),
     };
+    const removals = retired.length ? retired.splice(-1024) : [];
     const rows = clean ? roots : changed;
     const edits = clean ? undefined : dirty;
     const replacements = replaced;
@@ -82,6 +92,7 @@ export function createJournal(world: World, publication = false) {
       if (!ref || ref < 0) {
         ref = next++;
         ids.set(value, ref);
+        registry?.register(value, ref);
         observeWrites(value, observer);
         sources.push(value);
       }
@@ -110,6 +121,7 @@ export function createJournal(world: World, publication = false) {
       return [id, row];
     }
     function* readRoots(): Generator<SaveRow> {
+      for (const key of removals) yield [key, null];
       for (const [id, entity] of rows) {
         if (entity) {
           if (!clean && replacements.has(id)) yield [-id, null];
@@ -159,7 +171,7 @@ export function createJournal(world: World, publication = false) {
     };
     return { header, read, finish };
   };
-  return { seal, mark };
+  return { seal, mark, get initialized() { return !!registry; } };
 }
 
 export type SaveCut = ReturnType<ReturnType<typeof createJournal>["seal"]>;

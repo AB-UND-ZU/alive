@@ -164,6 +164,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
   let wallNow = 0;
   const commandSessions = new Map<string, ReturnType<typeof createCommandSession>>();
   const realms = new Map<LevelName, Realm>();
+  let publishing = false;
   const publication = new WeakMap<World, ReturnType<typeof createJournal>>();
   const transfers = new Map<string, Transfer>();
   let eventId = 0;
@@ -263,6 +264,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     if (realm.dormant) {
       for (const entity of world.getEntities([POSITION])) registerEntity(world, entity);
     } else preloadLevel(world);
+    if (publishing) publication.set(world, createJournal(world, true));
     return realm;
   };
   for (const data of saved?.realms || []) {
@@ -595,11 +597,16 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       }
       for (const realm of realms.values()) realm.journal ??= createJournal(realm.world);
     },
+    preparePublication() {
+      publishing = true;
+      for (const { world } of realms.values())
+        if (!publication.has(world)) publication.set(world, createJournal(world, true));
+    },
     capturePublication(base: boolean, since: number) {
       const active = [...realms.values()].filter(realm => !realm.dormant);
       const cuts = active.map(({ world }) => {
         let journal = publication.get(world);
-        const fresh = !journal;
+        const fresh = !journal || !journal.initialized;
         if (!journal) {
           journal = createJournal(world, true);
           publication.set(world, journal);

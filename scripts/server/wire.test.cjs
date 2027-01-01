@@ -1254,3 +1254,62 @@ for (const count of process.env.ALIVE_BENCHMARK ? [1, 2, 5, 10, 50] : [1, 10]) {
     }
   });
 }
+
+test("keeps outcomes independent of paused publication and rebuilds the latest cut after worker failure", async () => {
+  const server = await createGameServer({ engine, manual: true, transient: true });
+  try {
+    const host = server.simulation;
+    for (const method of ["beginPublication", "frame", "feedback", "nearbyActivity", "mapProjection"])
+      host[method] = () => assert.fail("Projection on authority: " + method);
+    const peers = [await attach(server, "Paused"), await attach(server, "Unaffected")];
+    server.pausePublication(true);
+    const { actor, x, y } = stageLane(server, peers[0]);
+    axes(peers[0], 0);
+    peers[1].send({ type: "cmd", scope: peers[1].reset.scope, seq: 0, verb: { kind: "pause", paused: true } });
+    await Promise.all(peers.map(peer => peer.take("receipt")));
+    server.step();
+    for (const peer of peers) assert.equal((await peer.take("outcome")).status, "applied");
+    assert.deepEqual(actor.POSITION, { x: x + 1, y });
+    for (let i = 0; i < 30; i++) server.step();
+    assert.equal(server.publicationStats.backlog, 2);
+    assert.ok(server.publicationStats.coalesced >= 29);
+    await server.restartPublication();
+    const repaired = await Promise.all(peers.map(loadView));
+    for (const [i, { reset }] of repaired.entries()) {
+      assert.equal(reset.reason, "repair");
+      assert.ok(reset.view > peers[i].reset.view);
+      assert.equal(reset.tick, host.tick);
+      assert.equal(reset.scope, peers[i].reset.scope);
+      assert.equal(peers[i].inbox.filter(m => m.type === "outcome").length, 0);
+    }
+    assert.deepEqual(new Map(repaired[0].state.snapshot.entities).get(peers[0].reset.actor).POSITION, actor.POSITION);
+    axes(peers[0], 1);
+    await peers[0].take("receipt");
+    for (let i = 0; i < 12; i++) server.step();
+    assert.equal((await peers[0].take("outcome")).seq, 1);
+  } finally { await server.close(); }
+});
+
+test("a receiver five seconds behind cannot stall another actor", async () => {
+  let now = 0;
+  const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
+  try {
+    const fast = await attach(server, "Fast");
+    const slow = await attach(server, "Slow");
+    const { actor, x, y } = stageLane(server, fast);
+    server.step();
+    await slow.take("delta");
+    const delta = await fast.take("delta", m => m.tick === server.simulation.tick);
+    fast.send({ type: "applied", view: delta.view, rev: delta.rev });
+    await fast.delivered();
+    const closed = once(slow.socket, "close");
+    now += 5000;
+    axes(fast, 0);
+    await fast.take("receipt");
+    server.step();
+    assert.equal((await fast.take("outcome")).status, "applied");
+    assert.deepEqual(actor.POSITION, { x: x + 1, y });
+    await fast.take("delta", m => m.tick === server.simulation.tick);
+    assert.equal((await closed)[0], 1013);
+  } finally { await server.close(); }
+});
