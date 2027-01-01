@@ -1,3 +1,4 @@
+import { savePages } from "../journal";
 import { restoreGraphs, SaveSegment } from "../saveGraph";
 import { deserialize, serialize } from "v8";
 import { advance, assertHero, createAreaWorld, FRAME, giveItems } from "../../testing/harness";
@@ -111,10 +112,10 @@ it("matches one hundred more input outcomes after full and incremental restore",
   const id = original.join("one");
   const chain: SaveSegment[] = [];
   const capture = () => {
-    const { cuts, progress, realms, pages } = original.captureSave(!chain.length);
+    const { cuts, progress, realms } = original.captureSave(!chain.length);
     chain.push(deserialize(serialize({
       parent: chain.length || null, commit: chain.length + 1,
-      headers: cuts.map(cut => cut.header), pages: [...pages],
+      headers: cuts.map(cut => cut.header), pages: savePages(cuts),
     })));
     cuts.forEach(cut => cut.finish());
     const snapshots = restoreGraphs(chain);

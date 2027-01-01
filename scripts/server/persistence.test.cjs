@@ -132,8 +132,8 @@ test("a stopped capture releases its cut and the writer can restart", () =>
     let releases = 0;
     const capture = () => ({
       data: { accounts: [], progress: { commit: 17 }, realms: [{}] },
-      cuts: [{ header: { game: 1, render: 1, sequence: 1 }, finish: () => releases++ }],
-      pages: [{ realm: 0, rows: [[-1, { LEVEL: {} }]] }].values(),
+      cuts: [{ header: { game: 1, render: 1, sequence: 1 }, finish: () => releases++,
+        read: () => ({ realm: 0, first: 1, rootsDone: true, rows: [[-1, { LEVEL: {} }]] }) }],
     });
     try {
       const first = writer.write(capture(), null);

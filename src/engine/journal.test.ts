@@ -3,7 +3,7 @@ import { advance, assertHero, createAreaWorld, holdMove, step } from "../testing
 import { seedRandom } from "../testing/env";
 import { createSequence } from "./systems/sequence";
 import { writing } from "./changes";
-import { createJournal } from "./journal";
+import { createJournal, savePages } from "./journal";
 import { restoreGraphs, SaveSegment } from "./saveGraph";
 import { createSnapshot } from "./snapshot";
 
@@ -20,7 +20,7 @@ function writer(world: ReturnType<typeof fixture>) {
   return (clean = !chain.length) => {
     const cut = journal.seal(clean);
     return () => {
-      const rows = Array.from(cut.read());
+      const rows = savePages([cut]).flatMap(page => page.rows);
       cut.finish();
       if (clean) chain.length = 0;
       chain.push(deserialize(serialize({
@@ -89,5 +89,18 @@ it("does not leak the next dialog into a pending save", () => {
     isEnemy: false, lengthOffset: 0, overridden: true,
   });
   expect(done().snapshot).toEqual(before);
+  expect(save()().snapshot).toEqual(createSnapshot(world));
+});
+
+it("orders a replacement by its new lifetime even when the original id is reused", () => {
+  const world = fixture();
+  const old = world.createEntity();
+  const id = world.getEntityId(old);
+  const save = writer(world);
+  save()();
+  world.removeEntity(old, false);
+  world.createEntity();
+  const replacement = world.restoreEntity(id);
+  world.addComponentToEntity(replacement, "RENDERABLE", { generation: 9 });
   expect(save()().snapshot).toEqual(createSnapshot(world));
 });

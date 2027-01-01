@@ -1,4 +1,4 @@
-import { createJournal, savePages } from "../journal";
+import { createJournal } from "../journal";
 import { createRng } from "../../game/math/rng";
 import { writing } from "../changes";
 import { advanceSimulation, SimulationPoint, startSimulation } from "../simulation";
@@ -618,7 +618,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
         return journal.seal(clean);
       });
       return {
-        cuts, pages: savePages(cuts),
+        cuts,
         progress,
         realms: records.map(({ spawn, dormant }) => ({ spawn, dormant })),
       };

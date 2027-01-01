@@ -1,6 +1,6 @@
 import type { World } from "./ecs";
 import type { TypedEntity } from "./entities";
-import type { Fields, SaveHeader, SaveRow } from "./saveGraph";
+import { traverse, Fields, PageRequest, PageReply, SaveHeader, SaveRow } from "./saveGraph";
 import { beforeCopy, observeWrites } from "./changes";
 import { signKeys } from "../game/assets/signContent";
 import { startSimulation } from "./simulation";
@@ -17,6 +17,7 @@ export function createJournal(world: World) {
       roots.set(world.getEntityId(entity), entity);
   }
   let changed = new Map<number, TypedEntity | null>();
+  let replaced = new Set<number>();
   let dirty = new Set<object>();
   let ids = new WeakMap<object, number>();
   let next = 1;
@@ -29,6 +30,10 @@ export function createJournal(world: World) {
   const observer = new WeakRef(mark);
   ecs.membership = (id, value) => {
     if (!value && busy && roots.has(id)) deleted.set(roots.get(id)!, id);
+    if (value && changed.get(id) === null) {
+      changed.delete(id);
+      replaced.add(id);
+    }
     changed.set(id, value);
     if (!busy) {
       if (value) roots.set(id, value);
@@ -53,6 +58,8 @@ export function createJournal(world: World) {
     };
     const rows = clean ? roots : changed;
     const edits = clean ? undefined : dirty;
+    const replacements = replaced;
+    replaced = new Set();
     changed = new Map();
     dirty = new Set();
     busy = true;
@@ -61,7 +68,8 @@ export function createJournal(world: World) {
       if (!copies.has(value)) copies.set(value,
         (Array.isArray(value) ? value.slice() : { ...value }) as Fields);
     });
-    const pending: object[] = [];
+    const first = next;
+    const sources: object[] = [];
     const encode = (value: unknown, role?: string) => {
       if (!value || typeof value !== "object") return value;
       if (hosted) {
@@ -71,11 +79,11 @@ export function createJournal(world: World) {
       const entity = deleted.get(value) ?? ecs.entityIds.get(value);
       if (entity) return { $entity: entity };
       let ref = ids.get(value);
-      if (!ref) {
+      if (!ref || ref < 0) {
         ref = next++;
         ids.set(value, ref);
         observeWrites(value, observer);
-        pending.push(value);
+        sources.push(value);
       }
       if (role) roles.set(value, role);
       return { ref };
@@ -100,9 +108,10 @@ export function createJournal(world: World) {
       }
       return [id, row];
     }
-    function* read(): Generator<SaveRow> {
+    function* readRoots(): Generator<SaveRow> {
       for (const [id, entity] of rows) {
         if (entity) {
+          if (!clean && replacements.has(id)) yield [-id, null];
           ids.set(entity, -id);
           observeWrites(entity, observer);
           yield record(-id, entity);
@@ -113,16 +122,36 @@ export function createJournal(world: World) {
         if (id && (id > 0 || (!rows.has(-id) && roots.get(-id) === value)))
           yield record(id, value);
       }
-      for (let index = 0; index < pending.length; index++) {
-        const value = pending[index];
-        yield record(ids.get(value)!, value);
-      }
     }
+    const rootRows = readRoots();
+    const read = ({ realm, offset, limit }: PageRequest): PageReply => {
+      const started = performance.now();
+      const rows: SaveRow[] = [];
+      let rootsDone = !!offset;
+      while (rows.length < 256) {
+        if (offset) {
+          if (offset > limit) break;
+          const value = sources[offset - first];
+          if (!value) throw new Error("Missing source record");
+          rows.push(record(offset++, value));
+        } else {
+          const item = rootRows.next();
+          if (item.done) {
+            rootsDone = true;
+            break;
+          }
+          rows.push(item.value);
+        }
+        if (!(rows.length % 32) && performance.now() - started >= 0.55) break;
+      }
+      return { realm, rows, first, rootsDone };
+    };
     const finish = () => {
       release();
       busy = false;
       deleted = new WeakMap();
       for (const [id, value] of changed) {
+        if (replaced.has(id)) roots.delete(id);
         if (value) roots.set(id, value);
         else roots.delete(id);
       }
@@ -134,20 +163,10 @@ export function createJournal(world: World) {
 
 export type SaveCut = ReturnType<ReturnType<typeof createJournal>["seal"]>;
 
-// The persistence worker requests the next page only after it has received
-// the previous one. Yield between pages even during a large replacement.
-export function* savePages(cuts: SaveCut[]) {
-  for (const [realm, cut] of cuts.entries()) {
-    let rows: SaveRow[] = [];
-    let started = performance.now();
-    for (const row of cut.read()) {
-      rows.push(row);
-      if (rows.length >= 384 || (!(rows.length % 32) && performance.now() - started > 0.65)) {
-        yield { realm, rows };
-        rows = [];
-        started = performance.now();
-      }
-    }
-    if (rows.length) yield { realm, rows };
-  }
+// Synchronous adapter for tests and environments without Worker support.
+export function savePages(cuts: SaveCut[]) {
+  const traversal = traverse(cuts.map(cut => cut.header));
+  for (let request = traversal.pull(); request; request = traversal.pull())
+    traversal.receive(cuts[request.realm].read(request));
+  return traversal.pages;
 }

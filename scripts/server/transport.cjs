@@ -64,10 +64,10 @@ exports.createGameServer = async ({
     const started = performance.now();
     try {
       const capture = simulation.captureSave(request.clean || parent === null);
-      const { progress, realms, cuts, pages } = capture;
+      const { progress, realms, cuts } = capture;
       const data = { progress, realms, accounts: [...accounts.values()] };
       const sealed = performance.now();
-      const result = await writer.write({ data, cuts, pages }, request.clean ? null : parent);
+      const result = await writer.write({ data, cuts }, request.clean ? null : parent);
       lastSuccess = performance.now();
       parent = result.commit;
       diagnostics.last = { ...result, sealMs: sealed - started, queueMs: started - request.since,

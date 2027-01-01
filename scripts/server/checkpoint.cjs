@@ -98,8 +98,10 @@ async function commit(file, data, graph, boundary = () => {}) {
     await replace(target, bytes);
     await syncDirectory(file);
     await boundary("afterSegment");
-    const checked = await readSegment(file, entry);
-    if (graph && !incremental) restoreGraphs([checked.graph]);
+    // The worker validated roots and followed every newly assigned link as
+    // pages arrived. Verify the bytes without allocating a second world here.
+    if (checksum(await readFile(target)) !== entry.digest)
+      throw new Error("Checkpoint verification failed");
     const root = serialize({ chain, digest: checksum(JSON.stringify(chain)) });
     await boundary("beforeManifest");
     await replace(file, root);

@@ -58,3 +58,45 @@ export function restoreGraphs(chain: SaveSegment[]): WorldSnapshot[] {
     return { ...header, entities };
   });
 }
+
+export type PageRequest = { realm: number; offset: number; limit: number };
+export type PageReply = SavePage & { first: number; rootsDone: boolean };
+
+// The worker follows links breadth first. New record numbers are assigned
+// consecutively as the source exposes them, so the frontier is one interval.
+// Existing links below first are already covered by the parent checkpoint.
+export function traverse(headers: SaveHeader[]) {
+  let realm = 0, offset = 0, limit = 0;
+  const pages: SavePage[] = [];
+  const roots = new Set<number>();
+  const pull = () => realm < headers.length ? { realm, offset, limit } : undefined;
+  function receive(reply: PageReply) {
+    if (reply.realm !== realm) throw new Error("Unexpected save realm");
+    const { rows, first, rootsDone } = reply;
+    if (offset && !rows.length) throw new Error("Missing save page");
+    for (const [id, row] of rows) {
+      if (offset && id !== offset) throw new Error("Out of order save record");
+      if (offset) offset++;
+      if (id < 0 && row && first === 1) roots.add(-id);
+      if (row) for (const key in row) {
+        const value = row[key];
+        if (value && typeof value === "object" && "ref" in value) {
+          const ref = value.ref as number;
+          if (!Number.isSafeInteger(ref) || ref <= 0) throw new Error("Invalid save link");
+          if (ref > limit) limit = ref;
+        }
+      }
+    }
+    if (rows.length) pages.push({ realm, rows });
+    if (!rootsDone) return;
+    if (!offset) offset = first;
+    if (offset <= limit) return;
+    const header = headers[realm];
+    if (first === 1 && (!roots.has(header.game) || !roots.has(header.sequence) ||
+        !roots.has(header.render))) throw new Error("Missing save roots");
+    roots.clear();
+    realm++;
+    offset = limit = 0;
+  }
+  return { pages, pull, receive };
+}

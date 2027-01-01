@@ -73,9 +73,8 @@ exports.createWriter = file => {
       if (reply.result) return finish(null, reply.result);
       try {
         const started = performance.now();
-        const page = capture.pages.next();
-        if (!page.done) {
-          worker.postMessage(page.value);
+        if (reply.pull) {
+          worker.postMessage(cuts[reply.pull.realm].read(reply.pull));
           const elapsed = performance.now() - started;
           handoffMs += elapsed;
           longestPageMs = Math.max(longestPageMs, elapsed);

@@ -131,7 +131,6 @@ async function persist(session: Session, request: Request) {
   };
   try {
     worker = createSaveWorker();
-    const pages = savePages([cut]);
     if (worker) {
       const channel = worker;
       session.expected = await new Promise<string>((resolve, reject) => {
@@ -141,15 +140,14 @@ async function persist(session: Session, request: Request) {
           if (data.error) return reject(new Error(data.error));
           if (data.key) return resolve(data.key);
           try {
-            const page = pages.next();
-            if (page.done) release();
-            channel.postMessage(page.done ? { end: true } : page.value);
+            if (!data.pull) release();
+            channel.postMessage(data.pull ? cut.read(data.pull) : { end: true });
           } catch (error) { reject(error); }
         };
         channel.postMessage({ summary, expected: session.expected, segment });
       });
     } else {
-      for (const page of pages) segment.pages.push(page);
+      segment.pages = savePages([cut]);
       release();
       session.expected = await writeSlot(summary, session.expected, segment);
     }
