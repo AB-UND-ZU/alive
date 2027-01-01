@@ -209,7 +209,8 @@ export const createPrediction = (
           step.preview = previewTouch(world, owner, position, facing) ??
             previewPickup(world, owner, position, facing, undefined, {
               before,
-              elapsed: Math.min(delta, steering.remainder),
+              // Presentation adds this paint in full. Only the part after contact belongs to the flight.
+              elapsed: Math.min(delta, steering.remainder) - delta,
             }) ??
             previewHarvest(world, owner, position, facing);
         // Harvest and collection spend the turn before push. Replay queued
@@ -245,7 +246,7 @@ export const createPrediction = (
         const dying = target?.DROPPABLE && target.STATS?.hp === 0 && decay?.name === "creatureDecay";
         const removed = dying && !target.PLAYER && !target.FRAGMENT && !target.STRUCTURABLE &&
           !target.BURNABLE?.combusted && decay.started !== undefined &&
-          before > decay.started + decayDelay(decay.args.fast) + decayTime + 0.001;
+          before >= decay.started + decayDelay(decay.args.fast) + decayTime + 0.0005;
         // Weapon contact spends this turn even when a second direction is open.
         if (dying && !removed && owner.MELEE && owner.EQUIPPABLE?.weapon &&
             isControllable(world, owner) && !isFriendlyFire(world, owner, target)) continue;

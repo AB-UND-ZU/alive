@@ -37,7 +37,7 @@ export const createClient = (
   } = {}
 ) => {
   const { storage, key } = options;
-  const replica = createReplica(() => performance.now(), dirs => command({ kind: "axes", dirs }));
+  const replica = createReplica(options.local ? undefined : () => performance.now(), dirs => command({ kind: "axes", dirs }));
   const previews = createActionPreviews(replica.world);
   const map = createMapReceiver(replica.world);
   const sounds = createSoundPlayer();

@@ -431,7 +431,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       if (!now) drawElapsed += step;
       const budget = Math.max(1000, 2 * actorTick(world) + 300);
       const limit = serverTime + budget;
-      // The host can discard wall time during a stall. A fresh packet must
+      // Simulation can lag wall time during a stall. A fresh packet must
       // still allow a complete stride on the independent spring clock.
       const motionLimit = Math.max(serverTime, receivedAt) + budget;
       // A missed paint can span a stride. Only animate the latest target
@@ -446,7 +446,6 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       // Spring time can lose part of a missed paint. Gameplay turns must
       // still use the server's phase, independent of camera corrections.
       const through = timing ? Math.min(limit, Math.max(serverTime, timing.time))
-        : world.metadata.network?.local ? world.metadata.renderTime + systemsFrame
         : Math.min(limit, Math.max(serverTime, projectedTime + step));
       projectedTime = through;
       // A late paint can hit the animation cap even with a recent host update.

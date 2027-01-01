@@ -1,4 +1,6 @@
 import { advance, assertHero, createAreaWorld, FRAME, giveItems, holdMove, step } from "../../testing/harness";
+import { createTimeline } from "../timeline";
+import { createFrameClock } from "../../renderers/interface/clock";
 import { getSceneFrame } from "../../renderers/interface/frame";
 import { amountMessage } from "../systems/damage";
 import { moveEntity } from "../systems/map";
@@ -261,26 +263,31 @@ it.each(["sword", "spear", "wand"] as const)("pushes a box without a %s attack, 
   }
 });
 
-it.each([16, 17, 35])("matches movement on update %i after a lethal hedge hit with a stale snapshot", edge => {
+it.each([499.999, 500, 500.001, 500.002, 1150])("matches contact %f ms after a lethal hedge hit with a stale snapshot", edge => {
   const { host, hero, hedge, id } = setup();
   hedge.INVENTORY.items = [];
+  const clock = createFrameClock(host);
+  clock.advance(0);
   holdMove(host, ["right"]);
-  step(host);
   holdMove(host, []);
-  step(host, 13);
+  const start = hedge.SEQUENCABLE!.states.decay!.started!;
+  clock.advance(420);
   const replica = createReplica(undefined, () => 1);
   const view = replica.world;
   view.metadata.localPlayerId = id;
   replica.receive({ sequence: 14, serverTime: host.metadata.elapsed,
     snapshot: createSnapshot(host, selectNetworkView(host, id)) });
   const actor = view.assertByIdAndComponents(id, ["POSITION"]);
-  const arrival = host.metadata.elapsed + (edge - 13.5) * FRAME;
+  const arrival = start + edge;
   replica.prediction.move(["right", "up"]);
   replica.render(FRAME, 0, { time: host.metadata.elapsed + FRAME, arrival, margin: 0 });
-  step(host, edge - 14);
-  holdMove(host, ["right", "up"]);
-  step(host);
-  expect(hero.POSITION.x).toBe(edge === 16 ? 1 : 2);
+  // Merge input with a coincident deadline before the sequence phase.
+  clock.reset();
+  const timeline = createTimeline(host.metadata.elapsed, () => host.metadata.elapsed + host.nextDelay(),
+    at => host.update(at - host.metadata.elapsed));
+  timeline.enqueue(arrival, () => holdMove(host, ["right", "up"]));
+  timeline.drain(arrival);
+  expect(hero.POSITION.x).toBe(edge <= 500.001 ? 1 : 2);
   expect(getRenderedPosition(actor)).toEqual(hero.POSITION);
   expect(actor.POSITION.x).toBe(1);
 });
@@ -298,12 +305,13 @@ it("acknowledges contact during decay and keeps the held attack, pickup and walk
   });
   try {
     connection.render(0);
-    step(solo.host);
+    const clock = createFrameClock(solo.host);
+    clock.advance(0);
     connection.move(["right"]);
     holdMove(solo.host, ["right"]);
     const actor = connection.world.assertByIdAndComponents(id, ["POSITION"]);
     for (let frame = 0; frame < 84; frame++) {
-      if (frame % 2) step(solo.host);
+      clock.advance(FRAME / 2);
       connection.render(FRAME / 2);
       expect(hero.POSITION).toEqual(solo.hero.POSITION);
       expect(getRenderedPosition(actor)).toEqual(hero.POSITION);
