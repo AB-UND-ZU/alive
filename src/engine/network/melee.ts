@@ -1,3 +1,4 @@
+import { localContact } from "../localTurn";
 import { none } from "../../game/assets/sprites";
 import { spriteRef } from "../../game/assets/spriteIds";
 import { getAbilityStats } from "../../game/balancing/abilities";
@@ -34,7 +35,7 @@ export const previewMelee = (
   const position = combine(size, origin, orientationPoints[facing]);
   const target = arriving ?? getContactTarget(world, hero, position);
   if (!target?.STATS || !target.SEQUENCABLE || !target.POSITION || !hero.MELEE ||
-      target.FOG?.visibility !== "visible" || target.CONDITIONABLE?.block ||
+      target.FOG?.visibility !== "visible" ||
       isFriendlyFire(world, hero, target) ||
       getLootable(world, position) || hero.CONDITIONABLE?.axe || hero.CONDITIONABLE?.pickaxe)
     return;
@@ -57,7 +58,10 @@ export const previewMelee = (
     : getEquipmentStats(weapon.ITEM, hero.NPC?.type);
   const estimate = (health: number) =>
     calculateDamage(world, stats, hero, { ...target, STATS: { ...target.STATS!, hp: health } });
+  const strike = hero.PLAYER && localContact(world, hero, target, origin, position, facing, hp);
+  if (hero.PLAYER && !strike) return;
   const hit = estimate(hp);
+  if (strike && !cast) hit.hp = strike.hp;
   if (hero.NPC && target.PLAYER && !hit.hp) return;
   const { local, start, settle, settleCast, announce } = createTurnPreview(world);
   const targetId = world.getEntityId(target);
@@ -112,6 +116,20 @@ export const previewMelee = (
   const markerTarget = impact?.SEQUENCABLE ? impact : target;
   const type = weaponMarker(stats);
   const swing = start(hero, "melee", "swordAttack", { facing, rotate: false, tick: actorTick(world, world.getEntityId(hero)) });
+  if (strike && strike.block) {
+    const finish = announce(target, { ...strike.block });
+    return {
+      ...prediction,
+      settle(confirmed: boolean) {
+        const accepted = confirmed && (hero.MELEE?.hits ?? 0) > hits;
+        bump(!accepted);
+        predictedHealth.delete(target);
+        if (getPresentations(world) !== local) return;
+        settle(accepted)(hero, "melee", swing, hero.SEQUENCABLE?.states.melee);
+        finish(accepted);
+      },
+    };
+  }
   if (uncertain) {
     return {
       ...prediction,

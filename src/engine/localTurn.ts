@@ -7,6 +7,7 @@ import type { Orientation } from "./components/orientable";
 import { getSlide } from "./systems/freeze";
 import { isImmersible } from "./systems/immersion";
 import setupMovement, { setMovementOrientations, walkTarget } from "./systems/movement";
+import setupDamage from "./systems/damage";
 import setupPush from "./systems/push";
 import { unregisterEntity } from "./systems/map";
 import type { World } from "./ecs";
@@ -154,4 +155,38 @@ export function localSteps(view: World, hero: TypedEntity<"MOVABLE" | "POSITION"
       return;
     }
   };
+}
+
+// Earlier predicted steps can change both sides of a contact. Resolve it
+// from those poses on the same grid, including shields and weapon procs.
+export function localContact(view: World, source: TypedEntity, target: TypedEntity,
+  origin: Position, cell: Position, facing: Orientation, hp: number) {
+  try {
+    const fork = createRegion(view);
+    return fork.run(world => {
+      const actor = world.assertByIdAndComponents(view.getEntityId(source), ["POSITION", "MOVABLE", "MELEE"]);
+      const victim = world.assertByIdAndComponents(view.getEntityId(target), ["POSITION", "STATS"]);
+      if (actor.POSITION.x !== origin.x || actor.POSITION.y !== origin.y)
+        moveEntity(world, actor, { ...origin });
+      if (victim.POSITION.x !== cell.x || victim.POSITION.y !== cell.y)
+        moveEntity(world, victim, { ...cell });
+      victim.STATS.hp = hp;
+      const before = actor.MELEE.hits;
+      const shield = victim.CONDITIONABLE?.block?.amount;
+      setMovementOrientations(world, actor, [facing]);
+      Object.assign(readyReference(world, actor), { suspended: false, suspensionCounter: -1 });
+      world.addSystem(setupTick);
+      world.addSystem(draft => setupDamage(draft, actor));
+      advanceWorld(world, world.metadata.elapsed);
+      if (actor.MELEE.hits === before) return;
+      const blocked = shield && shield !== victim.CONDITIONABLE?.block?.amount;
+      return {
+        hp: victim.STATS.hp, actor, victim,
+        block: blocked ? victim.SEQUENCABLE?.states.message?.args.messages.at(-1) : undefined,
+      };
+    });
+  } catch (error) {
+    if (!(error instanceof Unresolved)) throw error;
+    return;
+  }
 }

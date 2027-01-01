@@ -904,7 +904,7 @@ export const createAmountMarker = (
   }
 };
 
-export default function setupDamage(world: World) {
+export default function setupDamage(world: World, attacker?: TypedEntity) {
   let referenceGenerations = -1;
   const entityReferences: Record<string, number> = {};
 
@@ -927,6 +927,7 @@ export default function setupDamage(world: World) {
       STATS,
     ]);
     for (const entity of orderNativeAttempts(world, attackers, "movement")) {
+      if (attacker && entity !== attacker) continue;
       const entityId = world.getEntityId(entity);
       const entityReference = world.assertByIdAndComponents(
         entity[MOVABLE].reference,

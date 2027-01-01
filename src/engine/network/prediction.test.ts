@@ -531,11 +531,16 @@ it("stays in place when a hostile player blocks the sword hit", () => {
   enemy.CONDITIONABLE.block = { amount: 2, generation: 0, item: 0, modifier: 0 };
   const hp = enemy.STATS.hp;
   send(2);
+  const shielded = replica.world.assertById(server.getEntityId(enemy));
   replica.prediction.move(["right"]);
   replica.render(FRAME);
   expect(getRenderedPosition(actor).x).toBe(1);
   holdMove(server, ["right"]);
   step(server);
+  expect(getSequence(replica.world, actor, "melee")).toBeDefined();
+  expect(getSequence(replica.world, shielded, "message")?.args.messages).toHaveLength(1);
+  expect(shielded.CONDITIONABLE?.block?.amount).toBe(2);
+  expect(predictedHealth.get(shielded)).toBe(hp);
   expect(hero.POSITION.x).toBe(1);
   expect(enemy.CONDITIONABLE.block.amount).toBe(1);
   expect(enemy.STATS.hp).toBe(hp);
