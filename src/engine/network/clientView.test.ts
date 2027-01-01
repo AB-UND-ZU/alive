@@ -749,7 +749,7 @@ it("aligns a delayed view only to the matching ping and keeps the installed worl
     jest.advanceTimersByTime(250);
     const probe = socket.messages.find(m => m.type === "ping")!;
     const tick = 20 + Math.ceil((clock.tick - clock.delta) / systemsFrame);
-    const pong = { type: "pong", tick, phase: 15 };
+    const pong = { type: "pong", tick, time: tick * systemsFrame + 15, backlog: 0 };
     socket.receive({ ...pong, id: -1 });
     connection.render(1);
     expect(displayTurn(world)).toBe(generation);

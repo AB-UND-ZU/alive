@@ -304,6 +304,7 @@ export type PopupSequence = {
 };
 
 export type SequenceState<A> = {
+  commit?: number;
   started?: number;
   initialArgs?: A;
   name: keyof typeof sequences; // TODO: only allow valid keys

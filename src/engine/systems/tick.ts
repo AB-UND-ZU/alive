@@ -4,17 +4,21 @@ import { isProcessable, REFERENCE, Reference } from "../components/reference";
 import { rerenderEntity } from "./renderer";
 
 // A reference retains the fractional part of its last tick. Prediction advances
-// a private copy through exactly the same fixed updates as the simulation.
+// a private copy through the same deadlines as the simulation.
 export const advanceReference = (reference: Reference, delta: number) => {
   if (reference.suspended && isProcessable(reference)) return false;
+  if (reference.tick <= 0) return false;
   writing(reference);
-  reference.delta += Math.min(delta, reference.tick);
+  // Preserve the signed rounding error of a fractional deadline.
+  reference.delta += delta <= reference.tick + 0.001 ? delta : reference.tick;
+  const ready = reference.delta >= reference.tick - 0.0005;
   if (reference.suspended) {
-    reference.delta = Math.min(reference.delta, reference.tick);
+    if (ready) reference.delta = reference.tick;
     return false;
   }
-  if (!isProcessable(reference)) return false;
+  if (!ready) return false;
   if (reference.suspensionCounter === 0) {
+    reference.delta = reference.tick;
     reference.suspended = true;
     return false;
   }

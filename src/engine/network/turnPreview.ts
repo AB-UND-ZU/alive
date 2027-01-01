@@ -4,7 +4,6 @@ import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
 import type { Orientation } from "../components/orientable";
 import type { AuraSequence, SlashSequence, Message, SequenceState } from "../components/sequencable";
-import { systemsFrame } from "../../renderers/interface/clock";
 import type { Position } from "../components/position";
 import { getRenderedPosition, setPredictedPosition } from "../motion";
 import { previewLayers } from "../components/layer";
@@ -82,7 +81,7 @@ export const createTurnPreview = (world: World) => {
       const live = entity.SEQUENCABLE.states[type];
       return entity.CASTABLE.caster === id && entity.ORIENTABLE.facing === facing &&
         live?.name === state.name && (tick === undefined ||
-          (live.started !== undefined && Math.round(live.started / systemsFrame) + 1 === tick)) &&
+          live.commit === undefined || live.commit === tick) &&
         live.args.material === state.args.material &&
         live.args.element === state.args.element && !local.get(world.getEntityId(entity))?.[type];
     });

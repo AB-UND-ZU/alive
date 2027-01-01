@@ -106,7 +106,7 @@ test("rejects malformed joins", async () => {
   } finally { await server.close(); }
 });
 
-test("pongs and receipts report the same partial update without advancing the host", async () => {
+test("pongs and receipts carry monotonic event time through idle gaps", async () => {
   let now = 0;
   const server = await createGameServer({ engine, transient: true, clock: () => now });
   try {
@@ -120,13 +120,14 @@ test("pongs and receipts report the same partial update without advancing the ho
     const pong = await peer.take("pong");
     assert.equal(pong.id, 12);
     assert.equal(pong.tick, 1);
-    assert.ok(Math.abs(pong.phase - (42 - 1000 / 30)) < 0.001);
+    assert.equal(pong.time, 42);
+    assert.ok(pong.next > pong.time);
     now += 5;
     axes(peer, 0, reset.scope);
     const receipt = await peer.take("receipt");
     assert.equal(receipt.assignedTick, pong.tick + 1);
-    assert.ok(Math.abs(receipt.phase - pong.phase - 5) < 0.001);
-    assert.equal(server.simulation.tick, 1);
+    assert.equal(receipt.time, 47);
+    assert.equal(receipt.backlog, 0);
   } finally { await server.close(); }
 });
 

@@ -272,6 +272,7 @@ export default function createWorld() {
       // milliseconds spent in levels other than the menu
       playtime: 0,
       headless: false,
+      scheduled: false,
       presentation: false,
       ...startSimulation(),
       renderTime: 0,

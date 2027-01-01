@@ -12,7 +12,7 @@ const server = new WebSocketServer({
 });
 const connections = new Map();
 let publication;
-let serial = 0, ordinal = 0, tick = 0, phaseAt;
+let serial = 0, ordinal = 0, tick = 0, origin, next;
 const control = (client, body) => {
   const data = JSON.stringify(body);
   const size = Buffer.byteLength(data);
@@ -36,7 +36,7 @@ server.on("connection", socket => {
   socket.on("pong", () => { client.alive = Date.now(); });
   socket.on("close", () => {
     connections.delete(key);
-    parent.postMessage({ key, event: "close" });
+    parent.postMessage({ key, event: "close", arrival: performance.now() });
   });
   socket.on("message", (data, binary) => {
     const arrival = performance.now();
@@ -48,10 +48,10 @@ server.on("connection", socket => {
       control(client, { type: "error", code: message });
       return socket.close(1008, "Invalid or unavailable session");
     }
-    if (!customClock && client.joined && message.type === "ping") {
-      const phase = arrival - phaseAt;
+    if (!customClock && client.joined && message.type === "ping" && origin !== undefined) {
+      const time = arrival - origin;
       return control(client, { type: "pong", id: message.id, tick,
-        phase: phase >= 0 && phase < 1000 / 30 ? phase : undefined });
+        time, next, backlog: Math.max(0, time - next) });
     }
     client.queued++;
     const scope = message.type === "applied" && message.view === client.view &&
@@ -67,6 +67,7 @@ const heartbeat = setInterval(() => {
 }, 5000);
 
 parent.on("message", packet => {
+  if (packet.seal) return parent.postMessage({ event: "cutoff", arrival: performance.now() });
   if (packet.publication) {
     publication?.close();
     const source = publication = packet.publication;
@@ -85,7 +86,7 @@ parent.on("message", packet => {
         client.realm = reset.realm;
         client.from = reset.tick;
         // Order the reset with subsequent input and the complete scene ACK.
-        parent.postMessage({ key, event: "reset", scope });
+        parent.postMessage({ key, event: "reset", scope, arrival: performance.now() });
         client.complete = false;
       } else if (data.startsWith('{"type":"fullPart"') && !client.complete) {
         const part = JSON.parse(data);
@@ -104,7 +105,8 @@ parent.on("message", packet => {
   }
   if (packet.tick !== undefined) {
     tick = packet.tick;
-    phaseAt = packet.phaseAt;
+    origin = packet.origin;
+    next = packet.next;
     const { masks, scenes, commit, epoch, time } = packet.signals;
     const updates = new Map(masks.map(mask => [mask.scope, mask]));
     for (const client of connections.values()) {

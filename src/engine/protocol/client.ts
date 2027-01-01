@@ -385,11 +385,11 @@ export const createClient = (
           probes.delete(message.seq);
           const now = performance.now();
           roundTrip = now - sent;
-          serverClock.sample(sent, now, message.assignedTick - 1, message.phase);
+          serverClock.sample(sent, now, message.time, message.backlog);
           replica.prediction.assigned(message.seq, message.assignedTick);
         } else if (message.type === "pong") {
           if (message.id !== pingId || !uint(message.tick) || !Number.isFinite(lastPing)) return;
-          serverClock.sample(lastPing, performance.now(), message.tick, message.phase);
+          serverClock.sample(lastPing, performance.now(), message.time, message.backlog);
         } else cut(1002);
       } catch { cut(1002); }
     };

@@ -109,6 +109,15 @@ exports.createGameServer = async ({
     void flushSave();
     await initial.catch(error => console.error("Initial checkpoint failed:", error));
   }
+  let stepClock, origin, deadline;
+  const dispatch = (at, run, changes = true) => {
+    if (!stepClock) return run();
+    stepClock.enqueue(suppliedClock ? clock() : at, run, changes);
+  };
+  const timeInfo = now => ({
+    time: Math.max(0, now - origin), next: deadline - origin,
+    backlog: Math.max(0, clock() - Math.max(now, deadline)),
+  });
   const administration = createAdministration({
     accounts,
     clients,
@@ -117,7 +126,7 @@ exports.createGameServer = async ({
     save,
     onPlayer,
     atBoundary: (write) => {
-      if (administrativeWrites.length < 16) administrativeWrites.push(write);
+      if (administrativeWrites.length < 16) dispatch(clock(), () => administrativeWrites.push(write));
     },
     restart: async () => {
       if (!persistence) return;
@@ -143,6 +152,7 @@ exports.createGameServer = async ({
         };
       } finally {
         restarting = false;
+        dispatch(clock(), () => {});
       }
     },
   });
@@ -172,24 +182,29 @@ exports.createGameServer = async ({
       }
     if (changed) administration.sync();
   };
-  const step = () => {
+  const step = (now = clock()) => {
     if (closing) return;
     if (installRestart) {
       const install = installRestart;
       installRestart = undefined;
       install();
+      origin = now - simulation.serverTime;
     }
     if (restarting) return flushSave();
-    detachSeats(clock());
+    const lateMs = Math.max(0, clock() - now);
+    detachSeats(now);
     for (const write of administrativeWrites.splice(0)) write();
     const joining = joins.size > 0;
     for (const [socket, join] of joins)
       if (socket.readyState === 1) join();
     joins.clear();
     if (joining) administration.sync();
-    simulation.step(clock());
+    const start = performance.now();
+    simulation.step(now, manual ? undefined : Math.max(simulation.serverTime, now - origin));
+    deadline = simulation.nextEvent(now);
+    onMetrics?.({ lateMs, simulationMs: performance.now() - start });
     const at = performance.now();
-    server.update(simulation.tick, stepClock?.phase(clock()), simulation.signals(), at);
+    server.update(simulation.tick, origin, deadline - origin, simulation.signals(), at);
     onMetrics?.({ signalMs: performance.now() - at });
     void administration.flush();
     flushSave();
@@ -260,6 +275,7 @@ exports.createGameServer = async ({
           ? administration.choose(account.id, username) : undefined;
         if (!account.username) simulation.requestUsername(account.id, nameError);
 
+        let received;
         const activate = () => {
           if (socket.readyState !== 1 || client.account !== account || account.banned) return;
           let ledger = ledgers.get(account.id);
@@ -274,7 +290,7 @@ exports.createGameServer = async ({
             if (message.type === "outcome" && message.commitTick !== null &&
                 message.seq !== simulation.motion(id)?.axisSeq) views.forward({ type: "wake" }, clock());
             socket.control(message.type === "receipt" && message.assignedTick === simulation.tick + 1
-              ? { ...message, phase: stepClock?.phase(clock()) } : message);
+              ? { ...message, ...timeInfo(received) } : message);
           }, socket.fence);
           socket.on("reset", scope => {
             if (scope === commands.scope) commands.setReady(false);
@@ -286,6 +302,7 @@ exports.createGameServer = async ({
             close: views.close,
             receive(message, arrival, readyScope) {
               if (message.type === "cmd") {
+                received = arrival;
                 if (!commands.receive(message, arrival)) {
                   socket.control({ type: "error", code: "sequence" });
                   socket.close(1013, "sequence");
@@ -293,7 +310,7 @@ exports.createGameServer = async ({
               } else if (message.type === "status") {
                 if (statusBudget(arrival)) for (const key of message.keys) socket.control(ledger.lookup(key, arrival));
               } else if (message.type === "ping") {
-                socket.control({ type: "pong", id: message.id, tick: simulation.tick, phase: stepClock?.phase(clock()) });
+                socket.control({ type: "pong", id: message.id, tick: simulation.tick, ...timeInfo(arrival) });
               } else {
                 if (readyScope === commands.scope) commands.setReady(true);
                 views.forward(message, arrival);
@@ -303,9 +320,9 @@ exports.createGameServer = async ({
           client.claimingId = undefined;
         };
         if (persistence && token) {
-          void save().then(() => {
+          void save().then(() => dispatch(clock(), () => {
             if (!closing && !restarting && socket.readyState === 1) joins.set(socket, activate);
-          }, () => socket.close(1011, "Unable to save player"));
+          }), () => socket.close(1011, "Unable to save player"));
         } else activate();
       } catch {
         socket.control({ type: "error", code: "join" });
@@ -314,7 +331,7 @@ exports.createGameServer = async ({
     };
     socket.on("message", (parsed, received, order, readyScope) => {
       if (socket.readyState !== 1) return;
-      const arrival = suppliedClock ? clock() : received;
+      const arrival = Math.round((suppliedClock ? clock() : received) * 1000) / 1000;
       if (order <= lastOrder) throw Error("Out of order socket message");
       lastOrder = order;
       if (parsed.type === "cmd") onMetrics?.({ admissionMs: performance.now() - received });
@@ -326,7 +343,7 @@ exports.createGameServer = async ({
       if (client.account || joins.has(socket)) return reject(socket);
       joins.set(socket, () => join(parsed));
     });
-  }).catch(async error => {
+  }, dispatch, at => stepClock?.cutoff(suppliedClock ? clock() : at)).catch(async error => {
     await writer?.close();
     throw error;
   });
@@ -335,18 +352,18 @@ exports.createGameServer = async ({
     engine, ingress: server.thread, simulation: () => simulation, manual, clock, observe,
   });
   const timers = [];
-  let stepClock;
+  const last = clock();
+  origin = last - simulation.serverTime;
+  deadline = simulation.nextEvent(last);
   if (!manual) {
-    const interval = 1000 / 30;
     stepClock = createStepClock({
-      now: clock(),
-      interval,
-      step() {
-        step();
+      createTimeline: engine.createTimeline, clock, seal: server.seal,
+      next: () => restarting ? Infinity : deadline,
+      step(now) {
+        step(now);
         publish(worldTick);
       },
     });
-    timers.push(setInterval(() => stepClock.observe(clock()), 10));
     if (writer) {
       const schedule = clean => {
         if (closing || restarting || (!clean && (active?.clean || pending?.clean ||

@@ -10597,3 +10597,94 @@ export const unitLimbs: Sequence<LimbSequence, "ORIENTABLE" | "POSITION"> = (wor
 
 export { giantRingSpikes } from "../../engine/systems/giantCombat";
 export { giantMegaSpell } from "../../engine/systems/giantFinal";
+
+
+// Remaining time to the next change that cannot wait for a reference or
+// input. Keep these next to the sequence rules so they use the same periods.
+export function sequenceDelay(world: World, entity: TypedEntity, state: SequenceState<any>): number {
+  const { elapsed, args } = state;
+  const after = (at: number) => at > elapsed + 0.0005 ? at - elapsed : Infinity;
+  const every = (period: number, offset = 0) => {
+    if (!(period > 0)) return Infinity;
+    const index = Math.floor((elapsed + 0.0005 - offset) / period);
+    return (index + 1) * period + offset - elapsed;
+  };
+  const tick = world.metadata.gameEntity.REFERENCE.tick;
+  const stride = () => world.getEntityById(entity.MOVABLE?.reference)?.REFERENCE?.tick ?? tick;
+  switch (state.name) {
+    case "swordAttack": return after(args.tick / (args.rotate ? 0.5 : 2) + 0.001);
+    case "zapCondition": return every(zapTick, 0.001);
+    case "blockCondition": return every(stride(), 0.001);
+    case "toolCondition": return args.orientation ? after(args.modifier + stride() / 2 + 0.001) : Infinity;
+    case "shovelCondition": return after(stride() - 50 + 0.001);
+    case "hookCondition": return every(hookSpeed, 0.001);
+    case "arrowShot": return every(stride());
+    case "tornadoSpin": return every(args.inward?.gustStep ?? tornadoSpeed);
+    case "chargeSlash": return every(getWarningStep(world));
+    case "chargeSpear": return every(args.tick / spearTicks, 0.001);
+    case "castBeam1": return every(beamSpeed, 0.002);
+    case "castDash": return every(dashTime, 0.001);
+    case "castBolt1": return every(boltSpeed, 0.002);
+    case "castBlast": return every(blastSpeed / (args.memory?.speed ?? 1) / 2);
+    case "castWave1": return Math.min(every(waveSpeed, 0.001), every(waveSpeed, waveSpeed / 2));
+    case "trapAura": return Math.min(every(trapWarningStep), after(args.delay * trapWarningStep + trapBurstDuration));
+    case "totemAura": return every(tick, 0.001);
+    case "giantRingSpikes": return Math.min(after(4.25 * tick), after(5 * tick), every(getWarningStep(world)));
+    case "giantMegaSpell": return every(blastSpeed / 9);
+    case "artilleryWarning": return every(getWarningStep(world));
+    case "amountMarker": return after((args.amount > 0 ? healMultiplier : 1) * hitScratchDuration + 0.001);
+    case "transientMessage": {
+      if (!args.messages.length) return 0.001;
+      let delay = Infinity;
+      for (const line of args.messages) delay = Math.min(delay, after(line.delay + 0.001),
+        after(line.delay + messageDuration * (line.fast ? 1 : healMultiplier)));
+      return delay;
+    }
+    case "creatureDecay": return after(decayDelay(args.fast) + decayTime + 0.001);
+    case "creatureEvaporate": return after(evaporateTime * (args.fast ? 1 : 4) * evaporateHeight + 0.001);
+    case "creatureVanish": return every(tick);
+    case "weatherStorm": {
+      const storm = args as WeatherSequence;
+      let delay = after(storm.end);
+      for (const drop of storm.drops) {
+        const impact = drop.timestamp + dropHeight * (drop.fast ? 1 : 2) * weatherConfigs[storm.type].speed;
+        delay = Math.min(delay, after(impact), after(drop.timestamp + rainLifetime));
+      }
+      return delay;
+    }
+    case "bubbleSplash": return every(splashFrame);
+    case "levelUp": return every(progressTime);
+    case "acquireXp": return every(xpTime);
+    case "fireBurn": return every(tick, 0.001);
+    case "unitFreeze": return every(tick);
+    case "lightningFlash": return every(lightningTime);
+    case "doorUnlock": return Math.min(after(keyTime + 0.001), after(unlockTime + 0.001));
+    case "enterPortal": return after(portalDuration);
+    case "changeRadius": {
+      const duration = args.fast ? visionTime / 2 : visionTime;
+      return Math.min(every(duration / 40), after(duration + 0.001));
+    }
+    case "tragicDeath": {
+      const rip = (args.fast ? visionTime / 2 : visionTime) + 500;
+      return Math.min(after(rip + 0.001), after(rip + 1500 + 0.001));
+    }
+    case "entityDispose": return after((args.delay ?? disposeTime) + 0.001);
+    case "itemCollect": {
+      if (!entity.POSITION) return Infinity;
+      const distance = getDistance(args.destination ?? entity.POSITION, args.origin, world.metadata.gameEntity.LEVEL.size);
+      return after((args.delay || 0) + (args.destination ? lootSpeed * distance : getLootDelay(world, entity, distance)));
+    }
+    case "flaskConsume": return every(consumeSpeed);
+    case "soulRespawn": {
+      const origin = args.origin ?? world.getEntityById(args.tombstoneId)?.POSITION;
+      if (!origin) return Infinity;
+      const size = world.metadata.gameEntity.LEVEL.size;
+      const move = soulTime + Math.hypot(signedDistance(origin.x, args.target.x, size),
+        signedDistance(origin.y, args.target.y, size)) / soulSpeed;
+      return Math.min(after(soulTime + 0.001), after(move + 0.001), after(move + arriveTime + 0.001));
+    }
+    case "discoveryIdle": return after(args.timestamp);
+    case "dialogText": return Math.min(after(args.timestamp), after(tooltipDelay), after(3000));
+    default: return Infinity;
+  }
+}

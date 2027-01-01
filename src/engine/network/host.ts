@@ -3,6 +3,7 @@ import { createJournal, freezeBatch } from "../journal";
 import { createRng } from "../../game/math/rng";
 import { writing } from "../changes";
 import { Action, lifetime, advanceSimulation, SimulationPoint, startSimulation } from "../simulation";
+import { nextDelay } from "../deadlines";
 import { systemsFrame } from "../../renderers/interface/clock";
 import { checkUnlocks } from "../../game/unlocks";
 import { createViews } from "./views";
@@ -549,8 +550,15 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     inputs.delete(transfer.accountId);
     if (player[PLAYER].connected) getInput(transfer.accountId);
   };
-  const step = (now = performance.now()) => {
-    eventTime = elapsed + systemsFrame;
+  const step = (now = performance.now(), at?: number) => {
+    eventTime = at ?? elapsed + systemsFrame;
+    if (!Number.isFinite(eventTime) || eventTime < elapsed) throw Error("Invalid event time");
+    const delta = eventTime - elapsed;
+    for (const { world, dormant } of realms.values()) {
+      if (dormant) continue;
+      world.metadata.scheduled = at !== undefined;
+      world.metadata.commit = progress.commit;
+    }
     const tick = sequence + 1;
     // Nothing received after this cutoff can precede this tick's native attempts.
     const cutoff = order.ordinal;
@@ -561,6 +569,8 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
         const { world, player } = current;
         const input = getInput(accountId, current);
         if (!input) continue;
+        const reference = world.getEntityById(player.MOVABLE?.reference)?.REFERENCE;
+        const idle = reference?.suspended;
         commandSessions.get(accountId)?.drain(input, tick, now, cutoff);
         capture(world, () =>
           withSoundSource(
@@ -568,6 +578,11 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
             input.onUpdate
           )
         );
+        // A newly woken actor can spend one ready turn. Time spent asleep
+        // before this input must never shorten the following cooldown.
+        if (at !== undefined && idle && reference && !reference.suspended &&
+            reference.delta + delta >= reference.tick)
+          writing(reference).delta = reference.tick - Math.min(delta, reference.tick);
       }
     }
     for (const { world, dormant } of realms.values()) {
@@ -589,7 +604,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
           return grantNativePermits(world, actors);
         },
         () => observeEffects(world, (effect) => recordEffect(world, tick, effect),
-          () => capture(world, () => world.update(systemsFrame)))
+          () => capture(world, () => world.update(delta)))
       );
     }
     for (const { input } of inputs.values()) {
@@ -597,12 +612,14 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       if (input.motion?.tick === tick && input.motion.result === "moved") lastUrgent = tick;
     }
     stamp();
-    elapsed += systemsFrame;
+    elapsed = eventTime;
     for (const transfer of transfers.values()) transferPlayer(transfer);
     transfers.clear();
     for (const accountId of inputs.keys()) getInput(accountId);
     sequence = tick;
     progress = advanceSimulation(progress, elapsed);
+    for (const { world, dormant } of realms.values())
+      if (!dormant) world.metadata.commit = progress.commit;
   };
   const unlock = () => {
     for (const { world, dormant } of realms.values()) {
@@ -762,6 +779,14 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     world: menu.world,
     get serverTime() {
       return elapsed;
+    },
+    nextEvent(now = elapsed) {
+      let delay = Infinity;
+      for (const { world, dormant } of realms.values()) if (!dormant) delay = Math.min(delay, nextDelay(world));
+      for (const { input } of inputs.values()) {
+        if (input.expiry > now) delay = Math.min(delay, input.expiry - now);
+      }
+      return now + delay;
     },
     get tick() { return sequence; },
     get progress() { return progress; },

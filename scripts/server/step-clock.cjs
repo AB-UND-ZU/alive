@@ -1,37 +1,50 @@
-// A chain of immediate catch-up steps can starve the socket's asynchronous
-// compression and input callbacks. Leave time to drain them between steps.
-const scheduleStep = (next) => setTimeout(next, 2);
-
-exports.createStepClock = ({ now, interval, step, schedule = scheduleStep }) => {
-  let previous = now;
-  let pending = 0;
-  let scheduled = false;
-  let active = true;
-  const epsilon = 1e-7;
-  const pump = () => {
-    if (!active || scheduled || pending + epsilon < interval) return;
-    scheduled = true;
-    schedule(() => {
-      scheduled = false;
-      if (!active) return;
-      pending = Math.max(0, pending - interval);
-      step(pending + epsilon >= interval);
-      pump();
-    });
-  };
+// A timeout only asks ingress for a watermark. The reply is ordered after
+// every message already observed there, even when either loop was blocked.
+exports.createStepClock = ({ createTimeline, clock, next, step, seal,
+  schedule = setTimeout, cancel = clearTimeout, resume = setImmediate }) => {
+  const timeline = createTimeline(clock(), next, step);
+  let timer, armed = Infinity, waiting = false, draining = false, stopped = false;
+  let through = -Infinity;
+  function request() {
+    if (stopped || waiting) return;
+    waiting = true;
+    armed = Infinity;
+    timer = undefined;
+    seal();
+  }
+  function arm() {
+    if (stopped || waiting || draining || armed === timeline.next) return;
+    if (timer !== undefined) cancel(timer);
+    armed = timeline.next;
+    if (!Number.isFinite(armed)) return;
+    const delay = Math.ceil(armed - clock());
+    if (delay <= 0) request();
+    else timer = schedule(request, delay);
+  }
+  function pump() {
+    if (stopped) return;
+    const start = performance.now();
+    draining = true;
+    if (!timeline.drain(through, () => performance.now() - start >= 4)) return resume(pump);
+    draining = false;
+    arm();
+  }
+  arm();
   return {
-    // No reliable phase while the simulation has catch-up work queued.
-    phase(at) {
-      const elapsed = pending + Math.max(0, at - previous);
-      return active && elapsed < interval ? elapsed : undefined;
+    enqueue(at, dispatch, changes) {
+      if (stopped) return;
+      timeline.enqueue(at, dispatch, changes);
+      arm();
     },
-    observe(at) {
-      const total = pending + Math.max(0, at - previous);
-      previous = at;
-      // Retain up to a world tick of work across a save or a large broadcast.
-      pending = Math.min(total, 10 * interval);
+    cutoff(at) {
+      if (stopped) return;
+      waiting = false;
+      through = at;
       pump();
     },
-    stop() { active = false; },
+    stop() {
+      stopped = true;
+      if (timer !== undefined) cancel(timer);
+    },
   };
 };

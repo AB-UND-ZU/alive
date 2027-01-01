@@ -134,6 +134,7 @@ export function createPublication() {
   return {
     local: false,
     get tick() { return sequence; },
+    get serverTime() { return elapsed; },
     motion: (id: string) => inputs.get(id)?.input.motion,
     ...createViews({ actor, inputs, time: () => ({ sequence, elapsed }), paths, effects, sounds }),
     apply(batch: Batch, pages: SavePage[]) {

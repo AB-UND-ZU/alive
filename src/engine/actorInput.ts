@@ -271,6 +271,9 @@ export const createPlayerInput = (world: World, playerId: number) => {
   };
   return {
     get motion() { return motion; },
+    get expiry() {
+      return Math.min(activeAction?.deadline ?? Infinity, actions[0]?.deadline ?? Infinity, steps[0]?.deadline ?? Infinity);
+    },
     enqueueStep,
     clearSteps,
     finishNative() {

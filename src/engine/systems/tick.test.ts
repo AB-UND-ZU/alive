@@ -70,3 +70,14 @@ describe("tick system", () => {
     expect(generation()).toBe(ticked + 1);
   });
 });
+
+it("retains the fractional remainder across rounded deadlines", () => {
+  const { tick, reference, generation } = setup();
+  const start = generation();
+  reference.tick = 1000 / 3;
+  for (let i = 1; i <= 300; i++) {
+    tick.onUpdate(Math.round((reference.tick - reference.delta) * 1000) / 1000);
+    expect(generation()).toBe(start + i);
+  }
+  expect(reference.delta).toBeCloseTo(0, 7);
+});

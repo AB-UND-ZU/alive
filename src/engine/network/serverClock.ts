@@ -1,11 +1,5 @@
-import { systemsFrame } from "../../renderers/interface/clock";
-
 type Sample = { at: number; offset: number; trip: number };
 export type ServerTiming = { time: number; arrival: number; margin: number };
-
-// The host checks its accumulator every 10 ms and schedules the step 2 ms
-// later. A nominal boundary therefore precedes the typical cutoff by 7 ms.
-const schedulingDelay = 10 / 2 + 2;
 
 export const createServerClock = () => {
   let samples: Sample[] = [];
@@ -25,14 +19,19 @@ export const createServerClock = () => {
   };
   return {
     clear() { samples = []; best = undefined; },
-    sample(sent: number, at: number, tick: number, phase: unknown) {
+    sample(sent: number, at: number, time: unknown, backlog: unknown) {
       const trip = at - sent;
-      if (trip < 0 || trip > 1000 || !Number.isSafeInteger(tick) || tick < 0 ||
-          typeof phase !== "number" || !(phase >= 0 && phase < systemsFrame)) return;
-      const offset = tick * systemsFrame + phase - sent - schedulingDelay;
-      // Discard the old phase if even a full round trip and a simulation
-      // step cannot account for the host falling behind.
-      if (best && offset < best.offset - best.trip - systemsFrame) samples = [];
+      if (trip < 0 || trip > 1000 || typeof time !== "number" || !Number.isFinite(time) || time < 0 ||
+          typeof backlog !== "number" || !Number.isFinite(backlog) || backlog < 0) return;
+      // The socket records receipt before parsing. During catch-up cap
+      // speculation separately from the estimate of the physical path.
+      if (backlog > 0) {
+        samples = [];
+        best = undefined;
+        return;
+      }
+      const offset = time - sent;
+      if (best && offset < best.offset - best.trip - margin) samples = [];
       samples.push({ at, offset, trip });
       refresh(at);
     },
@@ -43,7 +42,7 @@ export const createServerClock = () => {
       // the present needs the symmetric-path approximation.
       const time = Math.max(confirmed, now + best.offset - best.trip / 2);
       const arrival = now + median;
-      if (arrival < confirmed - systemsFrame || Math.max(time, arrival) > confirmed + 1000) return;
+      if (arrival < confirmed - margin || Math.max(time, arrival) > confirmed + 1000) return;
       return { time, arrival: Math.max(time, arrival), margin };
     },
   };
