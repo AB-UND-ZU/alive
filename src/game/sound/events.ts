@@ -20,7 +20,29 @@ export type SoundEvent = {
   options: Omit<SfxOptions<SoundPreset>, "actor">;
   source?: SoundSource;
 };
-let sink: ((event: SoundEvent) => void) | undefined;
+// Keep the spatial origin separate from the actor or child spell that
+// earned the cue. Only the host serializes the resolved cause.
+export type SoundSink = (event: SoundEvent, cause?: Entity, phase?: string) => void;
+let sink: SoundSink | undefined;
+let cause: Entity | undefined;
+let phase: string | undefined;
+const lethal = new WeakMap<Entity, Entity>();
+
+export function withSoundCause<T>(entity: Entity, name: string, run: () => T) {
+  const previous = cause, previousPhase = phase;
+  cause = entity;
+  phase = name;
+  try {
+    return run();
+  } finally {
+    cause = previous;
+    phase = previousPhase;
+  }
+}
+
+export function lethalCause(victim: Entity, attacker: Entity) {
+  if (sink && victim.STATS?.hp === 0) lethal.set(victim, attacker);
+}
 let source: SoundSource | undefined;
 
 export const soundSource = (
@@ -48,7 +70,7 @@ export const withSoundSource = <T>(next: SoundSource, run: () => T): T => {
 };
 
 export const captureSounds = <T>(
-  receive: (event: SoundEvent) => void,
+  receive: SoundSink,
   run: () => T
 ): T => {
   const previous = sink;
@@ -72,10 +94,12 @@ export const captureSound = (
     ? world.getEntityId(actor)
     : source?.owner;
   const emitter = world && origin ? soundSource(world, origin) : undefined;
+  const fatal = preset === "die" && origin ? lethal.get(origin) : undefined;
+  if (fatal && origin) lethal.delete(origin);
   sink({
     preset,
     options: audio,
     source: emitter || owner !== undefined ? { ...emitter, owner } : undefined,
-  });
+  }, cause ?? fatal ?? actor, phase ?? (preset === "hit" && actor ? "contact" : preset));
   return true;
 };

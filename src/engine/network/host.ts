@@ -194,8 +194,9 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       if (!births.has(entity)) commands.set(actor, action);
       let counts = occurrences.get(action);
       if (!counts) occurrences.set(action, counts = new Map());
-      const occurrence = counts.get(phase) ?? 0;
-      counts.set(phase, occurrence + 1);
+      const slot = "preset" in event ? "sound." + phase : phase;
+      const occurrence = counts.get(slot) ?? 0;
+      counts.set(slot, occurrence + 1);
       event.cue = { action, phase, occurrence, commit: progress.commit + 1 };
     }
     pendingCues.length = 0;
@@ -230,7 +231,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     (SoundEvent & { id: number; tick: number; time: number })[]
   >();
   const capture = <T>(world: World, run: () => T) =>
-    captureSounds((event) => {
+    captureSounds((event, cause, phase) => {
       let events = sounds.get(world);
       if (!events) {
         events = [];
@@ -238,7 +239,8 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       }
       const sound = { ...event, id: ++eventId, time: eventTime, tick: sequence + 1 };
       events.push(sound);
-      pendingCues.push({ event: sound, world, source: event.source?.entity ?? event.source?.owner, phase: event.preset });
+      const source = cause ? world.getEntityId(cause) : event.source?.entity ?? event.source?.owner;
+      pendingCues.push({ event: sound, world, source, phase: phase ?? event.preset });
       if (events.length > 512) events.shift();
     }, run);
   const deadPlayers = new WeakSet<object>();

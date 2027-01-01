@@ -3,7 +3,9 @@ import { playedSounds } from "../../testing/env";
 import { connectLocal } from "../protocol/memory";
 import { systemsFrame } from "../../renderers/interface/clock";
 import { createSoundPlayer } from "./sound";
-import { createAreaWorld, assertHero } from "../../testing/harness";
+import { createCell } from "../../bindings/creation";
+import { registerEntity } from "../systems/map";
+import { createAreaWorld, assertHero, giveItems } from "../../testing/harness";
 import { createSnapshot } from "../snapshot";
 import { StateFrame } from "./replica";
 import { createHost } from "./host";
@@ -123,4 +125,32 @@ it.each([false, true])("plays the first local step once (after pause %s)", pause
     expect(hero.POSITION.x).toBe(2);
     expect(playedSounds.filter(sound => sound === "move")).toHaveLength(1);
   } finally { local.close(); }
+});
+
+it("binds impact and death to the attacking command, while the sound originates at the victim", () => {
+  const host = createHost({ epoch: 42, elapsed: 0, commit: 0, realms: [] });
+  const id = host.join("first");
+  host.join("second");
+  const { world } = host;
+  const player = world.assertByIdAndComponents(id, ["POSITION", "INVENTORY", "MELEE"]);
+  giveItems(world, player, [{ weapon: "sword", material: "wood", amount: 1 }]);
+  const at = { ...player.POSITION, x: player.POSITION.x + 1 };
+  const bush = createCell(world, at, "hedge", "visible", false).all.find(unit => unit.STATS)!;
+  registerEntity(world, bush);
+  Object.assign(bush.STATS!, { hp: 1, armor: 0 });
+  const victim = world.getEntityId(bush);
+  let time = 0;
+  for (let i = 0; i < 15; i++) host.step(time += systemsFrame);
+  expect(sendHostCommand(host, "first", ["right"], time)).toBe(true);
+  for (let i = 0; i < 12; i++) host.step(time += systemsFrame);
+  const sounds = host.frame("first").sounds.filter(s => s.source?.entity === victim);
+  expect(sounds.map(s => s.preset)).toEqual(["hit", "die"]);
+  expect(sounds.map(s => s.cue?.phase)).toEqual(["contact", "die"]);
+  for (const { cue } of sounds) {
+    expect(cue?.action.actor[2]).toBe(id);
+    expect(cue?.action.command?.seq).toBe(0);
+    expect(cue?.occurrence).toBe(0);
+  }
+  expect(host.frame("second").sounds.every(s => !s.cue?.action.command)).toBe(true);
+  expect(player.MELEE.hits).toBe(1);
 });

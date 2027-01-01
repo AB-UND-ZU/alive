@@ -1,3 +1,4 @@
+import { lethalCause, withSoundCause } from "../../game/sound/events";
 import { actorRandom } from "../decisions";
 import { writing } from "../changes";
 import { resolveSprite } from "../../game/assets/spriteIds";
@@ -1004,7 +1005,8 @@ export default function setupDamage(world: World, attacker?: TypedEntity) {
 
         // prevent attack if shield is active
         let displayedDamage = 0;
-        const absorbed = !healing && attemptBubbleAbsorb(world, targetEntity);
+        const absorbed = !healing && targetEntity.CONDITIONABLE?.block &&
+          withSoundCause(entity, "contact", () => attemptBubbleAbsorb(world, targetEntity));
         const fragmentEntity =
           getContactTarget(world, entity, targetPosition, true) || targetEntity;
 
@@ -1050,6 +1052,8 @@ export default function setupDamage(world: World, attacker?: TypedEntity) {
             const fireBurst = weaponEntity[ITEM].element3 === "fire" && weaponStats.burn > 0;
             if (fireBurst) castFireBurst(world, entity, targetPosition, weaponStats.burn);
 
+            lethalCause(targetEntity, entity);
+            if (rootEntity !== targetEntity) lethalCause(rootEntity, entity);
             // trigger on hit effects
             applyProcs(
               world,

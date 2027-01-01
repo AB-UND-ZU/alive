@@ -1,3 +1,4 @@
+import { lethalCause, withSoundCause } from "../../game/sound/events";
 import { writing } from "../changes";
 import { stumpFossilTree } from "../../bindings/creation";
 import { noteEffect } from "../effectEvents";
@@ -673,9 +674,11 @@ export default function setupMagic(world: World) {
               rerenderEntity(world, rootEntity);
             }
 
-            // play sound
+            lethalCause(targetEntity, castableEntity);
+            if (targetEntity !== rootEntity) lethalCause(rootEntity, castableEntity);
             if (!castableEntity[CASTABLE].silent)
-              play(world, fragmentEntity, "magic", { actor: casterEntity, intensity: damage });
+              withSoundCause(castableEntity, "magic", () =>
+                play(world, fragmentEntity, "magic", { actor: casterEntity, intensity: damage }));
 
             // add hit marker
             createAmountMarker(
