@@ -146,7 +146,7 @@ export const collectTerminalSprites = (
             : centered && anchor
             ? Math.ceil(anchor.x) + ceilOffset(entry.x - anchor.x)
             : beam
-            ? Math.ceil(entry.x - 1e-6)
+            ? Math.round(entry.x)
             : entry.x,
         y:
           wave && anchor
@@ -156,7 +156,7 @@ export const collectTerminalSprites = (
             : centered && anchor
             ? Math.ceil(anchor.y) + ceilOffset(entry.y - anchor.y)
             : beam
-            ? Math.ceil(entry.y - 1e-6)
+            ? Math.round(entry.y)
             : entry.y,
         overlay:
           !!entry.particle && entry.particleSequence !== "transientMessage",

@@ -1,3 +1,4 @@
+import ReactThreeTestRenderer from "@react-three/test-renderer";
 import Systems from "../Systems";
 import { InstanceRoot } from "./Instances";
 import { DimensionsContext } from "../../../components/Dimensions/sizing";
@@ -61,15 +62,18 @@ it.each([
         });
         return total;
       };
+      const scroll = (index: number) => ReactThreeTestRenderer.act(async () => {
+        world.metadata.dispatchInput!(() => setVerticalIndex(world, popup, index));
+      });
       expect(count("Z")).toBe(width);
-      setVerticalIndex(world, popup, 1);
+      await scroll(1);
       await advanceFrames(3);
       expect(count("Z")).toBe(0);
-      setVerticalIndex(world, popup, 0);
+      await scroll(0);
       await advanceFrames(3);
       expect(count("Z")).toBe(width);
       expect(count("Y")).toBe(width);
-      setVerticalIndex(world, popup, 4);
+      await scroll(4);
       await advanceFrames(3);
       expect(count("Z")).toBe(0);
       expect(count("Y")).toBe(0);

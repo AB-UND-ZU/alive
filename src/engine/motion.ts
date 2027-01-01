@@ -357,11 +357,22 @@ export const setParticleMotion = (
   pingPong = false
 ) => {
   const particle = entity[PARTICLE];
-  const motion = createMotion(fromX, fromY, startedAt, { duration });
+  // Renderers can still hold the current segment while the next ring
+  // advances and disposes this particle in the same update.
+  let motion = motions.get(entity);
+  if (!motion) {
+    motion = createMotion(fromX, fromY, startedAt, { duration });
+    motions.set(entity, motion);
+  } else {
+    motion.fromX = fromX;
+    motion.fromY = fromY;
+    motion.velocityX = motion.velocityY = 0;
+    motion.config = { duration };
+    motion.startedAt = startedAt;
+  }
   motion.x = particle.offsetX;
   motion.y = particle.offsetY;
   motion.pingPong = pingPong;
-  motions.set(entity, motion);
 };
 
 export const cameraSpring = { mass: 1, friction: 30, tension: 100 };
