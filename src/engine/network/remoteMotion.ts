@@ -112,7 +112,7 @@ export const createRemoteMotion = (world: World) => {
       // exhausts our lead or a long pause leaves us too far behind.
       const skew = world.metadata.renderTime - time;
       playback = Math.max(skew, Math.min(playback ?? skew + delay, skew + 1.5 * delay));
-      for (const [tick, id, cell] of points) {
+      for (const [tick, id, cell, at] of points) {
         if (tick <= previous) continue;
         const actor = world.getEntityByIdAndComponents(id, ["POSITION", "NPC", "MOVABLE"]);
         if (!actor?.MOVABLE.spring || actor.TAMEABLE?.owner || early.has(actor) || predicted(actor)) continue;
@@ -120,7 +120,7 @@ export const createRemoteMotion = (world: World) => {
         const from = tracks.get(actor)?.at(-1)?.position ?? actor.POSITION;
         if (Math.abs(signedDistance(from.x, position.x, size)) +
             Math.abs(signedDistance(from.y, position.y, size)) !== 1) continue;
-        const time = tick * systemsFrame;
+        const time = at;
         const track = trackFor(actor, size);
         const timely = points.length === 1 && !track.length && delay <= systemsFrame && Math.abs(time - world.metadata.renderTime) <= systemsFrame;
         track.push({ time, at: timely ? world.metadata.renderTime : time + playback, position });

@@ -49,7 +49,7 @@ const setup = (username?: string, areaSize?: number) => {
   const realm = world.metadata.gameEntity.LEVEL.name;
   const { size, initialized } = world.metadata.gameEntity.LEVEL;
   const cells = initialized.flatMap((column, x) => column.flatMap((known, y) => known ? [x * size + y] : []));
-  const body = { snapshot, removed: [], removedComponents: [], cells, visibleCells: [], motion: null, events: [] };
+  const body = { time: 20 * systemsFrame, next: 1050, snapshot, removed: [], removedComponents: [], cells, visibleCells: [], motion: null, events: [] };
   const json = JSON.stringify(encodeWireState(body));
   const welcome = (peer: Socket, conn = 1) => peer.receive({ type: "welcome", id: "local-seat", conn, resumed: conn > 1,
     ...(conn === 1 ? { token: "a".repeat(43) } : {}) });

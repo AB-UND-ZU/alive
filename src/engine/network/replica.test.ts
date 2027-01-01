@@ -79,7 +79,7 @@ it.each([5, 3])("plays coalesced prism steps through the middle cell before endi
   replica.render(12 * systemsFrame);
   replica.receive({
     sequence: 12, serverTime: 12 * systemsFrame, removed: [],
-    waypoints: [[2, id, 4 * 32], [12, id, end * 32]],
+    waypoints: [[2, id, 4 * 32, 2 * systemsFrame], [12, id, end * 32, 12 * systemsFrame]],
     snapshot: { ...snapshot, entities: end === 3 ? [] : [[id, { POSITION: { x: end, y: 0 } }]] },
   });
   expect(copy.POSITION.x).toBe(end);
@@ -103,7 +103,7 @@ it.each([true, false])("buffers confirmed steps according to measured jitter (st
     time: systemsFrame, arrival: systemsFrame + 2, margin: stable ? 9 : 70,
   });
   replica.receive({
-    sequence: 1, serverTime: systemsFrame, removed: [], waypoints: [[1, id, 4 * 32]],
+    sequence: 1, serverTime: systemsFrame, removed: [], waypoints: [[1, id, 4 * 32, systemsFrame]],
     snapshot: { ...snapshot, entities: [[id, { POSITION: { x: 4, y: 0 } }]] },
   });
   replica.render(40);
@@ -124,7 +124,7 @@ it("keeps a prism on its turn clock across jitter and discards a pending step on
   const copy = replica.world.assertByIdAndComponents(id, ["POSITION"]);
   const move = (tick: number, x: number, teleport = false) => replica.receive({
     sequence: tick, serverTime: tick * systemsFrame, removed: [],
-    waypoints: teleport ? undefined : [[tick, id, x * 32]],
+    waypoints: teleport ? undefined : [[tick, id, x * 32, tick * systemsFrame]],
     snapshot: { ...snapshot, entities: [[id, { POSITION: { x, y: 0 } }]] },
   });
   replica.render(10 * systemsFrame);
@@ -905,7 +905,7 @@ it("presents a timely step once without advancing the installed baseline", () =>
   replica.render(20);
   replica.hint(1, [{ ...row, cell: 96 }]);
   expect(getRenderedPosition(actor).x).toBe(4);
-  replica.receive({ sequence: 1, serverTime: systemsFrame, removed: [], waypoints: [[1, id, 128]],
+  replica.receive({ sequence: 1, serverTime: systemsFrame, removed: [], waypoints: [[1, id, 128, systemsFrame]],
     snapshot: { ...snapshot, entities: [[id, { POSITION: { x: 4, y: 0 } }]] } });
   expect(actor.POSITION.x).toBe(4);
   expect(getMotion(actor)?.startedAt).toBe(start);

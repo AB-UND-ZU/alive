@@ -57,6 +57,8 @@ const windowSize = 4;
 export const stateCompressionBytes = 1024;
 
 const stateBody = (frame: Update) => ({
+  time: frame.serverTime,
+  next: frame.next,
   // Built-in signs ship with the game. Sending the release history on
   // every open or close would exceed the delta limit.
   snapshot: {
@@ -78,7 +80,7 @@ const stateBody = (frame: Update) => ({
   ...(frame.waypoints?.length ? { waypoints: frame.waypoints } : {}),
   events: [
     ...frame.sounds
-      .map(({ id, tick, time, ...event }) => ({ kind: "sound", id, tick, event })),
+      .map(({ id, tick, time, ...event }) => ({ kind: "sound", id, tick, time, event })),
     ...frame.effects,
   ].sort((a, b) => a.id - b.id).slice(-256),
 });
@@ -436,7 +438,7 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
       // While walking, leave room for two landings per round trip. A burst
       // of unrelated updates must not fill the entire acknowledgement window.
       const motion = simulation.motion(id), previous = view.previous.motion;
-      if (!simulation.local && !ownerChanged && motion && motion.tick >= simulation.tick - 30 &&
+      if (!simulation.local && !ownerChanged && motion && now - view.publishedAt <= 1000 &&
           motion.tick === previous?.tick && feedback.state === view.feedback.state &&
           view.sent - view.applied >= windowSize - 2) return;
       // A push or teleport can change the tile without an input or a motion result.

@@ -953,7 +953,7 @@ it("publishes visible prism turns and retains steps since the viewer's last upda
     expect(host.urgentThisTick).toBe(true);
     expect(host.nearbyActivity("watcher", host.tick - 1, [cell], true)).toBe(true);
     expect(host.nearbyActivity("watcher", host.tick - 1, [cell + 1], true)).toBe(false);
-    steps.push([host.tick, id, cell]);
+    steps.push([host.tick, id, cell, host.serverTime]);
   }
   expect(steps).toHaveLength(2);
   expect(host.frame("watcher").waypoints).toBeUndefined();

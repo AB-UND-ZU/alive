@@ -158,7 +158,8 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
   > = [];
   let progress = startSimulation(local?.metadata ?? saved);
   let elapsed = progress.elapsed;
-  let sequence = Math.round(elapsed / systemsFrame);
+  let sequence = progress.commit;
+  let eventTime = elapsed;
   const order = { scope: 0, ordinal: 0 };
   let seatCounter = 0;
   const seats = new Map<string, number>();
@@ -204,7 +205,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       if (effect.source === null) return;
       let path = paths.get(world);
       if (!path) paths.set(world, path = []);
-      path.push([tick, effect.source, effect.cells[0]]);
+      path.push([tick, effect.source, effect.cells[0], eventTime]);
       if (path.length > 256) path.shift();
       lastUrgent = tick;
       return;
@@ -214,7 +215,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       lastUrgent = tick;
     let events = effects.get(world);
     if (!events) effects.set(world, events = []);
-    const event: EffectEvent = { kind: "effect", id: ++eventId, tick, ...effect };
+    const event: EffectEvent = { kind: "effect", id: ++eventId, tick, time: eventTime, ...effect };
     events.push(event);
     if (effect.effect !== "presentation") pendingCues.push({ event, world, source: effect.source ?? undefined, phase: effect.effect });
     if (events.length > 256) events.shift();
@@ -230,7 +231,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
         events = [];
         sounds.set(world, events);
       }
-      const sound = { ...event, id: ++eventId, time: elapsed, tick: sequence + 1 };
+      const sound = { ...event, id: ++eventId, time: eventTime, tick: sequence + 1 };
       events.push(sound);
       pendingCues.push({ event: sound, world, source: event.source?.entity ?? event.source?.owner, phase: event.preset });
       if (events.length > 512) events.shift();
@@ -549,6 +550,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     if (player[PLAYER].connected) getInput(transfer.accountId);
   };
   const step = (now = performance.now()) => {
+    eventTime = elapsed + systemsFrame;
     const tick = sequence + 1;
     // Nothing received after this cutoff can precede this tick's native attempts.
     const cutoff = order.ordinal;
@@ -780,7 +782,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
           if (!slot || !hero) return;
           const { world, id } = slot;
           result.commit = progress.commit + 1;
-          result.time = elapsed + systemsFrame;
+          result.time = eventTime;
           const action: Action = { actor: lifetime(progress, world.metadata.gameEntity.LEVEL.name, id),
             turn: result.commitTick, command: { conn, seq, scope, openedAt } };
           result.action = action;

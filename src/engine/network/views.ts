@@ -129,17 +129,18 @@ export function createViews({ actor, inputs, local, time, paths, effects, sounds
       return {
         sequence,
         serverTime: elapsed,
+        next: elapsed + Math.max(0, world.metadata.gameEntity.REFERENCE.tick - world.metadata.gameEntity.REFERENCE.delta),
         motion: inputs.get(accountId)?.input.motion ?? null,
         realm: world.metadata.gameEntity[LEVEL].name,
         snapshot,
         parts,
         cells: view.sorted,
         visibleCells: view.visible,
-        waypoints: since < 0 || local ? undefined : paths.get(world)?.filter(([tick, actor, cell]) =>
-          tick > since && sequence - tick <= 30 && view.cells.has(cell) && player.PLAYER.sight?.[cell] && view.entities.has(actor)),
+        waypoints: since < 0 || local ? undefined : paths.get(world)?.filter(([tick, actor, cell, at]) =>
+          tick > since && at >= elapsed - 1000 && view.cells.has(cell) && player.PLAYER.sight?.[cell] && view.entities.has(actor)),
         effects: (effects.get(world) || []).flatMap((event) => {
           // A presentation only wakes nearby views. The sequence itself carries the start.
-          if (event.effect === "presentation" || event.tick <= since || sequence - event.tick > 150) return [];
+          if (event.effect === "presentation" || event.tick <= since || (event.time ?? elapsed) < elapsed - 5000) return [];
           const cells = event.cells.filter((cell) => view.cells.has(cell) &&
             (local || event.effect !== "move" || player.PLAYER.sight?.[cell]));
           if (!cells.length) return [];

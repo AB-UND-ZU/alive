@@ -1,4 +1,3 @@
-import { systemsFrame } from "../../renderers/interface/clock";
 import type { Cue, SoundEvent } from "../../game/sound/events";
 import type { LevelName } from "../components/level";
 import type { Entity, TypedEntity } from "../entities";
@@ -28,13 +27,15 @@ const components = new Set<keyof Entity>([...realms,
 const known = (key: string) => components.has(key as keyof Entity);
 
 export type Reset = { view: number; scope: number; actor: number; realm: LevelName; tick: number; baseTick?: number };
-export type EffectEvent = { cue?: Cue; kind: "effect"; id: number; tick: number } & Effect;
-export type ViewEvent = { kind: "sound"; id: number; tick: number; event: SoundEvent } | EffectEvent;
+export type EffectEvent = { cue?: Cue; kind: "effect"; id: number; tick: number; time?: number } & Effect;
+export type ViewEvent = { kind: "sound"; id: number; tick: number; time: number; event: SoundEvent } | EffectEvent;
 export type NetworkSnapshot = Omit<WorldSnapshot, "entities"> & { entities: [number, TypedEntity][] };
 type DialogTiming = Partial<Pick<DialogSequence, "timestamp" | "active" | "lengthOffset" | "orientation">>;
 export type SequenceClock = [id: number, name: keyof Sequencable["states"], elapsed: number, dialog?: DialogTiming];
-export type Waypoint = [tick: number, actor: number, cell: number];
+export type Waypoint = [tick: number, actor: number, cell: number, time: number];
 export type StateBody = {
+  time: number;
+  next: number;
   waypoints?: Waypoint[];
   snapshot: NetworkSnapshot;
   removed: number[];
@@ -78,7 +79,8 @@ export const decodeFrame = (data: unknown): unknown => {
 /** Validate the projection and lineage anchors before mutating the live replica. */
 export const readNetworkFrame = (data: unknown, world: World, reset: Reset, tick: number, full: boolean, local = false): StateFrame => {
   const body = local ? data : decodeFrame(data);
-  if (!record(body) || !wireFields(body, "snapshot", "removed", "removedComponents", "cells", "visibleCells", "sight", "clocks", "motion", "events", "waypoints")) throw Error("Invalid state body");
+  if (!record(body) || !finite(body.time) || body.time < 0 || !finite(body.next) || body.next < body.time ||
+      !wireFields(body, "time", "next", "snapshot", "removed", "removedComponents", "cells", "visibleCells", "sight", "clocks", "motion", "events", "waypoints")) throw Error("Invalid state body");
   const { snapshot, removed, removedComponents, cells, visibleCells, sight, clocks, motion, events } = body;
   if (!record(snapshot) || !wireFields(snapshot, "nextId", "playtime", "game", "sequence", "render", "entities") ||
     !uint(snapshot.nextId) || !uint(snapshot.game) || !uint(snapshot.sequence) || !uint(snapshot.render) ||
@@ -160,14 +162,15 @@ export const readNetworkFrame = (data: unknown, world: World, reset: Reset, tick
   if (motion !== null && (!record(motion) || !wireFields(motion, "axisSeq", "nativeRef", "tick", "result") ||
     (motion.axisSeq !== null && !uint(motion.axisSeq)) || !uint(motion.nativeRef) || !uint(motion.tick, tick) ||
     !["idle", "blocked", "moved"].includes(String(motion.result)))) throw Error("Invalid motion result");
+  const time = body.time;
   if (body.waypoints !== undefined && (full || !Array.isArray(body.waypoints) ||
       body.waypoints.length > 256 || !body.waypoints.every((point, index, list) =>
-        Array.isArray(point) && point.length === 3 && uint(point[0], tick) &&
+        Array.isArray(point) && point.length === 4 && finite(point[3]) && point[3] >= 0 && point[3] <= time && uint(point[0], tick) &&
         (!index || point[0] >= list[index - 1][0]) && uint(point[1]) && uint(point[2], maxCell))))
     throw Error("Invalid movement history");
   const frame = body as StateBody;
   for (const event of events) {
-    if (!record(event) || !uint(event.id) || !uint(event.tick, tick)) throw Error("Invalid view event");
+    if (!record(event) || !uint(event.id) || !uint(event.tick, tick) || !finite(event.time) || event.time < 0 || event.time > frame.time) throw Error("Invalid view event");
     if (event.kind === "sound" && record(event.event) && typeof event.event.preset === "string" && record(event.event.options)) continue;
     if (event.kind === "effect" && ["launch", "impact", "targeted-weather", "terrain"].includes(String(event.effect)) &&
       (event.source === null || uint(event.source)) && Array.isArray(event.targets) && event.targets.length <= 512 &&
@@ -177,7 +180,7 @@ export const readNetworkFrame = (data: unknown, world: World, reset: Reset, tick
   }
   return {
     sequence: tick,
-    serverTime: tick * systemsFrame,
+    serverTime: frame.time,
     realm: reset.realm,
     snapshot: frame.snapshot as WorldSnapshot,
     removed: full ? undefined : frame.removed,
@@ -188,6 +191,6 @@ export const readNetworkFrame = (data: unknown, world: World, reset: Reset, tick
     waypoints: frame.waypoints,
     motion: frame.motion,
     effects: frame.events.filter((event): event is EffectEvent => event.kind === "effect"),
-    sounds: frame.events.flatMap((event) => event.kind === "sound" ? [{ ...event.event, id: event.id, time: event.tick * systemsFrame }] : []),
+    sounds: frame.events.flatMap((event) => event.kind === "sound" ? [{ ...event.event, id: event.id, time: event.time }] : []),
   };
 };

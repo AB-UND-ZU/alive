@@ -64,7 +64,7 @@ it("announces target switches two turns ahead, filters private identities and ca
   moveEntity(world, second, { x: 5, y: 1 });
   expect(chooseTarget(world, mob, 11)).toBe(first);
   expect(mob.BEHAVIOUR.targeting).toEqual({ active: a });
-  expect(new Map(host.frame("a").snapshot.entities).get(id)?.BEHAVIOUR?.challenger).toBeUndefined();
+  expect(new Map(host.frame("a").snapshot.entities).get(id)?.BEHAVIOUR).not.toHaveProperty("challenger");
   expect(chooseTarget(world, mob, 12)).toBe(first);
   expect(mob.BEHAVIOUR.targeting).toEqual({ active: a, pending: b, effective: 14 });
   const restored = createHost(host.save());
