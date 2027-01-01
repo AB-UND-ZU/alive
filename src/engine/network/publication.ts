@@ -1,3 +1,4 @@
+import { createViewIndex, viewIndexes } from "./viewIndex";
 import { getSignContent } from "../../bindings/creation";
 import { createWorld } from "..";
 import type { World } from "../ecs";
@@ -16,36 +17,70 @@ function createProjection() {
   world.metadata.warpPlayer = () => {};
   const ecs = world.metadata.ecs;
   const records = new Map<number, Fields>();
+  const index = createViewIndex(world);
+  viewIndexes.set(world, index);
+  // Most records have one parent. Shared inventories, clocks and sequence
+  // arguments invalidate every owning row when their contents change.
+  const parents = new Map<number, number | Set<number>>();
+  const numbers = new WeakMap<object, number>();
+  const unlink = (value: unknown, owner: number) => {
+    if (!value || typeof value !== "object") return;
+    const id = numbers.get(value);
+    if (!id) return;
+    const links = parents.get(id);
+    if (links === owner) parents.delete(id);
+    else if (links instanceof Set) links.delete(owner);
+  };
+  const link = (id: number, owner: number) => {
+    const links = parents.get(id);
+    if (links === undefined) parents.set(id, owner);
+    else if (typeof links === "number") {
+      if (links !== owner) parents.set(id, new Set([links, owner]));
+    } else links.add(owner);
+  };
   function apply(header: SaveHeader, pages: SavePage[]) {
     // Allocate before linking. A single cut may contain forward references,
     // aliases, cycles and a replacement that reuses an earlier entity ID.
     for (const page of pages) for (const [key, row] of page.rows) {
       if (key > 0) {
-        if (!records.has(key)) records.set(key, (Array.isArray(row) ? [] : {}) as Fields);
+        if (!records.has(key)) {
+          const value = (Array.isArray(row) ? [] : {}) as Fields;
+          records.set(key, value);
+          numbers.set(value, key);
+        }
       } else if (!row) {
         const old = world.getEntityById(-key);
-        if (old) world.removeEntity(old, false);
+        if (old) {
+          index.remove(old);
+          index.changed.add(-key);
+          for (const value of Object.values(old)) unlink(value, key);
+          world.removeEntity(old, false);
+        }
       } else if (!world.getEntityById(-key)) world.restoreEntity(-key);
     }
-    const resolve = (value: unknown) => {
+    const changed = new Set<number>();
+    const resolve = (value: unknown, owner: number) => {
       if (!value || typeof value !== "object") return value;
       if ("$entity" in value) return world.getEntityById(Number(value.$entity));
       if (!("ref" in value)) return value;
       const record = records.get(Number(value.ref));
       if (!record) throw Error("Missing publication dependency");
+      link(Number(value.ref), owner);
       return record;
     };
     for (const page of pages) for (const [key, row] of page.rows) {
       if (!row) continue;
       const entity = key < 0;
       const target = entity ? world.getEntityById(-key)! as Fields : records.get(key)!;
+      changed.add(key);
+      for (const name in target) unlink(target[name], key);
       if (Array.isArray(target)) target.length = Number(row.length);
       for (const name in target) if (!(name in row)) {
         if (entity) ECS.removeComponentFromEntity(ecs, target, name, false);
         else delete target[name];
       }
       for (const name in row) {
-        const field = resolve(row[name]);
+        const field = resolve(row[name], key);
         const value = name === "dialogs" && (field === "help_sign" || field === "updates_sign")
           ? getSignContent(field) : field;
         if (entity && !(name in target)) ECS.addComponentToEntity(ecs, target, name, value!);
@@ -58,6 +93,17 @@ function createProjection() {
     world.metadata.gameEntity = world.assertByIdAndComponents(header.game, ["LEVEL", "REFERENCE", "RENDERABLE"]);
     world.metadata.sequenceEntity = world.assertById(header.sequence) as typeof world.metadata.sequenceEntity;
     world.metadata.renderEntity = world.assertById(header.render) as typeof world.metadata.renderEntity;
+    for (const key of changed) {
+      if (key < 0) {
+        index.changed.add(-key);
+        const entity = world.getEntityById(-key);
+        if (entity) index.update(entity);
+      } else {
+        const links = parents.get(key);
+        if (typeof links === "number") changed.add(links);
+        else if (links) for (const parent of links) changed.add(parent);
+      }
+    }
   }
   return { world, apply };
 }

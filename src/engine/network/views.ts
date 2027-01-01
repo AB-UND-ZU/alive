@@ -1,3 +1,4 @@
+import { viewIndexes } from "./viewIndex";
 import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
 import type { Motion } from "../actorInput";
@@ -82,7 +83,10 @@ export function createViews({ actor, inputs, local, time, paths, effects, sounds
     beginPublication() {
       const current = publication = new Map<World, Publication>();
       return () => {
-        for (const [world, { common, copies }] of current) previousPublication.set(world, { common, copies });
+        for (const [world, { common, copies }] of current) {
+          previousPublication.set(world, { common, copies });
+          viewIndexes.get(world)?.changed.clear();
+        }
         publication = undefined;
       };
     },

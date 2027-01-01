@@ -23,6 +23,7 @@ import type {
   Sequencable,
   SequenceState,
 } from "./components/sequencable";
+import { viewIndexes } from "./network/viewIndex";
 import { isPresentationSequence } from "./presentation";
 import { SEQUENCABLE } from "./components/sequencable";
 import { getInterfaceOwner } from "./players";
@@ -299,6 +300,7 @@ export const createSnapshotCapture = (world: World, previous?: SnapshotRecords) 
   const rotate = epoch % memoEpochs === 0;
   const ownObjectKeys = !Object.keys(Object.prototype).length;
   return {
+    changed: viewIndexes.get(world)?.changed,
     presentation: findPresentationRecords(world),
     copies: {
       epoch,
@@ -470,7 +472,7 @@ export const createSnapshot = (
     let row = capture?.common.get(id);
     if (!row && capture?.previous && !data.REFERENCE && !data.PLAYER && !data.SEQUENCABLE_ACTIVE) {
       const last = capture.previous.common.get(id);
-      if (last && matchesRow(data, last[1])) {
+      if (last && (capture.changed ? !capture.changed.has(id) : matchesRow(data, last[1]))) {
         capture.common.set(id, last);
         entities.push(last);
         continue;
