@@ -1,3 +1,4 @@
+import { wakeActionClock } from "../playerInput";
 import { maxPendingAxes } from "../protocol";
 import { getLocalPlayer } from "../players";
 import { getRenderedPosition } from "../motion";
@@ -69,8 +70,7 @@ export const createSteering = (world: World, now?: () => number) => {
       actions.push(seq);
       clock ??= start(ahead);
       if (!clock) return;
-      clock.reference.suspended = false;
-      if (clock.reference.suspensionCounter !== -1) clock.reference.suspensionCounter = actions.length;
+      wakeActionClock(world, clock.movement, clock.reference, actions.length);
     },
     retire(seq: number) {
       const index = actions.indexOf(seq);

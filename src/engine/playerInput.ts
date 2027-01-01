@@ -6,9 +6,20 @@ import type { World } from "./ecs";
 import type { TypedEntity } from "./entities";
 import type { InputAction } from "./network/input";
 import { ACTIONABLE } from "./components/actionable";
-import { MOVABLE } from "./components/movable";
+import { MOVABLE, type Movable } from "./components/movable";
 import { PLAYER } from "./components/player";
-import { REFERENCE } from "./components/reference";
+import { REFERENCE, type Reference } from "./components/reference";
+
+export function wakeActionClock(world: World, movement: Pick<Movable, "orientations" | "momentum">,
+  reference: Reference, queued = 1) {
+  // Local steering keeps a running clock through an action. Suspending only
+  // the actor can put an automatic step through a door one turn ahead.
+  writing(reference);
+  if (!movement.orientations.length && !movement.momentum &&
+      (reference.suspensionCounter !== -1 || isMultiplayer(world)))
+    reference.suspensionCounter = queued;
+  reference.suspended = false;
+}
 
 // The actor has one action slot. Both local controls and admitted host actions
 // use it before the native reference advances.
@@ -51,12 +62,6 @@ export const requestAction = (
     player.tabTriggered = tab;
   }
   const reference = frame[REFERENCE];
-  // Local steering keeps a running clock through an action. Suspending only
-  // the actor can put an automatic step through a door one turn ahead.
-  writing(reference);
-  if (!movement.orientations.length && !movement.momentum &&
-      (reference.suspensionCounter !== -1 || isMultiplayer(world)))
-    reference.suspensionCounter = 1;
-  reference.suspended = false;
+  wakeActionClock(world, movement, reference);
   return true;
 };

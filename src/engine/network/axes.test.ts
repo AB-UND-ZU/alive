@@ -99,3 +99,19 @@ it("keeps the second queued walking deadline across two world turns during decay
   expect(window?.earliest).toBeGreaterThan(at + 500);
   expect(window?.moved).toBe(false);
 });
+
+it("does not lose a tap after an idle multiplayer tool action", () => {
+  const world = createAreaWorld("| ♀    |");
+  world.metadata.role = "authority";
+  const hero = assertHero(world);
+  world.metadata.localPlayerId = world.getEntityId(hero);
+  const ref = world.assertByIdAndComponents(hero.MOVABLE.reference, ["REFERENCE"]).REFERENCE;
+  Object.assign(ref, { tick: 293, delta: 293, suspended: true, suspensionCounter: -1 });
+  const steering = createSteering(world);
+  steering.reserve(1);
+  for (let frame = 0; frame < 18; frame++) expect(steering.sample(systemsFrame)).toBeUndefined();
+  steering.move(["right"]);
+  expect(steering.sample(systemsFrame)).toEqual(["right"]);
+  steering.move([]);
+  expect(steering.sample(systemsFrame)).toBeUndefined();
+});
