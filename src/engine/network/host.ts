@@ -2,7 +2,7 @@ import { createSignals } from "./signals";
 import { createJournal } from "../journal";
 import { createRng } from "../../game/math/rng";
 import { writing } from "../changes";
-import { advanceSimulation, SimulationPoint, startSimulation } from "../simulation";
+import { Action, lifetime, advanceSimulation, SimulationPoint, startSimulation } from "../simulation";
 import { systemsFrame } from "../../renderers/interface/clock";
 import { checkUnlocks } from "../../game/unlocks";
 import { createViews } from "./views";
@@ -170,6 +170,31 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
   const publication = new WeakMap<World, ReturnType<typeof createJournal>>();
   const transfers = new Map<string, Transfer>();
   let eventId = 0;
+  // Resolve the command after native systems finish. A sound may precede
+  // the callback that commits the turn, or be emitted by a child spell.
+  const births = new WeakMap<TypedEntity, Action>();
+  const commands = new Map<TypedEntity, Action>();
+  const occurrences = new WeakMap<Action, Map<string, number>>();
+  const pendingCues: { world: World; source?: number; phase: string; event: SoundEvent | EffectEvent }[] = [];
+  const stamp = () => {
+    for (const { world, source, phase, event } of pendingCues) {
+      const entity = world.getEntityById(source);
+      if (!entity) continue;
+      const actor = world.getEntityById(entity.CASTABLE?.caster) ?? entity;
+      const id = world.getEntityId(actor);
+      const action = births.get(entity) ?? commands.get(actor) ?? {
+        actor: lifetime(progress, world.metadata.gameEntity.LEVEL.name, id), turn: sequence + 1,
+      };
+      if (!births.has(entity)) commands.set(actor, action);
+      let counts = occurrences.get(action);
+      if (!counts) occurrences.set(action, counts = new Map());
+      const occurrence = counts.get(phase) ?? 0;
+      counts.set(phase, occurrence + 1);
+      event.cue = { action, phase, occurrence, commit: progress.commit + 1 };
+    }
+    pendingCues.length = 0;
+    commands.clear();
+  };
   const effects = new WeakMap<World, EffectEvent[]>();
   // Keep movement separate so a crowded room cannot evict impacts and sounds.
   const paths = new WeakMap<World, Waypoint[]>();
@@ -189,7 +214,9 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       lastUrgent = tick;
     let events = effects.get(world);
     if (!events) effects.set(world, events = []);
-    events.push({ kind: "effect", id: ++eventId, tick, ...effect });
+    const event: EffectEvent = { kind: "effect", id: ++eventId, tick, ...effect };
+    events.push(event);
+    if (effect.effect !== "presentation") pendingCues.push({ event, world, source: effect.source ?? undefined, phase: effect.effect });
     if (events.length > 256) events.shift();
   };
   const sounds = new WeakMap<
@@ -203,7 +230,9 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
         events = [];
         sounds.set(world, events);
       }
-      events.push({ ...event, id: ++eventId, time: elapsed, tick: sequence + 1 });
+      const sound = { ...event, id: ++eventId, time: elapsed, tick: sequence + 1 };
+      events.push(sound);
+      pendingCues.push({ event: sound, world, source: event.source?.entity ?? event.source?.owner, phase: event.preset });
       if (events.length > 512) events.shift();
     }, run);
   const inputs = new Map<
@@ -565,6 +594,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       input.finishNative();
       if (input.motion?.tick === tick && input.motion.result === "moved") lastUrgent = tick;
     }
+    stamp();
     elapsed += systemsFrame;
     for (const transfer of transfers.values()) transferPlayer(transfer);
     transfers.clear();
@@ -740,7 +770,22 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       onTransfer?: (scope: number) => void
     ) {
       commandSessions.get(accountId)?.invalidate(inputs.get(accountId)?.input, "disconnect", wallNow);
-      const session = createCommandSession(conn, order, ledger, send, () => sequence + 1, onTransfer);
+      const openedAt = progress.commit;
+      const session = createCommandSession(conn, order, ledger, send, () => sequence + 1, onTransfer,
+        (scope, seq, result) => {
+          const slot = inputs.get(accountId);
+          const hero = slot?.world.getEntityById(slot.id);
+          if (!slot || !hero) return;
+          const { world, id } = slot;
+          result.commit = progress.commit + 1;
+          result.time = elapsed + systemsFrame;
+          const action: Action = { actor: lifetime(progress, world.metadata.gameEntity.LEVEL.name, id),
+            turn: result.commitTick, command: { conn, seq, scope, openedAt } };
+          result.action = action;
+          commands.set(hero, action);
+          const child = world.getEntityById(result.effectId);
+          if (child && child !== hero) births.set(child, action);
+        });
       commandSessions.set(accountId, session);
       return session;
     },

@@ -12,6 +12,9 @@ type Commit = {
   attemptTick: number;
   commitTick: number;
   effectId?: number;
+  action?: import("../simulation").Action;
+  commit?: number;
+  time?: number;
 };
 type NoCommit = {
   status: "blocked" | "rejected" | "expired" | "canceled";

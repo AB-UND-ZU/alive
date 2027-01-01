@@ -56,6 +56,7 @@ export type StateFrame = {
   waypoints?: Waypoint[];
   snapshot: WorldSnapshot;
   realm?: LevelName;
+  effects?: import("./networkState").EffectEvent[];
   sounds?: (SoundEvent & { id: number; time: number })[];
 };
 

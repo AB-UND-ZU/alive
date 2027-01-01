@@ -1,5 +1,5 @@
 import { systemsFrame } from "../../renderers/interface/clock";
-import type { SoundEvent } from "../../game/sound/events";
+import type { Cue, SoundEvent } from "../../game/sound/events";
 import type { LevelName } from "../components/level";
 import type { Entity, TypedEntity } from "../entities";
 import type { World } from "../ecs";
@@ -28,7 +28,7 @@ const components = new Set<keyof Entity>([...realms,
 const known = (key: string) => components.has(key as keyof Entity);
 
 export type Reset = { view: number; scope: number; actor: number; realm: LevelName; tick: number; baseTick?: number };
-export type EffectEvent = { kind: "effect"; id: number; tick: number } & Effect;
+export type EffectEvent = { cue?: Cue; kind: "effect"; id: number; tick: number } & Effect;
 export type ViewEvent = { kind: "sound"; id: number; tick: number; event: SoundEvent } | EffectEvent;
 export type NetworkSnapshot = Omit<WorldSnapshot, "entities"> & { entities: [number, TypedEntity][] };
 type DialogTiming = Partial<Pick<DialogSequence, "timestamp" | "active" | "lengthOffset" | "orientation">>;
@@ -187,6 +187,7 @@ export const readNetworkFrame = (data: unknown, world: World, reset: Reset, tick
     clocks: frame.clocks,
     waypoints: frame.waypoints,
     motion: frame.motion,
+    effects: frame.events.filter((event): event is EffectEvent => event.kind === "effect"),
     sounds: frame.events.flatMap((event) => event.kind === "sound" ? [{ ...event.event, id: event.id, time: event.tick * systemsFrame }] : []),
   };
 };

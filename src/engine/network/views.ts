@@ -2,7 +2,7 @@ import { viewIndexes } from "./viewIndex";
 import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
 import type { Motion } from "../actorInput";
-import type { SoundEvent } from "../../game/sound/events";
+import type { Cue, SoundEvent } from "../../game/sound/events";
 import type { EffectEvent, Waypoint } from "./networkState";
 import { MOVABLE } from "../components/movable";
 import { PLAYER } from "../components/player";
@@ -101,6 +101,15 @@ export function createViews({ actor, inputs, local, time, paths, effects, sounds
         publication.set(world, capture);
       }
       const view = selectNetworkView(world, world.getEntityId(player), !!local, capture?.windows);
+      const publicCue = (cue: Cue | undefined) => {
+        if (!cue) return;
+        const { actor, turn } = cue.action;
+        if (actor[2] === view.viewer) return cue;
+        const position = world.getEntityById(actor[2])?.POSITION;
+        if (!position || !view.entities.has(actor[2]) ||
+            !player.PLAYER.sight?.[position.x * world.metadata.gameEntity.LEVEL.size + position.y]) return;
+        return { ...cue, action: { actor, turn } };
+      };
       const clock = player.MOVABLE?.reference;
       let shared, personal;
       if (split && capture && !local && clock !== undefined) {
@@ -136,14 +145,14 @@ export function createViews({ actor, inputs, local, time, paths, effects, sounds
           if (!cells.length) return [];
           const targets = event.targets.filter((id) => view.entities.has(id));
           const source = event.source !== null && view.entities.has(event.source) ? event.source : null;
-          return [{ ...event, cells, targets, source }];
+          return [{ ...event, cue: publicCue(event.cue), cells, targets, source }];
         }),
         sounds: (sounds.get(world) || []).filter(
           (event) => event.tick > since && event.time >= elapsed - 1000 &&
             (event.source?.owner === undefined || event.source.owner === view.viewer) &&
             (local || event.preset !== "slide" || !event.source?.position ||
               player.PLAYER.sight?.[event.source.position.x * world.metadata.gameEntity.LEVEL.size + event.source.position.y])
-        ),
+        ).map(event => event.cue ? { ...event, cue: publicCue(event.cue) } : event),
       };
     },
     mapProjection(accountId: string) {

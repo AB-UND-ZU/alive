@@ -31,7 +31,8 @@ export const createCommandSession = (
   ledger: ReturnType<typeof createCommandLedger>,
   send: (message: CommandOutcome | CommandReceipt) => void,
   nextTick: () => number,
-  onTransfer?: (scope: number) => void
+  onTransfer?: (scope: number) => void,
+  committed?: (scope: number, seq: number, result: Extract<TerminalResult, { reason: "ok" }>) => void
 ) => {
   let scope = ++order.scope;
   let expected = 0;
@@ -46,7 +47,10 @@ export const createCommandSession = (
   const verbBudget = createBudget(20, 8);
   const axesBudget = createBudget(30, 8);
   const emit = (message?: CommandOutcome | CommandReceipt) => { if (message) send(message); };
-  const finish = (seq: number, result: TerminalResult) => emit(ledger.finish({ conn, seq }, result, clock));
+  const finish = (seq: number, result: TerminalResult) => {
+    if (result.reason === "ok") committed?.(scope, seq, result);
+    emit(ledger.finish({ conn, seq }, result, clock));
+  };
   const commandResult = (kind: Command["verb"]["kind"], seq: number) => (result: TerminalResult) => {
     if (kind === "axes") pendingAxes--;
     else pendingVerbs--;

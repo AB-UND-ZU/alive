@@ -8,7 +8,14 @@ export type SoundSource = {
   entity?: number;
   position?: Position;
 };
+export type Cue = {
+  action: import("../../engine/simulation").Action;
+  commit: number;
+  phase: string;
+  occurrence: number;
+};
 export type SoundEvent = {
+  cue?: Cue;
   preset: SoundPreset;
   options: Omit<SfxOptions<SoundPreset>, "actor">;
   source?: SoundSource;

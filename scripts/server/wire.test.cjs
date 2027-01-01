@@ -355,9 +355,16 @@ test("peers see the same spell start, mana cost and native hit", async () => {
     const start = (body) => body.events.find(({ effect, source }) => effect === "launch" && source === result.effectId);
     const hit = (body) => body.events.find((event) => event.effect === "impact" && event.targets.includes(target));
     assert.equal(start(a)?.tick, result.commitTick);
-    assert.deepEqual(start(a), start(b));
+    assert.deepEqual(start(a).cue.action, result.action);
+    assert.equal(start(a).cue.commit, result.commit);
+    assert.equal(start(a).cue.action.command.seq, 0);
+    assert.equal(start(b).cue.action.command, undefined);
+    assert.deepEqual(start(a).cue.action.actor, start(b).cue.action.actor);
+    assert.equal(start(a).id, start(b).id);
     assert.equal(hit(a)?.tick, impactTick);
-    assert.deepEqual(hit(a), hit(b));
+    assert.equal(hit(a).id, hit(b).id);
+    assert.equal(hit(b).cue?.action.command, undefined);
+    assert.deepEqual(hit(a).targets, hit(b).targets);
     for (const state of [a, b]) {
       const byId = new Map(state.snapshot.entities);
       assert.equal(byId.get(target).STATS.hp, dummy.STATS.hp);
