@@ -11,7 +11,7 @@ type Observe = (direction: "client" | "server", message: string) => void;
 
 // Queue replies in order. Never deliver a reply inside send(), before the
 // sender has recorded its pending command or published revision.
-export const createMemoryChannel = (
+const createMemoryChannel = (
   receive: (data: string) => void,
   disconnect: () => void,
   observe?: Observe
@@ -38,10 +38,6 @@ export const createMemoryChannel = (
     close,
   };
   const server: ReplyChannel = {
-    // A protocol trace needs the actual JSON envelopes for playback.
-    state: observe ? undefined : (view, rev, tick, body) => {
-      replies.push(() => receiver.state!(view, rev, tick, body));
-    },
     get open() { return open; },
     bufferedAmount: 0,
     send(data, compress, done) {

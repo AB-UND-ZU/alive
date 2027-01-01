@@ -34,7 +34,6 @@ export const createClient = (
     onStatus?: (status: ConnectionStatus) => void;
     onReady?: (world: ReturnType<typeof createReplica>["world"]) => void;
     onOutcome?: (outcome: CommandOutcome) => void;
-    onNotSent?: (kind: InputAction["kind"]) => void;
   } = {}
 ) => {
   const { storage, key } = options;
@@ -185,13 +184,13 @@ export const createClient = (
     replica.detach(discard);
     repairAt = Date.now();
   };
-  const apply = (data: unknown, revision: number, at: number, local = false) => {
+  const apply = (data: unknown, revision: number, at: number) => {
     if (!reset) return;
     let changed = false;
     let pending: InputAction[] | undefined;
     try {
       previews.beforeFrame();
-      const frame = readNetworkFrame(data, replica.world, reset, at, revision === 0 && reset.baseTick === undefined, local);
+      const frame = readNetworkFrame(data, replica.world, reset, at, revision === 0 && reset.baseTick === undefined);
       // Only our local actor gets the account binding already known from welcome.
       const owner = frame.snapshot.entities.find(([id]) => id === reset?.actor)?.[1];
       if (!options.local && claim && owner && record(owner.PLAYER)) owner.PLAYER = { ...owner.PLAYER, accountId: claim.id };
@@ -212,7 +211,7 @@ export const createClient = (
       if (!replica.receive(frame, () => { pending = previews.applied(at); }))
         throw Error("Stale authoritative frame");
       replay.install(reset, at, frame.motion?.axisSeq ?? -1);
-      sounds.receive(replica.world, frame, paused, !local ? serverClock.read(performance.now(), frame.serverTime)?.time : undefined, conn, reset.scope);
+      sounds.receive(replica.world, frame, paused, !options.local ? serverClock.read(performance.now(), frame.serverTime)?.time : undefined, conn, reset.scope);
     } catch { repair(changed); return; }
     rev = revision;
     tick = at;
@@ -411,11 +410,6 @@ export const createClient = (
     current.listen({
       open: onOpen,
       message: onMessage,
-      state: (view, revision, at, body) => {
-        if (!options.local || stopped || socket !== current || !reset || view !== reset.view || repairAt !== undefined) return;
-        if (revision !== (rev ?? -1) + 1 || (rev === null ? at !== reset.tick : at <= tick)) return repair(false);
-        apply(body, revision, at, true);
-      },
       close: code => abandon(current, code),
       error: () => { if (socket === current) cut(); },
     });
@@ -451,14 +445,13 @@ export const createClient = (
       if (!resumeMovement) replica.prediction.move(held, inputLead());
     },
     action(action: InputAction) {
-      const notSent = () => options.onNotSent?.(action.kind);
-      if (paused || departure || reliable.size + previews.pending >= maxPendingVerbs) return notSent();
+      if (paused || departure || reliable.size + previews.pending >= maxPendingVerbs) return;
       if (previews.defer(action)) return;
       const plain = Object.fromEntries(Object.entries(action).filter(([, value]) => value !== undefined));
       const direction = replica.prediction.direction;
       if (direction && (action.kind === "spell" || action.kind === "skill")) plain.direction = direction;
       const sent = command(plain as CommandVerb, true);
-      if (sent === undefined) return notSent();
+      if (sent === undefined) return;
       const cast = action.kind === "spell" || action.kind === "skill";
       const sample = cast && !options.local && timing();
       if (sample && (action.kind === "spell" || !replica.world.getEntityById(reset?.actor)?.ACTIONABLE?.toolEquipped)) {

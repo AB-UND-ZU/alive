@@ -144,7 +144,7 @@ it("expires an input received while dashing without reporting a disconnect", () 
   } finally { connection.close(); }
 });
 
-it("passes detached local state without encoding the initial view or deltas", () => {
+it("uses the wire codec for both the initial view and deltas without a trace", () => {
   const local = createTestWorld();
   const encode = jest.spyOn(codec, "encodeWireState");
   const decode = jest.spyOn(codec, "decodeWireState");
@@ -154,6 +154,10 @@ it("passes detached local state without encoding the initial view or deltas", ()
     const hero = assertHero(connection.world);
     expect(hero.POSITION).not.toBe(actor.POSITION);
     expect(hero.INVENTORY.items).not.toBe(actor.INVENTORY.items);
+    expect(encode).toHaveBeenCalled();
+    expect(decode).toHaveBeenCalled();
+    encode.mockClear();
+    decode.mockClear();
     const start = actor.POSITION.x;
     connection.render(systemsFrame);
     connection.move(["right"]);
@@ -161,8 +165,8 @@ it("passes detached local state without encoding the initial view or deltas", ()
     expect(actor.POSITION.x).not.toBe(start);
     expect(hero.POSITION).toEqual(actor.POSITION);
     expect(hero.POSITION).not.toBe(actor.POSITION);
-    expect(encode).not.toHaveBeenCalled();
-    expect(decode).not.toHaveBeenCalled();
+    expect(encode).toHaveBeenCalled();
+    expect(decode).toHaveBeenCalled();
   } finally {
     connection.close();
     encode.mockRestore();

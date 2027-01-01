@@ -77,8 +77,8 @@ export const decodeFrame = (data: unknown): unknown => {
 };
 
 /** Validate the projection and lineage anchors before mutating the live replica. */
-export const readNetworkFrame = (data: unknown, world: World, reset: Reset, tick: number, full: boolean, local = false): StateFrame => {
-  const body = local ? data : decodeFrame(data);
+export const readNetworkFrame = (data: unknown, world: World, reset: Reset, tick: number, full: boolean): StateFrame => {
+  const body = decodeFrame(data);
   if (!record(body) || !finite(body.time) || body.time < 0 || !finite(body.next) || body.next < body.time ||
       !wireFields(body, "time", "next", "snapshot", "removed", "removedComponents", "cells", "visibleCells", "sight", "clocks", "motion", "events", "waypoints")) throw Error("Invalid state body");
   const { snapshot, removed, removedComponents, cells, visibleCells, sight, clocks, motion, events } = body;

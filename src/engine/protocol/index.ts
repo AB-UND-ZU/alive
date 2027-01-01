@@ -80,11 +80,7 @@ export const parseClientMessage = (message: unknown): ClientMessage | undefined 
   return valid ? (message as ClientMessage) : undefined;
 };
 
-// The in-process peer can queue a detached state body without a wire encoding.
-type LocalState = (view: number, rev: number, tick: number, body: unknown) => void;
-
 export interface Receiver {
-  state?: LocalState;
   open(): void;
   message(data: unknown): void;
   close(code: number): void;
@@ -100,7 +96,6 @@ export interface Channel {
 }
 
 export interface ReplyChannel {
-  state?: LocalState;
   readonly open: boolean;
   readonly bufferedAmount: number;
   send(data: string, compress: boolean, done: (error?: Error) => void): void;

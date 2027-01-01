@@ -9,7 +9,7 @@ The [client](../network/client.md) sends JSON through `Channel`. A `Receiver` ha
 Both use `createMessageReader` to validate input and `createPeer` to publish state. The WebSocket server keeps the command session in the simulation and runs publication in a worker. Both transports use `createClient` to apply replies to a separate [replica](../network/replica.md). The renderer only reads the replica and its local presentation. Predicted movement and popup cursors never write to the simulation.
 
 - Offline play uses the same world for input, simulation and rendering. Pausing stops its clock. The device saves that world. It does not create a peer or predict actions.
-- In protocol tests, the memory channel queues replies until the sender has recorded its command or revision. It passes detached state directly to the same validation and restore steps used for network messages. Recording a protocol trace uses the WebSocket encoding so the trace can be replayed.
+- In protocol tests, the memory channel queues replies until the sender has recorded its command or revision. It uses the same encoded messages as the WebSocket transport whether or not a test records a trace.
 - In multiplayer, the server authenticates each player and runs the clock. WebSockets carry the same messages. Heartbeats detect a stalled connection. Pausing releases that player's input while the world keeps running. The server saves the simulation.
 
 ## Messages

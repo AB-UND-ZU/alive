@@ -275,7 +275,6 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
   reason: "join" | "resume";
   observe?: (event: Fields) => void;
 }) => {
-  const localState = simulation.local && channel.state;
   let view: View | undefined;
   let pendingReset: typeof reason | "repair" | "transfer" | undefined = reason;
   let writing = 0;
@@ -416,24 +415,20 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
         const number = nextView();
         // A halo changes the controlled actor, but not the surrounding world.
         // Keep the new command scope and compare against the last sent scene.
-        const base = !localState && pendingReset === "transfer" && view && view.applied >= 0 &&
+        const base = pendingReset === "transfer" && view && view.applied >= 0 &&
           view.previous.realm === frame.realm && view.feedback.actor !== feedback.actor &&
           view.previous.sequence < frame.sequence
           ? view.previous : undefined;
-        const full = localState ? undefined : splitBody(encodeFrame(frame, compared, base), {
+        const full = splitBody(encodeFrame(frame, compared, base), {
           type: "fullPart", view: number, rev: 0, tick: frame.sequence,
         });
-        if (!full && !localState) return fail("full");
+        if (!full) return fail("full");
         view = { number, scope: commands.scope, publishedAt: now, feedback,
           parts: full, previous: frame, applied: -1, sent: 0,
           unapplied: [{ rev: 0, at: now }], mapRev: 0 };
         send({ type: "reset", view: number, scope: view.scope, actor: feedback.actor,
           realm: frame.realm, tick: frame.sequence, reason: pendingReset, baseTick: base?.sequence });
         pendingReset = undefined;
-        if (localState) {
-          ownerChanged = true;
-          return localState(number, 0, frame.sequence, stateBody(frame));
-        }
       }
       if (!view) return;
       if (view.parts) return pump();
@@ -460,23 +455,19 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
       const frame = simulation.frame(id, view.previous.sequence, true);
       const base = view.sent, rev = base + 1;
       const current = view;
-      if (localState) {
-        localState(current.number, rev, frame.sequence, stateBody(deltaFrame(current.previous, frame, compared)));
-      } else {
-        const data = encodeFrame(frame, compared, view.previous);
-        current.writingDelta = true;
-        if (!send({ type: "delta", view: current.number, base, rev, tick: frame.sequence, data }, true, () => {
-          current.writingDelta = false;
-        })) {
-          current.writingDelta = false;
-          if (!channel.open) return;
-          // A busy fight can exceed one envelope. Keep the same view and
-          // baseline until the client has applied every part of this revision.
-          view.parts = splitBody(data, {
-            type: "deltaPart", view: current.number, rev, tick: frame.sequence,
-          });
-          if (!view.parts) return reset("repair");
-        }
+      const data = encodeFrame(frame, compared, view.previous);
+      current.writingDelta = true;
+      if (!send({ type: "delta", view: current.number, base, rev, tick: frame.sequence, data }, true, () => {
+        current.writingDelta = false;
+      })) {
+        current.writingDelta = false;
+        if (!channel.open) return;
+        // A busy fight can exceed one envelope. Keep the same view and
+        // baseline until the client has applied every part of this revision.
+        view.parts = splitBody(data, {
+          type: "deltaPart", view: current.number, rev, tick: frame.sequence,
+        });
+        if (!view.parts) return reset("repair");
       }
       view.sent = rev;
       view.publishedAt = now;
