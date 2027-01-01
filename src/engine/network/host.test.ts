@@ -586,6 +586,8 @@ it("preserves owned actor IDs, server time and positions through a server save",
   expect(level).toMatchObject({ walkable: [] });
   expect((level as { map: object }).map).toEqual({});
   const loaded = createHost(saved);
+  expect(loaded.progress).toEqual(host.progress);
+  expect(loaded.progress.commit).toBe(20);
   const restored = loaded.world.metadata.gameEntity.LEVEL;
   const actor = loaded.world.assertByIdAndComponents(id, [POSITION]);
   expect(getCellEntities(loaded.world, actor[POSITION])).toContain(actor);

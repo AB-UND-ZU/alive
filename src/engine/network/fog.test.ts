@@ -50,7 +50,7 @@ function setup(area = "|            |\n| ♀    █     |\n|            |") {
   }
   const { POSITION, SPAWNABLE, BELONGABLE } = hero;
   const host = createHost({
-    elapsed: 0,
+    elapsed: 0, epoch: 1, commit: 0,
     realms: [{ snapshot: createSnapshot(initial), spawn: { POSITION, SPAWNABLE, BELONGABLE } }],
   });
   const world = host.worldFor("0")!;

@@ -2,7 +2,7 @@
 
 `createHost` accepts a generated or restored solo world with its systems attached. On a dedicated server it creates the menu or restores the saved worlds and installs their systems. Both use the same [protocol](../protocol/index.md). `step` advances a fixed 30 Hz simulation, retaining the slower world reference and each actor's own reference phase. Transport handlers only place validated intent into actor mailboxes. They cannot provide positions, clock deltas, inventory or character IDs.
 
-Authenticated account IDs bind to the optional `PLAYER.accountId` component field. Existing actors reconnect by account ID. Death and respawn carry ownership to the replacement ghost and hero. The saved host includes each level world’s snapshot and spawn template, plus elapsed simulation time; reconnect credentials remain separate in server persistence.
+Authenticated account IDs bind to the optional `PLAYER.accountId` component field. Existing actors reconnect by account ID. Death and respawn carry ownership to the replacement ghost and hero. The host records a world epoch, completed simulation commit and elapsed milliseconds independently of peer revisions. A realm and its monotonically allocated ECS ID identify an entity within that epoch. The saved host includes each level world’s snapshot and spawn template, plus elapsed simulation time; reconnect credentials remain separate in server persistence.
 
 A hosted traveler steps onto the portal and sees the destination text as vision shrinks. The three-second sequence belongs to the traveler so other players can still use the portal. When it ends, the host transfers the character at the simulation boundary. The first visit to each world opens vision from the portal radius. Returning restores the full radius immediately, including equipment bonuses.
 
@@ -49,8 +49,7 @@ type Realm = { world: World; spawn: Spawn };
 ## HostedWorld
 
 ```ts src/engine/network/host.ts
-export type HostedWorld = {
-  elapsed: number;
+export type HostedWorld = SimulationPoint & {
   realms: { snapshot: WorldSnapshot; spawn: Spawn }[];
 };
 ```

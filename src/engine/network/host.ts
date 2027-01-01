@@ -1,3 +1,4 @@
+import { advanceSimulation, SimulationPoint } from "../simulation";
 import { systemsFrame } from "../../renderers/interface/clock";
 import { checkUnlocks } from "../../game/unlocks";
 import { NetworkRegion, selectNetworkView } from "./interest";
@@ -72,8 +73,7 @@ type Spawn = {
   BELONGABLE: Belongable;
 };
 type Realm = { world: World; spawn: Spawn };
-export type HostedWorld = {
-  elapsed: number;
+export type HostedWorld = SimulationPoint & {
   realms: { snapshot: WorldSnapshot; spawn: Spawn }[];
 };
 type Transfer = {
@@ -147,6 +147,10 @@ const transferPets = (
   refreshOwnedPetStats(destination, player);
 };
 
+// An epoch namespaces entity IDs across new games. Never use wall time for
+// simulation deadlines or random decisions.
+let lastEpoch = 0;
+
 /** Simulation owner. Transport callbacks enqueue intent; only step runs systems. */
 export const createHost = (saved?: HostedWorld, local?: World) => {
   let serverCommand: World["metadata"]["serverCommand"];
@@ -156,6 +160,12 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
   > = [];
   let elapsed = local?.metadata.elapsed ?? saved?.elapsed ?? 0;
   let sequence = Math.round(elapsed / systemsFrame);
+  let progress: SimulationPoint = {
+    epoch: saved?.epoch ?? Math.max(Date.now(), lastEpoch + 1),
+    commit: saved?.commit ?? 0,
+    elapsed,
+  };
+  lastEpoch = Math.max(lastEpoch, progress.epoch);
   const order = { scope: 0, ordinal: 0 };
   let seatCounter = 0;
   const seats = new Map<string, number>();
@@ -554,6 +564,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     transfers.clear();
     for (const accountId of inputs.keys()) getInput(accountId);
     sequence = tick;
+    progress = advanceSimulation(progress, elapsed);
   };
   return {
     configure(
@@ -637,6 +648,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       return elapsed;
     },
     get tick() { return sequence; },
+    get progress() { return progress; },
     motion: (accountId: string) => inputs.get(accountId)?.input.motion,
     openCommands(
       accountId: string,
@@ -809,7 +821,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
         for (const player of world.getEntities([PLAYER]))
           if (player[PLAYER].accountId) checkUnlocks(world, undefined, player);
       return {
-        elapsed,
+        ...progress,
         realms: [...realms.values()].map(({ world, spawn }) => {
           const snapshot = createSnapshot(world, undefined, undefined, serializing);
           for (const [, components] of snapshot.entities) {
