@@ -89,7 +89,7 @@ export function readSlot(
   const request = store.get(id);
   request.onsuccess = () => {
     const slot: Slot | undefined = request.result;
-    if (!slot || "snapshot" in slot) return callback(slot, slot);
+    if (!slot || !("keys" in slot)) return callback(slot, slot);
     const segments: SaveSegment[] = [];
     if (!slot.keys?.length || slot.summary?.id !== id) return transaction.abort();
     for (const key of slot.keys) {

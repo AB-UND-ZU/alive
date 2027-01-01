@@ -7,7 +7,7 @@ const { gunzipSync } = require("node:zlib");
 const currentVersion = require("../../../package.json").version.replace(/\.\d+$/, ".0");
 const futureVersion = `${Number(currentVersion.split(".")[0]) + 1}.0.0`;
 
-let bundle, upgradeVersions;
+let bundle, worker, upgradeVersions;
 const expectedUpgradeWrites = () => upgradeVersions.flatMap((version) => [
   { store: "saves", version },
   { store: "summaries", version },
@@ -30,6 +30,10 @@ export {getSequence} from "./src/engine/systems/sequence";
 `;
 
 test.beforeAll(async () => {
+  worker = (await build({
+    entryPoints: ["src/game/saves/save.worker.ts"],
+    bundle: true, write: false, platform: "browser",
+  })).outputFiles[0].text;
   const result = await build({
     stdin: { contents: entry, resolveDir: process.cwd(), loader: "ts" },
     bundle: true,
@@ -39,6 +43,7 @@ test.beforeAll(async () => {
     globalName: "SaveMigration",
     loader: { ".css": "empty" },
     define: {
+      "import.meta.url": "location.href",
       "process.env.REACT_APP_ALIVE_CHEATS": '"false"',
       "process.env.REACT_APP_STUB_SOUND": '"true"',
       "process.env.NODE_ENV": '"production"',
@@ -55,6 +60,9 @@ test.beforeEach(async ({ page }) => {
       contentType: "text/html",
       body: "<!doctype html><title>Save migration test</title>",
     })
+  );
+  await page.route("**/save.worker.ts", route =>
+    route.fulfill({ contentType: "text/javascript", body: worker })
   );
   await page.goto("/save-migration-test.html");
   await page.addScriptTag({ content: bundle });
@@ -504,6 +512,8 @@ test("a queued newer writer cannot be overwritten by an old migration read", asy
 test("saving reopens a closed native connection and preserves the save ID", async ({
   page,
 }) => {
+  // Exercise the connection fallback in the same realm as the injected error.
+  await page.evaluate(() => { window.Worker = undefined; });
   const result = await page.evaluate(async () => {
     const open = IDBFactory.prototype.open;
     const connections = [];
@@ -549,6 +559,8 @@ test("saving reopens a closed native connection and preserves the save ID", asyn
 test("a persistently closing database stops after one retry and allows a later save", async ({
   page,
 }) => {
+  // Exercise the connection fallback in the same realm as the injected error.
+  await page.evaluate(() => { window.Worker = undefined; });
   const result = await page.evaluate(async () => {
     await SaveMigration.loadSaveSummaries();
     const world = await SaveMigration.restoreGame(originalSave.id);
@@ -594,4 +606,46 @@ test("a persistently closing database stops after one retry and allows a later s
     savedId: fixture.id,
     storedId: fixture.id,
   });
+});
+
+test("a save worker commits one snapshot with the matching summary and rejects stale tabs", async ({ page }) => {
+  const worker = page.waitForEvent("worker");
+  const result = await page.evaluate(async () => {
+    await SaveMigration.loadSaveSummaries();
+    const id = originalSave.id;
+    const world = await SaveMigration.restoreGame(id);
+    SaveMigration.createSystems(world);
+    SaveMigration.preloadLevel(world);
+    await SaveMigration.storeGame(world);
+    const stale = await SaveMigration.restoreGame(id);
+    SaveMigration.step(world, 4);
+    const point = world.metadata.commit;
+    const pending = SaveMigration.storeGame(world);
+    SaveMigration.step(world, 2);
+    await pending;
+    const saved = await saveTest.read();
+    const restored = await SaveMigration.restoreGame(id);
+    let rejected = false;
+    try { await SaveMigration.storeGame(stale, true); }
+    catch (error) { rejected = String(error).includes("changed or erased"); }
+    const player = SaveMigration.assertHero(world);
+    player.STATS.xp = 37;
+    await SaveMigration.storeGame(world, true);
+    const clean = await SaveMigration.restoreGame(id);
+    const compacted = await saveTest.read();
+    await SaveMigration.eraseGame(id);
+    let deleted = false;
+    try { await SaveMigration.storeGame(world); }
+    catch (error) { deleted = String(error).includes("changed or erased"); }
+    return {
+      consistent: restored.metadata.commit === point &&
+        restored.metadata.playtime === saved.summary.playtime,
+      parts: saved.save.keys.length,
+      compacted: compacted.save.keys.length,
+      xp: SaveMigration.assertHero(clean).STATS.xp,
+      rejected, deleted,
+    };
+  });
+  expect((await worker).url()).toContain("save.worker.ts");
+  expect(result).toEqual({ consistent: true, parts: 2, compacted: 1, xp: 37, rejected: true, deleted: true });
 });
