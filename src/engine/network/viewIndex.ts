@@ -33,6 +33,11 @@ export function createViewIndex(world: World) {
     const { size } = world.metadata.gameEntity.LEVEL;
     const p = entity.POSITION;
     // Landmarks, long range spells and weather can matter outside the window.
+    // Offset particles and carried items are reached through references.
+    if (!p && (entity.PARTICLE || (entity.ITEM?.carrier && !entity.IDENTIFIABLE))) {
+      remove(entity);
+      return;
+    }
     const key = !p || entity.IDENTIFIABLE || entity.VIEWABLE || entity.CASTABLE ||
         entity.SEQUENCABLE?.states.weather ? -1 :
       normalize(p.x, size) * size + normalize(p.y, size);

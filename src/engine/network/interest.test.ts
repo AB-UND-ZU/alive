@@ -600,3 +600,24 @@ it("keeps the far edge of a centered Dungeon camera while either player walks to
     for (const edge of [16, 112]) expect(view.cells.has(edge * 128)).toBe(true);
   }
 });
+
+it("follows inventories across a shared Island window boundary", () => {
+  const world = createAreaWorld("| ♀    |", { size: 128, level: "LEVEL_ISLAND" });
+  const hero = assertHero(world);
+  const chest = world.createEntity();
+  world.addComponentToEntity(chest, "POSITION", { x: 64, y: 64 });
+  world.addComponentToEntity(chest, "LEVEL_ISLAND", {});
+  world.addComponentToEntity(chest, "INVENTORY", { items: [] });
+  const carrier = world.assertComponents(chest, ["INVENTORY", "POSITION"]);
+  registerEntity(world, carrier);
+  giveItems(world, carrier, [{ stackable: "coin", amount: 3 }]);
+  const coin = carrier.INVENTORY.items.at(-1)!;
+  world.cleanup();
+  const inside = () => selectNetworkView(world, world.getEntityId(hero), false, []).entities.has(coin);
+  moveEntity(world, carrier, { x: 64, y: 64 });
+  expect(inside()).toBe(false);
+  moveEntity(world, carrier, { ...hero.POSITION });
+  expect(inside()).toBe(true);
+  moveEntity(world, carrier, { x: 64, y: 64 });
+  expect(inside()).toBe(false);
+});

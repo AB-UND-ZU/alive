@@ -108,7 +108,7 @@ export const selectNetworkView = (
       // An offset-only particle renders through its sequence owner. The
       // dependency walk below adds it when that owner is in this view.
       if (!entity.POSITION) {
-        if (compact && entity.ITEM?.carrier && !entity.IDENTIFIABLE) return false;
+        if (entity.ITEM?.carrier && !entity.IDENTIFIABLE) return false;
         return !entity.PARTICLE;
       }
       // A beam or wave can reach the viewport well before its caster.
@@ -165,12 +165,10 @@ export const selectNetworkView = (
       ids.push(id);
       privateIds.set(owner, ids);
     }
-    if (compact) {
-      // Carried items travel with their owner, even across a pickup or drop.
-      if (entity.INVENTORY) for (const id of entity.INVENTORY.items) add(id);
-      if (entity.EQUIPPABLE) for (const id of Object.values(entity.EQUIPPABLE)) add(id);
-      add(entity.SEQUENCABLE?.states.collect?.args.itemId);
-    }
+    // Carried items travel with their owner, even across a pickup or drop.
+    if (entity.INVENTORY) for (const id of entity.INVENTORY.items) add(id);
+    if (entity.EQUIPPABLE) for (const id of Object.values(entity.EQUIPPABLE)) add(id);
+    add(entity.SEQUENCABLE?.states.collect?.args.itemId);
     add(entity.FRAGMENT?.structure);
     add(entity.LAYER?.structure);
     add(entity.CASTABLE?.caster);
