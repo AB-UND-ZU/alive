@@ -190,6 +190,7 @@ export function localContact(view: World, source: TypedEntity, target: TypedEnti
   try {
     const fork = createRegion(view);
     const sounds = soundBatch();
+    let spell: TypedEntity | undefined;
     return fork.run(world => {
       const actor = world.assertByIdAndComponents(view.getEntityId(source), ["POSITION", "MOVABLE", "MELEE"]);
       const victim = world.assertByIdAndComponents(view.getEntityId(target), ["POSITION", "STATS"]);
@@ -210,10 +211,13 @@ export function localContact(view: World, source: TypedEntity, target: TypedEnti
       if (victim.DROPPABLE && victim.TAMEABLE?.owner === undefined && !victim.BURNABLE?.burning &&
           !victim.BURNABLE?.combusted && isDecaying(world, victim)) playDeath(world, victim);
       return {
-        hp: victim.STATS.hp, actor, victim, sounds,
+        hp: victim.STATS.hp, actor, victim, sounds, fork, spell,
         block: blocked ? victim.SEQUENCABLE?.states.message?.args.messages.at(-1) : undefined,
       };
-    }, sounds.collect);
+    }, (sound, cause, phase) => {
+      if (cause?.CASTABLE && (phase === "spear" || phase === "bolt")) spell = cause;
+      sounds.collect(sound, cause, phase);
+    });
   } catch (error) {
     if (!(error instanceof Unresolved)) throw error;
     return;

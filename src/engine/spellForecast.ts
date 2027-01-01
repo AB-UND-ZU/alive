@@ -17,8 +17,8 @@ type Target = TypedEntity<"POSITION" | "STATS">;
 
 // Presentation advances independently of the host. Only visit the cast's
 // native deadlines while waiting for the authoritative effect ID.
-export function forecastCast(view: World, turn: NonNullable<ReturnType<typeof localTurn>>,
-  effect: TypedEntity<"SEQUENCABLE" | "RENDERABLE">, launch: SequenceState<unknown>, seq?: number) {
+export function forecastCast(view: World, turn: Pick<NonNullable<ReturnType<typeof localTurn>>, "fork" | "sounds">,
+  effect: TypedEntity<"SEQUENCABLE" | "RENDERABLE">, launch: SequenceState<unknown>, seq?: number, contact = false) {
   const { fork } = turn;
   const world = fork.world;
   const start = world.metadata.elapsed;
@@ -57,7 +57,7 @@ export function forecastCast(view: World, turn: NonNullable<ReturnType<typeof lo
   const struck = new Set<number>();
   function impact() {
     magic.onUpdate(0);
-    if (due > end) return;
+    if (contact || due > end) return;
     for (const key in effect.CASTABLE!.affected) {
       const id = Number(key);
       // Only the first strike creates provisional health and particles.

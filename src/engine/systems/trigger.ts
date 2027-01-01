@@ -1,3 +1,4 @@
+import { withSoundCause } from "../../game/sound/events";
 import { writing } from "../changes";
 import { groundShadow } from "../components/shadowable";
 import { checkUnlocks, hasUnlock } from "../../game/unlocks";
@@ -969,7 +970,7 @@ export const castSpell = (
         element: item[ITEM].element,
       }
     );
-    play(world, entity, "bolt");
+    withSoundCause(spellEntity, "bolt", () => play(world, entity, "bolt"));
   } else if (item[ITEM].spell === "blast") {
     createSequence<"spell", SpellSequence>(
       world,

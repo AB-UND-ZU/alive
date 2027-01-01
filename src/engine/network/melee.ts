@@ -1,3 +1,4 @@
+import { forecastCast } from "../spellForecast";
 import { localContact } from "../localTurn";
 import { getAbilityStats } from "../../game/balancing/abilities";
 import { getEquipmentStats } from "../../game/balancing/equipment";
@@ -8,7 +9,7 @@ import { Orientation, orientationPoints, orientations } from "../components/orie
 import type { AuraSequence, SlashSequence } from "../components/sequencable";
 import type { Position } from "../components/position";
 import { getRenderedPosition, previewBump } from "../motion";
-import { completedPresentations, getPresentations, predictedHealth } from "../presentation";
+import { completedPresentations, getPresentations, predictedHealth, previewImpacts } from "../presentation";
 import { amountMessage, calculateDamage, getAttackable, getContactCast, getContactTarget, getRoot, isFriendlyFire, weaponMarker } from "../systems/damage";
 import { getLootable } from "../systems/collect";
 import { previewDeath } from "./death";
@@ -100,6 +101,12 @@ export const previewMelee = (
           material, element, range: 1, duration: 1, delay: stats.delay,
           progress: 0, areas: [], memory: { orientation: facing },
         });
+    if (strike && input && strike.spell?.SEQUENCABLE && strike.spell.RENDERABLE) {
+      const effect = strike.fork.world.assertComponents(strike.spell, ["RENDERABLE", "SEQUENCABLE"]);
+      const launch = effect.SEQUENCABLE.states.slash ?? effect.SEQUENCABLE.states.aura;
+      const impacts = launch && forecastCast(world, strike, effect, launch, input.seq, true);
+      if (impacts) previewImpacts.set(state, impacts);
+    }
     return {
       ...prediction,
       settle(confirmed: boolean, tick?: number) {

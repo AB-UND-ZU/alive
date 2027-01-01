@@ -194,6 +194,9 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       const action = origin ?? births.get(entity) ?? (tool ? tools.get(actor) : undefined) ?? commands.get(actor) ?? {
         actor: lifetime(progress, world.metadata.gameEntity.LEVEL.name, id), turn: sequence + 1,
       };
+      // Contact spells start from a movement command, without a verb outcome.
+      if (entity.CASTABLE && action.command && (phase === "spear" || phase === "bolt"))
+        births.set(entity, action);
       if (!origin && !births.has(entity) && !tool) commands.set(actor, action);
       let counts = occurrences.get(action);
       if (!counts) occurrences.set(action, counts = new Map());

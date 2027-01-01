@@ -189,7 +189,7 @@ export const triggerSpear = (
     REFERENCE,
   ])[REFERENCE].tick;
 
-  play(world, entity, "spear");
+  withSoundCause(spellEntity, "spear", () => play(world, entity, "spear"));
 
   // create spear slash
   createSequence<"slash", SlashSequence>(
