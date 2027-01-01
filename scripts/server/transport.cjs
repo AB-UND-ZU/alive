@@ -1,5 +1,5 @@
 const { createAdministration } = require("./administration.cjs");
-const { WebSocketServer, WebSocket } = require("ws");
+const { listen } = require("./ingress.cjs");
 const { createStepClock } = require("./step-clock.cjs");
 const {
   createCredential,
@@ -18,9 +18,10 @@ exports.createGameServer = async ({
   adminIds = [],
   onPlayer,
   transient = false,
-  clock = () => performance.now(),
+  clock: suppliedClock,
   observe,
 }) => {
+  const clock = suppliedClock ?? (() => performance.now());
   if (transient && (host !== "127.0.0.1" || adminIds.length))
     throw new Error("Transient servers require IPv4 loopback and no admins");
   const persistence = transient ? undefined : createPersistence(file);
@@ -106,20 +107,6 @@ exports.createGameServer = async ({
     void flushSave();
     await initial.catch(error => console.error("Initial checkpoint failed:", error));
   }
-  const server = new WebSocketServer({
-    host,
-    port,
-    maxPayload: engine.commandBytes,
-    perMessageDeflate: { threshold: engine.stateCompressionBytes, clientNoContextTakeover: true, concurrencyLimit: maxPlayers,
-      zlibDeflateOptions: { level: 1 } },
-  });
-  await new Promise((resolve, reject) => {
-    server.once("listening", resolve);
-    server.once("error", reject);
-  }).catch(async error => {
-    await writer?.close();
-    throw error;
-  });
   const administration = createAdministration({
     accounts,
     clients,
@@ -193,19 +180,13 @@ exports.createGameServer = async ({
     for (const write of administrativeWrites.splice(0)) write();
     const joining = joins.size > 0;
     for (const [socket, join] of joins)
-      if (socket.readyState === WebSocket.OPEN) join();
+      if (socket.readyState === 1) join();
     joins.clear();
     if (joining) administration.sync();
     simulation.step(clock());
+    server.update(simulation.tick, stepClock?.phase(clock()));
     void administration.flush();
     flushSave();
-  };
-  const send = (socket, message) => {
-    if (
-      socket.readyState === WebSocket.OPEN &&
-      socket.bufferedAmount < 2 * 1024 * 1024
-    )
-      socket.send(JSON.stringify(message));
   };
   const worldTick = simulation.world.metadata.gameEntity.REFERENCE.tick;
   const publish = (interval = 0) => {
@@ -219,22 +200,18 @@ exports.createGameServer = async ({
   };
   const reject = (socket) =>
     socket.close(1008, "Invalid or unavailable session");
-  server.on("connection", (socket) => {
+  let lastOrder = 0;
+  const server = await listen({
+    host, port, maxPlayers, manual, engine: engine.serverBundle, customClock: !!suppliedClock,
+  }, socket => {
     if (restarting || clients.size >= maxPlayers + 6) {
       socket.close(1013, "Server full");
       return;
     }
     const client = {
-      connectedAt: Date.now(),
       account: undefined,
-      alive: Date.now(),
-      read: engine.createMessageReader(),
     };
     clients.set(socket, client);
-    socket.on("error", () => socket.terminate());
-    socket.on("pong", () => {
-      client.alive = Date.now();
-    });
     socket.on("close", () => {
       clients.delete(socket);
       joins.delete(socket);
@@ -281,7 +258,7 @@ exports.createGameServer = async ({
         if (!account.username) simulation.requestUsername(account.id, nameError);
 
         const activate = () => {
-          if (socket.readyState !== WebSocket.OPEN || client.account !== account || account.banned) return;
+          if (socket.readyState !== 1 || client.account !== account || account.banned) return;
           let ledger = ledgers.get(account.id);
           if (!ledger) {
             ledger = engine.createCommandLedger();
@@ -295,24 +272,19 @@ exports.createGameServer = async ({
         };
         if (persistence && token) {
           void save().then(() => {
-            if (!closing && !restarting && socket.readyState === WebSocket.OPEN) joins.set(socket, activate);
+            if (!closing && !restarting && socket.readyState === 1) joins.set(socket, activate);
           }, () => socket.close(1011, "Unable to save player"));
         } else activate();
       } catch {
-        send(socket, { type: "error", code: "join" });
+        socket.control({ type: "error", code: "join" });
         socket.close(1011, "Server request failed");
       }
     };
-    socket.on("message", (bytes, binary) => {
-      if (socket.readyState !== WebSocket.OPEN) return;
-      const arrival = clock();
-      if (binary) return reject(socket);
-      const parsed = client.read(bytes.toString(), arrival);
-      if (parsed === "busy") return socket.close(1013, "Input burst");
-      if (typeof parsed === "string") {
-        send(socket, { type: "error", code: parsed });
-        return reject(socket);
-      }
+    socket.on("message", (parsed, received, order) => {
+      if (socket.readyState !== 1) return;
+      const arrival = suppliedClock ? clock() : received;
+      if (order <= lastOrder) throw Error("Out of order socket message");
+      lastOrder = order;
       if (parsed.type !== "join") {
         if (!client.account || !client.wire) return reject(socket);
         client.wire.receive(parsed, arrival);
@@ -321,6 +293,9 @@ exports.createGameServer = async ({
       if (client.account || joins.has(socket)) return reject(socket);
       joins.set(socket, () => join(parsed));
     });
+  }).catch(async error => {
+    await writer?.close();
+    throw error;
   });
   const timers = [];
   let stepClock;
@@ -362,18 +337,6 @@ exports.createGameServer = async ({
       timers.push(setInterval(() => schedule(true), 60000));
     }
   }
-  timers.push(
-    setInterval(() => {
-      for (const [socket, client] of clients) {
-        if (
-          (!client.account && Date.now() - client.connectedAt > 5000) ||
-          Date.now() - client.alive > 15000
-        )
-          socket.terminate();
-        else if (socket.readyState === WebSocket.OPEN) socket.ping();
-      }
-    }, 5000)
-  );
   return {
     get persistenceStats() {
       const now = performance.now();
@@ -387,7 +350,7 @@ exports.createGameServer = async ({
     get simulation() {
       return simulation;
     },
-    address: server.address(),
+    address: server.address,
     save,
     publish,
     step() {
@@ -399,8 +362,7 @@ exports.createGameServer = async ({
       closing = true;
       stepClock?.stop();
       timers.forEach(clearInterval);
-      for (const socket of clients.keys()) socket.terminate();
-      await new Promise((resolve) => server.close(resolve));
+      await server.close();
       detachSeats(clock());
       try { await drain("Shutdown"); }
       finally {
