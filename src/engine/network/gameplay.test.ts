@@ -678,7 +678,13 @@ it("animates light and fountain drops without revealing terrain or healing betwe
   const drops = Object.values(getSequence(view, source, "fountain")!.particles);
   expect(drops.length).toBeGreaterThan(1);
   expect(drops.every(key => key < 0)).toBe(true);
-  advance(world, 6000);
+  const arcs = getSequence(view, source, "fountain")!;
+  const before = arcs.args.generation;
+  for (let frame = 0; frame < 120; frame++) replica.render(33);
+  expect(arcs.args.generation).toBeGreaterThan(before + 4);
+  expect(Object.keys(arcs.particles)).toHaveLength(9);
+  expect(actor.STATS.hp).toBe(5);
+  advance(world, 2600);
   expect(hero.STATS.hp).toBeGreaterThan(5);
   expect(actor.STATS.hp).toBe(5);
   replica.receive({
@@ -688,6 +694,17 @@ it("animates light and fountain drops without revealing terrain or healing betwe
   replica.render(33);
   expect(actor.STATS.hp).toBe(hero.STATS.hp);
   expect(getBrightness(view, actor)).toBe(hero.LIGHT.brightness);
+  const healing = getSequence(view, source, "fountain")!.args;
+  expect(healing.healingTurn).toBeGreaterThan(0);
+  expect(healing.healingDrops).toBeUndefined();
+  hero.STATS.hp = hero.STATS.maxHp;
+  advance(world, 900);
+  replica.receive({
+    sequence: 3, serverTime: world.metadata.elapsed,
+    snapshot: createSnapshot(world, selectNetworkView(world, id)),
+  });
+  replica.render(500);
+  expect(getSequence(view, source, "fountain")!.args.healingTurn).toBeLessThan(0);
 });
 
 it("keeps collected quarters when movement changes the XP path before confirmation", () => {

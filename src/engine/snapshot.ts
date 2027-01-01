@@ -15,6 +15,7 @@ import type {
   VisionSequence,
   LimbSequence,
   VanishSequence,
+  FountainSequence,
   WeatherSequence,
   DiscoverySequence,
   InteractSequence,
@@ -238,6 +239,7 @@ const projectPresentation = (
   let slots = cache.presentations.get(entity);
   if (!slots) cache.presentations.set(entity, slots = new Map());
   const previous = slots.get(key);
+  const fountain = state.name === "fountainSplash" && state.args as FountainSequence;
   const weather = state.name === "weatherStorm" && state.args as WeatherSequence;
   const spell = state.args as SpellSequence;
   const tornado = state.name === "tornadoSpin" && state.args as TornadoSequence;
@@ -265,6 +267,7 @@ const projectPresentation = (
     }),
     ...(state.name === "trapAura" && { armed: !!spell.areas.length, memory: spell.memory }),
     ...(tornado && { radius: tornado.radius, amount: tornado.amount, inward: tornado.inward }),
+    ...(fountain && { offset: fountain.offset, healingTurn: fountain.healingTurn }),
     ...(weather && { position: weather.position, end: weather.end }),
     ...(weather && weather.local && { drops: weather.drops }),
     ...(state.name === "dialogText" && { text: (state.args as DialogSequence).text }),

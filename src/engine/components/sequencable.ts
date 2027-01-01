@@ -274,6 +274,9 @@ export type FountainSequence = {
   entered?: number;
   healed?: number;
   healingDrops?: number[];
+  offset?: number;
+  // Positive when healing starts, negative when it stops.
+  healingTurn?: number;
 };
 export type ProgressSequence = {
   level: number;

@@ -61,6 +61,7 @@ const liveFields: Record<string, string[]> = {
   trapAura: ["armed"],
   castBeam1: ["duration"],
   popupInteract: ["active"],
+  fountainSplash: ["offset", "healingTurn"],
 };
 
 /** Run only audited presentation callbacks; gameplay sequences never execute here. */
@@ -220,6 +221,9 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
             state.elapsed = Math.max(0, world.metadata.elapsed - playing.started);
           else state.elapsed += delta;
           state.args.received = world.metadata.elapsed;
+        } else if (state.name === "fountainSplash") {
+          // Cosmetic arcs continue after the prediction horizon during packet loss.
+          state.elapsed = Math.max(state.elapsed + delta, through - playing.started);
         } else if (state.name === "flaskConsume") {
           // Follow the confirmed dose between packets without leading it by an input frame.
           state.elapsed = Math.max(

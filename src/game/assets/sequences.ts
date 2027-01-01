@@ -9882,15 +9882,62 @@ export const vortexDots: Sequence<VortexSequence, "POSITION"> = (world, entity, 
 const fountainTicks = 3;
 const fountainSteps = 5;
 
+const updateFountain = (world: World, entity: TypedEntity<"POSITION">, state: SequenceState<FountainSequence>, generation: number) => {
+  const size = world.metadata.gameEntity[LEVEL].size;
+  const bathers = [-1, 0, 1].flatMap(x => [-1, 0, 1].flatMap(y =>
+    getCellEntities(world, combine(size, entity[POSITION], { x, y }))
+      .filter(unit => (unit[PLAYER] || unit[TAMEABLE]) && unit[STATS] && !isDead(world, unit))
+  ));
+  if (bathers.length && !state.args.entered) {
+    state.args.entered = generation;
+  } else if (!bathers.length && state.args.entered) {
+    state.args.entered = undefined;
+  }
+
+  // A healing drop lands four world ticks after it leaves the fountain.
+  const drops = state.args.healingDrops ||= [];
+  if (drops.length && drops[0] <= generation) {
+    drops.shift();
+    if (state.args.entered && generation >= (state.args.healed || 0) + fountainTicks) {
+      for (const bather of bathers) {
+        const stats = requireComponent(bather, STATS);
+        if (stats.hp >= stats.maxHp) continue;
+        const { hp, healing } = calculateHealing(stats, Math.floor(stats.maxHp / fountainSteps));
+        stats.hp = hp;
+        if (bather[PLAYER]) bather[PLAYER].receivedStats.hp += healing;
+        else showStatGain(world, bather, "hp", healing);
+        rerenderEntity(world, bather);
+      }
+      state.args.healed = generation;
+    }
+  }
+
+  for (const bather of bathers) {
+    if (bather[AFFECTABLE]?.burn) extinguishEntity(world, bather);
+  }
+  const emitHealing = bathers.some(bather => {
+    const { hp, maxHp } = requireComponent(bather, STATS);
+    return hp < maxHp;
+  });
+  if (emitHealing) drops.push(generation + 4);
+
+  if (emitHealing && (generation - state.args.entered!) % fountainTicks === 0) {
+    play(world, entity, "fountain", { notes: 2 });
+  }
+  return emitHealing;
+};
+
 export const fountainSplash: Sequence<FountainSequence, "POSITION"> = (
   world,
   entity,
   state
 ) => {
-  const size = world.metadata.gameEntity[LEVEL].size;
-  const generation = world.metadata.presentation
-    ? 1 + Math.floor(state.elapsed / world.metadata.gameEntity[REFERENCE].tick)
-    : world.metadata.gameEntity[RENDERABLE].generation;
+  const clock = world.metadata.gameEntity[REFERENCE];
+  state.args.offset ??= normalize(clock.delta - state.elapsed, clock.tick);
+  const elapsed = state.elapsed + state.args.offset;
+  const turnNumber = 1 + Math.floor(elapsed / clock.tick);
+  const generation = world.metadata.presentation ? turnNumber : world.metadata.gameEntity[RENDERABLE].generation;
+  const phase = elapsed % clock.tick;
   let updated = false;
   const finished = false;
 
@@ -9909,46 +9956,15 @@ export const fountainSplash: Sequence<FountainSequence, "POSITION"> = (
   }
 
   if (generation > state.args.generation) {
-    const bathers = [-1, 0, 1].flatMap(x => [-1, 0, 1].flatMap(y =>
-      getCellEntities(world, combine(size, entity[POSITION], { x, y }))
-        .filter(unit => (unit[PLAYER] || unit[TAMEABLE]) && unit[STATS] && !isDead(world, unit))
-    ));
-    if (bathers.length && !state.args.entered) {
-      state.args.entered = generation;
-    } else if (!bathers.length && state.args.entered) {
-      state.args.entered = undefined;
-    }
-
-    // A healing drop lands four world ticks after it leaves the fountain.
-    const drops = state.args.healingDrops ||= [];
-    if (!world.metadata.presentation && drops.length && drops[0] <= generation) {
-      drops.shift();
-      if (state.args.entered && generation >= (state.args.healed || 0) + fountainTicks) {
-        for (const bather of bathers) {
-          const stats = requireComponent(bather, STATS);
-          if (stats.hp >= stats.maxHp) continue;
-          const { hp, healing } = calculateHealing(stats, Math.floor(stats.maxHp / fountainSteps));
-          stats.hp = hp;
-          if (bather[PLAYER]) bather[PLAYER].receivedStats.hp += healing;
-          else showStatGain(world, bather, "hp", healing);
-          rerenderEntity(world, bather);
-        }
-        state.args.healed = generation;
+    if (!world.metadata.presentation) {
+      const healing = updateFountain(world, entity, state, generation);
+      if (healing !== ((state.args.healingTurn ?? 0) > 0)) {
+        state.args.healingTurn = healing ? turnNumber : -turnNumber;
+        noteEffect(world, "presentation", world.getEntityId(entity), entity[POSITION]);
       }
     }
-
-    for (const bather of bathers) {
-      if (!world.metadata.presentation && bather[AFFECTABLE]?.burn) extinguishEntity(world, bather);
-    }
-    const emitHealing = bathers.some(bather => {
-      const { hp, maxHp } = requireComponent(bather, STATS);
-      return hp < maxHp;
-    });
-    if (!world.metadata.presentation && emitHealing) drops.push(generation + 4);
-
-    if (emitHealing && (generation - state.args.entered!) % fountainTicks === 0) {
-      play(world, entity, "fountain", { notes: 2 });
-    }
+    const change = state.args.healingTurn ?? 0;
+    const emitHealing = change > 0;
     if (world.metadata.headless) {
       state.args.generation = generation;
       return { finished, updated: false };
@@ -9956,7 +9972,6 @@ export const fountainSplash: Sequence<FountainSequence, "POSITION"> = (
 
     // A drop takes four turns. Rebuild just the visible arcs on a late
     // view without replaying the healing or extinguishing logic above.
-    const phase = state.elapsed % world.metadata.gameEntity[REFERENCE].tick;
     const first = world.metadata.presentation ? Math.max(state.args.generation + 1, generation - 3) : generation;
     for (let turn = first; turn <= generation; turn++) {
       for (const particleName in state.particles) {
@@ -9998,7 +10013,8 @@ export const fountainSplash: Sequence<FountainSequence, "POSITION"> = (
             animatedOrigin: { x: 0, y: 0 },
           },
           [RENDERABLE]: { generation: 1 },
-          [SPRITE]: emitHealing ? fountainHeal : fountainDrop,
+          [SPRITE]: (world.metadata.presentation && turn < Math.abs(change) ? !emitHealing : emitHealing)
+            ? fountainHeal : fountainDrop,
         });
         state.particles[`drop-${turn}-${orientation}`] =
           world.getEntityId(dropParticle);
@@ -10020,6 +10036,13 @@ export const fountainSplash: Sequence<FountainSequence, "POSITION"> = (
 
     state.args.generation = generation;
     updated = true;
+  } else if (world.metadata.presentation && phase < 350) {
+    // The common spring clock stops on a stalled connection. Keep the
+    // remaining fraction of this arc tied to the fountain clock.
+    for (const id of Object.values(state.particles)) {
+      const motion = getMotion(world.assertById(id));
+      if (motion) motion.startedAt = world.metadata.renderTime - phase;
+    }
   }
 
   return { finished, updated };
