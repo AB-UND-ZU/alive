@@ -583,3 +583,20 @@ it("shares only the active rain in each view of a common storm", () => {
   }
   expect(getSequence(world, anchor, "weather")?.args.drops).toHaveLength(2);
 });
+
+it("keeps the far edge of a centered Dungeon camera while either player walks to the wall", () => {
+  const world = createAreaWorld("|♀|", { size: 128, level: "LEVEL_TUTORIAL" });
+  world.metadata.warpPlayer = jest.fn();
+  const hero = assertHero(world);
+  const camera = world.assertByIdAndComponents(ensurePlayerInterface(world, hero).camera, ["VIEWABLE", "POSITION"]);
+  camera.VIEWABLE.active = true;
+  moveEntity(world, camera, { x: 0, y: 0 });
+  world.metadata.dimensions = { ...world.metadata.dimensions, renderedColumns: 33 };
+  for (const x of [16, 112]) world.metadata.gameEntity.LEVEL.initialized[x][0] = true;
+  world.cleanup();
+  for (const x of [9, 119]) {
+    moveEntity(world, hero, { x, y: 0 });
+    const view = selectNetworkView(world, world.getEntityId(hero), false, []);
+    for (const edge of [16, 112]) expect(view.cells.has(edge * 128)).toBe(true);
+  }
+});

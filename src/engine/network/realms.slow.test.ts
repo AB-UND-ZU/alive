@@ -214,6 +214,18 @@ it("carries equipment, stats, private quick items and an owned pet into another 
   expect(sword.ITEM).toMatchObject({
     carrier: nextWorld.getEntityId(companion), weapon: "sword", bound: true,
   });
+  const origin = { ...next.POSITION };
+  const checkpoint = getIdentifier(nextWorld, "spawn")!;
+  checkpoint.POSITION = { ...getIdentifier(nextWorld, "earth_town")!.POSITION! };
+  world.metadata.warpPlayer!(world.getEntityId(teammate), "LEVEL_ISLAND",
+    teammate.SPAWNABLE.classKey, teammate.SPAWNABLE.hairColor, false);
+  for (let tick = 0; tick < 25; tick++) host.step();
+  const arrived = player(host, "second");
+  expect(arrived.POSITION).toEqual(origin);
+  for (const visitor of [next, arrived]) {
+    const focus = nextWorld.assertByIdAndComponents(visitor.PLAYER.interface!.focus, ["FOCUSABLE"]);
+    expect(focus.FOCUSABLE.target).toBe(nextWorld.getEntityId(getIdentifier(nextWorld, "spawn_sign")!));
+  }
   const restored = createHost(host.save());
   const savedPet = restored.worldFor("first")!.getEntities(["TAMEABLE", "STATS"])
     .find(entity => entity.TAMEABLE.owner === restored.actorId("first"));

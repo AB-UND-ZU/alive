@@ -68,11 +68,10 @@ export const selectNetworkView = (
     }
     return { x: Math.floor(position.x), y: Math.floor(position.y) };
   });
-  // The expanded player window already contains the entire room camera.
+  // The player can reach either wall while the room camera stays centered.
   const roomCameraId = dungeon && !local && player.PLAYER.interface?.camera;
-  const cameraMargin = dungeon && !local ? margin : { x: radius, y: radius };
-  if (camera && ((roomCameraId && world.getEntityId(camera) === roomCameraId) ||
-      covers(centers[0], camera.POSITION, cameraMargin.x, cameraMargin.y)))
+  const cameraMargin = dungeon && !local ? margin.x : radius;
+  if (camera && covers(centers[0], camera.POSITION, cameraMargin, cameraMargin))
     centers.length = 1;
   anchors.set(player, centers);
   const center = centers[0];

@@ -553,15 +553,12 @@ export const dropEntity = (
 
     // Only original, finite quest sources are personal. Dropping or losing
     // an item already in a bag must never make another copy of it.
-    const { stackable, consume } = itemEntity.ITEM;
+    const { stackable } = itemEntity.ITEM;
     if (world.metadata.warpPlayer && (
       (stackable === "book" && entity.SPRITE?.id === unitDefinitions.goldChest.sprite.id) ||
       (stackable === "golem" && (entity.NPC?.type === "golem" || entity.NPC?.type === "goldGolem")) ||
       (stackable === "schema" && identifier === "nomadChest") ||
-      (world.metadata.gameEntity.LEVEL.name === "LEVEL_TUTORIAL" && (
-        (identifier === "dummy" && stackable === "coin") ||
-        ((identifier === "fruit_chest" || identifier === "potion_chest") && consume === "key")
-      ))
+      (world.metadata.gameEntity.LEVEL.name === "LEVEL_TUTORIAL" && identifier === "dummy" && stackable === "coin")
     )) {
       containerEntity.LOOTABLE.personal = true;
       world.removeComponentFromEntity(containerEntity, HOOKABLE);

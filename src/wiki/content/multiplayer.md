@@ -18,7 +18,7 @@ Players share changes to the world and ordinary ground loot. Each character has 
 
 Each player has their own character, equipment, quick items, dialogs, camera, controls, pause screen and chat input.
 
-Bring your own items and choose your own reward for each [quest](quests.md). You can turn in a quest immediately if another player has already defeated its boss or built the requested workstation. Later arrivals start at the shared checkpoint and can still accept earlier quests.
+Bring your own items and choose your own reward for each [quest](quests.md). You can turn in a quest immediately if another player has already defeated its boss or built the requested workstation. Later arrivals in the Dungeon start at the shared checkpoint and can still accept earlier quests. Your first trip to the Island always starts at the landing.
 
 The first tutorial stick belongs to whoever collects it. Other players can break fences to get their own sticks and wooden swords. Dungeon quest hints follow the room each character enters.
 

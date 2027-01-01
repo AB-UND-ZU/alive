@@ -17,6 +17,7 @@ import { isSpikable } from "../../engine/systems/spike";
 import {
   assertIdentifierAndComponents,
   getIdentifierAndComponents,
+  getPlayerFocus,
   getIdentifiersAndComponents,
   setHighlight,
 } from "../../engine/utils";
@@ -163,7 +164,7 @@ export const centerQuest: Sequence<QuestSequence, "POSITION"> = (world, entity, 
   step({
     stage,
     name: "move",
-    isCompleted: () => hasMoved,
+    isCompleted: () => hasMoved || !!world.metadata.warpPlayer,
     onLeave: () => "sign",
   });
 
@@ -271,7 +272,7 @@ export const north1Quest: Sequence<QuestSequence, "EQUIPPABLE" | "POSITION"> = (
       setHighlight(world, "quest", woodOne, undefined, entity);
       return true;
     },
-    isCompleted: () => !!entity[EQUIPPABLE].weapon,
+    isCompleted: () => !!entity[EQUIPPABLE].weapon || (!!world.metadata.warpPlayer && !woodOne),
     onLeave: () => "dummy",
   });
 
@@ -429,6 +430,8 @@ export const north2Quest: Sequence<QuestSequence, "POSITION"> = (world, entity, 
       return true;
     },
     isCompleted: () =>
+      (!!world.metadata.warpPlayer && isUnlocked(world, north2RightDoor) &&
+        !getIdentifierAndComponents(world, "potion_chest", [POSITION])) ||
       !!(entity[INVENTORY] as Inventory).items.find((item) => {
         const itemEntity = world.assertByIdAndComponents(item, [ITEM]);
         return (
@@ -438,6 +441,15 @@ export const north2Quest: Sequence<QuestSequence, "POSITION"> = (world, entity, 
       }),
     onLeave: () => "iron_door",
   });
+
+  if (world.metadata.warpPlayer && state.args.step === "gold_door") {
+    const key = getIdentifiersAndComponents(world, "fruit_chest:drop", [ITEM])
+      .find(item => item.ITEM.consume === "key");
+    const ground = world.getEntityByIdAndComponents(key?.ITEM.carrier, ["LOOTABLE", POSITION]);
+    const target = ground?.INVENTORY?.items.length ? ground : north2RightDoor;
+    if (getPlayerFocus(world, entity)?.FOCUSABLE.pendingTarget !== world.getEntityId(target))
+      setHighlight(world, "quest", target, undefined, entity);
+  }
 
   step({
     stage,

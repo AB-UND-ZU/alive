@@ -20,7 +20,7 @@ import { createHero } from "../../engine/systems/fate";
 import { registerEntity } from "../../engine/systems/map";
 import { disposeEntity, getCellEntities } from "../../engine/systems/map";
 import { getSequence } from "../../engine/systems/sequence";
-import { assertIdentifierAndComponents } from "../../engine/utils";
+import { assertIdentifierAndComponents, getPlayerFocus } from "../../engine/utils";
 import { leverOff, leverOn } from "../../game/assets/sprites";
 import { roomSize, up4Center } from "../../game/levels/tutorial/areas";
 import {
@@ -363,4 +363,42 @@ it.each([1, 2])("waits for proximity before sealing the bandit arena with %i pla
   advanceUntil(world, () => world.getEntities(["LOOTABLE", "POSITION", "INVENTORY"]).some(e =>
     e.POSITION.y < 30 && e.POSITION.y > 18 &&
     countItems(world, e, { consume: "key", material: "iron" }) > 0));
+});
+
+it.each(["fruit_chest", "potion_chest"])("lets just one player take the key from %s", name => {
+  const { world, hero } = setupTutorial();
+  world.metadata.warpPlayer = () => {};
+  const second = createHero(world, hero);
+  registerEntity(world, second);
+  const chest = assertIdentifierAndComponents(world, name, [INVENTORY, STATS]);
+  const key = chest.INVENTORY.items.find(id => world.getEntityById(id)?.ITEM?.consume === "key")!;
+  chest.STATS.hp = 0;
+  advance(world, 3000);
+  const item = world.assertByIdAndComponents(key, [ITEM]);
+  const ground = world.assertByIdAndComponents(item.ITEM.carrier, ["LOOTABLE", POSITION]);
+  expect(ground.LOOTABLE.personal).toBeUndefined();
+  expect(collectItem(world, second, ground, "right", key)).toBe(true);
+  expect(collectItem(world, hero, ground, "left", key)).toBe(false);
+  advance(world, 800);
+  expect(countItems(world, second, { consume: "key", material: item.ITEM.material })).toBe(1);
+});
+
+it("keeps separate room objectives after one player unlocks the shared exit", () => {
+  const { world, hero } = setupTutorial();
+  world.metadata.warpPlayer = () => {};
+  const second = createHero(world, hero);
+  registerEntity(world, second);
+  const firstDoor = assertIdentifierAndComponents(world, "center:door", ["LOCKABLE"]);
+  firstDoor.LOCKABLE.locked = false;
+  teleport(world, second, { x: 0, y: -roomSize.y * 3 + 4 });
+  advance(world, 800);
+  expect(getPlayerFocus(world, hero)?.FOCUSABLE.target).toBe(world.getEntityId(firstDoor));
+  const waveTarget = getPlayerFocus(world, second)?.FOCUSABLE.target;
+  expect(world.assertByIdAndComponents(waveTarget, [INVENTORY]).INVENTORY.items
+    .some(id => world.getEntityById(id)?.ITEM?.consume === "key")).toBe(true);
+  teleport(world, second, { x: 0, y: up4Center.y + 6 });
+  advance(world, 800);
+  const boss = getPlayerFocus(world, second)?.FOCUSABLE.target;
+  expect(world.getEntityById(boss)?.NPC?.type).toBe("tutorialBoss");
+  expect(getPlayerFocus(world, hero)?.FOCUSABLE.target).toBe(world.getEntityId(firstDoor));
 });

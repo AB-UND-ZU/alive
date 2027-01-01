@@ -25,6 +25,7 @@ import { getLockable } from "../../engine/systems/action";
 import { collectItem } from "../../engine/systems/collect";
 import {
   disposeEntity,
+  disposeSequence,
   getCell,
   getCellEntities,
   moveEntity,
@@ -128,6 +129,8 @@ import {
   getIdentifierAndComponents,
   setIdentifier,
   setNeedle,
+  getPlayerFocus,
+  setHighlight,
 } from "../../engine/utils";
 import { INVENTORY } from "../../engine/components/inventory";
 import { PLAYER } from "../../engine/components/player";
@@ -666,7 +669,8 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
     for (const player of world.getEntities([PLAYER, POSITION])) {
       if (player[PLAYER].connected === false || isDead(world, player)) continue;
       const playerId = player[PLAYER].accountId || world.getEntityId(player);
-      const last = playerRooms[playerId];
+      const previous = playerRooms[playerId];
+      const last = previous?.actor === world.getEntityId(player) ? previous : undefined;
       const position = player[POSITION];
       const room = last && last.x === position.x && last.y === position.y
         ? tutorialRooms.find(room => room.name === last.name)
@@ -686,13 +690,29 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
       }
       if (!room) continue;
       if (last?.x !== position.x || last?.y !== position.y)
-        playerRooms[playerId] = { ...position, name: room.name };
-      if (last?.name === room.name) continue;
-      revealRoom(world,
-        { x: room.offsetX - roomSize.x / 2, y: room.offsetY - roomSize.y / 2 },
-        { x: room.offsetX + roomSize.x / 2, y: room.offsetY + roomSize.y / 2 },
-        player, room.name);
-      if (room.quest) questSequence(world, player, room.quest, {});
+        playerRooms[playerId] = { ...position, name: room.name, actor: world.getEntityId(player) };
+      if (last?.name !== room.name) {
+        revealRoom(world,
+          { x: room.offsetX - roomSize.x / 2, y: room.offsetY - roomSize.y / 2 },
+          { x: room.offsetX + roomSize.x / 2, y: room.offsetY + roomSize.y / 2 },
+          player, room.name);
+        if (room.quest) questSequence(world, player, room.quest, {});
+        else if (player.SEQUENCABLE?.states.quest) disposeSequence(world, player, "quest");
+      }
+      // Quests end when a teammate opens the door. Keep the exit marked
+      // until this player actually leaves, including on a later visit.
+      if (player.SEQUENCABLE?.states.quest || player.PLAYER.popup) continue;
+      const waveKey = room.waves && world.getEntityById(state.args.memory.waveKey);
+      const boss = room.name === "north4" ? world.getEntityById(state.args.memory.boss) : undefined;
+      const fighting = state.args.step === "fight" && state.args.memory.room?.name === room.name;
+      const enemy = boss && !isDead(world, boss) ? boss : undefined;
+      let target = enemy;
+      if (waveKey?.INVENTORY?.items.length) target = waveKey;
+      else if (room.name === "north5") target = world.getEntity(["WARPABLE", POSITION]);
+      else if (!fighting && !enemy) target = getIdentifier(world, room.name + ":door");
+      const focus = getPlayerFocus(world, player);
+      if (focus && focus.FOCUSABLE.pendingTarget !== (target && world.getEntityId(target)))
+        setHighlight(world, enemy ? "enemy" : target ? "quest" : undefined, target, undefined, player);
     }
   }
 

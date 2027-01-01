@@ -9,7 +9,7 @@ import { SPRITE } from "../components/sprite";
 import { TAMEABLE } from "../components/tameable";
 import { createText } from "../../game/assets/ui";
 import { chunked, combine } from "../../game/math/std";
-import { frameWidth, frameHeight } from "../../game/assets/utils";
+import { frameWidth, frameHeight, questSequence } from "../../game/assets/utils";
 import { isTestMode } from "../mode";
 import {
   captureSounds,
@@ -355,8 +355,9 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     const { world, spawn } = realm;
     const level = world.metadata.gameEntity[LEVEL].name;
     const light = calculateVision(levelConfig[level].vision);
+    const enteringIsland = level === "LEVEL_ISLAND" && !donor?.PLAYER.visitedLevels?.includes(level);
     const position = {
-      ...(getIdentifier(world, "spawn")?.POSITION || spawn[POSITION]),
+      ...(enteringIsland ? spawn[POSITION] : getIdentifier(world, "spawn")?.POSITION || spawn[POSITION]),
     };
     const player = createHero(world, {
       ...spawn,
@@ -396,6 +397,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     if (!donor) player[PLAYER].visitedLevels = [level];
     registerEntity(world, player);
     ensurePlayerInterface(world, player);
+    if (enteringIsland) questSequence(world, player, "spawnQuest", {});
     return player;
   };
   const closeCommands = (accountId: string, now = wallNow) => {
