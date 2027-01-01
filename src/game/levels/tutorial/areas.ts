@@ -97,7 +97,7 @@ export const up4Area = `\
 █                   █
 █    ,,       ,,    █
 █   ,ττ,     ,ττ,   █
-█   ,ττ,  ÷  ,ττ,   █
+█   ,ττ,     ,ττ,   █
 █    ,,       ,,    █
 █                   █
 █    ,,       ,,    █
@@ -177,7 +177,6 @@ export const tutorialRooms: {
     offsetX: 0,
     offsetY: roomSize.y * -4,
     area: up4Area,
-    waves: [{ types: ["tutorialBoss"], position: up4Center }],
   },
   { name: "north5", offsetX: 0, offsetY: roomSize.y * -5, area: up5Area },
 ];

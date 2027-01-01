@@ -4,7 +4,7 @@ import { entities, World } from "../../../engine";
 import { Position, POSITION } from "../../../engine/components/position";
 import { BiomeName, LEVEL, LevelName } from "../../../engine/components/level";
 import { createMatrix, iterateMatrix, setMatrix } from "../../math/matrix";
-import { leverPosition, roomSize, tutorialRooms } from "./areas";
+import { leverPosition, roomSize, tutorialRooms, up4Center } from "./areas";
 import { VIEWABLE } from "../../../engine/components/viewable";
 import {
   assignBuilding,
@@ -98,18 +98,20 @@ export function* generateTutorial(world: World) {
   const biomeMatrix = createMatrix<BiomeName>(size, size, "jungle");
   world.metadata.gameEntity[LEVEL].biomes = biomeMatrix;
 
+  let waveKey: number | undefined;
   iterateMatrix(smoothenedMatrix, (x, y, cell) => {
     if (cell === "sand" || cell === "beach" || cell.startsWith("desert_")) {
       setMatrix(biomeMatrix, x, y, "desert");
     }
 
-    createCell(
+    const { cell: placed } = createCell(
       world,
       { x, y },
       cell,
       cell === "mountain" ? "fog" : "hidden",
       false
     );
+    if (cell === "iron_key") waveKey = placed.ITEM!.carrier;
   });
 
   fishPositions.forEach((position) => {
@@ -122,7 +124,9 @@ export function* generateTutorial(world: World) {
     [SEQUENCABLE]: { states: {} },
     [VIEWABLE]: { active: true, priority: 30, spring: { duration: 0 } },
   });
-  npcSequence(world, viewpointEntity, "tutorialNpc", {});
+  const boss = createCell(world, up4Center, "tutorialBoss", "hidden", false).cell;
+  boss.BEHAVIOUR!.patterns.unshift({ name: "bandit_camp", memory: {} });
+  npcSequence(world, viewpointEntity, "tutorialNpc", { waveKey, boss: world.getEntityId(boss) });
 
   // register all entities to allow post-processing
   const registerableEntites = world.getEntities([POSITION]);

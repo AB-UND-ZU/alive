@@ -22,7 +22,7 @@ import { disposeEntity, getCellEntities } from "../../engine/systems/map";
 import { getSequence } from "../../engine/systems/sequence";
 import { assertIdentifierAndComponents } from "../../engine/utils";
 import { leverOff, leverOn } from "../../game/assets/sprites";
-import { roomSize } from "../../game/levels/tutorial/areas";
+import { roomSize, up4Center } from "../../game/levels/tutorial/areas";
 import {
   advance,
   advanceUntil,
@@ -58,6 +58,11 @@ const enterRoom = (world: World, offsetY: number) => {
   refresh(world);
 };
 
+const takeWaveKey = (world: World, actor = assertHero(world)) => {
+  const key = getLootable(world, { x: 0, y: -3 * roomSize.y }, actor)!;
+  expect(collectItem(world, actor, key, "up")).toBe(true);
+};
+
 const respawn = (world: World) => {
   advanceUntil(
     world,
@@ -90,10 +95,14 @@ describe("tutorial rooms", () => {
     expect(getSequence(world, hero, "quest")?.name).toBe("north1Quest");
   });
 
-  it("locks the hero into an arena room and starts the waves", () => {
+  it("starts the waves only after taking the iron key", () => {
     const { world, viewpoint } = setupTutorial();
 
     enterRoom(world, -roomSize.y * 3);
+    advance(world, 1500);
+    expect(named(world, "north3:barrier")).toHaveLength(0);
+    expect(named(world, "north3:spawner")).toHaveLength(0);
+    takeWaveKey(world);
     advanceUntil(world, () => getStep(world, viewpoint) === "fight", 2000);
 
     expect(named(world, "north3:blocker")).toHaveLength(2);
@@ -110,6 +119,7 @@ describe("tutorial rooms", () => {
   it("opens the arena again once the hero dies in it", () => {
     const { world, hero, viewpoint } = setupTutorial();
     enterRoom(world, -roomSize.y * 3);
+    takeWaveKey(world);
     advanceUntil(world, () => getStep(world, viewpoint) === "fight", 2000);
 
     hero[STATS].hp = 0;
@@ -129,6 +139,7 @@ describe("tutorial rooms", () => {
   it("follows the hero again after respawning", () => {
     const { world, hero, viewpoint } = setupTutorial();
     enterRoom(world, -roomSize.y * 3);
+    takeWaveKey(world);
     advanceUntil(world, () => getStep(world, viewpoint) === "fight", 2000);
     hero[STATS].hp = 0;
     respawn(world);
@@ -144,6 +155,7 @@ describe("tutorial rooms", () => {
   it("opens the arena once all waves are defeated", () => {
     const { world, viewpoint } = setupTutorial();
     enterRoom(world, -roomSize.y * 3);
+    takeWaveKey(world);
     advanceUntil(world, () => getStep(world, viewpoint) === "fight", 2000);
 
     named(world, "north3:spawner").forEach((spawner) =>
@@ -181,8 +193,13 @@ it("starts a dungeon fight for the arriving teammate and closes its barriers", (
   world.metadata.warpPlayer = () => {};
   const teammate = createHero(world, hero);
   registerEntity(world, teammate);
+  enterRoom(world, -roomSize.y * 3);
+  advance(world, 800);
+  expect(named(world, "north3:barrier")).toHaveLength(0);
   teleport(world, teammate, { x: 0, y: -roomSize.y * 3 + 1 });
   refresh(world);
+  expect(named(world, "north3:barrier")).toHaveLength(0);
+  takeWaveKey(world, teammate);
   advanceUntil(world, () => getStep(world, viewpoint) === "fight", 2000);
   expect(
     named(world, "north3:spawner").some(
@@ -252,6 +269,7 @@ it("restarts an interrupted cooperative fight when the party reconnects", () => 
   const { world, hero, viewpoint } = setupTutorial();
   world.metadata.warpPlayer = () => {};
   enterRoom(world, -roomSize.y * 3);
+  takeWaveKey(world);
   advanceUntil(world, () => getStep(world, viewpoint) === "fight", 2000);
   hero[PLAYER]!.connected = false;
   advanceUntil(world, () => getStep(world, viewpoint) === "wait", 2000);
@@ -268,6 +286,7 @@ it("reveals the optional pond when another teammate has already cleared a later 
   const { world, hero, viewpoint } = setupTutorial();
   world.metadata.warpPlayer = () => {};
   enterRoom(world, -roomSize.y * 3);
+  takeWaveKey(world);
   advanceUntil(world, () => getStep(world, viewpoint) === "fight", 2000);
   named(world, "north3:spawner").forEach((spawner) =>
     disposeEntity(world, spawner)
@@ -318,4 +337,30 @@ it("lets a second visitor collect the dungeon key while the first still holds it
       consume: "key", material: "iron",
     })).toBe(1);
   }
+});
+
+it.each([1, 2])("waits for proximity before sealing the bandit arena with %i players", count => {
+  const { world, hero, viewpoint } = setupTutorial();
+  if (count === 2) world.metadata.warpPlayer = () => {};
+  const visitor = count === 2 ? createHero(world, hero) : hero;
+  if (visitor !== hero) registerEntity(world, visitor);
+  const boss = world.getEntities(["NPC", "BEHAVIOUR", "TOOLTIP", "STATS"])
+    .find(e => e.NPC.type === "tutorialBoss")!;
+  const entrance = { x: 0, y: up4Center.y + 6 };
+  teleport(world, hero, entrance);
+  advance(world, 1500);
+  expect(named(world, "north4:barrier")).toHaveLength(0);
+  expect(getCellEntities(world, up4Center).some(e => e.SPRITE?.id === "enemy_spawner")).toBe(false);
+  expect(boss.TOOLTIP.idle?.id).toMatch(/whistle/);
+  teleport(world, visitor, { x: 0, y: up4Center.y + 2 });
+  advanceUntil(world, () => getStep(world, viewpoint) === "fight", 2000);
+  expect(named(world, "north4:barrier").length).toBeGreaterThan(0);
+  expect(named(world, "north4:spawner")).toHaveLength(0);
+  expect(boss.BEHAVIOUR.patterns.some(p => p.name === "bandit_camp" && p.memory.engaged)).toBe(true);
+  boss.STATS.hp = 0;
+  advanceUntil(world, () => named(world, "north4:barrier").length === 0);
+  expect(named(world, "north4:blocker")).toHaveLength(0);
+  advanceUntil(world, () => world.getEntities(["LOOTABLE", "POSITION", "INVENTORY"]).some(e =>
+    e.POSITION.y < 30 && e.POSITION.y > 18 &&
+    countItems(world, e, { consume: "key", material: "iron" }) > 0));
 });

@@ -5,7 +5,7 @@ import { forgetCell, revealRoom } from "../../engine/systems/visibility";
 import { resolveSprite, spriteRef } from "./spriteIds";
 import { ensurePlayerInterface } from "../../bindings/interface";
 import { getRenderedPosition } from "../../engine/motion";
-import { getScriptPlayer } from "../../engine/players";
+import { getClosestPlayer, getScriptPlayer } from "../../engine/players";
 import { entities } from "../../engine";
 import { TAMEABLE } from "../../engine/components/tameable";
 import { BEHAVIOUR, Pattern } from "../../engine/components/behaviour";
@@ -65,6 +65,7 @@ import {
   popupBlocked,
   none,
   leverOn,
+  enemySpawner,
   leverOff,
   barrierCorner,
   barrierSide,
@@ -151,7 +152,7 @@ import { IDENTIFIABLE } from "../../engine/components/identifiable";
 import { getTutorialRoom, roomSize, tutorialRooms } from "../levels/tutorial/areas";
 import { isGhost, isRespawning } from "../../engine/systems/fate";
 import { MOVABLE } from "../../engine/components/movable";
-import { requireComponent, hasComponent, TypedEntity } from "../../engine/entities";
+import { requireComponent, hasComponent } from "../../engine/entities";
 import { COLLIDABLE } from "../../engine/components/collidable";
 import { centerLayer, centerSprites, getCircleOrientations } from "./pixels";
 import { colors } from "./colors";
@@ -728,14 +729,6 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
       x: offsetX + roomSize.x * 0.5,
       y: offsetY + roomSize.y * 0.5,
     };
-    const availableSpawners = (waves || [])
-      .map((wave) => getCellEntities(world, wave.position))
-      .flat()
-      .filter(
-        (spawner) => spawner && spawner[BEHAVIOUR]?.patterns.length === 0
-      );
-    const shouldSpawn = waves && availableSpawners.length > 0;
-
     step({
       stage,
       name,
@@ -746,7 +739,7 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
         )
           return false;
         if (world.metadata.warpPlayer) {
-          if (state.args.memory.visitedRooms?.includes(name) && !shouldSpawn)
+          if (state.args.memory.visitedRooms?.includes(name))
             return false;
           const candidate = world
             .getEntities([PLAYER, POSITION, VIEWABLE, LIGHT, SPAWNABLE])
@@ -787,36 +780,6 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
         if (heroEntity && quest && !world.metadata.warpPlayer)
           questSequence(world, heroEntity, quest, {});
 
-        if (shouldSpawn) {
-          // close entrances
-          [-0.5, 0.5].forEach((y) => {
-            const mountainEntity = createCell(
-              world,
-              { x: offsetX, y: roomSize.y * y + offsetY },
-              "mountain",
-              "visible"
-            ).cell;
-            setIdentifier(world, mountainEntity, `${name}:blocker`);
-          });
-
-          for (const barrier of createRoomBarrier(world, { x: offsetX, y: offsetY })) {
-            setIdentifier(world, barrier, `${name}:barrier`);
-          }
-          // activate spawners
-          waves.forEach(({ position, types }) => {
-            const spawnerEntity = getCellEntities(world, position).find(
-              (entity) => entity[BEHAVIOUR]
-            ) as TypedEntity<"BEHAVIOUR">;
-            spawnerEntity[BEHAVIOUR].patterns = [
-              {
-                name: "spawner",
-                memory: { types: [...types], name },
-              },
-            ];
-            setIdentifier(world, spawnerEntity, `${name}:spawner`);
-          });
-        }
-
         moveEntity(world, entity, {
           x: offsetX,
           y: offsetY,
@@ -829,20 +792,56 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
         stage.state.args.step === name,
       onLeave: () => {
         state.args.memory.changed = false;
-        state.args.memory.room = { name, offsetX, offsetY };
-        if (getIdentifier(world, `${name}:spawner`)) return "fight";
         return "wait";
       },
     });
+
+    // Revealing the room and starting its encounter are separate events.
+    // Either player can start it, even after another player has visited.
+    if (state.args.step !== "wait" || (!waves && name !== "north4")) return;
+    const center = { x: offsetX, y: offsetY };
+    const player = getClosestPlayer(world, center, [VIEWABLE, LIGHT, SPAWNABLE], position =>
+      within(add(topLeft, { x: 1, y: 1 }), add(bottomRight, { x: -1, y: -1 }), position, size));
+    if (!player) return;
+    if (waves) {
+      if (world.getEntityById(state.args.memory.waveKey)?.INVENTORY?.items.length) return;
+      let started = false;
+      for (const { position, types } of waves) {
+        const spawner = getCellEntities(world, position).find(
+          e => e.SPRITE?.id === enemySpawner.id && e.BEHAVIOUR?.patterns.length === 0
+        );
+        if (!spawner?.BEHAVIOUR) continue;
+        spawner.BEHAVIOUR.patterns = [{ name: "spawner", memory: { types: [...types], name } }];
+        if (!spawner.IDENTIFIABLE) setIdentifier(world, spawner, `${name}:spawner`);
+        started = true;
+      }
+      if (!started) return;
+    } else {
+      const boss = world.getEntityById(state.args.memory.boss);
+      if (!boss || isDead(world, boss) ||
+          !boss.BEHAVIOUR?.patterns.some(p => p.name === "bandit_camp" && p.memory.engaged)) return;
+    }
+    for (const y of [-0.5, 0.5]) {
+      const blocker = createCell(world, { x: offsetX, y: roomSize.y * y + offsetY }, "mountain", "visible").cell;
+      setIdentifier(world, blocker, `${name}:blocker`);
+    }
+    for (const barrier of createRoomBarrier(world, center))
+      setIdentifier(world, barrier, `${name}:barrier`);
+    heroEntity = player;
+    state.args.memory.room = { name, offsetX, offsetY };
+    state.args.step = "fight";
   });
 
   step({
     stage,
     name: "fight",
-    isCompleted: () =>
-      !getIdentifier(world, `${state.args.memory.room?.name}:spawner`) ||
-      !heroEntity ||
-      isRespawning(world, heroEntity),
+    isCompleted: () => {
+      if (!heroEntity || isRespawning(world, heroEntity)) return true;
+      if (state.args.memory.room.name !== "north4")
+        return !getIdentifier(world, `${state.args.memory.room.name}:spawner`);
+      const boss = world.getEntityById(state.args.memory.boss);
+      return !boss || isDead(world, boss);
+    },
     onLeave: () => {
       // despawn previous mobs
       world
@@ -857,7 +856,7 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
 
       // deactivate spawners
       world.getEntities([BEHAVIOUR]).forEach((entity) => {
-        if (entity[BEHAVIOUR].patterns[0]?.name === "spawner") {
+        if (entity[IDENTIFIABLE]?.name === `${state.args.memory.room.name}:spawner`) {
           entity[BEHAVIOUR].patterns = [];
         }
       });

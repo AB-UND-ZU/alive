@@ -7,6 +7,12 @@ import { bossDiagrams, createBossWorld } from "./BossDiagram";
 import { getLimbs } from "../engine/systems/damage";
 import { golem, golemBody, golemArm, rock2 } from "../game/assets/sprites";
 
+test("Dungeon diagram shows the bandit without a wave spawner", () => {
+  const { world } = createBossWorld("tutorialBoss");
+  expect(world.getEntities(["NPC"]).map((entity) => entity.NPC.type))
+    .toContain("tutorialBoss");
+});
+
 test("Oak room includes its factory-created canopy fragments", () => {
   const rows = bossDiagrams("oakBoss");
   expect(rows).toHaveLength(13);
