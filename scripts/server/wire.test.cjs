@@ -15,7 +15,8 @@ before(async () => {
   const outfile = path.join(directory, "engine.cjs");
   await buildServer({
     stdin: {
-      contents: `export { popupTarget } from "./src/engine/systems/popupInput";
+      contents: `export { writing } from "./src/engine/changes";
+        export { popupTarget } from "./src/engine/systems/popupInput";
         export { submitChat } from "./src/engine/systems/popup";
         export * from "./src/engine/protocol/server";
         export { appendPart, envelopeBytes } from "./src/engine/protocol/parts";
@@ -381,13 +382,15 @@ test("packs normal full views into fewer envelopes without splitting Unicode or 
 test("uses the negotiated compression context and sends a small unchanged delta", async () => {
   const server = await createGameServer({ engine, manual: true, transient: true });
   try {
-    const { frame } = server.simulation;
-    let initial;
-    // Keep the installed world contents fixed for one tick so the follow-up
-    // is a small envelope regardless of the menu's ongoing terrain reveal.
-    server.simulation.frame = (...args) => {
-      initial ??= frame(...args);
-      return { ...initial, sequence: server.simulation.tick };
+    const { capturePublication } = server.simulation;
+    // Hold the worker model fixed. No world rows change between these
+    // two committed clock samples, regardless of menu terrain reveal.
+    server.simulation.capturePublication = (...args) => {
+      const cut = capturePublication(...args);
+      if (!args[0]) for (const page of cut.cuts) {
+        page.read = ({ realm }) => ({ realm, rows: [], first: 2, rootsDone: true });
+      }
+      return cut;
     };
     const peer = await attach(server, "Context");
     assert.match(peer.extensions, /^permessage-deflate/);
@@ -703,7 +706,7 @@ test("portal transfer replaces the actor view and fences the old scope", async (
   } finally { await server.close(); }
 });
 
-test("transfer waits for already queued chunks instead of closing a responsive reader", async () => {
+test("transfer fences a large unfinished join before it can write an obsolete scene", async () => {
   let now = 0;
   const server = await createGameServer({ engine, manual: true, transient: true, clock: () => now });
   try {
@@ -713,12 +716,12 @@ test("transfer waits for already queued chunks instead of closing a responsive r
     const sign = server.simulation.world.getEntities(["IDENTIFIABLE", "POPUP"])
       .find(entity => entity.IDENTIFIABLE.name === "updates_sign");
     sign.POPUP.dialogs = [{ title: "x".repeat(256 * 1024), content: [] }];
+    server.pausePublication(true);
     peer.send({ type: "join", username: "Queued" });
     await peer.delivered();
     server.step(now += 34);
 
-    // Transfer while the join full has queued chunks but before its deflate
-    // callbacks can drain them. Only already queued old chunks may survive.
+    // Transfer while the join cut is frozen on the authority.
     const world = server.simulation.world;
     const actor = world.getEntities(["PLAYER"]).find((entity) => entity.PLAYER.username === "Queued");
     const actorId = world.getEntityId(actor);
@@ -726,15 +729,12 @@ test("transfer waits for already queued chunks instead of closing a responsive r
     server.step(now += 34);
 
     const welcome = await peer.take("welcome");
-    const before = await peer.take("reset");
-    const old = await peer.take("fullPart");
-    await peer.delivered();
-    server.step(now += 34);
+    server.pausePublication(false);
     const { reset } = await loadView(peer);
     assert.equal(reset.reason, "transfer");
+    assert.equal(reset.realm, "LEVEL_TUTORIAL");
     assert.equal(reset.actor, server.simulation.actorId(welcome.id));
-    assert.notEqual(reset.scope, before.scope);
-    assert.ok(1 + peer.inbox.filter(({ type, view }) => type === "fullPart" && view === before.view).length < old.parts);
+    assert.ok(!peer.inbox.some(message => message.type === "fullPart" && message.view !== reset.view));
   } finally { await server.close(); }
 });
 
@@ -899,7 +899,7 @@ test("advances an unchanged sequence with its exact clock rather than its entire
     world.cleanup();
     const peer = await attach(server, "Clocks");
     assert.deepEqual(new Map(peer.state.snapshot.entities).get(id).SEQUENCABLE.states.dispose, dispose);
-    dispose.elapsed = 99.25;
+    engine.writing(dispose).elapsed = 99.25;
     server.step();
     const delta = await peer.take("delta");
     const body = engine.decodeFrame(delta.data);
@@ -907,7 +907,7 @@ test("advances an unchanged sequence with its exact clock rather than its entire
     assert.equal(new Map(body.snapshot.entities).get(id)?.SEQUENCABLE, undefined);
 
     // A structural change still sends the complete component, not a timer patch.
-    dispose.args = { delay: 200 };
+    engine.writing(dispose).args = { delay: 200 };
     dispose.elapsed = 107.75;
     server.step();
     const changed = engine.decodeFrame((await peer.take("delta")).data);
@@ -930,16 +930,16 @@ test("updates retained dialog timing without resending its unchanged text", asyn
     world.cleanup();
     const peer = await attach(server, "DialogClock");
     assert.deepEqual(new Map(peer.state.snapshot.entities).get(id).SEQUENCABLE.states.dialog, dialog);
-    dialog.args.timestamp = 99.25;
+    engine.writing(dialog.args).timestamp = 99.25;
     dialog.args.active = false;
-    dialog.elapsed = 101.25;
+    engine.writing(dialog).elapsed = 101.25;
     server.step();
     const body = engine.decodeFrame((await peer.take("delta")).data);
     assert.deepEqual(body.clocks?.find(([owner]) => owner === id),
       [id, "dialog", 101.25, { timestamp: 99.25, active: false }]);
     assert.equal(new Map(body.snapshot.entities).get(id)?.SEQUENCABLE, undefined);
 
-    dialog.args.text = [engine.none, engine.none];
+    engine.writing(dialog.args).text = [engine.none, engine.none];
     server.step();
     const changed = engine.decodeFrame((await peer.take("delta")).data);
     assert.equal(changed.clocks?.some(([owner]) => owner === id) || false, false);
@@ -967,13 +967,15 @@ test("holds just four sent deltas behind ACK stall and starts fresh lineage on r
     await peer.delivered();
     assert.equal(first.rev, 1);
     assert.equal(peer.inbox.filter(({ type }) => type === "delta").length, 0);
-    const sent = [first];
-    for (let i = 0; i < 3; i++) {
+    // While the first cut is in flight the other two coalesce. The
+    // successor starts on worker credit without requiring another step.
+    const sent = [first, await peer.take("delta")];
+    for (let i = 0; i < 2; i++) {
       now += 100;
       server.step();
       sent.push(await peer.take("delta"));
     }
-    assert.equal(sent[1].tick, first.tick + 3);
+    assert.equal(sent[1].tick, first.tick + 2);
     for (let i = 0; i < 6; i++) { now += 100; server.step(); }
     await peer.delivered();
     assert.equal(peer.inbox.filter(({ type }) => type === "delta").length, 0);
@@ -1072,12 +1074,12 @@ test("splits a large delta without resetting the view or dropping its base", asy
   try {
     const peer = await attach(server, "LargeDelta");
     const level = server.simulation.world.metadata.gameEntity.LEVEL;
-    level.cooperativeRewards = Array.from({ length: 4800 }, () => [{ stackable: "coin", amount: 1 }]);
+    engine.writing(level).cooperativeRewards = Array.from({ length: 4800 }, () => [{ stackable: "coin", amount: 1 }]);
     now += 100;
     server.step();
+    const parts = [await peer.take("deltaPart")];
     assert.equal(limited[0]?.type, "delta");
     assert.ok(limited[0].bytes > engine.envelopeBytes);
-    const parts = [await peer.take("deltaPart")];
     while (parts.length < parts[0].parts) parts.push(await peer.take("deltaPart"));
     const data = engine.decodeFrame(JSON.parse(parts.map(part => part.data).join("")));
     assert.equal(data.snapshot.entities.find(([, row]) => row.LEVEL)[1].LEVEL.cooperativeRewards.length, 4800);

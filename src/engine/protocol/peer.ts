@@ -252,12 +252,14 @@ export const createMessageReader = () => {
 };
 
 /** One command binding and one replication lineage per actor connection. */
-export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, clock, reason, observe, phase }: {
+export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, clock, reason, observe, phase, binding }: {
   channel: ReplyChannel;
-  simulation: Simulation;
+  simulation: Pick<Simulation, "local" | "tick" | "motion" | "frame" | "mapProjection" | "feedback" | "nearbyActivity"> &
+    Partial<Pick<Simulation, "openCommands">>;
+  binding?: { scope: number };
   id: string;
   conn: number;
-  ledger: ReturnType<typeof createCommandLedger>;
+  ledger?: ReturnType<typeof createCommandLedger>;
   nextView: () => number;
   clock: () => number;
   phase?: () => number | undefined;
@@ -306,7 +308,11 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
     return true;
   };
   let ownerChanged = false;
-  const commands = simulation.openCommands(id, conn, ledger, (message) => {
+  const commands = binding ? {
+    get scope() { return binding.scope; },
+    receive: () => false,
+    setReady: () => {},
+  } : simulation.openCommands!(id, conn, ledger!, (message) => {
     if (message.type === "outcome" && message.commitTick !== null &&
         message.seq !== simulation.motion(id)?.axisSeq) ownerChanged = true;
     send(phase && message.type === "receipt" && message.assignedTick === simulation.tick + 1
@@ -353,6 +359,7 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
     pump();
   };
   return {
+    wake() { ownerChanged = true; },
     welcome(token?: string) {
       send({ type: "welcome", id, conn, ...(token ? { token } : {}), resumed: !token });
     },
@@ -364,7 +371,7 @@ export const createPeer = ({ channel, simulation, id, conn, ledger, nextView, cl
       } else if (message.type === "ping") send({ type: "pong", id: message.id, tick: simulation.tick, phase: phase?.() });
       else if (message.type === "status") {
         if (!statusBudget(now)) return;
-        for (const key of message.keys) send(ledger.lookup(key, now));
+        for (const key of message.keys) send(ledger!.lookup(key, now));
       } else if (message.type === "applied") {
         if (!view || pendingReset || message.view !== view.number || message.rev <= view.applied) return;
         if (message.rev > view.sent) return fail("protocol");

@@ -30,7 +30,8 @@ export const createCommandSession = (
   order: { scope: number; ordinal: number },
   ledger: ReturnType<typeof createCommandLedger>,
   send: (message: CommandOutcome | CommandReceipt) => void,
-  nextTick: () => number
+  nextTick: () => number,
+  onTransfer?: (scope: number) => void
 ) => {
   let scope = ++order.scope;
   let expected = 0;
@@ -58,8 +59,10 @@ export const createCommandSession = (
     pendingAxes = pendingVerbs = 0;
     ready = false;
     for (const outcome of ledger.cancelConnection(conn, reason, now)) emit(outcome);
-    if (reason === "transfer") scope = ++order.scope;
-    else closed = true;
+    if (reason === "transfer") {
+      scope = ++order.scope;
+      onTransfer?.(scope);
+    } else closed = true;
   };
   return {
     get scope() { return scope; },

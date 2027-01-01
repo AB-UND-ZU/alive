@@ -11,6 +11,7 @@ const server = new WebSocketServer({
   },
 });
 const connections = new Map();
+let publication;
 let serial = 0, ordinal = 0, tick = 0, phaseAt;
 const control = (client, body) => {
   const data = JSON.stringify(body);
@@ -53,7 +54,9 @@ server.on("connection", socket => {
         phase: phase >= 0 && phase < 1000 / 30 ? phase : undefined });
     }
     client.queued++;
-    parent.postMessage({ key, event: "message", message, arrival, order });
+    const scope = message.type === "applied" && message.view === client.view &&
+      message.rev === 0 && client.complete ? client.scope : undefined;
+    parent.postMessage({ key, event: "message", message, arrival, order, scope });
   });
 });
 const heartbeat = setInterval(() => {
@@ -64,7 +67,30 @@ const heartbeat = setInterval(() => {
 }, 5000);
 
 parent.on("message", packet => {
+  if (packet.publication) {
+    publication?.close();
+    const source = publication = packet.publication;
+    source.on("message", ({ key, scope, close, data, compress, write }) => {
+      const client = connections.get(key);
+      const ack = () => source.postMessage({ key, write });
+      if (source !== publication || !client || scope !== client.scope) return ack();
+      const { socket } = client;
+      if (close) return socket.close(...close);
+      if (socket.readyState !== WebSocket.OPEN) return;
+      if (socket.bufferedAmount + Buffer.byteLength(data) > 262144) return socket.close(1013, "slow");
+      if (data.startsWith('{"type":"reset"')) {
+        client.view = JSON.parse(data).view;
+        client.complete = false;
+      } else if (data.startsWith('{"type":"fullPart"') && !client.complete) {
+        const part = JSON.parse(data);
+        if (part.view === client.view && part.part === part.parts - 1) client.complete = true;
+      }
+      socket.send(data, { compress }, error => error ? socket.terminate() : ack());
+    });
+    return;
+  }
   if (packet.stop) {
+    publication?.close();
     clearInterval(heartbeat);
     for (const { socket } of connections.values()) socket.terminate();
     server.close(() => parent.close());
@@ -75,11 +101,15 @@ parent.on("message", packet => {
     phaseAt = packet.phaseAt;
     return;
   }
-  const { key, credit, message, close, data, compress, write } = packet;
+  const { key, credit, message, close, scope } = packet;
   const client = connections.get(key);
   if (!client) return;
   const { socket } = client;
   if (credit) client.queued -= credit;
+  if (scope !== undefined) {
+    client.scope = scope;
+    client.complete = false;
+  }
   if (close) return socket.close(...close);
   if (socket.readyState !== WebSocket.OPEN) return;
   if (packet.pong) return socket.pong(packet.pong);
@@ -87,12 +117,5 @@ parent.on("message", packet => {
     if (message.type === "welcome") client.joined = true;
     control(client, message);
   }
-  if (data) {
-    if (socket.bufferedAmount + Buffer.byteLength(data) > 262144) return socket.close(1013, "slow");
-    if (data.startsWith('{"type":"welcome"')) client.joined = true;
-    socket.send(data, { compress }, error => {
-      if (error) return socket.terminate();
-      parent.postMessage({ key, write });
-    });
-  }
+
 });

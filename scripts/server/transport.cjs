@@ -1,4 +1,5 @@
 const { createAdministration } = require("./administration.cjs");
+const { createPublisher } = require("./publication.cjs");
 const { listen } = require("./ingress.cjs");
 const { createStepClock } = require("./step-clock.cjs");
 const {
@@ -43,8 +44,7 @@ exports.createGameServer = async ({
   const claimRetentionMs = 10 * 60 * 1000;
   let closing = false,
     restarting = false,
-    connectionNumber = 0,
-    viewNumber = 0;
+    connectionNumber = 0;
   let installRestart;
   const writer = persistence && createWriter(file);
   const diagnostics = { failures: 0, coalesced: 0 };
@@ -131,6 +131,7 @@ exports.createGameServer = async ({
         await drain("Restart");
         const data = await persistence.load();
         installRestart = () => {
+          void publisher.restart();
           simulation = engine.createHost(data.world);
           simulation.prepare();
           parent = null;
@@ -191,12 +192,7 @@ exports.createGameServer = async ({
   const worldTick = simulation.world.metadata.gameEntity.REFERENCE.tick;
   const publish = (interval = 0) => {
     if (closing || restarting || !clients.size) return;
-    const done = simulation.beginPublication();
-    const compared = new WeakMap();
-    try {
-      for (const client of clients.values())
-        if (client.account) client.wire?.publish(compared, interval);
-    } finally { done(); }
+    publisher.request(interval);
   };
   const reject = (socket) =>
     socket.close(1008, "Invalid or unavailable session");
@@ -213,6 +209,7 @@ exports.createGameServer = async ({
     };
     clients.set(socket, client);
     socket.on("close", () => {
+      client.wire?.close();
       clients.delete(socket);
       joins.delete(socket);
       if (client.claimingId) unclaimed.add(client.claimingId);
@@ -264,11 +261,37 @@ exports.createGameServer = async ({
             ledger = engine.createCommandLedger();
             ledgers.set(account.id, ledger);
           }
-          client.wire = engine.createPeer({ channel: engine.webSocketReplies(socket), simulation, id: account.id,
-            conn: ++connectionNumber, ledger, clock, observe, phase: () => stepClock?.phase(clock()),
-            nextView: () => ++viewNumber, reason: token ? "join" : "resume" });
+          const id = account.id, conn = ++connectionNumber;
+          const statusBudget = engine.createBudget(2, 2);
+          const commands = simulation.openCommands(id, conn, ledger, message => {
+            if (client.account !== account || socket.readyState !== 1) return;
+            if (message.type === "outcome" && message.commitTick !== null &&
+                message.seq !== simulation.motion(id)?.axisSeq) views.forward({ type: "wake" }, clock());
+            socket.control(message.type === "receipt" && message.assignedTick === simulation.tick + 1
+              ? { ...message, phase: stepClock?.phase(clock()) } : message);
+          }, socket.fence);
+          socket.fence(commands.scope);
+          socket.control({ type: "welcome", id, conn, token, resumed: !token });
+          const views = publisher.bind(socket, { conn, id, reason: token ? "join" : "resume" });
+          client.wire = {
+            close: views.close,
+            receive(message, arrival, readyScope) {
+              if (message.type === "cmd") {
+                if (!commands.receive(message, arrival)) {
+                  socket.control({ type: "error", code: "sequence" });
+                  socket.close(1013, "sequence");
+                }
+              } else if (message.type === "status") {
+                if (statusBudget(arrival)) for (const key of message.keys) socket.control(ledger.lookup(key, arrival));
+              } else if (message.type === "ping") {
+                socket.control({ type: "pong", id: message.id, tick: simulation.tick, phase: stepClock?.phase(clock()) });
+              } else {
+                if (readyScope === commands.scope) commands.setReady(true);
+                views.forward(message, arrival);
+              }
+            },
+          };
           client.claimingId = undefined;
-          client.wire.welcome(token);
         };
         if (persistence && token) {
           void save().then(() => {
@@ -280,14 +303,14 @@ exports.createGameServer = async ({
         socket.close(1011, "Server request failed");
       }
     };
-    socket.on("message", (parsed, received, order) => {
+    socket.on("message", (parsed, received, order, readyScope) => {
       if (socket.readyState !== 1) return;
       const arrival = suppliedClock ? clock() : received;
       if (order <= lastOrder) throw Error("Out of order socket message");
       lastOrder = order;
       if (parsed.type !== "join") {
         if (!client.account || !client.wire) return reject(socket);
-        client.wire.receive(parsed, arrival);
+        client.wire.receive(parsed, arrival, readyScope);
         return;
       }
       if (client.account || joins.has(socket)) return reject(socket);
@@ -297,26 +320,19 @@ exports.createGameServer = async ({
     await writer?.close();
     throw error;
   });
+  const publisher = createPublisher({
+    engine, ingress: server.thread, simulation: () => simulation, manual, clock, observe,
+  });
   const timers = [];
   let stepClock;
   if (!manual) {
     const interval = 1000 / 30;
-    let nextPublish = 0, budgetUntil = 0;
     stepClock = createStepClock({
       now: clock(),
       interval,
-      step(behind) {
-        const start = clock();
+      step() {
         step();
-        const ready = clock();
-        // Confirm movement and hits on players as soon as the budget allows.
-        if (ready < budgetUntil || (ready < nextPublish && !simulation.urgentThisTick)) return;
-        // Let simulation catch up after a save, but keep publishing during a sustained stall.
-        if ((behind || ready - start >= interval) && ready < nextPublish + worldTick / 2) return;
         publish(worldTick);
-        // Even urgent updates share the same snapshot budget.
-        budgetUntil = ready + Math.min(worldTick / 2, (clock() - ready) * 3);
-        nextPublish = Math.max(ready + 50, budgetUntil);
       },
     });
     timers.push(setInterval(() => stepClock.observe(clock()), 10));
@@ -338,6 +354,8 @@ exports.createGameServer = async ({
     }
   }
   return {
+    get publicationStats() { return publisher.diagnostics; },
+    ...(manual && { pausePublication: publisher.pause, restartPublication: publisher.restart }),
     get persistenceStats() {
       const now = performance.now();
       return { ...diagnostics, ageMs: lastSuccess && now - lastSuccess,
@@ -362,6 +380,7 @@ exports.createGameServer = async ({
       closing = true;
       stepClock?.stop();
       timers.forEach(clearInterval);
+      await publisher.close();
       await server.close();
       detachSeats(clock());
       try { await drain("Shutdown"); }

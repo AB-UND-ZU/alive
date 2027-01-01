@@ -726,10 +726,11 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       accountId: string,
       conn: number,
       ledger: Parameters<typeof createCommandSession>[2],
-      send: Parameters<typeof createCommandSession>[3]
+      send: Parameters<typeof createCommandSession>[3],
+      onTransfer?: (scope: number) => void
     ) {
       commandSessions.get(accountId)?.invalidate(inputs.get(accountId)?.input, "disconnect", wallNow);
-      const session = createCommandSession(conn, order, ledger, send, () => sequence + 1);
+      const session = createCommandSession(conn, order, ledger, send, () => sequence + 1, onTransfer);
       commandSessions.set(accountId, session);
       return session;
     },

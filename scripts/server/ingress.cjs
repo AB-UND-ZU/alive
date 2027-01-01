@@ -9,29 +9,13 @@ exports.listen = async (options, connect) => {
   const post = packet => thread.postMessage(packet);
   const [ready] = await once(thread, "message");
   let stopping = false;
-  thread.on("message", ({ key, event, message, arrival, order, write, bytes }) => {
+  thread.on("message", ({ key, event, message, arrival, order, scope, bytes }) => {
     if (event === "open") {
       const socket = new EventEmitter();
-      let next = 0;
-      const pending = new Map();
       Object.assign(socket, {
         key, readyState: 1, bufferedAmount: 0,
         control: message => post({ key, message }),
-        send(data, { compress }, done) {
-          const write = ++next, size = Buffer.byteLength(data);
-          socket.bufferedAmount += size;
-          const delta = data.startsWith('{"type":"delta"');
-          if (delta) queueMicrotask(done);
-          pending.set(write, () => {
-            socket.bufferedAmount -= size;
-            if (!delta) done();
-          });
-          post({ key, write, data, compress });
-        },
-        complete(write) {
-          pending.get(write)?.();
-          pending.delete(write);
-        },
+        fence: scope => post({ key, scope }),
         close(code, reason) {
           socket.readyState = 2;
           post({ key, close: [code, reason] });
@@ -45,14 +29,13 @@ exports.listen = async (options, connect) => {
     const socket = sockets.get(key);
     if (!socket) return;
     if (event === "barrier") return post({ key, pong: bytes });
-    if (write) return socket.complete(write);
     if (event === "close") {
       sockets.delete(key);
       socket.readyState = 3;
       socket.emit("close");
     } else if (event === "message") {
       post({ key, credit: 1 });
-      socket.emit("message", message, arrival, order);
+      socket.emit("message", message, arrival, order, scope);
     }
   });
   thread.on("error", error => console.error("Socket worker failed", error));
