@@ -81,3 +81,21 @@ it("predicts contact before a simultaneous world move and follows the exact 250 
   expect(steering.sample(249.999)).toBeUndefined();
   expect(steering.sample(0.001)).toEqual(["right"]);
 });
+
+it("keeps the second queued walking deadline across two world turns during decay", () => {
+  const world = createAreaWorld("|    ♀     |");
+  const actor = assertHero(world);
+  world.metadata.localPlayerId = world.getEntityId(actor);
+  const ref = world.assertByIdAndComponents(actor.MOVABLE.reference, ["REFERENCE"]).REFERENCE;
+  Object.assign(ref, { tick: 293, delta: 0, suspended: false });
+  const game = world.metadata.gameEntity.REFERENCE;
+  Object.assign(game, { tick: 350, delta: 158.816, suspended: false });
+  const at = 2958.816;
+  const window = stepWindow(world, at, [
+    { arrival: { early: 3091, late: 3251.149 } },
+    { arrival: { early: 3391, late: 3551.149 } },
+  ]);
+  expect(window?.turns).toBe(2);
+  expect(window?.earliest).toBeGreaterThan(at + 500);
+  expect(window?.moved).toBe(false);
+});

@@ -1,3 +1,4 @@
+import { maxPendingAxes } from "../protocol";
 import { getLocalPlayer } from "../players";
 import { getRenderedPosition } from "../motion";
 import { advanceReference, turnDelay } from "../systems/tick";
@@ -170,7 +171,9 @@ export const stepWindow = (
           if (index === inputs.length - 1) return { before, turns, tick: at };
           break;
         }
-        if (turns >= 2) return;
+        // A second world turn can precede the second queued stride.
+        // Keep its cooldown even when the target may have moved twice.
+        if (turns > maxPendingAxes) return;
       }
     }
   };
