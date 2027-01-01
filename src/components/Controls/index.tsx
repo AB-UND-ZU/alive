@@ -73,8 +73,8 @@ import { getSequence } from "../../engine/systems/sequence";
 import Keyboard, {
   getIndexFromKey,
   getKeyFromIndex,
-  keyboardColumns,
-  keyboardSize,
+  getKeyIndex,
+  getKeyIndices,
 } from "../Keyboard";
 import { isTestMode } from "../../engine/mode";
 import {
@@ -557,16 +557,8 @@ export default function Controls({
         return;
       }
 
-      const keyMap = getIndexFromKey(key);
-      if (!keyMap) return;
-
-      typeChat(
-        ecs,
-        hero,
-        keyMap.tab * keyboardSize +
-          keyMap.offset * keyboardColumns +
-          keyMap.content
-      );
+      const index = getKeyIndex(key);
+      if (index !== undefined) typeChat(ecs, hero, index);
     },
     [inMenu, ecs]
   );
@@ -1125,16 +1117,7 @@ export default function Controls({
       const text = event.clipboardData?.getData("text/plain");
       if (!text) return;
       event.preventDefault();
-      const indices = [...text.replace(/\r?\n/g, " ")].flatMap((key) => {
-        const index = getIndexFromKey(key);
-        return index
-          ? [
-              index.tab * keyboardSize +
-                index.offset * keyboardColumns +
-                index.content,
-            ]
-          : [];
-      });
+      const indices = getKeyIndices([...text.replace(/\r?\n/g, " ")]);
       typeChat(ecs, player, indices);
     };
     document.addEventListener("paste", paste);

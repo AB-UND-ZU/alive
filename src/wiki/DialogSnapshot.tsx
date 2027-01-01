@@ -28,11 +28,7 @@ import {
   getSummary,
   setSaveSummaries,
 } from "../game/saves";
-import {
-  getIndexFromKey,
-  keyboardColumns,
-  keyboardSize,
-} from "../components/Keyboard";
+import { getKeyIndices } from "../game/assets/keyboard";
 
 muteAudio();
 
@@ -170,14 +166,7 @@ export function dialogSnapshot(screen: string) {
   } else if (tab === "sell") {
     popupOwner.POPUP.verticalIndezes[selectedTab] = 1;
   } else if (tab === "chat") {
-    popupOwner.POPUP.selections[selectedTab] = [..."/stat hp 25"].map(
-      (char) => {
-        const key = getIndexFromKey(char)!;
-        return (
-          key.tab * keyboardSize + key.offset * keyboardColumns + key.content
-        );
-      }
-    );
+    popupOwner.POPUP.selections[selectedTab] = getKeyIndices([..."/stat hp 25"]);
   } else if (tab === "forge" && category === "add") {
     popupOwner.POPUP.selections[selectedTab] = [0];
     popupOwner.POPUP.verticalIndezes[selectedTab] = 1;

@@ -65,3 +65,12 @@ export const getIndexFromKey = (key: string) => {
     }
   }
 };
+
+export const getKeyIndex = (key: string) => {
+  const index = getIndexFromKey(key);
+  if (index)
+    return index.tab * keyboardSize + index.offset * keyboardColumns + index.content;
+};
+
+export const getKeyIndices = (keys: string[]) =>
+  keys.flatMap((key) => getKeyIndex(key) ?? []);

@@ -34,8 +34,7 @@ import { isDead } from "../../engine/systems/damage";
 import { setMovementOrientations } from "../../engine/systems/movement";
 import {
   getIndexFromKey,
-  keyboardColumns,
-  keyboardSize,
+  getKeyIndex,
 } from "../../game/assets/keyboard";
 
 type Action =
@@ -111,14 +110,9 @@ export const createTerminalInput = (
         return;
       }
       const char = key.sequence;
-      const index =
-        char && [...char].length === 1 ? getIndexFromKey(char) : undefined;
-      if (index) {
-        const value =
-          index.tab * keyboardSize +
-          index.offset * keyboardColumns +
-          index.content;
-        typeChat(world, hero, value);
+      const index = char && [...char].length === 1 ? getKeyIndex(char) : undefined;
+      if (index !== undefined) {
+        typeChat(world, hero, index);
         return;
       }
     }

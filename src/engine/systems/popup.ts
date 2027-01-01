@@ -104,7 +104,7 @@ import { LEVEL } from "../components/level";
 import { REFERENCE } from "../components/reference";
 import {
   getKeyFromIndex,
-  getIndexFromKey,
+  getKeyIndices,
   keyboardColumns,
   keyboardSize,
 } from "../../game/assets/keyboard";
@@ -346,17 +346,9 @@ export const completeChat = (world: World, heroEntity: TypedEntity) => {
   const input = getTabSelections(world, popup).map(getKeyFromIndex).join("");
   const completion = completeChatCommand(world, input, popup[POPUP].chatSuggestion);
   if (!completion) return;
-  const indices = [...completion].flatMap((key) => {
-    const index = getIndexFromKey(key);
-    return index
-      ? [
-          index.tab * keyboardSize +
-            index.offset * keyboardColumns +
-            index.content,
-        ]
-      : [];
-  });
-  if (indices.length !== [...completion].length) return;
+  const keys = [...completion];
+  const indices = getKeyIndices(keys);
+  if (indices.length !== keys.length) return;
   typeChat(world, heroEntity, indices);
 };
 
@@ -435,16 +427,7 @@ export const submitChat = (
     return;
   }
 
-  const selections = keys.flatMap((key) => {
-    const index = getIndexFromKey(key);
-    return index
-      ? [
-          index.tab * keyboardSize +
-            index.offset * keyboardColumns +
-            index.content,
-        ]
-      : [];
-  });
+  const selections = getKeyIndices(keys);
   if (!world.metadata.warpPlayer)
     writing(heroEntity[PLAYER]).chatHistory = loadChatHistory(
       heroEntity[PLAYER].chatHistory
