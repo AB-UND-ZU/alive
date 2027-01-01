@@ -8,7 +8,7 @@ import { orientationPoints } from "../components/orientable";
 import { arrivingMob, canContest, nextMobCell, onWorldClock } from "./contact";
 import type { StateFrame } from "./replica";
 import type { Orientation } from "../components/orientable";
-import { blocksToolPush, opensBuildMenu, previewHarvest, previewPlot, previewTool } from "./harvest";
+import { blocksToolPush, opensBuildMenu, previewHarvest, previewPlot } from "./harvest";
 import { createSailing } from "./sailing";
 import { previewTouch } from "./worldTurns";
 import { previewPickup } from "./pickup";
@@ -326,10 +326,7 @@ export const createPrediction = (
         nextActionAt =
           world.metadata.renderTime +
           (world.getEntityById(hero.MOVABLE.reference)?.REFERENCE?.tick || worldTickMs);
-        if (kind === "skill" && hero.ACTIONABLE?.toolEquipped) {
-          if (opensBuildMenu(world, hero)) return;
-          return previewTool(world, hero);
-        }
+        if (kind === "skill" && opensBuildMenu(world, hero)) return;
         return previewCast(world, kind, queued ? queued.direction : steering.direction);
       }
     },

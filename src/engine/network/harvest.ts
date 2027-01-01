@@ -2,7 +2,6 @@ import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
 import { Orientation, orientationPoints } from "../components/orientable";
 import type { Position } from "../components/position";
-import type { ConditionSequence } from "../components/sequencable";
 import { add, combine } from "../../game/math/std";
 import { spriteRef } from "../../game/assets/spriteIds";
 import { canPlot, getBuildingDeal } from "../systems/build";
@@ -11,9 +10,8 @@ import { getItemStats } from "../../game/balancing/equipment";
 import { getConditionAmount, getSelectedConstruction } from "../systems/trigger";
 import { blocksTool, getBuildTarget, getHarvestTarget, saplings } from "../systems/harvest";
 import { isSnowy } from "../systems/freeze";
-import { castableSkill } from "../systems/action";
 import { getPresentations, notifyPresentations, pendingPlots, presentationSprites, toolSwings } from "../presentation";
-import { createTurnPreview, refresh } from "./turnPreview";
+import { refresh } from "./turnPreview";
 
 export const opensBuildMenu = (world: World, hero: TypedEntity) =>
   hero.ACTIONABLE?.toolEquipped && !hero.CONDITIONABLE?.build && !hero.CONDITIONABLE?.hammer &&
@@ -29,20 +27,6 @@ export const previewPlot = (world: World, hero: TypedEntity<"POSITION">) => {
   return () => {
     if (pendingPlots.get(hero) === target) pendingPlots.delete(hero);
   };
-};
-
-export const previewTool = (world: World, hero: TypedEntity<"POSITION">) => {
-  const item = world.getEntityByIdAndComponents(hero.EQUIPPABLE?.tool, ["ITEM"]);
-  const tool = item?.ITEM.tool;
-  if (!item || (tool !== "axe" && tool !== "pickaxe" && tool !== "shovel" && tool !== "hammer")) return;
-  const { material } = item.ITEM;
-  if (!material || !hero.CONDITIONABLE || hero.CONDITIONABLE[tool] ||
-      !hero.INVENTORY || !castableSkill(world, world.assertComponents(hero, ["POSITION", "INVENTORY"]), item))
-    return () => {};
-  const { start, settle } = createTurnPreview(world);
-  const state = start<ConditionSequence>(hero, "condition",
-    tool === "shovel" ? "shovelCondition" : "toolCondition", { material, modifier: 0 });
-  return (rejected = false) => settle(!rejected)(hero, "condition", state, hero.SEQUENCABLE?.states.condition);
 };
 
 export const blocksToolPush = (world: World, hero: TypedEntity, cell: Position) => {

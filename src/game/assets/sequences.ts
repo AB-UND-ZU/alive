@@ -8622,6 +8622,41 @@ export const entityDispose: Sequence<DisposeSequence> = (
   return { finished, updated };
 };
 
+// The local simulation has resolved the path. Draw it relative to the
+// caster only until the projectile or summon enters the committed view.
+export const projectedLaunch: Sequence<{
+  path: Position[]; sprite: SpriteRef; interval: number; facing?: Orientation;
+}, "POSITION"> = (world, entity, state) => {
+  const { path, interval, sprite, facing } = state.args;
+  const index = interval ? Math.floor(state.elapsed / interval) : 0;
+  const position = path[index];
+  if (!position) return { updated: true, finished: true };
+  const origin = getRenderedPosition(entity);
+  const size = world.metadata.gameEntity.LEVEL.size;
+  const offsetX = signedDistance(origin.x, position.x, size);
+  const offsetY = signedDistance(origin.y, position.y, size);
+  const previous = world.getEntityById(state.particles.launch);
+  if (previous?.PARTICLE) {
+    if (previous.PARTICLE.offsetX === offsetX && previous.PARTICLE.offsetY === offsetY)
+      return { updated: false, finished: false };
+    disposeParticles(world, state);
+  }
+  const particle = entities.createFibre(world, {
+    [ORIENTABLE]: { facing },
+    [PARTICLE]: {
+      offsetX, offsetY, offsetZ: floatHeight,
+      ...(index && { duration: interval, animatedOrigin: {
+        x: signedDistance(origin.x, path[index - 1].x, size),
+        y: signedDistance(origin.y, path[index - 1].y, size),
+      } }),
+    },
+    [RENDERABLE]: { generation: 1 },
+    [SPRITE]: sprite,
+  });
+  writing(state.particles).launch = world.getEntityId(particle);
+  return { updated: true, finished: false };
+};
+
 export const discLaunch: Sequence<{
   origins: (Position & { facing?: Orientation })[]; type: "goldDisc" | "ironDisc" | "ilexTulip" | "ironOrbit"; targeted: boolean;
 }, "POSITION"> = (world, entity, state) => {

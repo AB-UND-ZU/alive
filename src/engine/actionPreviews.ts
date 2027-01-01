@@ -12,24 +12,21 @@ import { getQuickItems, pendingQuickItems, popupArgs, setQuickItem } from "./sys
 import { SEQUENCABLE_ACTIVE } from "./components/sequencable";
 import type { PopupSequence, SequenceState } from "./components/sequencable";
 import type { Orientation } from "./components/orientable";
-import { castableSkill, castableSpell, getSkillSlot } from "./systems/action";
-import { canCast } from "./systems/magic";
+import { localTurn } from "./localTurn";
 import { refresh as refreshPreview } from "./network/turnPreview";
 import { canTrade, getDeal, pendingTrades } from "./systems/popup";
 import { canBuild } from "./systems/build";
 import { buildConstructions } from "../game/balancing/building";
 import { opensBuildMenu } from "./network/harvest";
 import { canSeed } from "./systems/trigger";
-import { createRegion, Unresolved } from "./region";
 import { pendingMana, previewOwners } from "./presentation";
-import { castSpell, castSkill } from "./systems/trigger";
-import { getDashDistance } from "./systems/magic";
 
 // Run the real cast against detached components. Only its initial sequence
 // and reversible resource display leave the fork. The outcome binds its ID.
 export const previewCast = (world: World, kind: "spell" | "skill", direction?: Orientation) => {
   const hero = getLocalPlayer(world, ["ACTIONABLE", "INVENTORY", "MOVABLE", "ORIENTABLE", "POSITION"]);
-  const item = world.getEntityByIdAndComponents(hero?.ACTIONABLE[kind], ["ITEM"]);
+  const tool = kind === "skill" && hero?.ACTIONABLE.toolEquipped;
+  const item = world.getEntityByIdAndComponents(tool ? hero?.ACTIONABLE.tool : hero?.ACTIONABLE[kind], ["ITEM"]);
   if (!hero || !item) return;
   const caster = world.getEntityId(hero);
   const local = getPresentations(world);
@@ -38,32 +35,49 @@ export const previewCast = (world: World, kind: "spell" | "skill", direction?: O
   if (states[key]) return;
   const orientation = direction || hero.ORIENTABLE.facing || "up";
   const { material, element } = item.ITEM;
-  if (kind === "spell" ? !castableSpell(world, hero, item) :
-      getSkillSlot(hero) !== "skill" || !castableSkill(world, hero, item)) return;
-  const simulate = (draft: World) => {
-    const actor = draft.assertByIdAndComponents(caster, ["ORIENTABLE", "POSITION"]);
-    actor.ORIENTABLE.facing = orientation;
-    actor.POSITION = { ...getRenderedPosition(hero) };
-    const ability = draft.assertByIdAndComponents(world.getEntityId(item), ["ITEM"]);
-    if (kind === "spell") {
-      if (!canCast(draft, actor, ability)) return;
-      return castSpell(draft, actor, ability, orientation);
-    }
-    if (ability.ITEM.skill === "bow" || ability.ITEM.skill === "totem") return;
-    return castSkill(draft, actor, ability);
-  };
-  let fork, result;
-  try {
-    fork = createRegion(world);
-    for (const effect of world.getEntities(["CASTABLE", "SEQUENCABLE"]))
-      if (effect.CASTABLE.caster === caster) fork.world.getEntityById(world.getEntityId(effect));
-    result = fork.run(simulate);
-  } catch (error) {
-    if (error instanceof Unresolved) return;
-    throw error;
+  const turn = localTurn(world, { kind, direction: orientation });
+  if (!turn) return;
+  const { actor, effect } = turn;
+  if (!effect) {
+    const condition = actor.SEQUENCABLE?.states.condition;
+    if (!condition || !actor.RENDERABLE || !actor.SEQUENCABLE ||
+        condition.reference === hero.SEQUENCABLE?.states.condition?.reference) return;
+    delete condition.started;
+    condition.reference = caster;
+    if (condition.name !== "shovelCondition" && condition.name !== "toolCondition")
+      previewOwners.set(condition, world.assertComponents(actor, ["SEQUENCABLE", "RENDERABLE"]));
+    previewSequences.add(condition);
+    states.condition = condition;
+    local.set(caster, states);
+    return (rejected?: boolean) => {
+      previewOwners.delete(condition);
+      if (states.condition !== condition) return;
+      const playing = hero.SEQUENCABLE?.states.condition;
+      if (rejected || !playing || playing.name !== condition.name) {
+        disposeParticles(world, condition);
+        delete states.condition;
+      } else {
+        condition.reference = playing.reference;
+        condition.started = playing.started;
+      }
+      refreshPreview(hero);
+    };
   }
-  if (!result?.SEQUENCABLE || !result.CASTABLE || !result.RENDERABLE) return;
-  const effect = fork.world.assertComponents(result, ["SEQUENCABLE", "RENDERABLE"]);
+  if (turn.path.length && effect.SPRITE) {
+    const state: SequenceState<{}> = {
+      name: "projectedLaunch", reference: caster, elapsed: 0, particles: {},
+      args: { path: turn.path, interval: turn.interval, sprite: effect.SPRITE, facing: effect.ORIENTABLE?.facing },
+    };
+    states[key] = state;
+    previewSequences.add(state);
+    local.set(caster, states);
+    return () => {
+      if (states[key] !== state || presentations.get(world) !== local) return;
+      disposeParticles(world, state);
+      delete states[key];
+      refreshPreview(hero);
+    };
+  }
   const initial = effect.SEQUENCABLE.states;
   const type = initial.aura ? "aura" : initial.slash ? "slash" : "spell";
   const state = initial[type];
@@ -71,9 +85,7 @@ export const previewCast = (world: World, kind: "spell" | "skill", direction?: O
   delete state.started;
   state.reference = caster;
   if ("castable" in state.args) state.args.castable = caster;
-  if (initial.spell?.name === "castDash")
-    initial.spell.args.range = getDashDistance(fork.world, effect, initial.spell.args.range);
-  const mp = fork.world.getEntityById(caster)?.STATS?.mp;
+  const mp = actor.STATS?.mp;
   if (mp !== undefined && mp !== hero.STATS?.mp) pendingMana.set(hero, mp);
   previewOwners.set(state, effect);
   states[key] = state;

@@ -638,6 +638,12 @@ Five sequences only change the world. The view interpolates arrow positions, fol
 - Local playback - Float hint
 - Data - Anchor, text and force flag
 
+`projectedLaunch`
+
+- Authority - Resolve the arrow collision or totem placement and assign the final entity
+- Preview - Draw the native launch path until the host updates the view
+- Data - Sprite, facing, cells and movement interval
+
 `discLaunch`
 
 - Authority - Create projectiles and resolve hits

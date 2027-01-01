@@ -46,7 +46,7 @@ const conflicts = (first: Candidate, next: Candidate) =>
   (first.intent.kind === "motion" || next.intent.kind === "motion") &&
   first.cells.some(cell => next.cells.includes(cell));
 
-/** Runs only for an authoritative world, after its reference clocks advance. */
+/** Resolve competing intents after the reference clocks advance. */
 export const grantNativePermits = (
   world: World,
   actors: { actor: Actor; intents: NativeIntent[] }[]

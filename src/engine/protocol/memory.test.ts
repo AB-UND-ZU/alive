@@ -1,3 +1,4 @@
+import { skills } from "../components/item";
 import { getIdentifier } from "../utils";
 import { getFragment } from "../systems/enter";
 import { createSequence } from "../systems/sequence";
@@ -807,5 +808,43 @@ it("zooms through every Map scale without commands or a host cursor change", () 
     expect(hero.PLAYER.popup).toBeUndefined();
     expect(mapView.has(world)).toBe(true);
     expect(verbs).toEqual(["gear", "close"]);
+  } finally { connection.close(); }
+});
+
+it.each(skills)("predicts %s from native equipment and retires its preview", skill => {
+  const local = createTestWorld();
+  const actor = assertHero(local);
+  giveItems(local, actor, [
+    ...(skill === "spear" || skill === "wand"
+      ? [{ skill, weapon: skill, material: "iron" as const, amount: 1 }]
+      : [{ weapon: "sword" as const, material: "iron" as const, amount: 1 },
+         { skill, material: "iron" as const, amount: 1 }]),
+    { stackable: "charge", amount: 3 }, { stackable: "arrow", amount: 3 },
+  ]);
+  advance(local, 2500);
+  face(local, "right");
+  local.assertByIdAndComponents(actor.MOVABLE.reference, ["REFERENCE"]).REFERENCE.delta = 0;
+  const connection = connectLocal(local);
+  const { world } = connection;
+  const hero = assertHero(world);
+  const id = world.getEntityId(hero);
+  try {
+    connection.render(0);
+    requestAction(world, hero, { kind: "skill" });
+    connection.render(10);
+    const states = presentations.get(world)?.get(id);
+    const key = skill === "zap" || skill === "block" ? "condition" : "previewSkill";
+    const preview = states?.[key];
+    expect(preview?.name).toBe({
+      zap: "zapCondition", block: "blockCondition", wand: "castBolt1", spear: "chargeSpear",
+      bow: "projectedLaunch", totem: "projectedLaunch", slash: "chargeSlash",
+    }[skill]);
+    expect(countItems(local, actor, { stackable: "charge" })).toBe(3);
+    expect(countItems(local, actor, { stackable: "arrow" })).toBe(3);
+    for (let frame = 0; frame < 20; frame++) connection.render(systemsFrame);
+    expect(countItems(local, actor, { stackable: "charge" })).toBe(
+      ["slash", "zap", "block", "totem"].includes(skill) ? 2 : 3);
+    expect(countItems(local, actor, { stackable: "arrow" })).toBe(skill === "bow" ? 2 : 3);
+    expect(presentations.get(world)?.get(id)?.previewSkill).toBeUndefined();
   } finally { connection.close(); }
 });
