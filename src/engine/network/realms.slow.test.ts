@@ -96,6 +96,10 @@ it("transfers one character through a native portal while another remains in the
   expect(traveler.LIGHT).toEqual(portalLight);
   host.step();
   const arriving = player(host, "first");
+  for (const account of ["first", "second"]) {
+    const { epoch, commit, elapsed } = host.worldFor(account)!.metadata;
+    expect({ epoch, commit, elapsed }).toEqual(host.progress);
+  }
   expect(arriving.MOVABLE).toBeDefined();
   expect(traveler.PLAYER.explored?.LEVEL_MENU).toBeDefined();
   expect(arriving.PLAYER.explored?.LEVEL_MENU).toEqual(traveler.PLAYER.explored?.LEVEL_MENU);

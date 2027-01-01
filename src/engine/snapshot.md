@@ -4,6 +4,8 @@
 
 ## What a snapshot holds
 
+A standalone snapshot preserves the simulation epoch, completed update count and elapsed milliseconds. This clock includes time spent in the menu. A restored world starts rendering at the saved simulation time. Hosted saves store one point across all realms. Network views carry their own timing.
+
 A snapshot lists each entity ID with its components, the next free ID, the playtime and the IDs of the game, sequence and render entities in world metadata. Systems, listeners and React callbacks are not part of it.
 
 The snapshot keeps every visited game level, including its cell matrices, position map and entities. Only the current level runs systems. Returning through a portal restores its own quest, defeat counts and reference clocks.
@@ -37,6 +39,7 @@ The host can skip copying the frozen, world-independent artwork of the help and 
 
 ```ts src/engine/snapshot.ts
 export type WorldSnapshot = {
+  progress?: SimulationPoint;
   nextId: number;
   playtime: number;
   game: number;

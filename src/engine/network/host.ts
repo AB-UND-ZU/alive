@@ -1,4 +1,4 @@
-import { advanceSimulation, SimulationPoint } from "../simulation";
+import { advanceSimulation, SimulationPoint, startSimulation } from "../simulation";
 import { systemsFrame } from "../../renderers/interface/clock";
 import { checkUnlocks } from "../../game/unlocks";
 import { NetworkRegion, selectNetworkView } from "./interest";
@@ -147,10 +147,6 @@ const transferPets = (
   refreshOwnedPetStats(destination, player);
 };
 
-// An epoch namespaces entity IDs across new games. Never use wall time for
-// simulation deadlines or random decisions.
-let lastEpoch = 0;
-
 /** Simulation owner. Transport callbacks enqueue intent; only step runs systems. */
 export const createHost = (saved?: HostedWorld, local?: World) => {
   let serverCommand: World["metadata"]["serverCommand"];
@@ -158,14 +154,9 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
   let roster: NonNullable<
     World["metadata"]["gameEntity"]["LEVEL"]["serverPlayers"]
   > = [];
-  let elapsed = local?.metadata.elapsed ?? saved?.elapsed ?? 0;
+  let progress = startSimulation(local?.metadata ?? saved);
+  let elapsed = progress.elapsed;
   let sequence = Math.round(elapsed / systemsFrame);
-  let progress: SimulationPoint = {
-    epoch: saved?.epoch ?? Math.max(Date.now(), lastEpoch + 1),
-    commit: saved?.commit ?? 0,
-    elapsed,
-  };
-  lastEpoch = Math.max(lastEpoch, progress.epoch);
   const order = { scope: 0, ordinal: 0 };
   let seatCounter = 0;
   const seats = new Map<string, number>();
@@ -242,6 +233,10 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
   const defeatedBosses: NonNullable<World["metadata"]["gameEntity"]["LEVEL"]["defeatedBosses"]> = {};
   const startRealm = (realm: Realm) => {
     const { world } = realm;
+    world.metadata.epoch = progress.epoch;
+    // A new destination can be created during transfer, after the existing
+    // realms have advanced but before the host publishes the completed cut.
+    world.metadata.commit = progress.commit + (elapsed > progress.elapsed ? 1 : 0);
     world.metadata.serverCommand = (...args) => serverCommand?.(...args);
     world.metadata.chooseUsername = (...args) => chooseUsername?.(...args);
     const level = world.metadata.gameEntity[LEVEL];

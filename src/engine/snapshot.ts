@@ -1,3 +1,4 @@
+import { SimulationPoint, startSimulation } from "./simulation";
 import { getDistance } from "../game/math/std";
 import { playerPopup } from "./systems/cooperation";
 import { Fog, fogVisibility } from "./components/fog";
@@ -40,6 +41,7 @@ import { isAuthoredSignContent, signKeys } from "../game/assets/signContent";
  * keep that sharing and values like Infinity intact.
  */
 export type WorldSnapshot = {
+  progress?: SimulationPoint;
   nextId: number;
   playtime: number;
   game: number;
@@ -610,7 +612,12 @@ export const createSnapshot = (
     entities.push(components === row[1] ? row : [id, components]);
   }
 
+  // Hosted saves already have a single point covering all realms. Peer
+  // views use their own presentation clock, even on a full repair.
   const snapshot = {
+    ...(!view && !world.metadata.warpPlayer && !world.metadata.network
+      ? { progress: startSimulation(world.metadata) }
+      : {}),
     nextId: ecs.nextId,
     playtime: world.metadata.playtime,
     game: world.getEntityId(world.metadata.gameEntity),
@@ -626,10 +633,11 @@ export const createSnapshot = (
 export const restoreSnapshot = (
   snapshot: WorldSnapshot,
   readValue?: (value: object) => unknown,
-  world = createWorld(),
+  target?: World,
   removed?: number[],
   removedComponents: [number, string[]][] = []
 ) => {
+  const world = target ?? createWorld();
   if (removed) {
     for (const id of removed) {
       const entity = world.getEntityById(id);
@@ -707,6 +715,11 @@ export const restoreSnapshot = (
 
   world.metadata.ecs.nextId = snapshot.nextId;
   world.metadata.playtime = snapshot.playtime;
+  // Installing a scene into an existing replica never seeks its local clock.
+  if (!target && snapshot.progress) {
+    const { epoch, commit, elapsed } = startSimulation(snapshot.progress);
+    Object.assign(world.metadata, { epoch, commit, elapsed, renderTime: elapsed });
+  }
   world.metadata.gameEntity = world.assertById(
     snapshot.game
   ) as World["metadata"]["gameEntity"];

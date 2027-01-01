@@ -1,3 +1,4 @@
+import { startSimulation } from "./simulation";
 import { prepareNativeOrder } from "./nativeOrder";
 import { spriteRef } from "../game/assets/spriteIds";
 import type { LevelDestination } from "../game/levels/generation";
@@ -234,6 +235,7 @@ export default function createWorld() {
     ECS.update(world, delta);
     updateParticleMotions(ecs);
     updateCameraMotion(ecs);
+    if (delta > 0) world.ecs.metadata.commit++;
   };
   const cleanup = ECS.cleanup.bind(ECS, world);
 
@@ -268,7 +270,7 @@ export default function createWorld() {
       playtime: 0,
       headless: false,
       presentation: false,
-      elapsed: 0,
+      ...startSimulation(),
       renderTime: 0,
       cameraTeleport: undefined as TypedEntity | undefined,
       occlusionGeneration: 0,

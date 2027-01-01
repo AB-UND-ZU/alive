@@ -10,6 +10,14 @@ export type SimulationPoint = Readonly<{
   commit: number;
 }>;
 
+// Namespace new games without drawing from any gameplay random stream.
+let lastEpoch = 0;
+export const startSimulation = (source?: SimulationPoint): SimulationPoint => {
+  const epoch = source?.epoch ?? Math.max(Date.now(), lastEpoch + 1);
+  lastEpoch = Math.max(epoch, lastEpoch);
+  return { epoch, commit: source?.commit ?? 0, elapsed: source?.elapsed ?? 0 };
+};
+
 export const advanceSimulation = (point: SimulationPoint, elapsed: number): SimulationPoint => {
   if (!Number.isFinite(elapsed) || elapsed < point.elapsed)
     throw new RangeError("Simulation time must advance monotonically");
