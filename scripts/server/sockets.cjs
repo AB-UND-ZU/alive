@@ -84,6 +84,8 @@ parent.on("message", packet => {
         client.actor = reset.actor;
         client.realm = reset.realm;
         client.from = reset.tick;
+        // Order the reset with subsequent input and the complete scene ACK.
+        parent.postMessage({ key, event: "reset", scope });
         client.complete = false;
       } else if (data.startsWith('{"type":"fullPart"') && !client.complete) {
         const part = JSON.parse(data);

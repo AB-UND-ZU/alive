@@ -276,6 +276,9 @@ exports.createGameServer = async ({
             socket.control(message.type === "receipt" && message.assignedTick === simulation.tick + 1
               ? { ...message, phase: stepClock?.phase(clock()) } : message);
           }, socket.fence);
+          socket.on("reset", scope => {
+            if (scope === commands.scope) commands.setReady(false);
+          });
           socket.fence(commands.scope);
           socket.control({ type: "welcome", id, conn, token, resumed: !token });
           const views = publisher.bind(socket, { conn, id, scope: commands.scope, reason: token ? "join" : "resume" });

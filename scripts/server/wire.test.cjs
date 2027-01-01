@@ -1322,20 +1322,58 @@ test("a receiver five seconds behind cannot stall another actor", async () => {
   try {
     const fast = await attach(server, "Fast");
     const slow = await attach(server, "Slow");
-    const { actor, x, y } = stageLane(server, fast);
+    const { world, actor, x, y } = stageLane(server, fast);
+    const dummy = engine.createCell(world, { x: x + 2, y }, "dummy", "visible", false).cell;
+    engine.registerEntity(world, dummy);
+    const health = dummy.STATS.hp;
+    engine.giveItems(world, actor, [{ weapon: "sword", material: "wood", amount: 1 }]);
     server.step();
     await slow.take("delta");
     const delta = await fast.take("delta", m => m.tick === server.simulation.tick);
     fast.send({ type: "applied", view: delta.view, rev: delta.rev });
     await fast.delivered();
     const closed = once(slow.socket, "close");
-    now += 5000;
+    now += 1000;
     axes(fast, 0);
     await fast.take("receipt");
     server.step();
     assert.equal((await fast.take("outcome")).status, "applied");
     assert.deepEqual(actor.POSITION, { x: x + 1, y });
+    const moved = await fast.take("delta", m => m.tick === server.simulation.tick);
+    fast.send({ type: "applied", view: moved.view, rev: moved.rev });
+    now += 1000;
+    axes(fast, 1);
+    await fast.take("receipt");
+    for (let i = 0; i < 15 && dummy.STATS.hp === health; i++) server.step();
+    assert.equal((await fast.take("outcome")).seq, 1);
+    assert.ok(dummy.STATS.hp < health);
+    const hit = await fast.take("delta", m => m.tick === server.simulation.tick);
+    fast.send({ type: "applied", view: hit.view, rev: hit.rev });
+    await fast.delivered();
+    now += 3000;
+    server.step();
     await fast.take("delta", m => m.tick === server.simulation.tick);
     assert.equal((await closed)[0], 1013);
+  } finally { await server.close(); }
+});
+
+test("repair blocks commands until the replacement scene is acknowledged", async () => {
+  const server = await createGameServer({ engine, manual: true, transient: true });
+  try {
+    const peer = await attach(server, "Repair");
+    peer.send({ type: "resync", view: peer.reset.view, rev: null });
+    await peer.delivered();
+    server.step();
+    const reset = await peer.take("reset");
+    assert.equal(reset.reason, "repair");
+    await peer.take("fullPart", part => part.view === reset.view && part.part === part.parts - 1);
+    // A duplicate acknowledgement of the old scene must not rearm the actor.
+    peer.send({ type: "applied", view: peer.reset.view, rev: 0 });
+    axes(peer, 0);
+    const denied = await peer.take(["receipt", "outcome"]);
+    assert.equal(denied.reason, "not-ready");
+    peer.send({ type: "applied", view: reset.view, rev: 0 });
+    axes(peer, 1);
+    assert.equal((await peer.take("receipt")).seq, 1);
   } finally { await server.close(); }
 });

@@ -53,6 +53,7 @@ exports.listen = async (options, connect) => {
     }
     const socket = sockets.get(key);
     if (!socket) return;
+    if (event === "reset") return socket.emit("reset", scope);
     if (event === "barrier") return post({ key, pong: bytes });
     if (event === "close") {
       sockets.delete(key);
