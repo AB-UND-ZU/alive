@@ -31,6 +31,11 @@ export const requestAction = (
   const movement = hero[MOVABLE];
   const frame = world.getEntityByIdAndComponents(movement?.reference, [REFERENCE]);
   if (!player || !actions || !movement || !frame) return false;
+  if (world.metadata.dispatchInput) {
+    let accepted = false;
+    world.metadata.dispatchInput(() => { accepted = requestAction(world, hero, action); }, frame[REFERENCE]);
+    return accepted;
+  }
   if (actions.spellTriggered || actions.skillTriggered || actions.interactTriggered ||
       (player.actionTriggered && player.actionTriggered !== "scroll")) return false;
 

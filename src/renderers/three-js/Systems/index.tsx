@@ -82,6 +82,9 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
     pause: paused,
   }));
   const clock = useMemo(() => (ecs ? createGameClock(ecs) : undefined), [ecs]);
+  useEffect(() => {
+    if (!paused && !suspended) return clock?.start();
+  }, [clock, paused, suspended]);
   const castableQuadrants = useRef<Record<number, Position>>({});
 
   // rerender on explicit systems updates

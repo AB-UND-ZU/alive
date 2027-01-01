@@ -1,3 +1,4 @@
+import { nextDelay } from "./deadlines";
 import { startSimulation } from "./simulation";
 import { prepareNativeOrder } from "./nativeOrder";
 import { spriteRef } from "../game/assets/spriteIds";
@@ -238,7 +239,7 @@ export default function createWorld() {
     ECS.update(world, delta);
     updateParticleMotions(ecs);
     updateCameraMotion(ecs);
-    if (delta > 0) world.ecs.metadata.commit++;
+    if (delta > 0 || world.ecs.metadata.scheduled) world.ecs.metadata.commit++;
   };
   const cleanup = ECS.cleanup.bind(ECS, world);
 
@@ -255,6 +256,7 @@ export default function createWorld() {
     addComponentToEntity,
     removeComponentFromEntity,
     addSystem,
+    nextDelay: (): number => nextDelay(ecs),
     update,
     cleanup,
 
@@ -273,6 +275,7 @@ export default function createWorld() {
       playtime: 0,
       headless: false,
       scheduled: false,
+      dispatchInput: undefined as ((apply: () => void, ref?: import("./components/reference").Reference) => void) | undefined,
       presentation: false,
       ...startSimulation(),
       renderTime: 0,

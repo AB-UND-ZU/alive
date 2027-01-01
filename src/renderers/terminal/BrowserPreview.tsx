@@ -63,6 +63,9 @@ export default function BrowserPreview({
   const [focused, setFocused] = useState(false);
   const [, render] = useReducer((value) => value + 1, 0);
   const clock = useMemo(() => createGameClock(world), [world]);
+  useEffect(() => {
+    if (!paused && !suspended) return clock?.start();
+  }, [clock, paused, suspended]);
   const input = useMemo(
     () =>
       createTerminalInput(

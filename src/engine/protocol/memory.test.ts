@@ -105,7 +105,7 @@ it.each([true, false])("samples only the direction still held after a moving das
   try {
     connection.move(["right"]);
     render(3);
-    castAs(local, actor, { spell: "dash", material: "wood" }, "right");
+    connection.change(() => castAs(local, actor, { spell: "dash", material: "wood" }, "right"));
     connection.move(["down"]);
     render(4);
     expect(actor.MOVABLE).toBeUndefined();
@@ -129,7 +129,7 @@ it("expires an input received while dashing without reporting a disconnect", () 
     if (message.type === "outcome") outcomes.push(message.reason);
   });
   try {
-    castAs(local, actor, { spell: "dash", material: "wood" }, "right");
+    connection.change(() => castAs(local, actor, { spell: "dash", material: "wood" }, "right"));
     for (let i = 0; i < 4; i++) connection.render(systemsFrame);
     expect(actor.MOVABLE).toBeUndefined();
     connection.action({ kind: "skill" });
@@ -225,6 +225,8 @@ it.each([
   ]);
   actor.STATS.mp = actor.STATS.maxMp = 10;
   advance(local, 2500);
+  // Give the prediction a real cooldown window before the authority can cast.
+  local.assertByIdAndComponents(actor.MOVABLE.reference, ["REFERENCE"]).REFERENCE.delta = 0;
   let effect: number | undefined;
   const connection = connectLocal(local, (_, json) => {
     const message = JSON.parse(json);
@@ -265,6 +267,8 @@ it("removes a predicted beam when the host runs out of mana before the cast", ()
   giveItems(local, actor, [{ spell: "beam", material: "wood", amount: 1 }]);
   actor.STATS.mp = actor.STATS.maxMp = 1;
   advance(local, 2500);
+  // Give the prediction a real cooldown window before the authority can cast.
+  local.assertByIdAndComponents(actor.MOVABLE.reference, ["REFERENCE"]).REFERENCE.delta = 0;
   const connection = connectLocal(local);
   const { world } = connection;
   const hero = assertHero(world);
@@ -461,7 +465,7 @@ it("rolls back a predicted quick use when the host changes the quick slot", () =
     actor.PLAYER.quickItems[1] = { stackable: "banana" };
     for (let frame = 0; frame < 12; frame++) connection.render(systemsFrame);
     expect(reasons).toEqual(["invalid-target"]);
-    actor.PLAYER.quickItems[1] = { stackable: "apple" };
+    connection.change(() => { actor.PLAYER.quickItems[1] = { stackable: "apple" }; });
     connection.render(systemsFrame);
     expect(slot().amount).toBe(amount);
     expect(getQuickSlot(local, actor, 1).amount).toBe(amount);
@@ -502,7 +506,7 @@ it("publishes a displacement without waiting for input or the world tick", () =>
   try {
     connection.render(systemsFrame);
     const hero = assertHero(connection.world);
-    moveEntity(local, actor, { ...actor.POSITION, x: actor.POSITION.x + 1 });
+    connection.change(() => { moveEntity(local, actor, { ...actor.POSITION, x: actor.POSITION.x + 1 }); });
     connection.render(systemsFrame);
     expect(hero.POSITION).toEqual(actor.POSITION);
   } finally { connection.close(); }
@@ -523,9 +527,9 @@ it("coalesces quiet steps but publishes new feedback before the next world tick"
     expect(deltas - before).toBeLessThan(5);
     const hero = assertHero(connection.world);
     for (const text of ["First", "Second"]) {
-      queueMessage(local, actor, {
+      connection.change(() => queueMessage(local, actor, {
         line: createText(text), orientation: "up", fast: true, delay: 0,
-      });
+      }));
       connection.render(systemsFrame);
       expect(hero.SEQUENCABLE?.states.message?.args.index)
         .toBe(actor.SEQUENCABLE?.states.message?.args.index);
@@ -541,8 +545,10 @@ it("applies a multipart delta once and keeps the same actor and view", () => {
   try {
     const hero = assertHero(connection.world);
     messages.length = 0;
-    local.metadata.gameEntity.LEVEL.serverPlayers =
-      Array.from({ length: 4800 }, (_, i) => ({ id: String(i), status: "online" as const, admin: false }));
+    connection.change(() => {
+      local.metadata.gameEntity.LEVEL.serverPlayers =
+        Array.from({ length: 4800 }, (_, i) => ({ id: String(i), status: "online" as const, admin: false }));
+    });
     connection.render(systemsFrame);
     expect(messages.filter(type => type === "deltaPart").length).toBeGreaterThan(1);
     expect(messages.filter(type => type === "applied")).toHaveLength(1);

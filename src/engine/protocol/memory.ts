@@ -3,7 +3,7 @@ import { createMessageReader, createPeer } from "./peer";
 import { createClient } from "./client";
 import { createHost } from "../network/host";
 import { createCommandLedger } from "../network/commandLedger";
-import { createFrameClock } from "../../renderers/interface/clock";
+import { createTimeline } from "../timeline";
 import { resumePresentations } from "../systems/sequence";
 import type { World } from "../ecs";
 
@@ -64,7 +64,9 @@ export const connectLocal = (authority: World, observe?: Observe) => {
   resumePresentations(authority);
   const simulation = createHost(undefined, authority);
   const ledger = createCommandLedger();
-  const clock = () => simulation.serverTime;
+  let time = simulation.serverTime;
+  const clock = () => time;
+  const timeline = createTimeline(time, () => simulation.nextEvent(), at => simulation.step(at, Math.max(at, simulation.serverTime)));
   const id = "local";
   // This private channel has exactly one seat. Its protocol identifier is
   // never accepted by a server or persisted as a credential.
@@ -80,7 +82,10 @@ export const connectLocal = (authority: World, observe?: Observe) => {
       if (typeof message === "string") return channel.server.close(message === "busy" ? 1013 : 1008, message);
       if (message.type !== "join") {
         if (!peer) return channel.server.close(1008, "join");
-        peer.receive(message, now);
+        if (message.type === "cmd") {
+          const sender = peer;
+          timeline.enqueue(now, () => sender.receive(message, now));
+        } else peer.receive(message, now);
         return;
       }
       if (peer || (message.claim && (message.claim.id !== id || message.claim.token !== token)))
@@ -127,26 +132,23 @@ export const connectLocal = (authority: World, observe?: Observe) => {
     try { peer.publish(undefined, source.gameEntity.REFERENCE.tick); } finally { finish(); }
     channel.flush();
   };
-  const frames = createFrameClock({
-    metadata: authority.metadata,
-    update() {
-      simulation.step(clock());
-    },
-  });
   const connection = {
     ...client,
     local: true,
+    // Out-of-band changes to the authority join the same queue as controls.
+    change(apply: () => void) { timeline.enqueue(time, apply); },
     pause(paused: boolean) {
       client.pause(paused);
       simulation.drainControls(id, clock());
       channel.flush();
-      frames.reset();
+      timeline.drain(time);
     },
     render(delta: number) {
       source.dimensions = world.metadata.dimensions;
       const before = simulation.tick;
       client.render(delta);
-      frames.advance(delta);
+      time += delta;
+      timeline.drain(time);
       if (before !== simulation.tick || !peer) publish();
     },
   };

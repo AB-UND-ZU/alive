@@ -5,8 +5,7 @@ import { applyMusicMix, musicTime } from "./player";
 import { sceneMusic } from "./mix";
 import { beatMs } from "./synthesis";
 
-// The transport belongs to the audio context. Only the new world's next tick
-// aligns on a warp; the playing sources keep their original loop phase.
+// Audio follows its own transport and cannot retime an actor or a world turn.
 export function createGameClock(world: World) {
   const clock = createFrameClock(world);
   let align = true;
@@ -25,11 +24,7 @@ export function createGameClock(world: World) {
       align = true;
       return time;
     }
-    const game = world.metadata.gameEntity;
-    const ref = game.REFERENCE;
     if (align || delta > 500) {
-      const phase = audio * 1000 - (time - world.metadata.elapsed);
-      ref.delta = ((phase % ref.tick) + ref.tick) % ref.tick;
       lastEighth = undefined;
       align = false;
     }
@@ -42,5 +37,5 @@ export function createGameClock(world: World) {
     }
     return time;
   }
-  return { advance, reset };
+  return { advance, reset, start: clock.start };
 }

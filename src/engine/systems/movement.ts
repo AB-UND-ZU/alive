@@ -94,6 +94,10 @@ export const setMovementOrientations = (
     REFERENCE,
   ])[REFERENCE];
 
+  if (world.metadata.dispatchInput) {
+    world.metadata.dispatchInput(() => setMovementOrientations(world, entity, orientations), reference);
+    return;
+  }
   // A new dialog press steps immediately, then uses the normal repeat clock.
   if (
     orientations.length &&

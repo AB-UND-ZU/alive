@@ -42,6 +42,9 @@ export default function HtmlRenderer({
   }, [onReady, suspended]);
   const [, render] = useReducer((value) => value + 1, 0);
   const clock = useMemo(() => createGameClock(world), [world]);
+  useEffect(() => {
+    if (!paused && !suspended) return clock?.start();
+  }, [clock, paused, suspended]);
   const demand = !!world.metadata.network && (paused || suspended);
   useWorldListener(world, demand && !suspended ? render : undefined);
   const pausedRef = useRef(paused);

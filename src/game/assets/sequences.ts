@@ -10684,7 +10684,13 @@ export function sequenceDelay(world: World, entity: TypedEntity, state: Sequence
       return Math.min(after(soulTime + 0.001), after(move + 0.001), after(move + arriveTime + 0.001));
     }
     case "discoveryIdle": return after(args.timestamp);
-    case "dialogText": return Math.min(after(args.timestamp), after(tooltipDelay), after(3000));
+    case "dialogText": {
+      const length = args.active ? args.text.length : 0;
+      const start = args.timestamp ?? 0;
+      const next = start > elapsed ? after(start) : every(charDelay, start);
+      return Math.min((args.visibleLength ?? 0) === length ? Infinity : next,
+        after(3000), after((args.text.length * 1.3 + 20) * charDelay + 0.001));
+    }
     default: return Infinity;
   }
 }
