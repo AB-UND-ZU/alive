@@ -1,0 +1,44 @@
+import { advance, assertHero, createTestWorld, giveItems } from "../testing/harness";
+import { createRegion, Unresolved } from "./region";
+import { getCellEntities, moveEntity } from "./systems/map";
+import { castSpell } from "./systems/trigger";
+
+it("forks only visited rows, detaches nested writes and never allocates a real spell", () => {
+  const view = createTestWorld();
+  const hero = assertHero(view);
+  giveItems(view, hero, [{ spell: "beam", material: "wood", amount: 1 }]);
+  advance(view, 2500);
+  hero.STATS.mp = 5;
+  const next = view.metadata.ecs.nextId;
+  const id = view.getEntityId(hero);
+  const origin = { ...hero.POSITION };
+  const fork = createRegion(view);
+  fork.run(world => {
+    expect(world.getEntities(["POSITION"])).toHaveLength(0);
+    const actor = world.assertByIdAndComponents(id, ["POSITION", "STATS", "INVENTORY"]);
+    expect(getCellEntities(world, origin)).toContain(actor);
+    const item = world.assertByIdAndComponents(hero.ACTIONABLE!.spell, ["ITEM"]);
+    const spell = castSpell(world, actor, item);
+    expect(world.getEntityId(spell)).toBeLessThanOrEqual(-0x40000000);
+    expect(actor.STATS.mp).toBe(4);
+    expect(spell.CASTABLE.caster).toBe(id);
+    actor.INVENTORY.items.length = 0;
+    moveEntity(world, actor, { x: origin.x + 1, y: origin.y });
+    expect(getCellEntities(world, origin)).not.toContain(actor);
+  });
+  expect(hero.POSITION).toEqual(origin);
+  expect(getCellEntities(view, origin)).toContain(hero);
+  expect(hero.STATS.mp).toBe(5);
+  expect(hero.INVENTORY.items.length).toBeGreaterThan(0);
+  expect(view.metadata.ecs.nextId).toBe(next);
+  expect(fork.bytes).toBeLessThan(128 * 1024);
+});
+
+it("fails closed on missing references, unknown cells and exhausted pages", () => {
+  const view = createTestWorld();
+  expect(() => createRegion(view, 32)).toThrow("budget");
+  const { world } = createRegion(view);
+  expect(() => world.assertById(999999)).toThrow(Unresolved);
+  view.metadata.gameEntity.LEVEL.initialized[0][0] = false;
+  expect(() => getCellEntities(world, { x: 0, y: 0 })).toThrow("cell");
+});

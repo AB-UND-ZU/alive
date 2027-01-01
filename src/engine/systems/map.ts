@@ -32,7 +32,7 @@ export const invalidateOcclusion = (world: World) => {
 };
 
 export const updateWalkable = (world: World, position: Position) => {
-  if (world.metadata.presentation) return;
+  if (world.metadata.presentation || world.metadata.region) return;
   // update walkable map after initialization
   const level = world.metadata.gameEntity[LEVEL];
 
@@ -87,6 +87,7 @@ export const registerEntity = (world: World, entity: TypedEntity) => {
   const normalizedX = normalize(position.x, level.size);
   const normalizedY = normalize(position.y, level.size);
 
+  world.metadata.region?.cell(position);
   const column = (writing(level.map)[normalizedX] = level.map[normalizedX] || {});
   const cell = (writing(column)[normalizedY] = column[normalizedY] || {});
 
@@ -282,6 +283,7 @@ const emptyCell = Object.freeze([]) as unknown as TypedEntity<"POSITION">[];
 
 export const getCellEntities = (world: World, position: Position): TypedEntity<"POSITION">[] => {
   const level = world.metadata.gameEntity[LEVEL];
+  world.metadata.region?.cell(position);
   const cell =
     level.map[normalize(position.x, level.size)]?.[
       normalize(position.y, level.size)
@@ -300,6 +302,7 @@ export const getCell = (world: World, position: Position) => {
   const level = world.metadata.gameEntity[LEVEL];
   const normalizedX = normalize(position.x, level.size);
   const normalizedY = normalize(position.y, level.size);
+  world.metadata.region?.cell(position);
   return level.map[normalizedX]?.[normalizedY] || {};
 };
 

@@ -50,20 +50,21 @@ export default function createWorld(role: SimulationRole = "solo") {
   const world = ECS.createWorld() as unknown as PatchedWorld;
 
   let presentationId = -1;
+  let provisionalId = -0x40000000;
   const createEntity = (): TypedEntity => {
-    if (!world.ecs?.metadata.presentation) return ECS.createEntity(world);
+    if (role !== "speculative" && !world.ecs?.metadata.presentation) return ECS.createEntity(world);
     const ids = world as unknown as { nextId: number };
     const nextId = ids.nextId;
-    ids.nextId = presentationId--;
+    ids.nextId = role === "speculative" ? provisionalId-- : presentationId--;
     const entity = ECS.createEntity(world);
     ids.nextId = nextId;
     return entity;
   };
   // recreate an entity with its previous ID, e.g. when loading a saved game
-  const restoreEntity = (entityId: number) => {
+  const restoreEntity = (entityId: number): TypedEntity => {
     const nextId = world.nextId;
     world.nextId = entityId;
-    const entity = createEntity();
+    const entity = ECS.createEntity(world);
     world.nextId = Math.max(nextId, entityId + 1);
     return entity;
   };
@@ -81,6 +82,7 @@ export default function createWorld(role: SimulationRole = "solo") {
   const getEntityById = <I extends number>(entityId?: I) => {
     if (!entityId) return;
 
+    world.ecs.metadata.region?.load(entityId);
     const entity = ECS.getEntityById(world, entityId) as
       | ReferencedEntity<I>
       | undefined;
@@ -168,6 +170,7 @@ export default function createWorld(role: SimulationRole = "solo") {
     const entity = getEntityById(entityId);
 
     if (!entity) {
+      world.ecs.metadata.region?.missing(entityId);
       const message = `${JSON.stringify(entityId)}: Could not find entity!`;
       if (ECS_DEBUG) console.info(Date.now(), "ASSERT", message, entity);
       throw new Error(`Assertion failed for entity with ID ${message}`);
@@ -183,6 +186,7 @@ export default function createWorld(role: SimulationRole = "solo") {
     const entity = getEntityById(entityId);
 
     if (!entity) {
+      world.ecs.metadata.region?.missing(entityId);
       const message = `${JSON.stringify(entityId)}: Could not find entity!`;
       if (ECS_DEBUG) console.info(Date.now(), "ASSERT", message, entity);
       throw new Error(`Assertion failed for entity with ID ${message}`);
@@ -282,6 +286,7 @@ export default function createWorld(role: SimulationRole = "solo") {
 
     metadata: {
       role,
+      region: undefined as import("./region").Region | undefined,
       gameEntity: {} as TypedEntity<"LEVEL" | "RENDERABLE" | "REFERENCE">,
       listeners: {} as Record<number, (reset?: boolean) => void>,
       sequenceEntity: {} as TypedEntity<"RENDERABLE" | "REFERENCE">,

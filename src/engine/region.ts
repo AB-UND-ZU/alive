@@ -1,0 +1,96 @@
+import createWorld, { type World } from "./ecs";
+import type { TypedEntity } from "./entities";
+import type { Position } from "./components/position";
+import { setCellEntity } from "./systems/map";
+import { normalize } from "../game/math/std";
+import { captureSounds } from "../game/sound/events";
+
+export type Region = {
+  load: (id: number) => void;
+  cell: (position: Position) => void;
+  missing: (id?: number) => never;
+};
+
+export class Unresolved extends Error {
+  constructor(readonly reason: "budget" | "cell" | "entity", readonly id?: number) {
+    super(reason);
+  }
+}
+
+export const regionLimit = 2 * 1024 * 1024;
+
+// A fork reads only installed, viewer-specific component pages. Detach a row
+// on its first use, including nested AI memory, before handing it to any system.
+export function createRegion(view: World, limit = regionLimit) {
+  const world = createWorld("speculative");
+  const source = view.metadata;
+  const level = source.gameEntity.LEVEL;
+  const loaded = new Set<number>();
+  const cells = new Set<number>();
+  let bytes = 0;
+  function charge(cost: number) {
+    if ((bytes += cost) > limit) throw new Unresolved("budget");
+  }
+  function detach<T>(value: T): T {
+    if (!value || typeof value !== "object") {
+      charge(typeof value === "string" ? 16 + value.length * 2 : 16);
+      return value;
+    }
+    charge(64);
+    if (Array.isArray(value)) return value.map(detach) as T;
+    const result = {} as T;
+    for (const key in value) {
+      charge(32);
+      result[key] = detach(value[key]);
+    }
+    return result;
+  }
+  function load(id: number) {
+    if (id <= 0 || loaded.has(id)) return;
+    const row = view.getEntityById(id);
+    if (!row) return;
+    charge(128);
+    loaded.add(id);
+    const actor = world.restoreEntity(id);
+    for (const key of Object.keys(row) as (keyof TypedEntity)[]) {
+      const value = key === "LEVEL" ? {
+        ...level, map: {}, aiGeneration: source.gameEntity.RENDERABLE.generation,
+        // These grids are read only. Writes to cell membership use the draft map.
+        walkable: level.walkable, initialized: level.initialized,
+      } : detach(row[key]);
+      world.addComponentToEntity(actor, key, value as never);
+    }
+  }
+  function cell(point: Position) {
+    const x = normalize(point.x, level.size), y = normalize(point.y, level.size);
+    const index = x * level.size + y;
+    if (cells.has(index)) return;
+    if (!level.initialized[x]?.[y]) throw new Unresolved("cell", index);
+    charge(128);
+    cells.add(index);
+    const map = world.metadata.gameEntity.LEVEL.map;
+    const result = (map[x] ??= {})[y] ??= {};
+    for (const key in level.map[x]?.[y]) {
+      const id = Number(key);
+      if (id <= 0) continue;
+      const actor = world.getEntityByIdAndComponents(id, ["POSITION"]);
+      if (actor && actor.POSITION.x === x && actor.POSITION.y === y)
+        setCellEntity(result, id, actor);
+    }
+  }
+  const missing = (id?: number): never => { throw new Unresolved("entity", id); };
+  Object.assign(world.metadata, {
+    region: { load, cell, missing }, headless: true, initial: false, scheduled: true,
+    localPlayerId: source.localPlayerId, elapsed: source.elapsed, renderTime: source.elapsed,
+    epoch: source.epoch, commit: source.commit, dimensions: source.dimensions,
+  });
+  for (const key of ["gameEntity", "sequenceEntity", "renderEntity"] as const)
+    Object.assign(world.metadata, { [key]: world.assertById(view.getEntityId(source[key])) });
+  return {
+    world,
+    get bytes() { return bytes; },
+    run<T>(apply: (draft: World) => T) {
+      return captureSounds(() => {}, () => apply(world));
+    },
+  };
+}
