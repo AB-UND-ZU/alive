@@ -85,7 +85,7 @@ it("discards rejected personal views and item previews without spending or heali
   expect(item.ITEM.amount).toBe(amount);
   expect(hero.STATS.hp).toBe(hp);
   expect(displayedStats(hero, hero.STATS).hp).toBe(hp + 1);
-  expect(getBumpMotion(hero)).toBeDefined();
+  expect(getBumpMotion(hero)).toBeUndefined();
   previews.outcome(2, null);
   expect(slot().amount).toBe(amount);
   expect(getBumpMotion(hero)).toBeUndefined();

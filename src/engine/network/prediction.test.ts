@@ -687,7 +687,7 @@ it("returns a refused action turn to the held direction", () => {
   expect(getRenderedPosition(actor).x).toBe(3);
 });
 
-it("reserves consecutive action turns independently of the bump animation", () => {
+it("reserves consecutive action turns without moving the player", () => {
   const { server, replica, send, actor } = setup();
   replica.prediction.move(["right"]);
   replica.render(systemsFrame);
@@ -1331,7 +1331,7 @@ it("retires an outstanding footstep when the server confirms boarding in place",
   expect(getRenderedPosition(actor)).toEqual(hero.POSITION);
 });
 
-it("clears speculative movement on pause and previews an available action without spending stats or changing gameplay", () => {
+it("clears movement on pause and keeps the caster still without spending stats", () => {
   const { replica, actor } = setup();
   replica.prediction.move(["right"]);
   replica.render(systemsFrame);
@@ -1345,7 +1345,7 @@ it("clears speculative movement on pause and previews an available action withou
   actor.ACTIONABLE.spell = 123;
   const before = createSnapshot(replica.world);
   replica.prediction.action("spell", 3);
-  expect(getBumpMotion(actor)).toBeDefined();
+  expect(getBumpMotion(actor)).toBeUndefined();
   expect(createSnapshot(replica.world)).toEqual(before);
 });
 

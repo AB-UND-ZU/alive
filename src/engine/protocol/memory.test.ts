@@ -6,7 +6,7 @@ import { queueMessage } from "../../game/assets/utils";
 import { createText } from "../../game/assets/ui";
 import { displayedStats } from "../systems/consume";
 import { getBrightness, presentations } from "../presentation";
-import { getCameraMotion } from "../motion";
+import { getBumpMotion, getCameraMotion } from "../motion";
 import { moveEntity } from "../systems/map";
 import { createShop } from "../../features/workstations/helpers";
 import { openPopup, typeChat, getQuickSlot, getTab, getTabSelections, getVerticalIndex } from "../systems/popup";
@@ -241,6 +241,7 @@ it.each([
     requestAction(world, hero, { kind });
     connection.render(10);
     const states = presentations.get(world)!;
+    expect(getBumpMotion(hero)).toBeUndefined();
     const pending = states.get(world.getEntityId(hero))![key];
     const particles = Object.values(pending.particles);
     expect(particles.length).toBeGreaterThan(0);

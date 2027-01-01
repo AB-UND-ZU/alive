@@ -5,7 +5,7 @@ import { getLocalPlayer, getPlayerInterface, selectViewable } from "./players";
 import { notifyPresentations, getPresentations, previewSequences, pendingStrikes, presentations, presentationGenerations, presentationTabs } from "./presentation";
 import { frameHeight } from "../game/assets/utils";
 import { forgeHitIndex, hittingWidth } from "../game/balancing/forging";
-import { getRenderedPosition, previewBump, updateCameraMotion } from "./motion";
+import { getRenderedPosition, updateCameraMotion } from "./motion";
 import { getItemConsumption, isFull, pendingUses } from "./systems/consume";
 import { disposeParticles, moveEntity } from "./systems/map";
 import { getQuickItems, pendingQuickItems, popupArgs, setQuickItem } from "./systems/popup";
@@ -25,8 +25,7 @@ import { getAbilityStats } from "../game/balancing/abilities";
 
 // Draw on the caster until the outcome identifies the effect entity. Never
 // create a spell, charge a resource or run collision on the replica.
-const previewCast = (world: World, kind: InputAction["kind"], direction?: Orientation) => {
-  if (kind !== "spell" && kind !== "skill") return;
+export const previewCast = (world: World, kind: "spell" | "skill", direction?: Orientation) => {
   const hero = getLocalPlayer(world, ["ACTIONABLE", "INVENTORY", "MOVABLE", "ORIENTABLE", "POSITION"]);
   const item = world.getEntityByIdAndComponents(hero?.ACTIONABLE[kind], ["ITEM"]);
   if (!hero || !item) return;
@@ -55,12 +54,12 @@ const previewCast = (world: World, kind: InputAction["kind"], direction?: Orient
   states[key] = state;
   local.set(caster, states);
   previewSequences.add(state);
-  return (effectId?: number) => {
+  return (rejected?: boolean, effectId?: number) => {
     if (states[key] !== state || presentations.get(world) !== local) return;
     delete states[key];
     const effect = world.getEntityByIdAndComponents(effectId, ["CASTABLE", "SEQUENCABLE"]);
     const playing = effect?.SEQUENCABLE.states[type];
-    if (!effect || !effectId || !playing || effect.CASTABLE.caster !== caster ||
+    if (rejected || !effect || !effectId || !playing || effect.CASTABLE.caster !== caster ||
         playing.name !== state.name || playing.args.material !== material ||
         (type === "spell" && (effect.ORIENTABLE?.facing !== orientation || playing.args.element !== element)) ||
         local.get(effectId)?.[type]) {
@@ -211,7 +210,7 @@ export const createActionPreviews = (world: World) => {
       }
       return true;
     },
-    start(action: InputAction, seq: number, animation?: (rejected?: boolean) => void, direction?: Orientation) {
+    start(action: InputAction, seq: number, animation?: (rejected?: boolean, effectId?: number) => void) {
       const popup = action.target && world.getEntityById(action.target.popup)?.POPUP;
       const tab = action.target && popup?.tabs[action.target.tab];
       if (action.kind === "right" && action.target && (tab === "buy" || tab === "sell")) {
@@ -253,8 +252,7 @@ export const createActionPreviews = (world: World) => {
         return true;
       }
       if (animation) {
-        const cast = previewCast(world, action.kind, direction);
-        effects.set(seq, { finish: (rejected, id) => { animation(rejected); cast?.(id); } });
+        effects.set(seq, { finish: animation });
         return true;
       }
       if (!opening && !closing) {
@@ -316,8 +314,7 @@ export const createActionPreviews = (world: World) => {
           !isFull(hero.STATS, consumption) && !pendingUses.has(hero)) {
         pendingUses.set(hero, consumption);
         refresh();
-        const finish = previewBump(world, hero, hero.ORIENTABLE?.facing || "up");
-        effects.set(seq, { finish: rejected => { finish(rejected); pendingUses.delete(hero); refresh(); } });
+        effects.set(seq, { finish: () => { pendingUses.delete(hero); refresh(); } });
         return true;
       }
       return false;

@@ -1,3 +1,4 @@
+import { previewCast } from "../actionPreviews";
 import { previewPosition } from "./turnPreview";
 import type { World } from "../ecs";
 import type { ServerTiming } from "./serverClock";
@@ -32,7 +33,6 @@ import {
   getMotion,
   getRenderedPosition,
   createMotion,
-  previewBump,
   moveMotion,
   retargetMotion,
   updateCameraMotion,
@@ -328,10 +328,9 @@ export const createPrediction = (
           (world.getEntityById(hero.MOVABLE.reference)?.REFERENCE?.tick || worldTickMs);
         if (kind === "skill" && hero.ACTIONABLE?.toolEquipped) {
           if (opensBuildMenu(world, hero)) return;
-          const tool = previewTool(world, hero);
-          if (tool) return tool;
+          return previewTool(world, hero);
         }
-        return previewBump(world, hero, steering.direction || hero.ORIENTABLE?.facing || "up");
+        return previewCast(world, kind, steering.direction);
       }
     },
     receive(frame: StateFrame, reset: boolean) {

@@ -435,7 +435,7 @@ export const createClient = (
       const sent = command(plain as CommandVerb, true);
       if (sent === undefined) return notSent();
       const animation = replica.prediction.action(action.kind, sent, inputLead());
-      previews.start(action, sent, animation, direction);
+      previews.start(action, sent, animation);
     },
     pause(next: boolean) {
       if (paused === next) return;

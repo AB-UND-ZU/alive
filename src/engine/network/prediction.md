@@ -40,7 +40,7 @@ The owner can preview one [pet turn](../systems/petAI.md) at a time. The pet's m
 
 [Homing discs](../systems/homing.md) follow their confirmed waypoints one cell per world turn. A missed paint can span several turns. Each leg starts at its scheduled time and a matching partial update leaves the spring in motion. A changed route cancels the remaining preview. A moving target gives the client only one step to preview. The marked limbs tell the client where Ilex will fire. The host chooses the limbs, creates the projectiles and decides which targets take damage. A nearby player sees another player's killing blow when the server update arrives. A late command can allow another attack before the kill.
 
-Cached dialogs, food counts and the first motion of a spell or skill can appear before confirmation. The matching result adopts or removes the preview. Only the host spends resources and applies hits. See [player input](input.md) and [client replica](replica.md).
+Cached dialogs, food counts and spell or skill effects can appear before confirmation. Starting a spell, skill or item preview adds no movement of its own. Contact actions such as melee and pickups still show their usual bump. The matching result adopts or removes the preview. Only the host spends resources and applies hits. See [player input](input.md) and [client replica](replica.md).
 
 The approach follows [Gambetta’s reconciliation example](https://www.gabrielgambetta.com/client-side-prediction-server-reconciliation.html) with the game's discrete player turns.
 <!-- source-types -->
