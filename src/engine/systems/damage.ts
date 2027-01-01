@@ -987,7 +987,10 @@ export default function setupDamage(world: World, attacker?: TypedEntity) {
 
         if (healing !== friendly) continue;
 
+        // Reserve the turn before shields, weapon effects and damage run.
+        if (entity.PLAYER && interacted) break;
         interacted = true;
+        writing(entity[MOVABLE]).lastInteraction = entityGeneration;
 
         // do nothing if target is dead and pending decay
         if (isDead(world, targetEntity)) continue;
@@ -1103,7 +1106,6 @@ export default function setupDamage(world: World, attacker?: TypedEntity) {
       if (interacted) {
         // mark as interacted
         writing(entity[MOVABLE]).pendingOrientation = undefined;
-        writing(entity[MOVABLE]).lastInteraction = entityGeneration;
         // A dead target consumes the turn too. Movement cannot acknowledge it again.
         reportNativeMotion(world, entity, entityGeneration, attacked ? "idle" : "blocked");
       }

@@ -25,7 +25,7 @@ import { getLocalPlayer } from "../players";
 // confirmed frame owns the target, its inventory and every ground container.
 export const previewMelee = (
   world: World, hero: TypedEntity<"POSITION">, origin: Position, facing: Orientation, delta: number,
-  arriving?: TypedEntity, inReach = false
+  arriving?: TypedEntity, inReach = false, input?: { seq: number; attempted?: boolean }
 ) => {
   const size = world.metadata.gameEntity.LEVEL.size;
   const position = combine(size, origin, orientationPoints[facing]);
@@ -54,8 +54,11 @@ export const previewMelee = (
     : getEquipmentStats(weapon.ITEM, hero.NPC?.type);
   const estimate = (health: number) =>
     calculateDamage(world, stats, hero, { ...target, STATS: { ...target.STATS!, hp: health } });
+  if (input?.attempted) return;
+  if (input) input.attempted = true;
   const strike = hero.PLAYER && localContact(world, hero, target, origin, position, facing, hp);
   if (hero.PLAYER && !strike) return;
+  if (strike && input) strike.sounds.flush(world, input.seq);
   const hit = estimate(hp);
   if (strike && !cast) hit.hp = strike.hp;
   if (hero.NPC && target.PLAYER && !hit.hp) return;

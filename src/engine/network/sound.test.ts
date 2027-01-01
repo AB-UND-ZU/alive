@@ -2,7 +2,7 @@ import { sendHostCommand } from "../../testing/hostCommands";
 import { playedSounds } from "../../testing/env";
 import { connectLocal } from "../protocol/memory";
 import { systemsFrame } from "../../renderers/interface/clock";
-import { createSoundPlayer } from "./sound";
+import { createSoundPlayer, soundBatch } from "./sound";
 import { createCell } from "../../bindings/creation";
 import { registerEntity } from "../systems/map";
 import { createAreaWorld, assertHero, giveItems } from "../../testing/harness";
@@ -153,4 +153,45 @@ it("binds impact and death to the attacking command, while the sound originates 
   }
   expect(host.frame("second").sounds.every(s => !s.cue?.action.command)).toBe(true);
   expect(player.MELEE.hits).toBe(1);
+});
+
+it("adopts predicted contact across redirected, shifted and repeated confirmations in either order", () => {
+  const world = createAreaWorld("|      |\n| ♀    |", { size: 32 });
+  const id = world.getEntityId(assertHero(world));
+  world.metadata.localPlayerId = id;
+  const sounds = createSoundPlayer();
+  const frame: StateFrame = { sequence: 1, serverTime: 1, snapshot: createSnapshot(world) };
+  const receive = () => sounds.receive(world, frame, false, 1, 4, 5);
+  receive();
+  const local = (seq: number) => {
+    const batch = soundBatch();
+    batch.collect({ preset: "hit", options: {} }, undefined, "contact");
+    batch.flush(world, seq);
+  };
+  const host = (seq: number, turn: number, phase = "contact", occurrence = 0) => {
+    const action = { actor: [1, world.metadata.gameEntity.LEVEL.name, id] as const,
+      turn, command: { seq, conn: 4, scope: 5, openedAt: 0 } };
+    const event = { id: turn, time: 1, preset: "block" as const, options: {},
+      cue: { action, commit: turn, phase, occurrence }, source: { position: { x: 3, y: 1 } } };
+    frame.sounds = [event, event];
+    receive();
+  };
+  playedSounds.length = 0;
+  local(0);
+  host(0, 9);
+  host(0, 12, "contact", 1);
+  host(1, 13);
+  local(1);
+  expect(playedSounds).toEqual(["hit", "block"]);
+  host(1, 14, "impact");
+  host(1, 15, "impact", 1);
+  expect(playedSounds).toEqual(["hit", "block", "block", "block"]);
+  sounds.reset(true);
+  local(2);
+  receive();
+  local(0);
+  expect(playedSounds).toHaveLength(4);
+  for (let seq = 2; seq < 300; seq++) local(seq);
+  local(0);
+  expect(playedSounds).toHaveLength(302);
 });

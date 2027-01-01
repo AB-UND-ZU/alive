@@ -1,3 +1,5 @@
+import { soundBatch } from "./network/sound";
+import { isDecaying, playDeath } from "./systems/drop";
 import setupPopup from "./systems/popup";
 import { updateActions } from "./systems/action";
 import { getEntityVision } from "./systems/visibility";
@@ -163,6 +165,7 @@ export function localContact(view: World, source: TypedEntity, target: TypedEnti
   origin: Position, cell: Position, facing: Orientation, hp: number) {
   try {
     const fork = createRegion(view);
+    const sounds = soundBatch();
     return fork.run(world => {
       const actor = world.assertByIdAndComponents(view.getEntityId(source), ["POSITION", "MOVABLE", "MELEE"]);
       const victim = world.assertByIdAndComponents(view.getEntityId(target), ["POSITION", "STATS"]);
@@ -180,11 +183,13 @@ export function localContact(view: World, source: TypedEntity, target: TypedEnti
       advanceWorld(world, world.metadata.elapsed);
       if (actor.MELEE.hits === before) return;
       const blocked = shield && shield !== victim.CONDITIONABLE?.block?.amount;
+      if (victim.DROPPABLE && victim.TAMEABLE?.owner === undefined && !victim.BURNABLE?.burning &&
+          !victim.BURNABLE?.combusted && isDecaying(world, victim)) playDeath(world, victim);
       return {
-        hp: victim.STATS.hp, actor, victim,
+        hp: victim.STATS.hp, actor, victim, sounds,
         block: blocked ? victim.SEQUENCABLE?.states.message?.args.messages.at(-1) : undefined,
       };
-    });
+    }, sounds.collect);
   } catch (error) {
     if (!(error instanceof Unresolved)) throw error;
     return;

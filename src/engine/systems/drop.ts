@@ -615,6 +615,13 @@ export function hatchEgg(world: World, drop: TypedEntity<"LOOTABLE" | "POSITION"
   rerenderEntity(world, drop);
 }
 
+export function playDeath(world: World, entity: TypedEntity) {
+  play(world, entity, "die", {
+    variant: entity[NPC] ? 1 : 2,
+    intensity: entity[STATS]?.maxHp,
+  });
+}
+
 export default function setupDrop(world: World) {
   let worldGeneration = world.metadata.gameEntity[RENDERABLE]?.generation;
   let referencesGeneration = -1;
@@ -653,10 +660,7 @@ export default function setupDrop(world: World) {
         }
         if (entity.FRAGMENT && entity.POSITION)
           noteEffect(world, "impact", entity.FRAGMENT.structure, entity.POSITION);
-        play(world, entity, "die", {
-          variant: entity[NPC] ? 1 : 2,
-          intensity: entity[STATS]?.maxHp,
-        });
+        playDeath(world, entity);
         createSequence<"decay", DecaySequence>(
           world,
           entity,

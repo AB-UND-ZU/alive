@@ -4,7 +4,7 @@ import type { Position } from "./components/position";
 import { isPathable } from "./systems/movement";
 import { setCellEntity } from "./systems/map";
 import { normalize } from "../game/math/std";
-import { captureSounds } from "../game/sound/events";
+import { captureSounds, SoundSink } from "../game/sound/events";
 
 export type Region = {
   deciding?: number;
@@ -108,8 +108,8 @@ export function createRegion(view: World, limit = regionLimit, excluded?: Set<nu
   return {
     world, detach,
     get bytes() { return bytes; },
-    run<T>(apply: (draft: World) => T) {
-      return captureSounds(() => {}, () => apply(world));
+    run<T>(apply: (draft: World) => T, receive: SoundSink = () => {}) {
+      return captureSounds(receive, () => apply(world));
     },
   };
 }

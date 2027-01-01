@@ -1,3 +1,6 @@
+import * as turns from "../localTurn";
+import { createSoundPlayer } from "./sound";
+import { playedSounds } from "../../testing/env";
 import { forecastTurn } from "../forecast";
 import { advance, assertHero, createAreaWorld, FRAME, giveItems, holdMove, step } from "../../testing/harness";
 import { createTimeline } from "../timeline";
@@ -391,4 +394,35 @@ it("resolves both sides of a simultaneous melee before a player step", () => {
   send(2);
   expect(player.STATS.hp).toBe(hero.STATS.hp);
   expect(predictedHealth.has(player)).toBe(false);
+});
+
+it("spends one contact before receipt and never replays its lethal cue on rejection", () => {
+  const { host, id, hedge } = setup();
+  const replica = createReplica(undefined, () => 7);
+  const view = replica.world;
+  view.metadata.localPlayerId = id;
+  const sounds = createSoundPlayer();
+  const frame = { sequence: 1, serverTime: host.metadata.elapsed,
+    snapshot: createSnapshot(host, selectNetworkView(host, id)) };
+  replica.receive(frame);
+  sounds.receive(view, frame);
+  const resolve = jest.spyOn(turns, "localContact");
+  try {
+    playedSounds.length = 0;
+    replica.prediction.move(["right"]);
+    replica.render(FRAME);
+    expect(playedSounds).toEqual(["hit", "die"]);
+    replica.prediction.move([]);
+    replica.prediction.move(["left"]);
+    replica.prediction.move(["right"]);
+    replica.prediction.assigned(7, frame.serverTime + 50);
+    hedge.STATS.hp = 10;
+    replica.receive({ ...frame, snapshot: createSnapshot(host, selectNetworkView(host, id)), sequence: 2 });
+    replica.prediction.assigned(7, frame.serverTime + 80);
+    replica.prediction.rejected(7);
+    replica.render(FRAME);
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(playedSounds).toEqual(["hit", "die"]);
+    expect(hedge.STATS.hp).toBe(10);
+  } finally { resolve.mockRestore(); }
 });

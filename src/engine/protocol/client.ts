@@ -137,7 +137,7 @@ export const createClient = (
     replay.clear();
     previews.clear();
     map.clear();
-    sounds.reset();
+    sounds.reset(keepHeld);
     parts = undefined;
   };
   const reject = () => {
@@ -212,7 +212,7 @@ export const createClient = (
       if (!replica.receive(frame, () => { pending = previews.applied(at); }))
         throw Error("Stale authoritative frame");
       replay.install(reset, at, frame.motion?.axisSeq ?? -1);
-      sounds.receive(replica.world, frame, paused, !local ? serverClock.read(performance.now(), frame.serverTime)?.time : undefined);
+      sounds.receive(replica.world, frame, paused, !local ? serverClock.read(performance.now(), frame.serverTime)?.time : undefined, conn, reset.scope);
     } catch { repair(changed); return; }
     rev = revision;
     tick = at;
@@ -483,7 +483,7 @@ export const createClient = (
       replay.clear();
       previews.clear();
       // The local clock stops, so the first frame after resume contains fresh sounds.
-      if (!options.local) sounds.reset();
+      if (!options.local) sounds.reset(true);
       if (status === "connected" && rev !== null && repairAt === undefined) pauseCommand();
     },
     render(delta: number) {

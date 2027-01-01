@@ -59,6 +59,7 @@ const activeCorrection = (
 
 type Input = {
   seq: number;
+  attempted?: boolean;
   slideFrom?: Position;
   tick?: number;
   arrival?: Arrival;
@@ -239,7 +240,7 @@ export const createPrediction = (
         const entering = window?.moved && !target ? arrivingMob(world, cell) : undefined;
         if (step === fresh && !step.preview && !leaving)
           step.preview = previewMelee(world, owner, position, facing, delta, entering,
-            !!(target && window?.inReach && onWorldClock(world, target)));
+            !!(target && window?.inReach && onWorldClock(world, target)), step);
         if (step.preview) {
           if (!leaving && step.preview.replay(position, entering)) continue;
           step.preview.settle(false);
