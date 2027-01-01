@@ -4,7 +4,7 @@ import { connectLocal } from "../protocol/memory";
 import { systemsFrame } from "../../renderers/interface/clock";
 import { atImpact, createSoundPlayer, previewUnit, soundBatch } from "./sound";
 import { createCell } from "../../bindings/creation";
-import { registerEntity } from "../systems/map";
+import { moveEntity, registerEntity } from "../systems/map";
 import { createAreaWorld, assertHero, giveItems } from "../../testing/harness";
 import { createSnapshot } from "../snapshot";
 import { StateFrame } from "./replica";
@@ -186,6 +186,11 @@ it("adopts predicted contact across redirected, shifted and repeated confirmatio
   host(1, 14, "impact");
   host(1, 15, "impact", 1);
   expect(playedSounds).toEqual(["hit", "block", "block", "block"]);
+  // The same actor ID can be reused after a transfer.
+  sounds.receive(world, { ...frame, sounds: [] }, false, 1, 4, 6);
+  const previous = frame.sounds![0];
+  sounds.receive(world, { ...frame, sounds: [{ ...previous, id: 16 }] }, false, 1, 4, 6);
+  expect(playedSounds).toHaveLength(4);
   sounds.reset(true);
   local(2);
   receive();
@@ -251,4 +256,30 @@ it("drops rejected, stale and disconnected flight deadlines and adopts early imp
   sounds.reset();
   sounds.advance(150);
   expect(playedSounds).toEqual(["arrow", "arrow"]);
+});
+
+it("preserves both attackers on one target even when their command numbers coincide", () => {
+  const host = createHost();
+  const { world } = host;
+  const seats = ["first", "second"];
+  const heroes = seats.map(seat => world.assertByIdAndComponents(host.join(seat), ["POSITION", "INVENTORY", "MELEE"]));
+  moveEntity(world, heroes[1], { ...heroes[0].POSITION });
+  for (const hero of heroes) giveItems(world, hero, [{ weapon: "sword", material: "wood", amount: 1 }]);
+  const { x, y } = heroes[0].POSITION;
+  const target = createCell(world, { x: x + 1, y }, "hedge", "visible", false).all.find(unit => unit.STATS)!;
+  registerEntity(world, target);
+  Object.assign(target.STATS!, { hp: 100, armor: 0 });
+  let time = 0;
+  for (let i = 0; i < 15; i++) host.step(time += systemsFrame);
+  for (const seat of seats) expect(sendHostCommand(host, seat, ["right"], time)).toBe(true);
+  for (let i = 0; i < 12; i++) host.step(time += systemsFrame);
+  expect(heroes.map(hero => hero.MELEE.hits)).toEqual([1, 1]);
+  for (const seat of seats) {
+    const hits = host.frame(seat).sounds.filter(sound => sound.preset === "hit");
+    expect(hits).toHaveLength(2);
+    expect(new Set(hits.map(hit => hit.cue?.action.actor[2]))).toEqual(new Set(heroes.map(hero => world.getEntityId(hero))));
+    const owner = hits.filter(hit => hit.cue?.action.command);
+    expect(owner).toHaveLength(1);
+    expect(owner[0].cue?.action.actor[2]).toBe(host.actorId(seat));
+  }
 });

@@ -1,3 +1,4 @@
+import { playedSounds } from "../../testing/env";
 import { createCell } from "../../bindings/creation";
 import { createTimeline } from "../timeline";
 import { giveItems } from "../../testing/harness";
@@ -862,4 +863,32 @@ it("renders distant idle warnings over the unit without a nearby dialog, respect
   actor.FOG.visibility = "hidden";
   expect(getParticles(world, actor)).toHaveLength(0);
   expect(getParticles(world, actor, true)).toHaveLength(1);
+});
+
+it("sounds the key once when it reaches the lock across repeated updates", () => {
+  const host = createHost();
+  const id = host.join("key");
+  const { world } = host;
+  const hero = world.assertByIdAndComponents(id, ["POSITION", "INVENTORY"]);
+  const { x, y } = hero.POSITION;
+  const gate = createCell(world, { x: x + 1, y }, "iron_door", "visible", false).cell;
+  registerEntity(world, gate);
+  const [key] = giveItems(world, hero, [{ consume: "key", material: "iron", amount: 1 }]);
+  const replica = createReplica();
+  replica.world.metadata.localPlayerId = id;
+  for (let i = 0; i < 15; i++) host.step();
+  replica.receive(host.frame("key"));
+  createSequence(world, gate, "unlock", "doorUnlock", { origin: hero.POSITION, item: key.ITEM });
+  playedSounds.length = 0;
+  const step = () => {
+    host.step();
+    const frame = host.frame("key");
+    expect(frame.sounds.some(sound => sound.preset === "unlock")).toBe(false);
+    replica.receive(frame);
+    replica.render(1000 / 30);
+  };
+  for (let i = 0; i < 5; i++) step();
+  expect(playedSounds).not.toContain("unlock");
+  for (let i = 0; i < 7; i++) step();
+  expect(playedSounds.filter(sound => sound === "unlock")).toHaveLength(1);
 });

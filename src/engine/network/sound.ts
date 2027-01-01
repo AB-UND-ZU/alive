@@ -7,20 +7,22 @@ import { POSITION } from "../components/position";
 export const completionSounds = new WeakMap<object, () => void>();
 
 type Pending = { remaining: number; resolve: () => void };
-const deadlines = new WeakMap<World, Map<number, Pending>>();
 export function atImpact(world: World, seq: number, remaining: number, resolve: () => void) {
-  deadlines.get(world)?.set(seq, { remaining, resolve });
+  listeners.get(world)?.pending.set(seq, { remaining, resolve });
 }
 
 type Preview = (seq: number, phase: string, occurrence: number, sound: SoundEvent) => void;
 type WorldCue = { sound: SoundEvent; phase: string; occurrence: number };
 type WorldPreview = (actor: number, turn: number, cue: WorldCue) => void;
-const autonomous = new WeakMap<World, WorldPreview>();
-export function previewUnit(world: World, actor: number, turn: number, cues?: WorldCue[]) {
-  if (cues) for (const cue of cues) autonomous.get(world)?.(actor, turn, cue);
-}
+const listeners = new WeakMap<World, {
+  pending: Map<number, Pending>;
+  preview: Preview;
+  unit: WorldPreview;
+}>();
 
-const listeners = new WeakMap<World, Preview>();
+export function previewUnit(world: World, actor: number, turn: number, cues?: WorldCue[]) {
+  if (cues) for (const cue of cues) listeners.get(world)?.unit(actor, turn, cue);
+}
 
 // A detached turn may abort on missing state. Only release its sounds once
 // the caller has accepted the result, outside the simulation capture scope.
@@ -31,7 +33,7 @@ export function soundBatch() {
   return {
     collect,
     flush(world: World, seq: number) {
-      const emit = listeners.get(world);
+      const emit = listeners.get(world)?.preview;
       for (const { sound, phase } of events) {
         const index = counts.get(phase) ?? 0;
         counts.set(phase, index + 1);
@@ -126,6 +128,7 @@ export const createSoundPlayer = () => {
     if (!controller) scheduled.set(seq, controller = new AbortController());
     output(current, sound, true, controller.signal);
   };
+  const listener = { pending, preview, unit };
   return {
     cancel,
     advance(delta: number) {
@@ -138,11 +141,7 @@ export const createSoundPlayer = () => {
     },
     reset(keepHistory = false) {
       cancel();
-      if (current) {
-        deadlines.delete(current);
-        listeners.delete(current);
-        autonomous.delete(current);
-      }
+      if (current) listeners.delete(current);
       current = undefined;
       lastId = undefined;
       if (!keepHistory) {
@@ -154,31 +153,27 @@ export const createSoundPlayer = () => {
     },
     receive(world: World, frame: StateFrame, paused = false, time = frame.serverTime,
       conn?: number, scope?: number) {
+      if (current && current !== world) listeners.delete(current);
       current = world;
-      if (paused) {
-        deadlines.delete(world);
-        listeners.delete(world);
-        autonomous.delete(world);
-      } else {
-        deadlines.set(world, pending);
-        listeners.set(world, preview);
-        autonomous.set(world, unit);
-      }
+      if (paused) listeners.delete(world);
+      else listeners.set(world, listener);
       const live = lastId !== undefined && !paused;
       lastId ??= 0;
       for (const event of frame.sounds || []) {
         if (event.id <= lastId) continue;
         lastId = event.id;
-        if (event.cue?.worldTurn !== undefined &&
-            !firstUnit(event.cue.action.actor[2], event.cue.worldTurn, event.cue.phase, event.cue.occurrence)) continue;
-        const { action, phase, occurrence } = event.cue ?? {};
-        const command = action?.command;
-        const own = !!command && command.conn === conn && command.scope === scope &&
-          action.actor[2] === world.metadata.localPlayerId &&
-          action.actor[1] === world.metadata.gameEntity.LEVEL.name;
-        if (own && !first(command.seq, phase!, occurrence!)) continue;
+        const cue = event.cue;
+        const command = cue?.action.command;
+        // Public cues have their command removed before transmission.
+        // A command for a different session is obsolete, even if its ID is new.
+        if (cue && command && (command.conn !== conn || command.scope !== scope ||
+            cue.action.actor[2] !== world.metadata.localPlayerId ||
+            cue.action.actor[1] !== world.metadata.gameEntity.LEVEL.name ||
+            !first(command.seq, cue.phase, cue.occurrence))) continue;
+        if (cue?.worldTurn !== undefined &&
+            !firstUnit(cue.action.actor[2], cue.worldTurn, cue.phase, cue.occurrence)) continue;
         const age = time - event.time;
-        if (live && age <= 500 && event.time <= frame.serverTime) output(world, event, own, session.signal, age);
+        if (live && age <= 500 && event.time <= frame.serverTime) output(world, event, !!command, session.signal, age);
       }
     },
   };
