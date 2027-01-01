@@ -2,7 +2,6 @@ import { savePages } from "../journal";
 import { restoreGraphs, SaveSegment } from "../saveGraph";
 import { deserialize, serialize } from "v8";
 import { advance, assertHero, createAreaWorld, FRAME, giveItems } from "../../testing/harness";
-import { captureChanges, applyChanges } from "../../testing/checkpoints";
 import { seedRandom } from "../../testing/env";
 import { firstDivergence, replaySeat } from "../../testing/replay";
 import { decisionDraw, lifetime } from "../simulation";
@@ -67,46 +66,6 @@ it("replays the same combat, decay, collection and movement from a restored auth
   expect(firstDivergence(first.samples, first.samples.slice(0, 14))?.index).toBe(14);
 });
 
-it("reconstructs a completed checkpoint and matches the following native actions", () => {
-  const host = createHost(fixture());
-  host.join("one");
-  const base = deserialize(serialize(host.save(true))) as HostedWorld;
-  for (let i = 0; i < 12; i++) host.step(i * FRAME);
-  const full = deserialize(serialize(host.save(true))) as HostedWorld;
-  const change = captureChanges(base, full);
-  const rows = change.realms[0];
-  expect(rows.changed.length).toBeGreaterThan(0);
-  expect(rows.changed.length).toBeLessThan(rows.order.length);
-  expect(() => applyChanges(full, change)).toThrow("parent");
-  expect(() => applyChanges({ ...base, epoch: 100 }, change)).toThrow("parent");
-  host.step(500);
-  const restored = applyChanges(base, change);
-  expect(restored).toEqual(full);
-  expect(firstDivergence(replay(full).samples, replay(restored).samples)).toBeUndefined();
-});
-
-it("keeps aliasing, cycles, ordered replacements and unbounded values across a cut", () => {
-  const base = fixture();
-  const next: HostedWorld = { ...deserialize(serialize(base)), commit: base.commit + 1 };
-  const snapshot = next.realms[0].snapshot;
-  const shared: Record<string, unknown> = { cap: Infinity };
-  shared.self = shared;
-  const a = snapshot.nextId++;
-  const b = snapshot.nextId++;
-  snapshot.entities.unshift([b, { value: shared }], [a, { value: shared }]);
-  const delta = captureChanges(base, next);
-  shared.cap = 0;
-  const copy = applyChanges(base, delta);
-  const [first, second] = copy.realms[0].snapshot.entities;
-  expect([first[0], second[0]]).toEqual([b, a]);
-  expect(first[1].value).toBe(second[1].value);
-  expect(first[1].value).toMatchObject({ cap: Infinity });
-  expect((first[1].value as typeof shared).self).toBe(first[1].value);
-  snapshot.entities.shift();
-  const after = { ...next, commit: next.commit + 1 };
-  expect(applyChanges(copy, captureChanges(copy, after)).realms[0].snapshot.entities[0][0]).toBe(a);
-});
-
 it("matches one hundred more input outcomes after full and incremental restore", () => {
   const original = createHost(fixture());
   const id = original.join("one");
@@ -128,6 +87,8 @@ it("matches one hundred more input outcomes after full and incremental restore",
   const full = original.save();
   const restored = capture();
   expect(restored).toEqual(full);
+  expect(() => restoreGraphs([chain[1]])).toThrow("Broken save chain");
+  expect(() => restoreGraphs([...chain, chain[1]])).toThrow("Broken save chain");
   const run = (saved?: HostedWorld) => {
     seedRandom(42);
     const host = saved ? createHost(deserialize(serialize(saved))) : original;

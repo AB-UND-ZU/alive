@@ -565,15 +565,15 @@ it("owns independent actors and keeps them available for authenticated reconnect
   expect(host.world.getEntities([PLAYER])).toHaveLength(2);
 });
 
-it("captures the same server save when serialization runs at the step boundary", () => {
+it("detaches the full server snapshot before play continues", () => {
   const host = createHost();
   const id = host.join("first");
   host.identify("first", "Alice", true);
   const player = host.world.assertByIdAndComponents(id, [PLAYER, POSITION]);
   for (let frame = 0; frame < 5; frame++) host.step();
-  const { serialize, deserialize } = require("node:v8");
-  const durable = deserialize(serialize(host.save(true)));
-  expect(durable).toEqual(deserialize(serialize(host.save())));
+  const durable = host.save();
+  const level = durable.realms[0].snapshot.entities.find(([id]) => id === durable.realms[0].snapshot.game)![1].LEVEL;
+  expect((level as { cells: unknown }).cells).not.toBe(host.world.metadata.gameEntity.LEVEL.cells);
   expect(player.PLAYER.admin).toBe(true);
   const before = { ...player.POSITION };
   sendHostCommand(host, "first", ["right"]);

@@ -886,12 +886,12 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     worldFor: (accountId: string) => actor(accountId)?.world,
     get urgentThisTick() { return lastUrgent === sequence; },
     ...createViews({ actor, inputs, local, time: () => ({ sequence, elapsed }), paths, effects, sounds }),
-    save(serializing = false): HostedWorld {
+    save(): HostedWorld {
       unlock();
       return {
         ...progress,
         realms: [...realms.values()].map(({ world, spawn, dormant }) => {
-          const snapshot = createSnapshot(world, undefined, undefined, serializing);
+          const snapshot = createSnapshot(world);
           for (const [, components] of snapshot.entities) {
             if (components[PLAYER]) {
               const { admin, ...player } = components[PLAYER] as { admin?: boolean };

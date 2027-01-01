@@ -62,19 +62,10 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> => {
   return !prototype || !Object.getPrototypeOf(prototype);
 };
 
-const isLeafRecord = (value: Record<string, unknown>) => {
-  for (const key in value) {
-    const field = value[key];
-    if (field !== null && typeof field === "object") return false;
-  }
-  return true;
-};
-
 const copyValue = (
   value: unknown,
   replace: (value: object) => unknown,
-  copies: Map<unknown, unknown>,
-  serializing = false
+  copies: Map<unknown, unknown>
 ): unknown => {
   if (!isPlainObject(value)) return value;
 
@@ -84,14 +75,11 @@ const copyValue = (
   const existing = copies.get(value);
   if (existing) return existing;
 
-  // The synchronous server serializer detaches leaf records itself. Only
-  // nested components can still contain references that need replacing.
-  if (serializing && isLeafRecord(value)) return value;
   const copy = (Array.isArray(value) ? [] : {}) as Record<string, unknown>;
   copies.set(value, copy);
 
   for (const key in value) {
-    copy[key] = copyValue(value[key], replace, copies, serializing);
+    copy[key] = copyValue(value[key], replace, copies);
   }
 
   return copy;
@@ -444,19 +432,11 @@ export function projectFog(world: World, snapshot: WorldSnapshot, player: TypedE
 export const createSnapshot = (
   world: World,
   view?: { viewer?: number; entities: Set<number>; cells?: Set<number>; distantPopups?: Set<number> },
-  capture = view && createSnapshotCapture(world),
-  serializing = false
+  capture = view && createSnapshotCapture(world)
 ): WorldSnapshot => {
   const viewer = view?.viewer;
   const ecs = world.metadata.ecs;
   const copies = new Map<unknown, unknown>();
-  if (serializing) {
-    // These grids contain only terrain data. The serializer reads them
-    // before the next simulation step without a second full map copy.
-    const level = world.metadata.gameEntity[LEVEL];
-    for (const grid of [level.biomes, level.cells, level.objects, level.cellPositions, level.initialized])
-      copies.set(grid, grid);
-  }
   const replace = (value: object) => {
     const entityId = ecs.entityIds.get(value);
     if (entityId) return { $entity: entityId } as EntityToken;
@@ -467,10 +447,7 @@ export const createSnapshot = (
   const presentation = capture?.presentation;
   const copyComponent = (value: unknown) => {
     if (capture) return copyNetworkValue(value, replace, capture.copies);
-    // A scalar component cannot contain an entity or sign reference. Skip
-    // the graph lookups for these common terrain records during autosave.
-    if (serializing && isLocalRecord(value) && isLeafRecord(value)) return value;
-    return copyValue(value, world.metadata.warpPlayer ? hostedValue : replace, copies, serializing);
+    return copyValue(value, world.metadata.warpPlayer ? hostedValue : replace, copies);
   };
   const entities: WorldSnapshot["entities"] = [];
   const ownerClock = viewer === undefined ? undefined : world.getEntityById(viewer)?.MOVABLE?.reference;

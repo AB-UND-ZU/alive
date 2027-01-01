@@ -48,6 +48,7 @@ it("preserves order, cycles, shared records, tombstones and edits made while rea
   const result = finish();
   expect(result.snapshot).toEqual(expected);
   const value = result.snapshot.entities.slice(-1)[0][1].data as typeof shared;
+  expect(value.cap).toBe(Infinity);
   expect(value.self).toBe(value);
   expect(value).toBe(result.snapshot.entities.slice(-2)[0][1].data);
   expect(value.hero).toEqual({ $entity: world.getEntityId(hero) });

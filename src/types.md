@@ -39,7 +39,6 @@
 | [CellSprite](components/Row/index.md#type-cellsprite) | `src/components/Row/index.tsx` |
 | [CellType](bindings/creation.md#type-celltype) | `src/bindings/creation.ts` |
 | [Change](engine/systems/visibility.md#type-change) | `src/engine/systems/visibility.ts` |
-| [Checkpoint](testing/checkpoints.md#type-checkpoint) | `src/testing/checkpoints.ts` |
 | [ClassDefinition](game/balancing/classes.md#type-classdefinition) | `src/game/balancing/classes.ts` |
 | [ClassKey](game/balancing/classes.md#type-classkey) | `src/game/balancing/classes.ts` |
 | [Clickable](engine/components/clickable.md#type-clickable) | `src/engine/components/clickable.ts` |
@@ -225,9 +224,7 @@
 | [QuestSequence](engine/components/sequencable.md#type-questsequence) | `src/engine/components/sequencable.ts` |
 | [QuestStage](game/assets/utils.md#type-queststage) | `src/game/assets/utils.ts` |
 | [Ranged](engine/components/item.md#type-ranged) | `src/engine/components/item.ts` |
-| [RealmChanges](testing/checkpoints.md#type-realmchanges) | `src/testing/checkpoints.ts` |
 | [Realm](engine/network/host.md#type-realm) | `src/engine/network/host.ts` |
-| [Realm](testing/checkpoints.md#type-realm) | `src/testing/checkpoints.ts` |
 | [Rechargable](engine/components/rechargable.md#type-rechargable) | `src/engine/components/rechargable.ts` |
 | [Rechargables](engine/components/item.md#type-rechargables) | `src/engine/components/item.ts` |
 | [Recipe](engine/components/popup.md#type-recipe) | `src/engine/components/popup.ts` |
@@ -250,7 +247,6 @@
 | [Restorable](engine/components/restorable.md#type-restorable) | `src/engine/components/restorable.ts` |
 | [Revivable](engine/components/revivable.md#type-revivable) | `src/engine/components/revivable.ts` |
 | [ReviveSequence](engine/components/sequencable.md#type-revivesequence) | `src/engine/components/sequencable.ts` |
-| [Row](testing/checkpoints.md#type-row) | `src/testing/checkpoints.ts` |
 | [Sample](engine/network/serverClock.md#type-sample) | `src/engine/network/serverClock.ts` |
 | [Sample](testing/replay.md#type-sample) | `src/testing/replay.ts` |
 | [SaveCut](engine/journal.md#type-savecut) | `src/engine/journal.ts` |

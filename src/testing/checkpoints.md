@@ -1,43 +1,5 @@
 # Checkpoint comparison
 
-This test helper compares an incremental reconstruction with an independent full save. It deliberately inspects every row, including unchanged render generations. It runs only in Node tests. Production saves still capture the full game.
+The server replay test takes a full snapshot with `host.save()` and independently captures the same world through the [save journal](../engine/journal.md). The full snapshot copies terrain and component data so the host can keep playing. The test serializes the journal pages, restores the [save graph](../engine/saveGraph.md) and compares the results after a clean save and again after an incremental save. It checks that the reader rejects a missing parent or a repeated segment.
 
-Each change names the game epoch, base commit, completed commit and elapsed time. Each realm carries its spawn, snapshot header, entity order and replacement rows. The order lists live IDs, so an omitted row ID is a removal. Omitting an entire realm removes that realm. A replacement row contains the complete remaining set of components.
-
-Both ends of shared references travel together. The test writer checks sharing in both snapshots so it can preserve new aliases and split old ones. It detaches the change through the same structured serialization used in the server tests. The reader checks the parent before applying a change. It preserves order, cycles and infinite values.
-
-See [command replay](replay.md) for the follow-up comparison.
-<!-- source-types -->
-
-## Realm
-
-```ts src/testing/checkpoints.ts
-type Realm = HostedWorld["realms"][number];
-```
-
-## Row
-
-```ts src/testing/checkpoints.ts
-type Row = WorldSnapshot["entities"][number];
-```
-
-## RealmChanges
-
-```ts src/testing/checkpoints.ts
-type RealmChanges = {
-  name: LevelName;
-  spawn: Realm["spawn"];
-  header: Omit<WorldSnapshot, "entities">;
-  order: number[];
-  changed: Row[];
-};
-```
-
-## Checkpoint
-
-```ts src/testing/checkpoints.ts
-export type Checkpoint = SimulationPoint & {
-  parent: number;
-  realms: RealmChanges[];
-};
-```
+The test then runs the next hundred inputs on the original host and both restored hosts. [Command replay](replay.md) reports the first difference. Journal tests also check shared records, cycles, infinite values, entity order and edits during a save.
