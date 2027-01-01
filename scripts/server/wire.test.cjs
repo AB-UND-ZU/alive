@@ -894,14 +894,14 @@ test("sends small sight changes relative to the installed view", async () => {
     server.simulation.step();
     const { world } = server.simulation;
     const actor = world.getEntityById(peer.reset.actor);
-    actor.PLAYER.sight = Object.fromEntries(before.map(cell => [cell, true]));
+    engine.writing(actor.PLAYER).sight = Object.fromEntries(before.map(cell => [cell, true]));
     server.publish();
     const middle = await peer.take("delta", frame => frame.view === reset.view);
     peer.send({ type: "applied", view: reset.view, rev: middle.rev });
     await peer.delivered();
     const removed = before[7], added = state.cells[3];
     server.simulation.step();
-    actor.PLAYER.sight = Object.fromEntries(before.map(cell => [cell, true]));
+    engine.writing(actor.PLAYER).sight = Object.fromEntries(before.map(cell => [cell, true]));
     delete actor.PLAYER.sight[removed];
     actor.PLAYER.sight[added] = true;
     server.publish();
