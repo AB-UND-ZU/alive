@@ -2,7 +2,7 @@ import { writing } from "../changes";
 import { requireComponent, TypedEntity } from "../entities";
 import { World } from "../ecs";
 import { systemsFrame } from "../../renderers/interface/clock";
-import { POSITION } from "../components/position";
+import { POSITION, type Position } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
 import {
   add,
@@ -16,7 +16,6 @@ import { MOVABLE } from "../components/movable";
 import { disposeEntity, getCell, registerEntity } from "./map";
 import {
   ORIENTABLE,
-  Orientation,
   orientationPoints,
 } from "../components/orientable";
 import { SEQUENCABLE } from "../components/sequencable";
@@ -92,6 +91,23 @@ const discConfig: Record<
 };
 
 export const isHomingOrbit = (type: Homing["type"]) => !!discConfig[type].orbit;
+
+export const homingExpired = (shot: Homing, generation: number) =>
+  !!shot.ttl && generation - shot.generation > shot.ttl;
+
+export function advanceWaypoint(shot: Homing, position: Position) {
+  const [next] = shot.positions;
+  if (!next || shot.positions.length < 2 || position.x !== next.x || position.y !== next.y) return false;
+  const path = writing(shot.positions);
+  path.shift();
+  if (isHomingOrbit(shot.type)) path.push(next);
+  return true;
+}
+
+export function homingDirection(world: World, shot: Homing, position: Position) {
+  const goal = shot.target === undefined ? shot.positions[0] : world.getEntityById(shot.target)?.POSITION;
+  return goal && relativeOrientations(world, position, goal)[0];
+}
 
 const homingBlink = new Map<Homing["type"], [SpriteRef, SpriteRef]>();
 for (const [type, sprite] of [
@@ -212,36 +228,16 @@ export default function setupHoming(world: World) {
 
       // register waypoint reaches
       const nextPosition = entity[HOMING].positions[0];
-      const destination = entity[HOMING].positions.length === 1;
       const reached =
         nextPosition &&
         entity[POSITION].x === nextPosition.x &&
         entity[POSITION].y === nextPosition.y;
 
-      // register timeouts
-      const timeout =
-        entity[HOMING].ttl &&
-        worldGeneration - entity[HOMING].generation > entity[HOMING].ttl;
-
+      const timeout = homingExpired(entity[HOMING], worldGeneration);
+      const stopped = hasAffected && !entity[CASTABLE].retrigger;
       if (!hasAffected && !reached && !timeout) continue;
-
-      if (
-        reached &&
-        !destination &&
-        !(hasAffected && !entity[CASTABLE].retrigger)
-      ) {
-        const reachedPosition = writing(entity[HOMING].positions).shift();
-
-        if (isHomingOrbit(entity[HOMING].type) && reachedPosition) {
-          writing(entity[HOMING].positions).push(reachedPosition);
-        }
-
-        continue;
-      } else if (
-        !timeout &&
-        !(reached && entity[HOMING].type === "wormTower") &&
-        !(hasAffected && !entity[CASTABLE].retrigger)
-      ) {
+      if (!stopped && advanceWaypoint(entity[HOMING], entity[POSITION])) continue;
+      if (!timeout && !(reached && entity[HOMING].type === "wormTower") && !stopped) {
         // remain only without TTL and retriggering discs
         continue;
       }
@@ -381,28 +377,7 @@ export default function setupHoming(world: World) {
       const entityId = world.getEntityId(entity);
       if (!(entityId in entityReferences)) continue;
 
-      let orientation: Orientation | undefined;
-      if (entity[HOMING].target) {
-        const targetEntity = world.getEntityByIdAndComponents(
-          entity[HOMING].target,
-          [POSITION]
-        );
-
-        if (targetEntity) {
-          orientation = relativeOrientations(
-            world,
-            entity[POSITION],
-            targetEntity[POSITION]
-          )[0];
-        }
-      } else if (entity[HOMING].positions.length > 0) {
-        orientation = relativeOrientations(
-          world,
-          entity[POSITION],
-          entity[HOMING].positions[0]
-        )[0];
-      }
-
+      const orientation = homingDirection(world, entity[HOMING], entity[POSITION]);
       if (!orientation) {
         decayHoming(world, entity);
         writing(entity[MOVABLE]).orientations = [];

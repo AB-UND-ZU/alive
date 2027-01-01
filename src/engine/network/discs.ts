@@ -13,7 +13,7 @@ import { systemsFrame } from "../../renderers/interface/clock";
 import { notifyPresentations, predictedHealth, presentationFacings, presentationSprites } from "../presentation";
 import { ilexTurn } from "../systems/ai";
 import { amountMessage, calculateDamage, getLimbs, getRoot, isFriendlyFire } from "../systems/damage";
-import { homingSprite, isHomingOrbit } from "../systems/homing";
+import { advanceWaypoint, homingDirection, homingExpired, homingSprite } from "../systems/homing";
 import { getAffectables } from "../systems/magic";
 import { isFlyable } from "../systems/movement";
 import { createTurnPreview, refresh } from "./turnPreview";
@@ -87,20 +87,11 @@ const previewImpact = (world: World, shot: Shot, victim: TypedEntity) => {
 
 // A snapshot can arrive just before or just after the host consumes a
 // waypoint. Advance a private cursor only when the disc reaches that cell.
-const discHeading = (world: World, { type, target, positions }: Shot["HOMING"]) => {
-  let index = 0;
-  return (position: Position): Orientation | undefined => {
-    if (target !== undefined) {
-      const goal = world.getEntityById(target)?.POSITION;
-      return goal && relativeOrientations(world, position, goal)[0];
-    }
-    const point = positions[index];
-    if (!point) return;
-    if (point.x === position.x && point.y === position.y) {
-      index++;
-      if (index === positions.length && isHomingOrbit(type)) index = 0;
-    }
-    return positions[index] && relativeOrientations(world, position, positions[index])[0];
+const discHeading = (world: World, shot: Shot["HOMING"]) => {
+  const draft = { ...shot, positions: shot.positions.slice() };
+  return (position: Position) => {
+    advanceWaypoint(draft, position);
+    return homingDirection(world, draft, position);
   };
 };
 
@@ -222,7 +213,7 @@ export const createDiscTurns = (world: World) => {
         }
         for (let i = path.length; facing && i < times.length; i++) {
           const time = times[i];
-          if (shot.HOMING.ttl && generation + i - shot.HOMING.generation > shot.HOMING.ttl) break;
+          if (homingExpired(shot.HOMING, generation + i)) break;
           const next = combine(size, position, orientationPoints[facing]);
           if (!game.LEVEL.initialized[next.x]?.[next.y] || !isFlyable(world, next)) break;
           setPredictedPosition(shot, next);
