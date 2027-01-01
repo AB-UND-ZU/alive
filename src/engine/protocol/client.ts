@@ -1,3 +1,4 @@
+import { createReplay } from "../replay";
 import { isSignal } from "../network/signals";
 import { portalDuration } from "../../game/assets/warp";
 import { systemsFrame } from "../../renderers/interface/clock";
@@ -38,6 +39,7 @@ export const createClient = (
 ) => {
   const { storage, key } = options;
   const replica = createReplica(options.local ? undefined : () => performance.now(), dirs => command({ kind: "axes", dirs }));
+  const replay = createReplay(replica.world);
   const previews = createActionPreviews(replica.world);
   const map = createMapReceiver(replica.world);
   const sounds = createSoundPlayer();
@@ -85,11 +87,13 @@ export const createClient = (
     const message = { type: "cmd" as const, scope: reset.scope, seq, verb };
     if (!parseClientMessage(message) || !send(message)) return;
     const sent = seq++;
+    const time = performance.now();
+    replay.record(sent, verb, time, timing()?.arrival ?? replica.world.metadata.elapsed);
     if ((remember || verb.kind === "pause") && !reliable.size && !pauses.size)
       nextStatus = Date.now() + retryMs;
     if (!options.local) {
       probes.delete(sent - 32);
-      probes.set(sent, performance.now());
+      probes.set(sent, time);
     }
     if (remember) reliable.set(keyOf({ conn, seq: sent }), { conn, seq: sent });
     return sent;
@@ -130,6 +134,7 @@ export const createClient = (
   };
   const clearView = (keepHeld = false) => {
     disarm(keepHeld);
+    replay.clear();
     previews.clear();
     map.clear();
     sounds.reset();
@@ -206,6 +211,7 @@ export const createClient = (
       // Restore the pending reader before the camera and listeners sample it.
       if (!replica.receive(frame, () => { pending = previews.applied(at); }))
         throw Error("Stale authoritative frame");
+      replay.install(reset, at, frame.motion?.axisSeq ?? -1);
       sounds.receive(replica.world, frame, paused, !local ? serverClock.read(performance.now(), frame.serverTime)?.time : undefined);
     } catch { repair(changed); return; }
     rev = revision;
@@ -364,11 +370,16 @@ export const createClient = (
         } else if (message.type === "outcome") {
           if (!uint(message.conn) || !uint(message.seq)) return cut(1002);
           const committed = message.status === "applied" || message.status === "started";
-          if (message.conn === conn && committed && uint(message.commitTick))
+          const matching = message.conn === conn && message.scope === reset?.scope && uint(message.scope);
+          const result = committed && uint(message.commitTick) ? message.commitTick : null;
+          if (matching) replay.settle(message.seq, message.scope as number, result);
+          if (matching && committed && uint(message.commitTick))
             replica.prediction.applied(message.seq, message.commitTick);
-          if (message.conn === conn && message.scope === reset?.scope)
-            previews.outcome(message.seq, committed && uint(message.commitTick) ? message.commitTick : null,
-              uint(message.effectId) ? message.effectId : undefined);
+          if (matching) {
+            previews.outcome(message.seq, result, uint(message.effectId) ? message.effectId : undefined);
+            if (result !== null && result <= tick)
+              for (const action of previews.applied(tick) ?? []) connection.action(action);
+          }
           if (message.conn === conn && pauses.delete(message.seq) && !committed) return cut();
           if (message.conn === conn && message.scope === reset?.scope && !committed)
             replica.prediction.rejected(message.seq);
@@ -380,6 +391,8 @@ export const createClient = (
           }
         } else if (message.type === "receipt") {
           if (message.conn !== conn || !uint(message.seq) || !uint(message.assignedTick)) return;
+          if (uint(message.ordinal) && typeof message.time === "number" && Number.isFinite(message.time))
+            replay.receipt(message.seq, message.assignedTick, message.ordinal, message.time);
           const sent = probes.get(message.seq);
           if (sent === undefined) return;
           probes.delete(message.seq);
@@ -445,6 +458,17 @@ export const createClient = (
       if (direction && (action.kind === "spell" || action.kind === "skill")) plain.direction = direction;
       const sent = command(plain as CommandVerb, true);
       if (sent === undefined) return notSent();
+      const cast = action.kind === "spell" || action.kind === "skill";
+      const sample = cast && !options.local && timing();
+      if (sample && (action.kind === "spell" || !replica.world.getEntityById(reset?.actor)?.ACTIONABLE?.toolEquipped)) {
+        let finish: ReturnType<typeof replica.prediction.action>;
+        replica.prediction.reserve(sent, inputLead());
+        replay.queue(sent, () => {
+          finish = replica.prediction.action(action.kind, sent, 0, { direction });
+        });
+        previews.start(action, sent, (rejected, id) => finish?.(rejected, id));
+        return;
+      }
       const animation = replica.prediction.action(action.kind, sent, inputLead());
       previews.start(action, sent, animation);
     },
@@ -453,6 +477,7 @@ export const createClient = (
       paused = next;
       pausePending = true;
       disarm();
+      replay.clear();
       previews.clear();
       // The local clock stops, so the first frame after resume contains fresh sounds.
       if (!options.local) sounds.reset();
@@ -460,6 +485,7 @@ export const createClient = (
     },
     render(delta: number) {
       if (rev === null || repairAt !== undefined) return;
+      if (replay.size) replay.advance(timing()?.arrival ?? replica.world.metadata.elapsed);
       popup.render(delta);
       const through = replica.render(delta, roundTrip, timing());
       // Paint before generation can block the host, even if the transfer reset is late.
@@ -477,6 +503,7 @@ export const createClient = (
       departure = undefined;
       showLoading();
       disarm();
+      replay.clear();
       previews.clear();
       map.clear();
       clearInterval(timer);

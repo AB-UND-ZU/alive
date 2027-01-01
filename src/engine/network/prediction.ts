@@ -307,9 +307,10 @@ export const createPrediction = (
         if (step.preview) notifyPresentations(world);
       }
     },
-    action(kind: string, seq: number, ahead = 0) {
+    reserve: steering.reserve,
+    action(kind: string, seq: number, ahead = 0, queued?: { direction?: Orientation }) {
       const hero = actor();
-      if (hero && canPreviewStep(hero) && usesMovementTurn(kind)) steering.reserve(seq, ahead);
+      if (!queued && hero && canPreviewStep(hero) && usesMovementTurn(kind)) steering.reserve(seq, ahead);
       if (hero && kind === "interact" && hero.ACTIONABLE?.mount && canPreviewStep(hero))
         return sailing.board(hero, hero.ACTIONABLE.mount, seq);
       if (hero && kind === "interact" && hero.CONDITIONABLE?.build && !hero.PLAYER.popup)
@@ -319,7 +320,7 @@ export const createPrediction = (
         !hero.PLAYER.popup &&
         isActionable(world, hero) &&
         (kind === "spell" || kind === "skill") &&
-        world.metadata.renderTime >= nextActionAt &&
+        (queued || world.metadata.renderTime >= nextActionAt) &&
         (hero.ACTIONABLE?.[kind] || (kind === "skill" && hero.ACTIONABLE?.tool))
       ) {
         nextActionAt =
@@ -329,7 +330,7 @@ export const createPrediction = (
           if (opensBuildMenu(world, hero)) return;
           return previewTool(world, hero);
         }
-        return previewCast(world, kind, steering.direction);
+        return previewCast(world, kind, queued ? queued.direction : steering.direction);
       }
     },
     receive(frame: StateFrame, reset: boolean) {
