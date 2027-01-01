@@ -476,10 +476,7 @@ export const submitChat = (
           )
         : createText(error, colors.black, colors.red)
       : []
-    : (world.metadata.warpPlayer && heroEntity[PLAYER].username
-        ? [...heroEntity[PLAYER].username, ":", " ", ...keys]
-        : keys
-      ).map((char) =>
+    : keys.map((char) =>
         recolorSprite(parseSprite(`\x0f█\x00${char}`), colors.white)
       );
 

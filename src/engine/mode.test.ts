@@ -29,7 +29,7 @@ it("server authority overrides local test mode for commands and per-player UI", 
   expect(player.STATS.hp).toBe(hp);
   submitChat(world, player, "/stat hp 99");
   expect(player.STATS.hp).toBe(hp);
-  expect(getDialog(player)).toEqual(["Bob: /stat hp 99"]);
+  expect(getDialog(player)).toEqual(["/stat hp 99"]);
   submitChat(world, admin, "/stat hp 12");
   expect(admin.STATS.hp).toBe(12);
 });
