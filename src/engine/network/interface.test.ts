@@ -1,3 +1,4 @@
+import { saveProbe } from "../../testing/saves";
 import { assertIdentifierAndComponents } from "../utils";
 import { leverOff, leverOn, popupSelection } from "../../game/assets/sprites";
 import { createCell } from "../../bindings/creation";
@@ -53,10 +54,13 @@ it("shows only each brewer's pickups across shared and cached publications", () 
   registerEntity(world, kettle);
   const recipe = brewingRecipes[0];
   giveItems(world, hero, recipe.options[0]);
+  const checkpoint = saveProbe(world);
   queueBrew(world, hero, kettle, recipe, 0);
+  checkpoint();
   const queued = host.frame("second").snapshot.entities.find(([id]) => id === world.getEntityId(kettle))!;
   expect(queued[1].BREWABLE).toBeDefined();
   for (let i = 0; i < 900 && kettle.BREWABLE.queue.length; i++) host.step();
+  checkpoint();
   const [result] = kettle.INVENTORY.items;
   expect(result).toBeDefined();
   for (const seat of ["first", "second"]) {
@@ -596,10 +600,12 @@ it("decrements a finite offer for two open readers and refuses the stale purchas
   const firstView = readers[0], other = readers[1];
   expect(canTrade(world, other.hero, other.reader)).toBe(true);
   const before = other.reader.RENDERABLE!.generation;
+  const checkpoint = saveProbe(world);
   performTrade(world, firstView.hero, firstView.reader);
   expect(other.reader.RENDERABLE!.generation).toBeGreaterThan(before);
   expect(canTrade(world, other.hero, other.reader)).toBe(false);
   performTrade(world, other.hero, other.reader);
+  checkpoint();
   expect(source.POPUP.deals[0].stock).toBe(0);
   expect(countItems(world, other.hero, { stackable: "apple" })).toBe(1);
 });

@@ -3697,7 +3697,7 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
         continue;
       }
       for (let index = 0; index < precipitation; index += 1) {
-        const localTarget = local?.targets.pop();
+        const localTarget = writing(local?.targets)?.pop();
         const offset = localTarget
           ? {
               x: signedDistance(center[POSITION].x, localTarget.x, size),
@@ -8363,7 +8363,7 @@ export const lightningFlash: Sequence<FlashSequence, "POSITION"> = (
     ) {
       const [offset, sprite, orientation] = particles[particleIndex];
       const flashSprite = spriteRef(state.args.color ? recolorSprite(sprite, state.args.color) : sprite);
-      blink?.sprites?.push(flashSprite);
+      writing(blink?.sprites)?.push(flashSprite);
       const flashParticle = entities.createFibre(world, {
         [ORIENTABLE]: { facing: orientation },
         [PARTICLE]: {

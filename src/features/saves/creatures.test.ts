@@ -4,7 +4,7 @@ import {
   findEntityAt,
   holdMove,
 } from "../../testing/harness";
-import { saveAndLoad } from "../../testing/saves";
+import { saveAndLoad, saveProbe } from "../../testing/saves";
 import { World } from "../../engine";
 import { BEHAVIOUR, Pattern } from "../../engine/components/behaviour";
 import { IDENTIFIABLE } from "../../engine/components/identifiable";
@@ -100,9 +100,10 @@ describe("saved creatures", () => {
     advanceTicks(world, 2);
     const eye = getCreature(world, "eye");
     teleport(world, hero, { x: eye[POSITION].x - 4, y: eye[POSITION].y });
+    const probe = saveProbe(world);
     advanceUntil(world, () => eye[TOOLTIP].idle?.id === rage.id, 5000);
 
-    const loaded = saveAndLoad(world);
+    const loaded = saveAndLoad(world, undefined, probe);
     const loadedHero = getHero(loaded);
     const loadedEye = getCreature(loaded, "eye");
     advanceTicks(loaded, 3);

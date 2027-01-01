@@ -294,7 +294,7 @@ export const typeChat = (
 
   if (keyIndex !== undefined) {
     const indices = Array.isArray(keyIndex) ? keyIndex : [keyIndex];
-    getTabSelections(world, popup).push(...indices.slice(0, remaining));
+    writing(getTabSelections(world, popup)).push(...indices.slice(0, remaining));
     rerenderEntity(world, popup);
     play(world, undefined, "type", { notes: 2, spacing: 16 });
   } else {

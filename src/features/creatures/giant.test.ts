@@ -24,7 +24,7 @@ import { spawnGiantTowers } from "../../engine/systems/giantTowers";
 import { getSequence } from "../../engine/systems/sequence";
 import { giantWarningCells } from "../../engine/systems/giantCombat";
 import { getExertables, glacierWarningStep } from "../../engine/systems/magic";
-import { saveAndLoad } from "../../testing/saves";
+import { saveAndLoad, saveProbe } from "../../testing/saves";
 import { addBackground, createDialog, createShout, getFacingLayers, rage, rage2 } from "../../game/assets/ui";
 import { giantFountainSites, giantRingCells, giantRingSites, giantWallRockSites, placeGiantArena } from "../../game/levels/glacier/giant";
 import { glacierSize, giantRatio, giantRingRadii } from "../../game/levels/glacier/rooms";
@@ -229,9 +229,10 @@ it.each([[29, 37], [29, 59], [67, 37], [67, 59]])("taunts and strikes a cornered
 
 it("resumes the Giant’s warning from a save and casts a full wave after loading", () => {
   const start = arena();
+  const probe = saveProbe(start.world);
   moveEntity(start.world, start.hero, { x: 44, y: 47 });
   advanceUntil(start.world, () => start.boss.TOOLTIP.dialogs.length > 0);
-  const world = saveAndLoad(start.world);
+  const world = saveAndLoad(start.world, undefined, probe);
   const boss = assertIdentifierAndComponents(world, "giantBoss", ["POSITION", "MELEE"]);
   const atCorner = (x: number, y: number) => getExertables(world, { x, y }).some(cell => {
     const cast = world.getEntityById(cell.EXERTABLE.castable)?.CASTABLE;

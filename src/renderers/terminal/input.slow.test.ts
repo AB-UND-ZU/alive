@@ -1,3 +1,4 @@
+import { setGenerationTestMode } from "../../engine/utils";
 import {
   createPopup,
   openPopup,
@@ -32,10 +33,8 @@ import {
 } from "../../features/chat/helpers";
 import { createTerminalInput } from "./input";
 
-jest.mock("../../engine/utils", () => ({
-  ...jest.requireActual("../../engine/utils"),
-  TEST_MODE: true,
-}));
+beforeAll(() => setGenerationTestMode(true));
+afterAll(() => setGenerationTestMode(false));
 const setup = () => {
   const world = createAreaWorld(`
 |       |

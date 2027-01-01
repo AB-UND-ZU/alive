@@ -10,7 +10,7 @@ import {
   trigger,
   walk,
 } from "../../testing/harness";
-import { saveAndLoad } from "../../testing/saves";
+import { saveAndLoad, saveProbe } from "../../testing/saves";
 import { World } from "../../engine";
 import { EQUIPPABLE } from "../../engine/components/equippable";
 import { INVENTORY } from "../../engine/components/inventory";
@@ -90,10 +90,11 @@ describe("saved story", () => {
   it("rewards the chief's next quest after loading", () => {
     const { world, chief } = setupTown();
     const chiefId = world.getEntityId(chief);
+    const probe = saveProbe(world);
     claimQuest(world);
     step(world, 30);
 
-    const loaded = saveAndLoad(world);
+    const loaded = saveAndLoad(world, undefined, probe);
     const hero = getStoryHero(loaded);
     const loadedChief = getNpc(loaded, chiefId);
     expect(getStep(loaded, loadedChief)).toBe("wood");
