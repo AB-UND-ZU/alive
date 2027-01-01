@@ -1,7 +1,7 @@
 # Native terminal entry point
 
 A Node worker runs the shared level generator and sends the completed snapshot to the terminal session. `runTerminal` connects stdin, stdout, resize events,
-the fixed-step clock and filesystem saves to the terminal React renderer.
+the event-driven clock and filesystem saves to the terminal React renderer.
 See [Terminal renderer](./index.md) for commands and keys.
 
 Pause, Resume, Menu and Save use the same engine save and level callbacks.

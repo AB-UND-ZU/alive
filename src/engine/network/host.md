@@ -1,6 +1,6 @@
 # Authoritative host
 
-`createHost` accepts a generated or restored solo world with its systems attached. On a dedicated server it creates the menu or restores the saved worlds and installs their systems. Both use the same [protocol](../protocol/index.md). `nextEvent` finds the earliest [deadline](../deadlines.md) across active realms and pending commands. Each scheduled `step` advances those realms by the elapsed time through one event and assigns a commit number. Actor periods are independent of the world reference. Transport handlers only place validated intent into actor mailboxes. They cannot provide positions, clock deltas, inventory or character IDs.
+The dedicated server uses `createHost` to create the menu or restore saved worlds and install their systems. Protocol tests can also attach a prepared world to this host and use an in-memory [connection](../protocol/index.md). Solo play runs the [local host](../localHost.md) directly. `nextEvent` finds the earliest [deadline](../deadlines.md) across active realms and pending commands. Each scheduled `step` advances those realms by the elapsed time through one event and assigns a commit number. Actor periods are independent of the world reference. Transport handlers only place validated intent into actor mailboxes. They cannot provide positions, clock deltas, inventory or character IDs.
 
 Before accepting players the dedicated server restores saved realms, prepares missing ones and installs a publication baseline. Entry terrain is ready in advance. Distant encounters still activate on approach. The epoch and level determine the generation seed for each missing destination. A never-entered realm has systems and a spatial index, but its first update waits for arrival. Saving or restarting preserves that distinction. The [save journal](../journal.md) captures every realm at one completed host step after transfers and unlock checks.
 
@@ -30,7 +30,7 @@ Each reader of a public popup has a separate selection, scroll position, viewpoi
 
 Each view covers nearby cells around the player and camera. Outside the dungeon, shared windows use an eight-cell grid. The host refreshes the window when the player moves more than six cells from its center, leaving room for predicted steps while the next strip arrives. It includes casts whose range overlaps the window, even when their origin lies outside it. It keeps named entities, points of interest, non-spatial state and referenced parents and particles. In the Dungeon, the view follows each step and retains the centered room camera when it extends beyond the player window. It keeps one distant cover tile per room name and follows inventories and equipment from their owners. Opening the map requests explored rows separately. Saves retain the complete world.
 
-The local peer confirms movement in the same render, so it keeps a smaller margin around the player and camera. Carried items travel with their owners. Distant landmarks keep their names and fog for quests, while closed dialogs load on approach. The dungeon keeps every nearby cover tile and one distant tile per room name for chat completion.
+The in-memory protocol tests use a smaller margin around the player and camera. They deliver replies during the same render call.
 <!-- source-types -->
 
 ## Spawn

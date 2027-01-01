@@ -27,7 +27,7 @@ and show a resize message.
 
 Sounds use the existing Web Audio buffers and scheduling through a native audio context. Its audio thread runs independently of terminal rendering. Pause and mute use the shared gain controls. Audio plays on the host running the game; SSH does not forward it to the connected client.
 
-The renderer uses the normal ECS, sequences, popup sprites, fog and fixed-step
+The renderer uses the normal ECS, sequences, popup sprites, fog and event-driven
 clock. It has no lights, shadows, entity health bars or stack dots. Movement
 snaps to terminal cells; sequence particles keep their animated paths. `Terminal` is a React component; its custom host
 writes a cell frame to stdout without a DOM. `TerminalSession` supplies the

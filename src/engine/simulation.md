@@ -6,14 +6,14 @@ A standalone world counts completed positive updates. The [host](network/host.md
 
 ## Replay contracts
 
-The replay tests use the following keys. The live protocol still uses its existing sequence numbers and event IDs.
+[Command replay](../testing/replay.md) records the same actor and command identities that the host uses for outcomes and sound cues.
 
 - An actor lifetime combines the epoch, realm and authoritative ECS ID. An ID from another realm can have the same number. Replacing the actor creates a different lifetime.
-- A resolved player attempt uses its committing update as its turn identifier in the fixed-step engine. A player's input keeps its identity if its predicted turn shifts. The connection opening commit distinguishes reused connection and command numbers after restart.
+- The host uses the commit tick of a successful player attempt as its turn identifier. A player's input keeps its identity if its predicted turn shifts. The connection opening commit distinguishes reused connection and command numbers after restart.
 - An autonomous actor uses its own decision number. A predicted child can use the spawning effect and a child index while awaiting an authoritative ID.
 - An effect has an action, phase and occurrence within that phase. A repeated delivery has the same key. Two impacts from one action have different occurrences.
 
-For a sound, the intended reconciliation rule is to keep scheduled and heard effects outside rollback. Cancel rejected scheduled effects. Keep heard keys until the command, replay and repair windows all close. The actor causing a contact can differ from its sound's spatial source. The current game still uses the existing sound delivery path.
+The [sound player](network/sound.md) remembers heard effects across corrections and cancels scheduled effects on rejection. A contact can come from an actor at a different position from the sound source.
 
 ## Reproducible choices
 

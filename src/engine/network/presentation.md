@@ -1,6 +1,6 @@
 # Replica presentation
 
-The replica keeps cosmetic sequence state outside authoritative components. Snapshot patches maintain the active sequence marker so each render visits only entities with running sequences. It creates existing stacked-sprite particles with negative IDs, preserving the server's positive ID space and allocation counter. Snapshot patches leave these particles alone; stop, actor changes and world changes dispose them. No movement, combat, AI or quest system runs on a client.
+The replica keeps cosmetic sequence state outside authoritative components. Snapshot patches maintain the active sequence marker so each render visits only entities with running sequences. It creates existing stacked-sprite particles with negative IDs, preserving the server's positive ID space and allocation counter. Snapshot patches leave these particles alone; stop, actor changes and world changes dispose them. The client runs movement, combat and AI on an isolated copy of nearby entities for [prediction](prediction.md). Only the host commits gameplay changes.
 
 Smoke, weather, portal dots, highlights, splash phases, fire, confirmed hit markers and audited read-only popup builders animate using server start times and local presentation time. Weather cannot alter terrain here; fire cannot deal damage. For ambient rain the host sends the launch time, center cell, count and random seed for each batch that reaches the view. Both sides generate the same landing cells and fall speeds. The client uses server time to switch each drop to a splash at impact. The host retains recent batches so a new viewer can join during either phase. Only the host waters soil and extinguishes fire. Ambient snow is generated locally. Falling particles stay over their world cells as the camera moves. Popup particles remain private to their reader.
 
@@ -14,7 +14,7 @@ Starting and finishing an unlock prompts an update for nearby players. Each view
 
 When a potion starts, the host spends one dose and sends the potion type, material, stat and start time to nearby clients. Each client animates the flask rising and the stat symbol returning, even after the last dose has left the inventory. Only the host restores health or mana and confirms the gain.
 
-The light mask follows the local vision animation between snapshots. The solo peer publishes changes in the visible area during the opening animation. During hosted travel, the client uses the portal clock to show the destination overlay while the host generates the world. The overlay stays up until the client installs a complete view.
+The light mask follows the local vision animation between snapshots. In solo play the renderer reads the opening vision animation directly from the world. During hosted travel, the client uses the portal clock to show the destination overlay while the host generates the world. The overlay stays up until the client installs a complete view.
 
 Local visual revisions are separate from authoritative render counters. This avoids invalidating popup content caches on their own redraws and keeps server state intact. Presentation sequences require their initial arguments and start times; server test saves must be reset when changing that format.
 
