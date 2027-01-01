@@ -6,6 +6,7 @@
 | [Accessory](engine/components/equippable.md#type-accessory) | `src/engine/components/equippable.ts` |
 | [Acquisition](wiki/itemSources.md#type-acquisition) | `src/wiki/itemSources.ts` |
 | [Action](components/Controls/index.md#type-action) | `src/components/Controls/index.tsx` |
+| [Action](engine/simulation.md#type-action) | `src/engine/simulation.ts` |
 | [Action](renderers/terminal/input.md#type-action) | `src/renderers/terminal/input.ts` |
 | [Actionable](engine/components/actionable.md#type-actionable) | `src/engine/components/actionable.ts` |
 | [Affectable](engine/components/affectable.md#type-affectable) | `src/engine/components/affectable.ts` |
@@ -38,6 +39,7 @@
 | [CellSprite](components/Row/index.md#type-cellsprite) | `src/components/Row/index.tsx` |
 | [CellType](bindings/creation.md#type-celltype) | `src/bindings/creation.ts` |
 | [Change](engine/systems/visibility.md#type-change) | `src/engine/systems/visibility.ts` |
+| [Checkpoint](testing/checkpoints.md#type-checkpoint) | `src/testing/checkpoints.ts` |
 | [ClassDefinition](game/balancing/classes.md#type-classdefinition) | `src/game/balancing/classes.ts` |
 | [ClassKey](game/balancing/classes.md#type-classkey) | `src/game/balancing/classes.ts` |
 | [Clickable](engine/components/clickable.md#type-clickable) | `src/engine/components/clickable.ts` |
@@ -122,6 +124,7 @@
 | [HeroAction](testing/harness.md#type-heroaction) | `src/testing/harness.ts` |
 | [Homing](engine/components/homing.md#type-homing) | `src/engine/components/homing.ts` |
 | [Hookable](engine/components/hookable.md#type-hookable) | `src/engine/components/hookable.ts` |
+| [Host](testing/replay.md#type-host) | `src/testing/replay.ts` |
 | [HostedWorld](engine/network/host.md#type-hostedworld) | `src/engine/network/host.ts` |
 | [Identifiable](engine/components/identifiable.md#type-identifiable) | `src/engine/components/identifiable.ts` |
 | [Immersible](engine/components/immersible.md#type-immersible) | `src/engine/components/immersible.ts` |
@@ -145,6 +148,7 @@
 | [LevelName](engine/components/level.md#type-levelname) | `src/engine/components/level.ts` |
 | [Level](engine/components/level.md#type-level) | `src/engine/components/level.ts` |
 | [Level](engine/systems/leveling.md#type-level) | `src/engine/systems/leveling.ts` |
+| [Lifetime](engine/simulation.md#type-lifetime) | `src/engine/simulation.ts` |
 | [Light](engine/components/light.md#type-light) | `src/engine/components/light.ts` |
 | [LimbSequence](engine/components/sequencable.md#type-limbsequence) | `src/engine/components/sequencable.ts` |
 | [Liquid](engine/components/liquid.md#type-liquid) | `src/engine/components/liquid.ts` |
@@ -212,7 +216,9 @@
 | [QuestSequence](engine/components/sequencable.md#type-questsequence) | `src/engine/components/sequencable.ts` |
 | [QuestStage](game/assets/utils.md#type-queststage) | `src/game/assets/utils.ts` |
 | [Ranged](engine/components/item.md#type-ranged) | `src/engine/components/item.ts` |
+| [RealmChanges](testing/checkpoints.md#type-realmchanges) | `src/testing/checkpoints.ts` |
 | [Realm](engine/network/host.md#type-realm) | `src/engine/network/host.ts` |
+| [Realm](testing/checkpoints.md#type-realm) | `src/testing/checkpoints.ts` |
 | [Rechargable](engine/components/rechargable.md#type-rechargable) | `src/engine/components/rechargable.ts` |
 | [Rechargables](engine/components/item.md#type-rechargables) | `src/engine/components/item.ts` |
 | [Recipe](engine/components/popup.md#type-recipe) | `src/engine/components/popup.ts` |
@@ -234,7 +240,9 @@
 | [Restorable](engine/components/restorable.md#type-restorable) | `src/engine/components/restorable.ts` |
 | [Revivable](engine/components/revivable.md#type-revivable) | `src/engine/components/revivable.ts` |
 | [ReviveSequence](engine/components/sequencable.md#type-revivesequence) | `src/engine/components/sequencable.ts` |
+| [Row](testing/checkpoints.md#type-row) | `src/testing/checkpoints.ts` |
 | [Sample](engine/network/serverClock.md#type-sample) | `src/engine/network/serverClock.ts` |
+| [Sample](testing/replay.md#type-sample) | `src/testing/replay.ts` |
 | [SaveGame](game/saves/index.md#type-savegame) | `src/game/saves/index.ts` |
 | [SaveItem](game/saves/index.md#type-saveitem) | `src/game/saves/index.ts` |
 | [SaveStatus](renderers/interface/hooks.md#type-savestatus) | `src/renderers/interface/hooks.ts` |
@@ -254,6 +262,7 @@
 | [SfxOptions](game/sound/index.md#type-sfxoptions) | `src/game/sound/index.ts` |
 | [Shootable](engine/components/shootable.md#type-shootable) | `src/engine/components/shootable.ts` |
 | [Sight](engine/systems/visibility.md#type-sight) | `src/engine/systems/visibility.ts` |
+| [SimulationPoint](engine/simulation.md#type-simulationpoint) | `src/engine/simulation.ts` |
 | [Skill](engine/components/item.md#type-skill) | `src/engine/components/item.ts` |
 | [SlashSequence](engine/components/sequencable.md#type-slashsequence) | `src/engine/components/sequencable.ts` |
 | [Slot](engine/components/equippable.md#type-slot) | `src/engine/components/equippable.ts` |
@@ -268,6 +277,7 @@
 | [SoundSource](game/sound/events.md#type-soundsource) | `src/game/sound/events.ts` |
 | [SoundVariant](game/sound/index.md#type-soundvariant) | `src/game/sound/index.ts` |
 | [Spawn](engine/network/host.md#type-spawn) | `src/engine/network/host.ts` |
+| [Spawn](engine/simulation.md#type-spawn) | `src/engine/simulation.ts` |
 | [Spawnable](engine/components/spawnable.md#type-spawnable) | `src/engine/components/spawnable.ts` |
 | [SpellItem](features/spells/helpers.md#type-spellitem) | `src/features/spells/helpers.ts` |
 | [SpellSequence](engine/components/sequencable.md#type-spellsequence) | `src/engine/components/sequencable.ts` |
