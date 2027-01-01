@@ -26,7 +26,7 @@ import type {
 import { viewIndexes } from "./network/viewIndex";
 import { isPresentationSequence } from "./presentation";
 import { SEQUENCABLE } from "./components/sequencable";
-import { getInterfaceOwner } from "./players";
+import { getPrivateOwner } from "./players";
 import { LIQUID } from "./components/liquid";
 import { RENDERABLE } from "./components/renderable";
 import { REFERENCE } from "./components/reference";
@@ -481,7 +481,7 @@ export const createSnapshot = (
     const data = entity as TypedEntity;
     if (ecs.deferredRemovals.entities.has(entity) ||
         presentation?.omitted.has(id)) continue;
-    const owner = view && getInterfaceOwner(data);
+    const owner = view && getPrivateOwner(world, data, id);
     if (owner !== undefined && owner !== viewer) continue;
 
     let row = capture?.common.get(id);
@@ -512,6 +512,8 @@ export const createSnapshot = (
           // Other players animate from positions, without the owner's input queue or tick progress.
           if (componentName === "MOVABLE" && data.PLAYER && data.MOVABLE)
             value = { ...data.MOVABLE, orientations: [], pendingOrientation: undefined, lastInteraction: 0 };
+          if (componentName === "INVENTORY" && data.PLAYER && data.INVENTORY)
+            value = { items: data.INVENTORY.items.filter(item => Object.values(data.EQUIPPABLE ?? {}).includes(item)) };
           if (componentName === "PLAYER" && data.PLAYER) {
             const { accountId, visitedLevels, sight, explored, questDrops, completedQuests, ...player } = data.PLAYER;
             value = {
@@ -627,6 +629,7 @@ export const createSnapshot = (
     }
     if (capture && viewer === id && data.PLAYER) {
       const { accountId, visitedLevels, sight, explored, questDrops, completedQuests, ...player } = data.PLAYER;
+      if (data.INVENTORY) components = { ...components, INVENTORY: copyComponent(data.INVENTORY) };
       if (data.MOVABLE) components = { ...components, MOVABLE: copyComponent(data.MOVABLE) };
       components = { ...components, PLAYER: copyComponent({
         ...player, interact: player.interact ?? (accountId ? undefined : world.metadata.interact),

@@ -1,3 +1,4 @@
+import { giveItems } from "../../testing/harness";
 import { projectedTurns } from "../presentation";
 import { chooseTarget } from "../systems/ai";
 import { pursuitTarget } from "./contact";
@@ -115,4 +116,32 @@ it("announces target switches two turns ahead, filters private identities and ca
   chooseTarget(world, mob, 18);
   expect(chooseTarget(world, mob, 19)).toBeUndefined();
   expect(chooseTarget(world, mob, 20)).toBe(first);
+});
+
+it("sends the contents of a bag only to the owner in both publication paths", () => {
+  const host = createHost();
+  const owner = host.join("owner");
+  host.join("guest");
+  const world = host.world;
+  const actor = world.assertByIdAndComponents(owner, ["INVENTORY", "POSITION", "EQUIPPABLE"]);
+  giveItems(world, actor, [
+    { stackable: "coin", amount: 13 },
+    { weapon: "sword", material: "iron", amount: 1 },
+  ]);
+  world.cleanup();
+  const item = actor.INVENTORY.items.find(id => world.getEntityById(id)?.ITEM?.stackable === "coin")!;
+  expect(item).toBeDefined();
+  const end = host.beginPublication();
+  try {
+    for (const split of [false, true]) {
+      for (const account of ["owner", "guest"]) {
+        const { snapshot, parts } = host.frame(account, -1, split);
+        const rows = new Map([...snapshot.entities, ...parts?.personal.entities ?? []]);
+        expect(rows.has(item)).toBe(account === "owner");
+        expect((rows.get(owner)?.INVENTORY as typeof actor.INVENTORY).items.includes(item)).toBe(account === "owner");
+        expect(rows.has(actor.EQUIPPABLE.weapon!)).toBe(true);
+        expect(new Map(snapshot.entities).has(item)).toBe(!split && account === "owner");
+      }
+    }
+  } finally { end(); }
 });

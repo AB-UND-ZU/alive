@@ -13,7 +13,15 @@ import { LEVEL } from "./components/level";
 import { getDistance } from "../game/math/std";
 
 // An avatar owns its camera but remains visible to the other players.
-export const getInterfaceOwner = (entity: TypedEntity) => {
+export const getPrivateOwner = (world: World, entity: TypedEntity, id: number) => {
+  // Other players need worn equipment and the object currently in flight.
+  // A settled bag item belongs only to its carrier's personal update.
+  const carrier = entity.ITEM?.carrier;
+  if (carrier) {
+    const owner = world.getEntityById(carrier);
+    if (owner?.PLAYER && !Object.values(owner.EQUIPPABLE ?? {}).includes(id) &&
+        owner.SEQUENCABLE?.states.collect?.args.itemId !== id) return carrier;
+  }
   if (entity[PLAYER]) return;
   if (entity[POPUP] && !isPrivatePopup(entity)) return;
   return entity[POPUP]?.owner ?? entity[VIEWABLE]?.owner ?? entity.FOCUSABLE?.owner;

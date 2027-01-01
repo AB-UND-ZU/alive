@@ -3,7 +3,7 @@ import { roomSize } from "../../game/levels/tutorial/areas";
 import { maxPendingAxes } from "../protocol";
 import { seesCell } from "../components/fog";
 import type { World } from "../ecs";
-import { getInterfaceOwner, selectViewable } from "../players";
+import { getPrivateOwner, selectViewable } from "../players";
 import { normalize, signedDistance } from "../../game/math/std";
 import { POSITION } from "../components/position";
 import { LEVEL } from "../components/level";
@@ -159,7 +159,7 @@ export const selectNetworkView = (
       id = world.getEntityId(entity);
     if (selected.has(id)) continue;
     selected.add(id);
-    const owner = getInterfaceOwner(entity);
+    const owner = getPrivateOwner(world, entity, id);
     if (owner !== undefined) {
       const ids = privateIds.get(owner) || [];
       ids.push(id);
