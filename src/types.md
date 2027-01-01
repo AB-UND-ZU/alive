@@ -65,6 +65,7 @@
 | [Coverable](engine/components/coverable.md#type-coverable) | `src/engine/components/coverable.ts` |
 | [Craftable](engine/components/craftable.md#type-craftable) | `src/engine/components/craftable.ts` |
 | [Craftable](engine/components/item.md#type-craftable) | `src/engine/components/item.ts` |
+| [Cue](game/sound/events.md#type-cue) | `src/game/sound/events.ts` |
 | [DamageKind](wiki/Damage.md#type-damagekind) | `src/wiki/Damage.tsx` |
 | [DamageType](engine/components/castable.md#type-damagetype) | `src/engine/components/castable.ts` |
 | [Database](game/saves/testing.md#type-database) | `src/game/saves/testing.ts` |
@@ -194,6 +195,7 @@
 | [Particle](engine/components/particle.md#type-particle) | `src/engine/components/particle.ts` |
 | [PatchedWorld](engine/ecs.md#type-patchedworld) | `src/engine/ecs.ts` |
 | [Pattern](engine/components/behaviour.md#type-pattern) | `src/engine/components/behaviour.ts` |
+| [Pending](engine/network/sound.md#type-pending) | `src/engine/network/sound.ts` |
 | [PerishSequence](engine/components/sequencable.md#type-perishsequence) | `src/engine/components/sequencable.ts` |
 | [PetFood](engine/components/tameable.md#type-petfood) | `src/engine/components/tameable.ts` |
 | [PetSkill](engine/components/tameable.md#type-petskill) | `src/engine/components/tameable.ts` |
@@ -213,6 +215,7 @@
 | [Position](engine/components/position.md#type-position) | `src/engine/components/position.ts` |
 | [PresetName](wiki/presets.md#type-presetname) | `src/wiki/presets.ts` |
 | [PreviewBounds](wiki/LargePreview.md#type-previewbounds) | `src/wiki/LargePreview.tsx` |
+| [Preview](engine/network/sound.md#type-preview) | `src/engine/network/sound.ts` |
 | [ProcStats](engine/components/castable.md#type-procstats) | `src/engine/components/castable.ts` |
 | [ProgressSequence](engine/components/sequencable.md#type-progresssequence) | `src/engine/components/sequencable.ts` |
 | [Projectile](engine/components/projectile.md#type-projectile) | `src/engine/components/projectile.ts` |
@@ -288,6 +291,7 @@
 | [SoundOptions](game/sound/index.md#type-soundoptions) | `src/game/sound/index.ts` |
 | [SoundPreset](game/sound/index.md#type-soundpreset) | `src/game/sound/index.ts` |
 | [SoundProgress](game/sound/index.md#type-soundprogress) | `src/game/sound/index.ts` |
+| [SoundSink](game/sound/events.md#type-soundsink) | `src/game/sound/events.ts` |
 | [SoundSource](game/sound/events.md#type-soundsource) | `src/game/sound/events.ts` |
 | [SoundSource](game/sound/spatial.md#type-soundsource) | `src/game/sound/spatial.ts` |
 | [SoundVariant](game/sound/index.md#type-soundvariant) | `src/game/sound/index.ts` |
@@ -358,6 +362,8 @@
 | [WikiPage](wiki/types.md#type-wikipage) | `src/wiki/types.ts` |
 | [WikiToken](wiki/types.md#type-wikitoken) | `src/wiki/types.ts` |
 | [WorldContext](renderers/interface/hooks.md#type-worldcontext) | `src/renderers/interface/hooks.ts` |
+| [WorldCue](engine/network/sound.md#type-worldcue) | `src/engine/network/sound.ts` |
+| [WorldPreview](engine/network/sound.md#type-worldpreview) | `src/engine/network/sound.ts` |
 | [WorldSnapshot](engine/snapshot.md#type-worldsnapshot) | `src/engine/snapshot.ts` |
 | [World](engine/ecs.md#type-world) | `src/engine/ecs.ts` |
 | [XpSequence](engine/components/sequencable.md#type-xpsequence) | `src/engine/components/sequencable.ts` |

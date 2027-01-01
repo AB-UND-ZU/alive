@@ -1,8 +1,8 @@
-# Authoritative sound events
+# Sound events
 
-`captureSounds` intercepts native `play` calls before synthesis. `withSoundSource` scopes sequence audio to its emitting entity, position or private UI owner. Both restore the previous scope in `finally`; they do not retain a world or run asynchronously. Ordinary single-player audio still follows the native synthesis and audio activity gate.
+The host captures native `play` calls before synthesis. `withSoundSource` identifies the emitter or private UI owner. `withSoundCause` identifies the action that earned the sound. For example, a sword strike sounds at the victim, while the attack and any resulting death belong to the attacker. Both scopes restore the previous value when the callback returns or throws.
 
-The host keeps at most 512 recent events per level and sends only the last second. Event IDs increase across all host worlds. Browser replicas play each fresh audible event once, filter private owners, attenuate from the local player's position and discard history after reconnect or pause. Sounds never advance gameplay or replay missed sequence callbacks.
+The host retains up to 512 events per level and sends at most one second of history. Only the acting player receives the command number. A viewer can hear an event without learning the identity of a hidden attacker. The [client sound player](../../engine/network/sound.md) matches these events to local playback.
 <!-- source-types -->
 
 ## SoundSource
@@ -15,12 +15,32 @@ export type SoundSource = {
 };
 ```
 
+## Cue
+
+```ts src/game/sound/events.ts
+export type Cue = {
+  action: import("../../engine/simulation").Action;
+  commit: number;
+  phase: string;
+  worldTurn?: number;
+  occurrence: number;
+};
+```
+
 ## SoundEvent
 
 ```ts src/game/sound/events.ts
 export type SoundEvent = {
+  cue?: Cue;
+  direct?: true;
   preset: SoundPreset;
   options: Omit<SfxOptions<SoundPreset>, "actor">;
   source?: SoundSource;
 };
+```
+
+## SoundSink
+
+```ts src/game/sound/events.ts
+export type SoundSink = (event: SoundEvent, cause?: Entity, phase?: string) => void;
 ```

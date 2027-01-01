@@ -371,6 +371,7 @@
   {"source": "src/engine/network/host.md", "title": "Network Host", "route": "development/engine/network/host.html", "aliases": [], "chapter": "Development", "group": "Engine", "navigation": true},
   {"source": "src/engine/network/input.md", "title": "Player Input", "route": "development/engine/network/input.html", "aliases": [], "chapter": "Development", "group": "Engine", "navigation": true},
   {"source": "src/engine/network/prediction.md", "title": "Prediction", "route": "development/engine/network/prediction.html", "aliases": [], "chapter": "Development", "group": "Engine", "navigation": true},
+  {"source": "src/engine/network/sound.md", "title": "Predicted Sound", "route": "development/engine/network/sound.html", "aliases": [], "chapter": "Development", "group": "Engine", "navigation": true},
   {"source": "src/engine/network/presentation.md", "title": "Replica Effects", "route": "development/engine/network/presentation.html", "aliases": [], "chapter": "Development", "group": "Engine", "navigation": true},
   {"source": "src/engine/network/replica.md", "title": "Client Replica", "route": "development/engine/network/replica.html", "aliases": [], "chapter": "Development", "group": "Engine", "navigation": true},
   {"source": "src/engine/network/url.md", "title": "Server URLs", "route": "development/engine/network/url.html", "aliases": [], "chapter": "Development", "group": "Engine", "navigation": true},

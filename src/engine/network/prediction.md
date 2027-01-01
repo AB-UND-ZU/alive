@@ -50,9 +50,11 @@ The approach follows [Gambetta’s reconciliation example](https://www.gabrielga
 ```ts src/engine/network/prediction.ts
 type Input = {
   seq: number;
+  attempted?: boolean;
+  slideFrom?: Position;
   tick?: number;
   arrival?: Arrival;
   dirs: Orientation[];
-  preview?: ReturnType<typeof previewMelee> | ReturnType<typeof previewPickup> | ReturnType<typeof previewHarvest> | ReturnType<typeof previewTouch>;
+  preview?: ReturnType<typeof previewMelee> | ReturnType<typeof previewPickup> | ReturnType<typeof previewHarvest> | ReturnType<typeof previewLine> | ReturnType<typeof previewTouch>;
 };
 ```
