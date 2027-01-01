@@ -74,7 +74,7 @@ export const createPrediction = (
   sendStep?: (dirs: Orientation[]) => number | undefined
 ) => {
   let nextActionAt = 0;
-  let sequence = 0, serverTime = 0;
+  let serverTime = 0;
   const steering = createSteering(world, now);
   const sailing = createSailing(world);
   let rollback: {
@@ -199,19 +199,17 @@ export const createPrediction = (
           continue;
         }
         if (momentum) break;
-        const window = step.arrival && stepWindow(world, sequence, steps.slice(0, index + 1));
+        const window = step.arrival && stepWindow(world, serverTime, steps.slice(0, index + 1));
         const cell = combine(world.metadata.gameEntity.LEVEL.size, position, orientationPoints[facing]);
         if (aimedHook(world, owner, position, facing)) continue;
         // Collection and movement both run before Sequence. Only the previous
         // update can have landed the item or removed its former carrier.
-        const earliest = step.tick ?? window?.earliest ?? step.arrival?.early;
-        const before = earliest === undefined ? serverTime : serverTime + (earliest - sequence - 1) * systemsFrame;
+        const before = (window?.earliest ?? step.arrival?.early ?? serverTime) - 0.001;
         if (step === fresh && !step.preview)
           step.preview = previewTouch(world, owner, position, facing) ??
             previewPickup(world, owner, position, facing, undefined, {
               before,
-              // Collect precedes Sequence, so its first paint includes a full fixed update.
-              elapsed: delta ? systemsFrame - delta + Math.min(delta, steering.remainder) + 0.001 : 0,
+              elapsed: Math.min(delta, steering.remainder),
             }) ??
             previewHarvest(world, owner, position, facing);
         // Harvest and collection spend the turn before push. Replay queued
@@ -269,7 +267,7 @@ export const createPrediction = (
       }
     }
     steering.slide(momentum, landed);
-    // Match the native fixed step between paints. Only a fresh input can
+    // A held turn can
     // use the fraction of this paint following its turn, never a correction.
     const time = world.metadata.renderTime - (fresh ? Math.min(delta, steering.remainder) : 0);
     displayPush(box, destination, time);
@@ -282,12 +280,12 @@ export const createPrediction = (
       if (dirs.length && !steering.direction) pressedAt = now();
       steering.move(dirs, ahead);
     },
-    assigned(seq: number, tick: number) {
+    assigned(seq: number, time: number) {
       const step = steps.find(entry => entry.seq === seq);
       if (!step || step.tick !== undefined) return;
       // A late receipt can leave a full queue of turns still to play.
       renewDeadline();
-      step.arrival = { early: tick, late: tick };
+      step.arrival = { early: time, late: time };
       replay(step);
     },
     applied(seq: number, tick: number) {
@@ -334,7 +332,6 @@ export const createPrediction = (
       }
     },
     receive(frame: StateFrame, reset: boolean) {
-      sequence = frame.sequence;
       serverTime = frame.serverTime;
       const hero = actor();
       sailing.receive(frame.motion?.axisSeq ?? -1, reset, serverTime);
@@ -410,9 +407,8 @@ export const createPrediction = (
           if (dirs.length && hero.PLAYER.mount && sailing.steer(hero, dirs[0], seq)) return;
           owner = hero;
           confirmed = { ...hero.POSITION };
-          const cutoff = (time: number) => sequence + 1 + Math.max(0, Math.floor((time - serverTime) / systemsFrame));
           const arrival = timing && {
-            early: cutoff(timing.arrival - timing.margin), late: cutoff(timing.arrival + timing.margin),
+            early: timing.arrival - timing.margin, late: timing.arrival + timing.margin,
           };
           const step = { seq, dirs, arrival, slideFrom };
           steps.push(step);

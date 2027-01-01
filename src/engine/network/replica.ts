@@ -16,7 +16,7 @@ import { createGrowthPrediction } from "./harvest";
 import { createPrediction } from "./prediction";
 import { actorTick } from "./axes";
 import { systemsFrame } from "../../renderers/interface/clock";
-import { advanceReference } from "../systems/tick";
+import { turnDelay } from "../systems/tick";
 import { setCellEntity } from "../systems/map";
 import { getActiveSpell } from "../systems/magic";
 import { isWalkable } from "../systems/movement";
@@ -458,11 +458,9 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       xp.render(serverTime, through, step);
       const { REFERENCE: clock, RENDERABLE } = world.metadata.gameEntity;
       const ahead = through - serverTime;
-      const projected = { ...clock };
       let generation = RENDERABLE.generation;
       turnTimes.length = 0;
-      for (let time = systemsFrame; time <= ahead + 0.001; time += systemsFrame) {
-        if (!advanceReference(projected, systemsFrame)) continue;
+      for (let time = turnDelay(clock); time <= ahead + 0.0005; time += clock.tick) {
         generation++;
         turnTimes.push(serverTime + time);
       }

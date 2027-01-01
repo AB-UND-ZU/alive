@@ -1,13 +1,12 @@
 import { combine } from "../../game/math/std";
 import { invertOrientation } from "../../game/math/path";
-import { systemsFrame } from "../../renderers/interface/clock";
 import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
 import { Orientation, orientationPoints } from "../components/orientable";
 import type { Position } from "../components/position";
 import { aim, getRenderedPosition, updateCameraMotion } from "../motion";
 import { riding } from "../presentation";
-import { advanceReference } from "../systems/tick";
+import { advanceReference, turnDelay } from "../systems/tick";
 import { isFloatable, isWalkable } from "../systems/movement";
 import { isImmersible } from "../systems/immersion";
 import { getClickable } from "../systems/click";
@@ -128,9 +127,10 @@ export const createSailing = (world: World) => {
         course.anchor = undefined;
         course.elapsed += delta;
       }
-      while (course.elapsed + 0.001 >= systemsFrame) {
-        course.elapsed -= systemsFrame;
-        if (!advanceReference(frame, systemsFrame)) continue;
+      while (course.elapsed + 0.0005 >= turnDelay(frame)) {
+        const dt = turnDelay(frame);
+        course.elapsed -= dt;
+        if (!advanceReference(frame, dt)) break;
         const to = combine(world.metadata.gameEntity.LEVEL.size, path[path.length - 1], orientationPoints[direction]);
         if (!isFloatable(world, to)) {
           course.direction = undefined;

@@ -1,12 +1,11 @@
 import { getDistance } from "../../game/math/std";
 import { getLootDelay } from "../../game/assets/utils";
-import { systemsFrame } from "../../renderers/interface/clock";
 import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
 import type { SequenceState, XpSequence } from "../components/sequencable";
 import { getClosestPlayer, getLocalPlayer } from "../players";
 import { getPresentations, pendingPickups, pendingXp, xpRecipients } from "../presentation";
-import { advanceReference } from "../systems/tick";
+import { turnDelay } from "../systems/tick";
 import { getSequence } from "../systems/sequence";
 import { disposeParticles } from "../systems/map";
 import { createTurnPreview, refresh } from "./turnPreview";
@@ -20,8 +19,8 @@ export const createXpPrediction = (world: World) => {
     render(serverTime: number, through: number, delta: number) {
       if (through <= last || !delta) return;
       const clock = { ...world.metadata.gameEntity.REFERENCE };
-      for (let time = serverTime + systemsFrame; time <= through + 0.001; time += systemsFrame) {
-        if (!advanceReference(clock, systemsFrame) || time <= last + 0.001) continue;
+      for (let time = serverTime + turnDelay(clock); time <= through + 0.0005; time += clock.tick) {
+        if (time <= last + 0.001) continue;
         last = time;
         const size = world.metadata.gameEntity.LEVEL.size;
         for (const drop of world.getEntities(["LOOTABLE", "INVENTORY", "POSITION", "SEQUENCABLE", "FOG"])) {

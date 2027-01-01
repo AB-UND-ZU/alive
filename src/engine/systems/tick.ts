@@ -3,6 +3,9 @@ import { World } from "../ecs";
 import { isProcessable, REFERENCE, Reference } from "../components/reference";
 import { rerenderEntity } from "./renderer";
 
+export const turnDelay = (reference: Reference) =>
+  reference.tick > 0 && !reference.suspended ? Math.max(0, reference.tick - reference.delta) : Infinity;
+
 // A reference retains the fractional part of its last tick. Prediction advances
 // a private copy through the same deadlines as the simulation.
 export const advanceReference = (reference: Reference, delta: number) => {

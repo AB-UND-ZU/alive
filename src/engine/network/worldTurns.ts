@@ -104,8 +104,7 @@ export const createWorldTurns = (world: World) => {
               dash.started === undefined || !dash.args.range ||
               spell.POSITION.x !== caster.POSITION.x || spell.POSITION.y !== caster.POSITION.y) continue;
           // castDash lands on the first update strictly past the preceding phase.
-          const ticks = Math.floor((dash.args.duration - 1) * dashTime / systemsFrame) + 1;
-          const landing = dash.started + ticks * systemsFrame;
+          const landing = dash.started + (dash.args.duration - 1) * dashTime + 0.001;
           if (through + 0.001 < landing) break;
           const delta = orientationPoints[spell.ORIENTABLE.facing || "up"];
           // A dash uses the default spring even after a faster walk.

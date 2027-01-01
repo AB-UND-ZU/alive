@@ -17,13 +17,12 @@ import { getLootable } from "../systems/collect";
 import { previewDrop } from "./pickup";
 import { createTurnPreview, refresh } from "./turnPreview";
 import { actorTick } from "./axes";
-import { advanceReference } from "../systems/tick";
+import { turnDelay } from "../systems/tick";
 import { getPushTarget } from "../systems/push";
 import { isControllable } from "../systems/freeze";
 import { invertOrientation } from "../../game/math/path";
 import { canAdvancePrism } from "../systems/ai";
 import { getClosestPlayer, getLocalPlayer } from "../players";
-import { systemsFrame } from "../../renderers/interface/clock";
 
 // Only presentation states and negative-ID particles are speculative. The next
 // confirmed frame owns the target, its inventory and every ground container.
@@ -211,18 +210,16 @@ export const createIncomingMelee = (world: World) => {
         const direction = invertOrientation(facing);
         const clock = world.getEntityById(enemy.MOVABLE.reference)?.REFERENCE;
         if (!clock || clock.suspended) continue;
-        const reference = { ...clock };
-        for (let time = serverTime + systemsFrame; time <= Math.min(through, serverTime + clock.tick + systemsFrame) + 0.001; time += systemsFrame) {
-          if (!advanceReference(reference, systemsFrame)) continue;
+        const time = serverTime + turnDelay(clock);
+        if (time <= through + 0.0005 && clock.suspensionCounter !== 0) {
           if (getClosestPlayer(world, from, []) !== player || getAttackable(world, player.POSITION) !== player ||
-              !attacks(world, enemy, direction, player.POSITION)) break;
+              !attacks(world, enemy, direction, player.POSITION)) continue;
           const strike = previewMelee(world, world.assertComponents(enemy, ["POSITION"]), from, direction, delta);
           if (strike) {
             strike.replay(from);
             pending = { time, strike };
             return;
           }
-          break;
         }
       }
     },

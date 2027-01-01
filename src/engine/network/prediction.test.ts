@@ -1019,7 +1019,8 @@ it("limits two confirmations between paints to the normal initial walking speed"
   const { server, replica, send, actor } = setup();
   const x = actor.POSITION.x;
   replica.prediction.move(["right"]);
-  replica.render(systemsFrame);
+  // A ready press starts at admission. Compare both springs at age 16 ms.
+  replica.render(0);
   const { renderTime: start } = replica.world.metadata;
   const position = () => sampleMotion(getMotion(actor)!, start + 16).x;
   const stride = position() - x;
@@ -1386,7 +1387,7 @@ it.each([
     const target = replica.world.assertByIdAndComponents(server.getEntityId(mob), ["POSITION", "STATS"]);
     const time = server.metadata.elapsed;
     replica.prediction.move(["right"]);
-    replica.render(FRAME, 0, { time, arrival: time + (update - 0.5) * FRAME, margin: 12 });
+    replica.render(FRAME, 0, { time, arrival: time + (update - 0.5) * FRAME, margin: 0 });
     expect(getRenderedPosition(actor).x).toBe(end);
     expect(!!getSequence(replica.world, actor, "melee")).toBe(!!hits);
     expect(predictedHealth.has(target)).toBe(x === 2 && update <= 3);
@@ -1418,7 +1419,7 @@ it("corrects a swing to a walk when the receipt places it after the visible turn
   replica.render(FRAME, 0, { time, arrival: time + 3 * FRAME, margin: 24 });
   expect(getSequence(replica.world, actor, "melee")).toBeDefined();
   expect(predictedHealth.has(replica.world.assertById(server.getEntityId(mob)))).toBe(false);
-  replica.prediction.assigned(10, 6);
+  replica.prediction.assigned(10, time + 3 * FRAME);
   expect(getSequence(replica.world, actor, "melee")).toBeUndefined();
   expect(getRenderedPosition(actor).x).toBe(2);
   replica.prediction.rejected(10);
@@ -1433,16 +1434,17 @@ it("accounts for player cooldown and earlier queued steps before predicting a co
   game.delta = game.tick - 2.5 * FRAME;
   ref.delta = ref.tick - 3.5 * FRAME;
   send(2);
-  const entry = { arrival: { early: 3, late: 3 } };
-  expect(stepWindow(replica.world, 2, [entry])?.moved).toBe(true);
+  const time = server.metadata.elapsed;
+  const entry = { arrival: { early: time, late: time } };
+  expect(stepWindow(replica.world, time, [entry])?.moved).toBe(true);
   const steering = createSteering(replica.world);
   steering.move(["right"], 3 * FRAME);
   expect(steering.sample(FRAME)).toEqual(["right"]);
   expect(ref.delta).toBeCloseTo(ref.tick - 3.5 * FRAME);
   ref.delta = ref.tick;
   send(3);
-  expect(stepWindow(replica.world, 3, [entry])?.turns).toBe(0);
-  expect(stepWindow(replica.world, 3, [entry, entry])?.moved).toBe(true);
+  expect(stepWindow(replica.world, time, [entry])?.turns).toBe(0);
+  expect(stepWindow(replica.world, time, [entry, entry])?.moved).toBe(true);
 });
 
 it.each([0, 1])("uses synchronized world time across a late paint and respects a prism wait of %i", wait => {
@@ -1460,10 +1462,10 @@ it.each([0, 1])("uses synchronized world time across a late paint and respects a
     time: time + frames * FRAME, arrival: time + (frames + 1) * FRAME, margin: 12,
   });
   const generation = replica.world.metadata.gameEntity.RENDERABLE.generation;
-  render(2.99);
+  render(2.5 - 0.001 / FRAME);
   expect(displayTurn(replica.world)).toBe(generation);
   expect(getRenderedPosition(target).x).toBe(2);
-  render(4.5);
+  render(2.5);
   expect(displayTurn(replica.world)).toBe(generation + 1);
   expect(replica.world.metadata.gameEntity.RENDERABLE.generation).toBe(generation);
   expect(getRenderedPosition(target).x).toBe(wait ? 2 : 3);

@@ -15,7 +15,7 @@ import { walkTarget } from "../systems/movement";
 import { petTargets } from "../systems/petAI";
 import { fedStat, getPetConsumption, petFavourite, petHeart } from "../systems/petCare";
 import { followFetchRoute, petFood, petLoot, petMemory, planDelivery, planPetHarvest } from "../systems/petSkills";
-import { advanceReference } from "../systems/tick";
+import { turnDelay } from "../systems/tick";
 import { previewDiscs } from "./discs";
 import { previewMelee } from "./melee";
 import { previewDrop, previewPickup } from "./pickup";
@@ -168,17 +168,14 @@ export const createPetTurns = (world: World) => {
             pet.BEHAVIOUR?.patterns.find(p => p.name !== "wait" || p.memory.ticks !== 0)?.name !== "pet" || petMemory(pet)?.sleeping !== undefined) continue;
         const clock = world.getEntityById(pet.MOVABLE.reference)?.REFERENCE;
         if (!clock || clock.suspended) continue;
-        const reference = { ...clock };
-        // A later world tick cannot release a stick on an earlier pet turn.
-        const game = world.metadata.gameEntity;
-        const worldClock = { ...game.REFERENCE };
-        let generation = game.RENDERABLE.generation;
-        for (let at = time + systemsFrame; at <= through + 0.001; at += systemsFrame) {
-          if (advanceReference(worldClock, systemsFrame)) generation++;
-          if (!advanceReference(reference, systemsFrame)) continue;
+        const dt = turnDelay(clock);
+        const at = time + dt;
+        if (at <= through + 0.0005 && clock.suspensionCounter !== 0) {
+          const game = world.metadata.gameEntity;
+          const generation = game.RENDERABLE.generation + Math.max(0,
+            1 + Math.floor((dt - turnDelay(game.REFERENCE) + 0.0005) / game.REFERENCE.tick));
           const finish = previewPetTurn(world, pet, hero, generation, delta);
           pending.set(pet, { at, finish });
-          break;
         }
       }
     },

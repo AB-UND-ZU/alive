@@ -386,7 +386,8 @@ export const createClient = (
           const now = performance.now();
           roundTrip = now - sent;
           serverClock.sample(sent, now, message.time, message.backlog);
-          replica.prediction.assigned(message.seq, message.assignedTick);
+          if (typeof message.time === "number" && Number.isFinite(message.time))
+            replica.prediction.assigned(message.seq, message.time);
         } else if (message.type === "pong") {
           if (message.id !== pingId || !uint(message.tick) || !Number.isFinite(lastPing)) return;
           serverClock.sample(lastPing, performance.now(), message.time, message.backlog);

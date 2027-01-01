@@ -1,6 +1,6 @@
 import { advance, assertHero, createAreaWorld, holdMove, step } from "../../testing/harness";
 import { systemsFrame } from "../../renderers/interface/clock";
-import { createSteering } from "./axes";
+import { createSteering, stepWindow } from "./axes";
 import type { Orientation } from "../components/orientable";
 
 it.each([1, 3, 6, 7, 8, 9, 15, 30])("matches native press and release timing for taps %i frames apart", interval => {
@@ -60,4 +60,24 @@ it("keeps the native stride phase after waking a suspended clock with an action"
     step(world);
     expect(sampled).toEqual(actor.POSITION.x === before ? undefined : ["right"]);
   }
+});
+
+it("predicts contact before a simultaneous world move and follows the exact 250 ms cooldown", () => {
+  const world = createAreaWorld("|    ♀     |");
+  const actor = assertHero(world);
+  world.metadata.localPlayerId = world.getEntityId(actor);
+  const ref = world.assertByIdAndComponents(actor.MOVABLE.reference, ["REFERENCE"]).REFERENCE;
+  Object.assign(ref, { tick: 250, delta: 250, suspended: true });
+  const game = world.metadata.gameEntity.REFERENCE;
+  game.delta = game.tick - 250;
+  for (const time of [249.999, 250, 250.001]) {
+    const result = stepWindow(world, 0, [{ arrival: { early: time, late: time } }]);
+    expect(result?.inReach).toBe(time <= 250);
+    expect(result?.moved).toBe(time > 250);
+  }
+  const steering = createSteering(world);
+  steering.move(["right"]);
+  expect(steering.sample(0)).toEqual(["right"]);
+  expect(steering.sample(249.999)).toBeUndefined();
+  expect(steering.sample(0.001)).toEqual(["right"]);
 });
