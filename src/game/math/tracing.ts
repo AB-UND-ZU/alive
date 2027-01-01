@@ -405,7 +405,7 @@ export const traceCircularVisiblity = (
   world: World,
   point: Point,
   radius: number,
-  loadedOnly = false
+  loadedOnly = !!world.metadata.region
 ) => {
   if (radius === 0) return [];
 

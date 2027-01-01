@@ -80,6 +80,14 @@ const traceSight = (
   };
 };
 
+// A partial host needs the owner's sight for pet AI, without revealing
+// terrain or writing the owner's exploration record.
+export function prepareSight(world: World, actor: TypedEntity<"POSITION" | "LIGHT">) {
+  const radius = actor.LIGHT.visibility;
+  if (radius >= aspectRatio)
+    sights.set(actor, traceSight(world, world.metadata.gameEntity.LEVEL.size, actor.POSITION, radius));
+}
+
 // tracing reads nothing but these obstructions, so the same ones give the same sight
 const isSightCurrent = (
   obstruction: (cell: Position) => ReturnType<typeof getObstruction>,

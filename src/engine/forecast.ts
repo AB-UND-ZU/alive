@@ -2,6 +2,8 @@ import type { World } from "./ecs";
 import type { TypedEntity } from "./entities";
 import type { Position } from "./components/position";
 import { createRegion, Unresolved } from "./region";
+import { sequenceDelay } from "../game/assets/sequences";
+import { prepareSight } from "./systems/visibility";
 import setupAi from "./systems/ai";
 import setupTick, { turnDelay } from "./systems/tick";
 import setupDamage from "./systems/damage";
@@ -67,4 +69,43 @@ export function forecastTurn(view: World): Forecast {
     result.strikes.clear();
   }
   return result;
+}
+
+export function forecastPet(view: World, pet: TypedEntity, owner: TypedEntity, delay: number) {
+  try {
+    return createRegion(view).run(world => {
+      const actor = world.assertByIdAndComponents(view.getEntityId(pet),
+        ["POSITION", "MOVABLE", "SEQUENCABLE", "TAMEABLE", "INVENTORY", "STATS", "BEHAVIOUR"]);
+      const hero = world.assertByIdAndComponents(view.getEntityId(owner), ["POSITION", "LIGHT"]);
+      world.assertById(actor.MOVABLE.reference);
+      const pickup = actor.SEQUENCABLE.states.collect;
+      // Cargo is already assigned. Only the in-flight animation prevents
+      // using it, and a tie resolves after AI in the sequence phase.
+      if (pickup && actor.INVENTORY.items.includes(pickup.args.itemId)) {
+        const start = pickup.started ?? world.metadata.elapsed - pickup.elapsed;
+        if (start + sequenceDelay(world, actor, { ...pickup, elapsed: 0 }) <
+            world.metadata.elapsed + delay - 0.0005)
+          delete actor.SEQUENCABLE.states.collect;
+      }
+      prepareSight(world, hero);
+      for (const spell of view.getEntities(["POSITION", "CASTABLE"]))
+        world.getEntityById(view.getEntityId(spell));
+      for (const player of world.getEntities(["PLAYER", "MOVABLE"])) {
+        player.MOVABLE.orientations = [];
+        delete player.MOVABLE.pendingOrientation;
+      }
+      world.addSystem(setupTick);
+      world.addSystem(setupAi);
+      world.addSystem(setupDamage);
+      world.addSystem(setupMovement);
+      advanceWorld(world, world.metadata.elapsed + delay);
+      const dropped = world.getEntities(["POSITION", "LOOTABLE", "SEQUENCABLE"]).find(item =>
+        world.getEntityId(item) < 0 && item.LOOTABLE.droppedBy === view.getEntityId(pet) &&
+        item.SEQUENCABLE.states.collect?.args.drop);
+      return { actor, dropped };
+    });
+  } catch (error) {
+    if (!(error instanceof Unresolved)) throw error;
+    return;
+  }
 }

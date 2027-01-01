@@ -11,8 +11,8 @@ import { getSequence, getSequences } from "../systems/sequence";
 import { selectNetworkView } from "./interest";
 import { createReplica } from "./replica";
 
-const setup = (stackable: "stick" | "apple", thrown = false) => {
-  const { world, hero } = createCreatureWorld("| ♀P    |", { P: "pet" });
+const setup = (stackable: "stick" | "apple", thrown = false, obstacle = false) => {
+  const { world, hero } = createCreatureWorld(obstacle ? "|       |\n| ♀P±   |\n|       |" : "| ♀P    |", { P: "pet" });
   const pet = world.assertComponents(getCreature(world, "pet"), ["TAMEABLE", "STATS", "BELONGABLE"]);
   const owner = world.getEntityId(hero);
   pet.TAMEABLE.owner = owner;
@@ -181,4 +181,17 @@ it("previews a pet disc, keeps the flight through confirmation and predicts its 
   send(10);
   expect(target.STATS?.hp).toBe(hp);
   expect(predictedHealth.has(target)).toBe(false);
+});
+
+it("reserves the same detour around a fence as the host before the pet can collect", () => {
+  const { actor, pet, draw, send } = setup("stick", false, true);
+  const from = { ...actor.POSITION };
+  draw(3);
+  const predicted = { ...getRenderedPosition(actor) };
+  expect(predicted.x).toBe(from.x);
+  expect(predicted.y).not.toBe(from.y);
+  expect(actor.POSITION).toEqual(from);
+  send(3);
+  expect(pet.POSITION).toEqual(predicted);
+  expect(getRenderedPosition(actor)).toEqual(predicted);
 });

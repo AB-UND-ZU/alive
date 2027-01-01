@@ -1,20 +1,16 @@
-import { getDistance } from "../../game/math/std";
+import { forecastPet } from "../forecast";
 import { relativeOrientations } from "../../game/math/path";
 import { systemsFrame } from "../../renderers/interface/clock";
 import type { DialogSequence } from "../components/sequencable";
-import type { Position } from "../components/position";
 import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
 import { aim, previewBump } from "../motion";
 import { getLocalPlayer } from "../players";
 import { completedPresentations, predictedHealth } from "../presentation";
-import { getBurning } from "../systems/burn";
 import { amountMessage } from "../systems/damage";
 import { isControllable } from "../systems/freeze";
-import { walkTarget } from "../systems/movement";
-import { petTargets } from "../systems/petAI";
-import { fedStat, getPetConsumption, petFavourite, petHeart } from "../systems/petCare";
-import { followFetchRoute, petFood, petLoot, petMemory, planDelivery, planPetHarvest } from "../systems/petSkills";
+import { petHeart } from "../systems/petCare";
+import { petMemory, planPetHarvest } from "../systems/petSkills";
 import { turnDelay } from "../systems/tick";
 import { previewDiscs } from "./discs";
 import { previewMelee } from "./melee";
@@ -25,52 +21,34 @@ type Pet = TypedEntity<"POSITION" | "TAMEABLE" | "INVENTORY" | "STATS" | "MOVABL
 type Hero = TypedEntity<"POSITION" | "STATS">;
 type Finish = (accepted: boolean) => void | Finish;
 
-const previewPetTurn = (world: World, pet: Pet, hero: Hero, generation: number, delta: number): Finish | undefined => {
+const previewPetTurn = (world: World, pet: Pet, hero: Hero, delay: number, delta: number): Finish | undefined => {
+  const turn = forecastPet(world, pet, hero, delay);
+  if (!turn) return;
+  const { actor, dropped } = turn;
   const memory = petMemory(pet);
+  const next = petMemory(actor);
+  if (!next || !memory) return;
   const tame = pet.TAMEABLE;
-  let move: Finish | undefined;
-  const moveTo = (position: Position) => {
-    const directions = relativeOrientations(world, pet.POSITION, position, 1);
-    const step = walkTarget(world, pet, pet.POSITION, directions);
-    if (!step || getBurning(world, step.target)) return false;
-    previewPosition(world, pet, step.target);
-    aim(world, pet, step.target);
-    move = () => {
-      previewPosition(world, pet);
-      if (pet.POSITION) aim(world, pet, pet.POSITION);
-    };
-    return true;
-  };
-  if (tame.skills.includes("attack") || tame.skills.includes("disc")) {
-    const { target, retreatAt, disc } = petTargets(world, pet, hero, memory);
-    if (target) {
-      if (target.FOG?.visibility !== "visible") return;
-      const launch = disc && !(memory.nextDisc > generation)
-        ? previewDiscs(world, pet, [pet.POSITION], "goldDisc", true) : undefined;
-      if (!tame.skills.includes("attack") || pet.STATS.hp <= pet.STATS.maxHp * retreatAt ||
-          generation < (memory.refuseUntil ?? 0) || memory.attacker || memory.heal) return launch;
-      if (getDistance(pet.POSITION, target.POSITION, world.metadata.gameEntity.LEVEL.size, 1) !== 1) {
-        moveTo(target.POSITION);
-        return confirmed => { launch?.(); move?.(confirmed); };
-      }
-      const facing = relativeOrientations(world, pet.POSITION, target.POSITION, 1)[0];
-      const strike = previewMelee(world, pet, pet.POSITION, facing, delta);
-      if (strike?.target === target) {
-        strike.replay(pet.POSITION);
-        return confirmed => { launch?.(); strike.settle(confirmed); };
-      }
-      strike?.settle(false);
-      return launch;
-    }
+  const launch = next.nextDisc !== memory.nextDisc && next.nextDisc !== undefined
+    ? previewDiscs(world, pet, [pet.POSITION], "goldDisc", true) : undefined;
+  if (actor.MELEE?.facing && actor.MELEE.hits > (pet.MELEE?.hits ?? 0)) {
+    const strike = previewMelee(world, pet, pet.POSITION, actor.MELEE.facing, delta);
+    strike?.replay(pet.POSITION);
+    return confirmed => { launch?.(); strike?.settle(confirmed); };
   }
-  if (memory.target || memory.opponent) return;
-  const food = petFood(world, pet);
-  const meal = food.carried.find(item => world.getEntityId(item) === memory.offering) || food.ownFood;
-  if (meal) {
-    const effect = getPetConsumption(meal);
-    if (!effect || effect.amount <= 0 || effect.countable === "xp") return;
-    const { hp, maxHp } = pet.STATS;
-    const health = fedStat(hp, maxHp, effect, !!petFavourite(world, tame, meal.ITEM));
+  if (actor.POSITION.x !== pet.POSITION.x || actor.POSITION.y !== pet.POSITION.y) {
+    previewPosition(world, pet, actor.POSITION);
+    aim(world, pet, actor.POSITION);
+    return () => {
+      launch?.();
+      previewPosition(world, pet);
+      aim(world, pet, pet.POSITION);
+    };
+  }
+  if (launch) return launch;
+  const hp = pet.STATS.hp;
+  const health = actor.STATS.hp;
+  if (health > hp) {
     const amount = Math.ceil(health - hp);
     if (!amount) return;
     const { local, start, settle, announce } = createTurnPreview(world);
@@ -101,34 +79,17 @@ const previewPetTurn = (world: World, pet: Pet, hero: Hero, generation: number, 
       return adoptHeart(accepted);
     };
   }
-  const sight = world.getEntities(["POSITION", "LOOTABLE", "FOG"])
-    .filter(entity => entity.FOG.visibility === "visible")
-    .map(entity => entity.POSITION);
-  const { candidates, cargo } = petLoot(world, pet, hero, sight, food);
-  const stick = memory.fetch && cargo.find(item => item.ITEM.stackable === "stick");
-  if (stick && followFetchRoute(world, pet, hero, moveTo, { ...memory.fetch }, generation))
-    return move;
-  const candidate = !stick && candidates[0];
-  if (candidate) {
-    const target = candidate.carrier.POSITION;
-    if (candidate.distance > 1) {
-      moveTo(target);
-      return move;
-    }
-    const facing = relativeOrientations(world, pet.POSITION, target, 1)[0];
+  const collection = actor.SEQUENCABLE.states.collect?.args;
+  if (collection && !collection.drop && !pet.SEQUENCABLE.states.collect) {
+    const facing = relativeOrientations(world, pet.POSITION, collection.origin, 1)[0];
     if (!facing) return;
-    const pickup = previewPickup(world, pet, pet.POSITION, facing, candidate.id);
-    if (pickup) return confirmed => pickup.settle(confirmed && pet.INVENTORY.items.includes(candidate.id));
-    return;
+    const pickup = previewPickup(world, pet, pet.POSITION, facing, collection.itemId);
+    if (pickup) return confirmed => pickup.settle(confirmed && pet.INVENTORY.items.includes(collection.itemId));
   }
-  const item = stick || cargo[0];
-  if (item) {
-    if (tame.attributes.hunger === false && getPetConsumption(item)) return;
-    const destination = planDelivery(world, pet, hero, moveTo);
-    if (!destination || destination === true) return move;
-    return previewDrop(world, pet, pet.POSITION, destination, world.getEntityId(item));
-  }
-  if (!tame.skills.includes("harvest") || memory.nextHarvest > generation) return;
+  const item = dropped?.SEQUENCABLE.states.collect?.args.itemId;
+  if (dropped && item && pet.INVENTORY.items.includes(item))
+    return previewDrop(world, pet, pet.POSITION, dropped.POSITION, item);
+  if (next.nextHarvest === memory.nextHarvest) return;
   const harvest = planPetHarvest(world, pet);
   if (!harvest) return;
   const bump = previewBump(world, pet, harvest.facing);
@@ -140,8 +101,7 @@ const previewPetTurn = (world: World, pet: Pet, hero: Hero, generation: number, 
   };
 };
 
-// Use the owner's visible cells and predict only the next pet turn. Path
-// finding through unseen terrain and changes to either bag stay on the host.
+// Only the next pet turn can own a presentation. Inventory stays confirmed.
 export const createPetTurns = (world: World) => {
   const pending = new Map<TypedEntity, { at: number; finish?: Finish }>();
   const hearts = new Map<TypedEntity, Finish>();
@@ -171,10 +131,7 @@ export const createPetTurns = (world: World) => {
         const dt = turnDelay(clock);
         const at = time + dt;
         if (at <= through + 0.0005 && clock.suspensionCounter !== 0) {
-          const game = world.metadata.gameEntity;
-          const generation = game.RENDERABLE.generation + Math.max(0,
-            1 + Math.floor((dt - turnDelay(game.REFERENCE) + 0.0005) / game.REFERENCE.tick));
-          const finish = previewPetTurn(world, pet, hero, generation, delta);
+          const finish = previewPetTurn(world, pet, hero, dt, delta);
           pending.set(pet, { at, finish });
         }
       }
