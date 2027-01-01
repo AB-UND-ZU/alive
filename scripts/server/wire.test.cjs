@@ -7,6 +7,7 @@ const path = require("node:path");
 const { WebSocket } = require("ws");
 const { buildServer } = require("./build.cjs");
 const { createGameServer } = require("./transport.cjs");
+const { createPersistence } = require("./persistence.cjs");
 
 let directory, engine;
 before(async () => {
@@ -1162,3 +1163,77 @@ test("tracks completed saves independently of steps, failed writes and restarts"
     await server.close();
   }
 });
+
+for (const count of process.env.ALIVE_BENCHMARK ? [1, 2, 5, 10, 50] : [1, 10]) {
+  test(`retains committed movement through a checkpoint for a group of ${count}`, async () => {
+    const file = path.join(directory, `group-${count}.save`);
+    let now = 0;
+    const start = () => createGameServer({ engine, manual: true, file, clock: () => now });
+    let server = await start();
+    const step = () => {
+      now += 1000 / 30;
+      server.step();
+    };
+    const connect = async (claims) => {
+      const peers = await Promise.all(Array.from({ length: count }, () => open(server)));
+      await Promise.all(peers.map(async (peer, i) => {
+        peer.send({ type: "join", ...(claims ? { claim: claims[i] } : { username: `Seat${i}` }) });
+        await peer.delivered();
+      }));
+      if (!claims) {
+        const onboard = server.save();
+        step();
+        await onboard;
+        await new Promise(resolve => setImmediate(resolve));
+      }
+      step();
+      return Promise.all(peers.map(async peer => ({
+        ...peer, welcome: await peer.take("welcome"), ...await loadView(peer),
+      })));
+    };
+    try {
+      const peers = await connect();
+      const claims = peers.map(({ welcome: { id, token } }) => ({ id, token }));
+      for (let i = 0; i < 10; i++) step();
+      const lane = stageLane(server, peers[0]);
+      for (const peer of peers.slice(1)) {
+        const player = lane.world.assertById(peer.reset.actor);
+        engine.moveEntity(lane.world, player, { x: lane.x, y: lane.y });
+        const frame = lane.world.assertById(player.MOVABLE.reference).REFERENCE;
+        frame.delta = frame.tick;
+        frame.suspended = true;
+      }
+      await Promise.all(peers.map(async peer => {
+        axes(peer, 0);
+        await peer.take("receipt");
+      }));
+      const saving = server.save();
+      step();
+      const point = server.simulation.progress;
+      await saving;
+      assert.deepEqual(server.checkpoint, point);
+      const position = { x: lane.x + 1, y: lane.y };
+      // Closing also saves. Verify the requested checkpoint before that flush.
+      const saved = await createPersistence(file).load();
+      const restored = engine.createHost(saved.world);
+      assert.deepEqual(restored.progress, point);
+      for (const peer of peers) {
+        assert.deepEqual(restored.world.assertById(peer.reset.actor).POSITION, position);
+        const outcome = await peer.take("outcome");
+        assert.equal(outcome.status, "applied");
+        assert.deepEqual(lane.world.assertById(peer.reset.actor).POSITION, position);
+      }
+      await server.close();
+      server = await start();
+      assert.deepEqual(server.simulation.progress, point);
+      const resumed = await connect(claims);
+      for (const [i, peer] of resumed.entries()) {
+        assert.equal(peer.reset.actor, peers[i].reset.actor);
+        const actor = peer.state.snapshot.entities.find(([id]) => id === peer.reset.actor);
+        assert.deepEqual(actor[1].POSITION, position);
+      }
+    } finally {
+      await server.close();
+    }
+  });
+}
