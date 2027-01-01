@@ -214,6 +214,7 @@ it("resumes the hammer clock after selecting and placing a fence", () => {
   client.render(0);
   const actor = client.world.assertById(host.getEntityId(hero));
   const swings = [];
+  const starts: number[] = [];
   let extended = false;
   const actions = { 1: "skill", 38: "down", 54: "right", 92: "interact", 118: "skill" } as const;
   for (let frame = 1; frame <= 200; frame++) {
@@ -221,12 +222,17 @@ it("resumes the hammer clock after selecting and placing a fence", () => {
     if (kind) requestAction(client.world, actor, { kind });
     if (frame === 138) client.move(["right"]);
     client.render(FRAME);
+    const start = hero.CONDITIONABLE?.hammer?.modifier;
+    if (start && start !== starts.at(-1)) starts.push(start);
     const id = getSequence(client.world, actor, "condition")?.particles.tool;
     const out = client.world.getEntityById(id)?.PARTICLE?.offsetX === 1;
     if (out && !extended) swings.push(frame);
     extended = out;
   }
-  expect(swings).toEqual([146, 155, 164, 172, 181]);
+  expect(swings).toEqual([146, 155, 164, 173, 181]);
+  const period = host.assertByIdAndComponents(hero.MOVABLE.reference, ["REFERENCE"]).REFERENCE.tick;
+  expect(starts).toHaveLength(5);
+  for (let i = 1; i < starts.length; i++) expect(starts[i] - starts[i - 1]).toBeCloseTo(period, 3);
   expect(host.getEntities(["BUILDABLE"])).toHaveLength(0);
 });
 

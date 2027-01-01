@@ -19,7 +19,6 @@ import { RESTORABLE } from "../../engine/components/restorable";
 import { bumpEntity, previewBump } from "../../engine/motion";
 import { carryPet, landPets } from "../../engine/systems/vessel";
 import { warnOn, warnOff } from "./sprites/particles";
-import { systemsFrame } from "../../renderers/interface/clock";
 import { aim, getMotion, getRenderedPosition, sampleMotion, setParticleMotion, updateCameraMotion } from "../../engine/motion";
 import { isImmersible } from "../../engine/systems/immersion";
 import { displayTurn, pendingPlots, pendingStrikes, predictedHealth, previewSequences, toolSwings, xpRecipients } from "../../engine/presentation";
@@ -344,6 +343,8 @@ import {
 import {
   decayTime,
   decayDelay,
+  popupDelay,
+  contentDelay,
   renderPopup,
   queueMessage,
   displayPopupView,
@@ -1125,7 +1126,7 @@ export const shovelCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDIT
     !entity[ACTIONABLE].toolEquipped ||
     (!entity[CONDITIONABLE][conditionName] && !previewSequences.has(state)) ||
     !harvestSpeed ||
-    (previewSequences.has(state) ? Math.floor((state.elapsed + 0.001) / systemsFrame) * systemsFrame : state.elapsed) > harvestSpeed ||
+    state.elapsed > harvestSpeed ||
     toolEntity?.[ITEM].tool !== "shovel";
 
   // requires tool to be worn
@@ -8810,9 +8811,7 @@ export const flaskConsume: Sequence<ConsumeSequence, "STATS"> = (
   if (finished || world.metadata.headless) return { finished, updated: finished };
 
   // The first native update creates the flask at the drinker's position.
-  const elapsed = world.metadata.presentation
-    ? Math.max(0, state.elapsed - systemsFrame)
-    : state.elapsed;
+  const elapsed = state.elapsed;
   let updated = false;
   if (!state.particles.consumable) {
     const flask = entities.createParticle(world, {
@@ -10615,7 +10614,8 @@ export function sequenceDelay(world: World, entity: TypedEntity, state: Sequence
     case "swordAttack": return after(args.tick / (args.rotate ? 0.5 : 2) + 0.001);
     case "zapCondition": return every(zapTick, 0.001);
     case "blockCondition": return every(stride(), 0.001);
-    case "toolCondition": return args.orientation ? after(args.modifier + stride() / 2 + 0.001) : Infinity;
+    case "toolCondition": return args.modifier
+      ? after(args.modifier + stride() * (args.orientation ? 0.5 : 1) + 0.001) : Infinity;
     case "shovelCondition": return after(stride() - 50 + 0.001);
     case "hookCondition": return every(hookSpeed, 0.001);
     case "arrowShot": return every(stride());
@@ -10646,7 +10646,10 @@ export function sequenceDelay(world: World, entity: TypedEntity, state: Sequence
         after(line.delay + messageDuration * (line.fast ? 1 : healMultiplier)));
       return delay;
     }
-    case "creatureDecay": return after(decayDelay(args.fast) + decayTime + 0.001);
+    case "creatureDecay": {
+      const first = decayDelay(args.fast) + 0.001;
+      return Math.min(world.metadata.headless ? Infinity : after(first), after(first + decayTime));
+    }
     case "creatureEvaporate": return after(evaporateTime * (args.fast ? 1 : 4) * evaporateHeight + 0.001);
     case "creatureVanish": return every(tick);
     case "weatherStorm": {
@@ -10682,14 +10685,37 @@ export function sequenceDelay(world: World, entity: TypedEntity, state: Sequence
       const distance = getDistance(args.destination ?? entity.POSITION, args.origin, world.metadata.gameEntity.LEVEL.size);
       return after((args.delay || 0) + (args.destination ? lootSpeed * distance : getLootDelay(world, entity, distance)));
     }
-    case "flaskConsume": return every(consumeSpeed);
+    case "flaskConsume": return world.metadata.headless ? after(2 * consumeSpeed) : every(consumeSpeed);
+    case "oakBranch": return args.grow || args.shrink !== undefined ? every(branchTime) : Infinity;
+    case "focusCircle": return world.metadata.headless ? Infinity : every(focusSpeed);
+    case "vortexDots": return world.metadata.headless ? Infinity : every(vortexTime);
+    case "popupInteract": return world.metadata.headless ? Infinity :
+      every(args.orientation === "left" || args.orientation === "right" ? horizontalTime : interactTime);
+    case "wormRoom": return !world.metadata.headless && args.artillery
+      ? every(tick / 2, args.artillery.started) : Infinity;
+    case "displayPopup":
+    case "displayForge": {
+      const forge = entity.FORGABLE;
+      if (forge?.lastAction && forge.lastAction !== "swing")
+        return Math.min(after(forge.lastElapsed + 3 * tick), after(forge.lastElapsed + 5 * tick));
+      if (world.metadata.headless || args.instant) return Infinity;
+      const open = args.windowHeight * popupDelay;
+      if (elapsed < open) return Math.min(every(popupDelay), after(open));
+      return after(open + (args.contentIndex + 1) * contentDelay);
+    }
     case "soulRespawn": {
       const origin = args.origin ?? world.getEntityById(args.tombstoneId)?.POSITION;
       if (!origin) return Infinity;
       const size = world.metadata.gameEntity.LEVEL.size;
-      const move = soulTime + Math.hypot(signedDistance(origin.x, args.target.x, size),
-        signedDistance(origin.y, args.target.y, size)) / soulSpeed;
-      return Math.min(after(soulTime + 0.001), after(move + 0.001), after(move + arriveTime + 0.001));
+      const dx = Math.abs(signedDistance(origin.x, args.target.x, size));
+      const dy = Math.abs(signedDistance(origin.y, args.target.y, size));
+      const duration = Math.hypot(dx, dy) / soulSpeed;
+      const move = soulTime + duration;
+      // Cross each cell boundary, even if a stalled paint spans the flight.
+      const cross = (cells: number) => !cells || elapsed < soulTime || elapsed >= move
+        ? Infinity : every(duration / cells, soulTime + duration / (2 * cells) + 0.001);
+      return Math.min(after(soulTime + 0.001), cross(dx), cross(dy),
+        after(move + 0.001), after(move + arriveTime + 0.001));
     }
     case "discoveryIdle": return after(args.timestamp);
     case "dialogText": {

@@ -307,7 +307,7 @@ export type SequenceState<A> = {
   commit?: number;
   started?: number;
   initialArgs?: A;
-  name: keyof typeof sequences; // TODO: only allow valid keys
+  name: Exclude<keyof typeof sequences, "sequenceDelay">;
   reference: number;
   elapsed: number;
   args: A;

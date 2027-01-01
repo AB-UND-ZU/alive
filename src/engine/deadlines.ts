@@ -4,6 +4,9 @@ import { sequenceDelay } from "../game/assets/sequences";
 // Rebuild from the live owners at commit boundaries. Replaced and disposed
 // references cannot leave a callback in the queue, including after restore.
 export function nextDelay(world: World) {
+  // Sequence runs after magic. New impact cells must be observed before
+  // a later projectile step removes or moves them.
+  if (world.metadata.pendingMagic) return 0.001;
   let delay = Infinity;
   for (const { REFERENCE: ref } of world.getEntities(["REFERENCE"])) {
     // A suspended reference only accumulates credit. Input or another

@@ -253,8 +253,6 @@ export const resumePresentations = (world: World) => {
   }
 };
 
-const created = new WeakMap<object, number>();
-
 export const createSequence = <T extends keyof Sequencable["states"], A>(
   world: World,
   entity: TypedEntity,
@@ -300,7 +298,6 @@ export const createSequence = <T extends keyof Sequencable["states"], A>(
     args,
     particles: {},
   };
-  if (world.metadata.scheduled) created.set(states[type]!, world.metadata.elapsed);
   if (!entity[SEQUENCABLE_ACTIVE]) world.addComponentToEntity(entity, SEQUENCABLE_ACTIVE, true);
 };
 
@@ -336,14 +333,11 @@ export default function setupSequence(world: World) {
           sequenceState.reference,
           [RENDERABLE]
         );
-        // An effect created earlier in this update already spends its first
-        // frame here. Effects created later start on the following update.
-        writing(sequenceState);
-        if (!world.metadata.scheduled && sequenceState.elapsed === 0 && sequenceState.started === world.metadata.elapsed)
-          sequenceState.started -= delta;
-        if (created.get(sequenceState) !== world.metadata.elapsed) {
-          const elapsed = sequenceState.elapsed + delta;
-          sequenceState.elapsed = world.metadata.scheduled ? Math.round(elapsed * 1000) / 1000 : elapsed;
+        if (!world.metadata.scheduled) {
+          writing(sequenceState);
+          if (sequenceState.elapsed === 0 && sequenceState.started === world.metadata.elapsed)
+            sequenceState.started -= delta;
+          sequenceState.elapsed += delta;
         }
         const sequence = sequences[sequenceState.name] as Sequence<unknown>;
         const owner =

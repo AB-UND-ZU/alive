@@ -1,3 +1,6 @@
+import { castAs, createSpellWorld, getUnit } from "../../features/spells/helpers";
+import { getIdentifier } from "../utils";
+import { step } from "../../testing/harness";
 import { createTimeline } from "../timeline";
 import { moveEntity } from "../systems/map";
 import { createHost } from "./host";
@@ -55,3 +58,41 @@ it("expires at equality using receipt time even after a blocked drain", () => {
   expect(scenario(850, [100], true).outcomes).toEqual([[0, "cooldown"]]);
   expect(scenario(849.999, [100], true).positions).toEqual([[849.999, 5]]);
 });
+
+it.each(["beam", "bolt", "blast", "wave"] as const)(
+  "settles a %s with the same hits and cleanup during a stall or unrelated inputs", spell => {
+    const run = (mode: "reference" | "stall" | "noise") => {
+      seedRandom(13);
+      const area = spell === "blast"
+        ? ["|                    |", "|        O           |", "|                    |",
+           "|                    |", "|                    |", "|        D           |",
+           "|                    |", "|                  ♀ |"].join("\n")
+        : spell === "bolt" ? "|                  ♀|\n|  V  D             |\n|                   |"
+        : "|              |\n| ♀ D          |\n|              |";
+      const item = { spell, material: spell === "blast" ? "gold" : "wood" } as const;
+      const { world, hero } = createSpellWorld(area, undefined, { size: 32, legend: { V: "violet" } });
+      const caster = spell === "blast" ? world.assertComponents(getIdentifier(world, "oak_boss")!, ["POSITION"])
+        : spell === "bolt" ? getUnit(world, area, "V") : hero;
+      const target = getUnit(world, area, "D");
+      const hp = target.STATS.hp;
+      world.metadata.scheduled = mode !== "reference";
+      castAs(world, caster, item, spell === "blast" ? "down" : "right");
+      if (mode === "reference") step(world, 150);
+      else {
+        let time = 0;
+        const timeline = createTimeline(0, () => time + world.nextDelay(), at => {
+          world.update(at - time);
+          time = at;
+        });
+        if (mode === "noise")
+          for (let i = 17; i <= 5000; i += 29) timeline.enqueue(i, () => {});
+        timeline.drain(5000);
+      }
+      return { damage: hp - target.STATS.hp, areas: world.getEntities(["EXERTABLE"]).length };
+    };
+    const expected = run("reference");
+    expect(expected.damage).toBeGreaterThan(0);
+    expect(run("stall")).toEqual(expected);
+    expect(run("noise")).toEqual(expected);
+  }
+);

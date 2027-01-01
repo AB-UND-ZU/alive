@@ -1,3 +1,4 @@
+import { writing } from "./changes";
 import { nextDelay } from "./deadlines";
 import { startSimulation } from "./simulation";
 import { prepareNativeOrder } from "./nativeOrder";
@@ -202,6 +203,7 @@ export default function createWorld() {
         : componentData
     );
     if (componentName === PARTICLE) initializeParticleMotion(ecs, entity);
+    if (componentName === "EXERTABLE") ecs.metadata.pendingMagic = true;
 
     // Derive query markers from populated components, including restored saves.
     if (componentName === SEQUENCABLE && entity[SEQUENCABLE] && hasStates(entity[SEQUENCABLE]))
@@ -235,6 +237,13 @@ export default function createWorld() {
     world.ecs.metadata.renderTime = world.ecs.metadata.elapsed;
     if (world.ecs.metadata.gameEntity[LEVEL]?.name !== "LEVEL_MENU") {
       world.ecs.metadata.playtime += delta;
+    }
+    // Advance existing clocks before input systems inspect or reset them.
+    // Sequences created in any phase of this event start at age zero.
+    if (ecs.metadata.scheduled && delta > 0) {
+      for (const owner of ecs.getMarkedEntities([SEQUENCABLE, RENDERABLE], SEQUENCABLE_ACTIVE))
+        for (const state of Object.values(owner.SEQUENCABLE.states))
+          if (state) writing(state).elapsed = Math.round((state.elapsed + delta) * 1000) / 1000;
     }
     ECS.update(world, delta);
     updateParticleMotions(ecs);
@@ -275,6 +284,7 @@ export default function createWorld() {
       playtime: 0,
       headless: false,
       scheduled: false,
+      pendingMagic: false,
       dispatchInput: undefined as ((apply: () => void, ref?: import("./components/reference").Reference) => void) | undefined,
       presentation: false,
       ...startSimulation(),

@@ -419,7 +419,7 @@ export const getTrapBurstTime = (
   delta = 0
 ) =>
   state.args.memory?.triggered
-    ? state.elapsed + delta - state.args.delay * trapWarningStep
+    ? Math.round((state.elapsed + delta) * 1000) / 1000 - state.args.delay * trapWarningStep
     : -Infinity;
 
 export default function setupMagic(world: World) {
@@ -441,7 +441,8 @@ export default function setupMagic(world: World) {
     const worldGeneration = world.metadata.gameEntity[RENDERABLE].generation;
     const worldDelta = world.metadata.gameEntity[REFERENCE].delta;
 
-    if (referenceGenerations === generation) return;
+    if (referenceGenerations === generation && !world.metadata.pendingMagic) return;
+    world.metadata.pendingMagic = false;
 
     referenceGenerations = generation;
 
@@ -530,8 +531,8 @@ export default function setupMagic(world: World) {
       }
       const aura = getSequence(world, castableEntity, "aura");
       const trap = aura?.name === "trapAura" ? aura : undefined;
-      // Magic runs before sequences advance by this update's delta.
-      const burstTime = trap && getTrapBurstTime(trap, delta);
+      // Frame-based fixtures advance sequence clocks after Magic.
+      const burstTime = trap && getTrapBurstTime(trap, world.metadata.scheduled ? 0 : delta);
       if (burstTime !== undefined && burstTime >= trapBurstDuration) continue;
       const waiting = burstTime !== undefined && burstTime < 0;
 
@@ -586,7 +587,7 @@ export default function setupMagic(world: World) {
           ) {
             writing(trap.args).memory = { triggered: true };
             writing(trap).started = world.metadata.elapsed;
-            writing(trap).elapsed = -delta; // The sequence starts its warning at zero this update.
+            writing(trap).elapsed = world.metadata.scheduled ? 0 : -delta; // The sequence starts its warning at zero this update.
             // Wake magic at detonation even when nothing else is moving.
             const clock = world.assertByIdAndComponents(trap.reference, [
               REFERENCE,
