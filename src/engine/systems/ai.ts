@@ -899,7 +899,8 @@ export default function setupAi(world: World) {
 
           if (pattern.memory.hidden === true) {
             // The respawn scan can cross the entire desert outside this view.
-            if (world.metadata.region) break;
+            // No confirmed destination means its neighbours remain contested.
+            world.metadata.region?.missing(entityId);
             const spawnPosition = copy(entity[POSITION]);
             for (let step = 0; step < size; step += 1) {
               writing(spawnPosition).x = normalize(spawnPosition.x - 1, size);
