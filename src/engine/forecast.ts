@@ -1,3 +1,4 @@
+import type { SoundEvent } from "../game/sound/events";
 import type { World } from "./ecs";
 import type { TypedEntity } from "./entities";
 import type { Position } from "./components/position";
@@ -14,6 +15,7 @@ import setupMovement from "./systems/movement";
 import { advanceWorld } from "./localHost";
 
 type Forecast = {
+  sounds: Map<number, { sound: SoundEvent; phase: string; occurrence: number }[]>;
   positions: Map<TypedEntity, Position>;
   health: Map<TypedEntity, number>;
   strikes: Set<TypedEntity>;
@@ -28,7 +30,7 @@ export const invalidateForecast = (view: World) => forecasts.delete(view);
 export function forecastTurn(view: World): Forecast {
   const cached = forecasts.get(view);
   if (cached) return cached;
-  const result: Forecast = { positions: new Map(), health: new Map(), strikes: new Set(), bytes: 0 };
+  const result: Forecast = { sounds: new Map(), positions: new Map(), health: new Map(), strikes: new Set(), bytes: 0 };
   forecasts.set(view, result);
   const game = view.metadata.gameEntity;
   const delay = turnDelay(game.REFERENCE);
@@ -68,6 +70,13 @@ export function forecastTurn(view: World): Forecast {
           if (actor.MELEE && next.MELEE && next.MELEE.hits > actor.MELEE.hits) result.strikes.add(actor);
           if (next.STATS) result.health.set(actor, next.STATS.hp);
         }
+      }, (sound, actor, phase = sound.preset) => {
+        if (phase !== "slide" && phase !== "tumbleweed" && phase !== "contact" && phase !== "danger") return;
+        const id = actor ? fork!.world.getEntityId(actor) : sound.source?.entity;
+        if (id === undefined || view.getEntityById(id)?.FOG?.visibility !== "visible") return;
+        const cues = result.sounds.get(id) ?? [];
+        cues.push({ sound, phase, occurrence: cues.filter(cue => cue.phase === phase).length });
+        result.sounds.set(id, cues);
       });
       result.bytes += fork.bytes;
       break;
@@ -78,6 +87,7 @@ export function forecastTurn(view: World): Forecast {
       result.positions.clear();
       result.health.clear();
       result.strikes.clear();
+      result.sounds.clear();
       const failed = fork?.world.metadata.region?.deciding;
       if (attempt || !failed || error.reason === "budget") break;
       const source = actors.find(actor => view.getEntityId(actor) === failed);

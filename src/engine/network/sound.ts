@@ -5,6 +5,13 @@ import type { StateFrame } from "./replica";
 import { POSITION } from "../components/position";
 
 type Preview = (seq: number, phase: string, occurrence: number, sound: SoundEvent) => void;
+type WorldCue = { sound: SoundEvent; phase: string; occurrence: number };
+type WorldPreview = (actor: number, turn: number, cue: WorldCue) => void;
+const autonomous = new WeakMap<World, WorldPreview>();
+export function previewUnit(world: World, actor: number, turn: number, cues?: WorldCue[]) {
+  if (cues) for (const cue of cues) autonomous.get(world)?.(actor, turn, cue);
+}
+
 const listeners = new WeakMap<World, Preview>();
 
 // A detached turn may abort on missing state. Only release its sounds once
@@ -68,29 +75,59 @@ export const createSoundPlayer = () => {
     slots.add(key);
     return true;
   }
+  const turns = new Map<number, Set<string>>();
+  let latest = -1;
+  function firstUnit(actor: number, turn: number, phase: string, occurrence: number) {
+    if (turn > latest) {
+      latest = turn;
+      for (const previous of turns.keys()) if (previous < latest - 8) turns.delete(previous);
+    }
+    if (turn < latest - 8) return false;
+    let entries = turns.get(turn);
+    if (!entries) turns.set(turn, entries = new Set());
+    const key = [actor, phase, occurrence].join(":");
+    if (entries.has(key) || entries.size >= 1024) return false;
+    entries.add(key);
+    return true;
+  }
+  const unit: WorldPreview = (actor, turn, { sound, phase, occurrence }) => {
+    if (current && firstUnit(actor, turn, phase, occurrence)) output(current, sound, false);
+  };
   const preview: Preview = (seq, phase, occurrence, sound) => {
     if (current && first(seq, phase, occurrence)) output(current, sound, true);
   };
   return {
     reset(keepHistory = false) {
-      if (current) listeners.delete(current);
+      if (current) {
+        listeners.delete(current);
+        autonomous.delete(current);
+      }
       current = undefined;
       lastId = undefined;
       if (!keepHistory) {
         heard.clear();
+        turns.clear();
+        latest = -1;
         floor = -1;
       }
     },
     receive(world: World, frame: StateFrame, paused = false, time = frame.serverTime,
       conn?: number, scope?: number) {
       current = world;
-      if (paused) listeners.delete(world);
-      else listeners.set(world, preview);
+      if (paused) {
+        listeners.delete(world);
+        autonomous.delete(world);
+      } else {
+        listeners.set(world, preview);
+        autonomous.set(world, unit);
+      }
       const live = lastId !== undefined && !paused;
       lastId ??= 0;
       for (const event of frame.sounds || []) {
         if (event.id <= lastId) continue;
         lastId = event.id;
+        if (event.cue?.worldTurn !== undefined &&
+            !firstUnit(event.cue.action.actor[2], event.cue.worldTurn, event.cue.phase, event.cue.occurrence)) continue;
         const { action, phase, occurrence } = event.cue ?? {};
         const command = action?.command;
         const own = !!command && command.conn === conn && command.scope === scope &&

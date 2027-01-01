@@ -5,7 +5,9 @@ import type { TypedEntity } from "../entities";
 import { Orientation, orientationPoints } from "../components/orientable";
 import type { Position } from "../components/position";
 import { golemPose } from "../systems/ai";
-import { nextMobCell } from "./contact";
+import { forecastTurn } from "../forecast";
+import { previewUnit } from "./sound";
+import { nextMobCell, onWorldClock } from "./contact";
 import { getAbilityStats } from "../../game/balancing/abilities";
 import { rage } from "../../game/assets/ui";
 import { dashTime, tooltipDelay } from "../../game/assets/sequences";
@@ -144,6 +146,12 @@ export const createWorldTurns = (world: World) => {
         if ((synchronized || actor.NPC?.type === "rose") && actor.STATS.hp > 0 && getRenderedPosition(actor) === actor.POSITION) {
           const cell = nextMobCell(world, actor);
           if (cell) show(actor, cell, at);
+          if (onWorldClock(world, actor) && actor.NPC) {
+            const id = world.getEntityId(actor);
+            const cues = forecastTurn(world).sounds.get(id);
+            if (cues) previewUnit(world, id, generation, cues.filter(cue =>
+              cue.phase === "danger" || (cell && cue.phase !== "contact")));
+          }
         }
         if ((actor.NPC?.type !== "golem" && actor.NPC?.type !== "goldGolem") || actor.STATS.hp <= 0) continue;
         const pattern = actor.BEHAVIOUR.patterns.find(p =>

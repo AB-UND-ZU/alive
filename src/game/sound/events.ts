@@ -12,6 +12,7 @@ export type Cue = {
   action: import("../../engine/simulation").Action;
   commit: number;
   phase: string;
+  worldTurn?: number;
   occurrence: number;
 };
 export type SoundEvent = {

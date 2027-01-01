@@ -2,7 +2,7 @@ import { sendHostCommand } from "../../testing/hostCommands";
 import { playedSounds } from "../../testing/env";
 import { connectLocal } from "../protocol/memory";
 import { systemsFrame } from "../../renderers/interface/clock";
-import { createSoundPlayer, soundBatch } from "./sound";
+import { createSoundPlayer, previewUnit, soundBatch } from "./sound";
 import { createCell } from "../../bindings/creation";
 import { registerEntity } from "../systems/map";
 import { createAreaWorld, assertHero, giveItems } from "../../testing/harness";
@@ -194,4 +194,25 @@ it("adopts predicted contact across redirected, shifted and repeated confirmatio
   for (let seq = 2; seq < 300; seq++) local(seq);
   local(0);
   expect(playedSounds).toHaveLength(302);
+});
+
+it("keeps two autonomous attackers and later world turns distinct through confirmation and repair", () => {
+  const world = createAreaWorld("|      |\n| ♀    |", { size: 32 });
+  world.metadata.localPlayerId = world.getEntityId(assertHero(world));
+  const sounds = createSoundPlayer();
+  const frame: StateFrame = { sequence: 1, serverTime: 1, snapshot: createSnapshot(world) };
+  sounds.receive(world, frame);
+  playedSounds.length = 0;
+  const sound = { preset: "hit" as const, options: {} };
+  const cues = [{ sound, phase: "contact", occurrence: 0 }];
+  for (const id of [8, 9, 8]) previewUnit(world, id, 40, cues);
+  const action = { actor: [1, world.metadata.gameEntity.LEVEL.name, 8] as const, turn: 102 };
+  frame.sounds = [{ id: 1, time: 1, ...sound,
+    cue: { action, commit: 100, worldTurn: 40, phase: "contact", occurrence: 0 } }];
+  sounds.receive(world, frame);
+  sounds.reset(true);
+  sounds.receive(world, frame);
+  previewUnit(world, 8, 40, cues);
+  previewUnit(world, 8, 41, cues);
+  expect(playedSounds).toEqual(["hit", "hit", "hit"]);
 });

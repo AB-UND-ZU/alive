@@ -198,6 +198,9 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       const occurrence = counts.get(slot) ?? 0;
       counts.set(slot, occurrence + 1);
       event.cue = { action, phase, occurrence, commit: progress.commit + 1 };
+      if ("preset" in event && !action.command && actor.NPC &&
+          actor.MOVABLE?.reference === world.getEntityId(world.metadata.gameEntity))
+        event.cue.worldTurn = world.metadata.gameEntity.RENDERABLE.generation;
     }
     pendingCues.length = 0;
     commands.clear();

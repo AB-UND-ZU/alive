@@ -18,6 +18,7 @@ import { turnDelay } from "../systems/tick";
 import { getPushTarget } from "../systems/push";
 import { isControllable } from "../systems/freeze";
 import { invertOrientation } from "../../game/math/path";
+import { previewUnit } from "./sound";
 import { forecastTurn } from "../forecast";
 import { getLocalPlayer } from "../players";
 
@@ -198,6 +199,9 @@ export const createIncomingMelee = (world: World) => {
               (turn.health.get(player) ?? player.STATS.hp) >= player.STATS.hp) continue;
           const strike = previewMelee(world, world.assertComponents(enemy, ["POSITION"]), from, direction, delta);
           if (strike) {
+            const id = world.getEntityId(enemy);
+            previewUnit(world, id, world.metadata.gameEntity.RENDERABLE.generation + 1,
+              turn.sounds.get(id)?.filter(cue => cue.phase === "contact"));
             strike.replay(from);
             pending.set(enemy, { time, strike });
           }
