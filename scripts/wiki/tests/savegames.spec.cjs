@@ -633,6 +633,8 @@ test("a save worker commits one snapshot with the matching summary and rejects s
     await SaveMigration.storeGame(world, true);
     const clean = await SaveMigration.restoreGame(id);
     const compacted = await saveTest.read();
+    await SaveMigration.storeGame(clean, true);
+    const resumed = await saveTest.read();
     await SaveMigration.eraseGame(id);
     let deleted = false;
     try { await SaveMigration.storeGame(world); }
@@ -640,6 +642,7 @@ test("a save worker commits one snapshot with the matching summary and rejects s
     return {
       consistent: restored.metadata.commit === point &&
         restored.metadata.playtime === saved.summary.playtime,
+      commits: [saved.save.commit, compacted.save.commit, resumed.save.commit],
       parts: saved.save.keys.length,
       compacted: compacted.save.keys.length,
       xp: SaveMigration.assertHero(clean).STATS.xp,
@@ -647,5 +650,5 @@ test("a save worker commits one snapshot with the matching summary and rejects s
     };
   });
   expect((await worker).url()).toContain("save.worker.ts");
-  expect(result).toEqual({ consistent: true, parts: 2, compacted: 1, xp: 37, rejected: true, deleted: true });
+  expect(result).toEqual({ consistent: true, commits: [2, 3, 4], parts: 2, compacted: 1, xp: 37, rejected: true, deleted: true });
 });

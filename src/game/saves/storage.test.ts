@@ -1,3 +1,4 @@
+import { writing } from "../../engine/changes";
 import { readSlots } from "./testing";
 import {
   assertHero,
@@ -601,4 +602,35 @@ it("bounds part count and rejects missing referenced data", async () => {
     (value as { id: string }).id === id) as { id: string; keys: string[] };
   fake.write("alive", "saves", { ...root, keys: [...root.keys, "missing"] });
   await expect(restoreGame(id)).rejects.toThrow("incomplete");
+});
+
+it("keeps the commit across reloads and detects a missing tail at the same playtime", async () => {
+  const world = createAreaWorld(area);
+  const { id } = await writeGame(world);
+  const loaded = await restoreGame(id);
+  await writeGame(loaded, true);
+  const root = () => fake.read("alive", "saves").find(value =>
+    (value as { id: string }).id === id) as { commit: number; keys: string[] };
+  expect(root().commit).toBe(2);
+  const stats = loaded.assertComponents(assertHero(loaded), ["STATS"]).STATS;
+  writing(stats).xp = 18;
+  await writeGame(loaded);
+  expect(root().commit).toBe(3);
+  fake.write("alive", "saves", { ...root(), keys: root().keys.slice(0, 1) });
+  await expect(restoreGame(id)).rejects.toThrow("incomplete");
+});
+
+it("skips a duplicate flush without advancing its parent", async () => {
+  jest.useFakeTimers();
+  try {
+    const world = createAreaWorld(area);
+    const { id } = await writeGame(world);
+    await writeGame(world);
+    expect(fake.read("alive", "saves")).toHaveLength(2);
+    step(world, 1);
+    await writeGame(world);
+    expect(createSnapshot(await restoreGame(id))).toEqual(createSnapshot(world));
+  } finally {
+    jest.useRealTimers();
+  }
 });

@@ -130,6 +130,7 @@ async function persist(session: Session, request: Request) {
     finished = true;
   };
   try {
+    const previous = session.expected;
     worker = createSaveWorker();
     if (worker) {
       const channel = worker;
@@ -151,8 +152,10 @@ async function persist(session: Session, request: Request) {
       release();
       session.expected = await writeSlot(summary, session.expected, segment);
     }
-    session.commit = segment.commit;
-    session.parts = clean ? 1 : (session.parts ?? 0) + 1;
+    if (session.expected !== previous) {
+      session.commit = segment.commit;
+      session.parts = clean ? 1 : (session.parts ?? 0) + 1;
+    }
     updateSaveSummary(summary);
     return summary;
   } finally {
@@ -203,7 +206,10 @@ export async function restoreGame(id: string) {
       if (!save) return;
       try {
         world = restoreSavedWorld(save);
-        sessions.set(world, { commit: 0, expected: head(slot) });
+        sessions.set(world, {
+          commit: slot && "keys" in slot ? slot.commit : 0,
+          expected: head(slot),
+        });
       } catch (error) { failure = error; }
     });
   });

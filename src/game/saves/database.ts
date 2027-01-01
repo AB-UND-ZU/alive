@@ -71,7 +71,7 @@ export const runTransaction = async <T>(
   });
 };
 
-export type Slot = SaveGame | { id: string; summary: SaveSummary; keys: string[] };
+export type Slot = SaveGame | { id: string; summary: SaveSummary; commit: number; header: SaveSegment["headers"][number]; keys: string[] };
 type Part = { id: string; segment: SaveSegment };
 
 export function removeParts(store: IDBObjectStore, slot?: Slot) {
@@ -100,6 +100,7 @@ export function readSlot(
         segments.push(record.segment);
         if (segments.length === slot.keys.length) {
           try {
+            if (record.segment.commit !== slot.commit) return transaction.abort();
             const [snapshot] = restoreGraphs(segments);
             if (slot.summary.playtime !== snapshot.playtime) return transaction.abort();
             callback({ ...slot.summary, snapshot }, slot);
@@ -114,7 +115,7 @@ export function readSlot(
 
 export async function writeSlot(summary: SaveSummary, expected: string | undefined, segment: SaveSegment) {
   const id = summary.id;
-  const key = "part/" + id + "/" + Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+  let key = "part/" + id + "/" + Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
   let failure: unknown;
   await runTransaction("readwrite", transaction => {
     const store = transaction.objectStore(saveStore);
@@ -126,9 +127,21 @@ export async function writeSlot(summary: SaveSummary, expected: string | undefin
         const clean = segment.parent === null;
         const keys = slot && "keys" in slot ? slot.keys : [];
         if (!clean && !keys.length) throw new Error("Missing save base");
+        const header = segment.headers[0];
+        if (slot && "keys" in slot) {
+          if (segment.commit !== slot.commit + 1 || (!clean && segment.parent !== slot.commit))
+            throw new Error("Invalid save parent");
+          // Pause and background notifications can describe the same instant.
+          if (!clean && !segment.pages.length &&
+              JSON.stringify(header) === JSON.stringify(slot.header) &&
+              JSON.stringify(summary) === JSON.stringify(slot.summary)) {
+            key = slot.keys[slot.keys.length - 1];
+            return;
+          }
+        }
         if (clean) removeParts(store, slot);
         store.put({ id: key, segment });
-        store.put({ id, summary, keys: clean ? [key] : [...keys, key] });
+        store.put({ id, summary, commit: segment.commit, header, keys: clean ? [key] : [...keys, key] });
         transaction.objectStore(summaryStore).put(summary);
       } catch (error) {
         failure = error;
