@@ -32,7 +32,8 @@ exports.createGameServer = async ({
     throw new Error("Invalid server save");
   let simulation = engine.createHost(saved?.world);
   let checkpoint = saved && simulation.progress;
-  if (persistence) simulation.prepare();
+  const dedicated = !manual || !!persistence;
+  if (dedicated) simulation.prepare();
   simulation.preparePublication();
   const accounts = new Map(
     (saved?.accounts || []).map((account) => [account.id, account])
@@ -47,7 +48,7 @@ exports.createGameServer = async ({
   let closing = false,
     restarting = false,
     connectionNumber = 0;
-  let installRestart;
+  let ready = false, rebaseClock = false;
   const writer = persistence && createWriter(file);
   const diagnostics = { failures: 0, coalesced: 0 };
   let pending, active, parent = null, lastSuccess, retryAt = 0;
@@ -141,15 +142,16 @@ exports.createGameServer = async ({
         }
         await drain("Restart");
         const data = await persistence.load();
-        installRestart = () => {
-          void publisher.restart();
-          simulation = engine.createHost(data.world);
-          simulation.prepare();
-          simulation.preparePublication();
-          parent = null;
-          configure();
-          administration.reset();
-        };
+        const restored = engine.createHost(data.world);
+        restored.prepare();
+        restored.preparePublication();
+        await publisher.restart();
+        await publisher.prepare(restored);
+        simulation = restored;
+        parent = null;
+        configure();
+        administration.reset();
+        rebaseClock = true;
       } finally {
         restarting = false;
         dispatch(clock(), () => {});
@@ -184,10 +186,8 @@ exports.createGameServer = async ({
   };
   const step = (now = clock()) => {
     if (closing) return;
-    if (installRestart) {
-      const install = installRestart;
-      installRestart = undefined;
-      install();
+    if (rebaseClock) {
+      rebaseClock = false;
       origin = now - simulation.serverTime;
     }
     if (restarting) return flushSave();
@@ -221,7 +221,7 @@ exports.createGameServer = async ({
     host, port, maxPlayers, manual, engine: engine.serverBundle, customClock: !!suppliedClock,
     metrics: !!onMetrics,
   }, socket => {
-    if (restarting || clients.size >= maxPlayers + 6) {
+    if (!ready || restarting || clients.size >= maxPlayers + 6) {
       socket.close(1013, "Server full");
       return;
     }
@@ -351,6 +351,17 @@ exports.createGameServer = async ({
   const publisher = createPublisher({
     engine, ingress: server.thread, simulation: () => simulation, manual, clock, observe,
   });
+  if (dedicated) {
+    try {
+      await publisher.prepare();
+    } catch (error) {
+      await publisher.close();
+      await server.close();
+      await writer?.close();
+      throw error;
+    }
+  }
+  ready = true;
   const timers = [];
   const last = clock();
   origin = last - simulation.serverTime;

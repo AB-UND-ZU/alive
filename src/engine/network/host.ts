@@ -3,6 +3,7 @@ import { createJournal, freezeBatch } from "../journal";
 import { createRng } from "../../game/math/rng";
 import { writing } from "../changes";
 import { Action, lifetime, advanceSimulation, SimulationPoint, startSimulation } from "../simulation";
+import { prepareEntry } from "../systems/initialize";
 import { nextDelay } from "../deadlines";
 import { systemsFrame } from "../../renderers/interface/clock";
 import { checkUnlocks } from "../../game/unlocks";
@@ -75,7 +76,7 @@ type Spawn = {
   SPAWNABLE: Spawnable;
   BELONGABLE: Belongable;
 };
-type Realm = { world: World; spawn: Spawn; dormant?: boolean; journal?: ReturnType<typeof createJournal> };
+type Realm = { world: World; spawn: Spawn; dormant?: boolean; entering?: boolean; journal?: ReturnType<typeof createJournal> };
 export type HostedWorld = SimulationPoint & {
   realms: { snapshot: WorldSnapshot; spawn: Spawn; dormant?: boolean }[];
 };
@@ -334,7 +335,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
         existing.dormant = false;
         existing.world.metadata.elapsed = elapsed;
         existing.world.metadata.commit = progress.commit + 1;
-        existing.world.update(0);
+        existing.entering = true;
       }
       return existing;
     }
@@ -553,9 +554,11 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
   const step = (now = performance.now(), at?: number) => {
     eventTime = at ?? elapsed + systemsFrame;
     if (!Number.isFinite(eventTime) || eventTime < elapsed) throw Error("Invalid event time");
-    const delta = eventTime - elapsed;
-    for (const { world, dormant } of realms.values()) {
+    const delta = at === undefined ? systemsFrame : eventTime - elapsed;
+    for (const realm of realms.values()) {
+      const { world, dormant } = realm;
       if (dormant) continue;
+      realm.entering = false;
       world.metadata.scheduled = at !== undefined;
       world.metadata.commit = progress.commit;
     }
@@ -637,11 +640,17 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       const random = Math.random;
       try {
         for (const name of names) {
-          if (realms.has(name)) continue;
           // An untouched realm has its own generation stream, independent of
           // which other realms survived the previous checkpoint.
           Math.random = createRng(progress.epoch + Object.keys(levelConfig).indexOf(name));
-          getRealm(name, true);
+          const { world, spawn } = getRealm(name, true);
+          const returning = getIdentifier(world, "spawn")?.POSITION;
+          prepareEntry(world, [
+            spawn.POSITION,
+            ...(returning ? [returning] : []),
+            ...world.getEntities([PLAYER, POSITION]).map(player => player.POSITION),
+          ]);
+          world.cleanup();
         }
       } finally {
         Math.random = random;
@@ -655,7 +664,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
         if (!publication.has(world)) publication.set(world, createJournal(world, true));
     },
     capturePublication(base: boolean, since: number) {
-      const active = [...realms.values()].filter(realm => !realm.dormant);
+      const active = [...realms.values()].filter(realm => base || !realm.dormant);
       const batch = freezeBatch(active.length);
       const cuts = active.map(({ world }) => {
         let journal = publication.get(world);
@@ -782,7 +791,9 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     },
     nextEvent(now = elapsed) {
       let delay = Infinity;
-      for (const { world, dormant } of realms.values()) if (!dormant) delay = Math.min(delay, nextDelay(world));
+      for (const { world, dormant, entering } of realms.values()) {
+        if (!dormant) delay = Math.min(delay, entering ? 0.001 : nextDelay(world));
+      }
       for (const { input } of inputs.values()) {
         if (input.expiry > now) delay = Math.min(delay, input.expiry - now);
       }

@@ -341,7 +341,10 @@ export default function setupSequence(world: World) {
         writing(sequenceState);
         if (!world.metadata.scheduled && sequenceState.elapsed === 0 && sequenceState.started === world.metadata.elapsed)
           sequenceState.started -= delta;
-        if (created.get(sequenceState) !== world.metadata.elapsed) sequenceState.elapsed += delta;
+        if (created.get(sequenceState) !== world.metadata.elapsed) {
+          const elapsed = sequenceState.elapsed + delta;
+          sequenceState.elapsed = world.metadata.scheduled ? Math.round(elapsed * 1000) / 1000 : elapsed;
+        }
         const sequence = sequences[sequenceState.name] as Sequence<unknown>;
         const owner =
           sequenceType === "popup"

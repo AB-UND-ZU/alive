@@ -530,3 +530,35 @@ it("keeps a portal transfer atomic when a clean save is still reading the source
   expect(resumed.world.getEntities([PLAYER])).toHaveLength(1);
   expect(resumed.worldFor("first")!.getEntities([PLAYER])).toHaveLength(1);
 });
+
+it.each([1, 10])("prepares the four entry views before transferring %i players together", count => {
+  const host = createHost({ epoch: 42, elapsed: 0, commit: 0, realms: [] });
+  host.prepare();
+  host.preparePublication();
+  const initial = host.capturePublication(true, -1);
+  expect(initial.data.realms.map(r => r.name).sort()).toEqual(Object.keys(levelConfig).sort());
+  savePages(initial.cuts);
+  initial.cuts.forEach(cut => cut.finish());
+  const accounts = Array.from({ length: count }, (_, i) => "visitor-" + i);
+  accounts.forEach(id => host.join(id));
+  for (const name of ["LEVEL_TUTORIAL", "LEVEL_ISLAND", "LEVEL_GLACIER", "LEVEL_ISLAND"] as const) {
+    for (const id of accounts) {
+      const source = host.worldFor(id)!;
+      source.metadata.warpPlayer!(host.actorId(id)!, name, "rogue", "black", true);
+    }
+    host.step(host.serverTime, host.serverTime);
+    const world = host.worldFor(accounts[0])!;
+    const level = world.metadata.gameEntity.LEVEL;
+    expect(level.name).toBe(name);
+    expect(level.walkable.length).toBe(level.size * 2);
+    for (const id of accounts) {
+      expect(host.worldFor(id)).toBe(world);
+      const { x, y } = player(host, id).POSITION;
+      expect(level.initialized[x][y]).toBe(true);
+    }
+    const initialized = level.initialized.flat().filter(Boolean).length;
+    const at = host.nextEvent();
+    host.step(at, at);
+    expect(level.initialized.flat().filter(Boolean)).toHaveLength(initialized);
+  }
+});

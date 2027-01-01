@@ -835,7 +835,8 @@ test("only startup admins can ban players and bans survive a restart", async () 
     const restarted = once(admin.socket, "close", { signal: AbortSignal.timeout(3000) });
     engine.submitChat(world, hero, "/server restart");
     assert.equal((await restarted)[0], 1012);
-    const deadline = AbortSignal.timeout(3000);
+    // Restart now also installs the four world indexes on the publication worker.
+    const deadline = AbortSignal.timeout(15000);
     while (server.simulation.world === world)
       await require("node:timers/promises").setTimeout(20, undefined, { signal: deadline });
     const returning = await attach(server, undefined, claim(alice.welcome), false);

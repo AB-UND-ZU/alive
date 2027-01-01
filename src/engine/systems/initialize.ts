@@ -81,6 +81,42 @@ export const initializeArea = (
   }
 };
 
+function terrainWindow(world: World, currentPosition: Position) {
+  const size = world.metadata.gameEntity.LEVEL.size;
+  const initializeCorner = {
+    x:
+      currentPosition.x -
+      Math.floor(world.metadata.dimensions.renderedColumns / 2) -
+      initializeOverscan.x,
+    y:
+      currentPosition.y -
+      Math.floor(world.metadata.dimensions.renderedRows / 2) -
+      initializeOverscan.y,
+  };
+  const initializeSize = {
+    x: Math.min(
+      size - 1,
+      world.metadata.dimensions.renderedColumns + initializeOverscan.x * 2
+    ),
+    y: Math.min(
+      size - 1,
+      world.metadata.dimensions.renderedRows + initializeOverscan.y * 2
+    ),
+  };
+  return { initializeCorner, initializeSize };
+}
+
+// Prepare both first and returning entry points without invoking AI, scripts,
+// visibility or discovery. Distant encounters keep their approach trigger.
+export function prepareEntry(world: World, positions: Position[]) {
+  for (const position of positions) {
+    const { initializeCorner, initializeSize } = terrainWindow(world, position);
+    initializeArea(world, initializeCorner, add(initializeCorner, initializeSize));
+  }
+  const level = world.metadata.gameEntity.LEVEL;
+  if (!level.walkable.length) writing(level).walkable = getWalkableMatrix(world);
+}
+
 export default function setupInitialize(world: World) {
   const positions = new Map<number, Position>();
   let worldName = "";
@@ -130,27 +166,7 @@ export default function setupInitialize(world: World) {
             y: Math.min(size - 1, 2 * y),
           }));
         }
-        const initializeCorner = {
-          x:
-            currentPosition.x -
-            Math.floor(world.metadata.dimensions.renderedColumns / 2) -
-            initializeOverscan.x,
-          y:
-            currentPosition.y -
-            Math.floor(world.metadata.dimensions.renderedRows / 2) -
-            initializeOverscan.y,
-        };
-        const initializeSize = {
-          x: Math.min(
-            size - 1,
-            world.metadata.dimensions.renderedColumns + initializeOverscan.x * 2
-          ),
-          y: Math.min(
-            size - 1,
-            world.metadata.dimensions.renderedRows + initializeOverscan.y * 2
-          ),
-        };
-
+        const { initializeCorner, initializeSize } = terrainWindow(world, currentPosition);
         queueCells(
           pendingCells,
           world,

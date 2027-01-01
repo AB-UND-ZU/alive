@@ -7,6 +7,7 @@ exports.createPublisher = ({ engine, ingress, simulation, clock, manual, observe
   const connections = new Map();
   const stats = { restarts: 0, coalesced: 0, completed: 0 };
   const counter = new SharedArrayBuffer(4);
+  let warming;
   let worker, active, queued, stopped = false, since = -1;
   const send = packet => worker.postMessage(packet);
   const release = () => {
@@ -16,9 +17,9 @@ exports.createPublisher = ({ engine, ingress, simulation, clock, manual, observe
     }
   };
   const flush = () => {
-    if (!queued || active || stopped || !connections.size) return;
+    if (!queued || active || stopped || (!warming && !connections.size)) return;
     const started = performance.now();
-    const { data, cuts } = simulation().capturePublication(since < 0, since);
+    const { data, cuts } = (warming?.source ?? simulation()).capturePublication(since < 0, since);
     active = { ...queued, started, cuts, tick: data.sequence, pages: 0, peak: 0, total: 0 };
     queued = undefined;
     send({ data, parent: since, at: clock(), interval: active.interval });
@@ -75,6 +76,8 @@ exports.createPublisher = ({ engine, ingress, simulation, clock, manual, observe
           queueMs: active.started - active.since, totalMs: performance.now() - active.started,
         };
         active = undefined;
+        warming?.resolve();
+        warming = undefined;
         flush();
       }
     });
@@ -85,6 +88,8 @@ exports.createPublisher = ({ engine, ingress, simulation, clock, manual, observe
       release();
       active = undefined;
       since = -1;
+      warming?.reject(Error("Unable to install world baselines"));
+      warming = undefined;
       stats.restarts++;
       start();
       for (const entry of connections.values()) {
@@ -97,6 +102,12 @@ exports.createPublisher = ({ engine, ingress, simulation, clock, manual, observe
   start();
   return {
     request,
+    prepare(source) {
+      warming = { ...Promise.withResolvers(), source };
+      queued = { interval: 0, since: performance.now() };
+      flush();
+      return warming.promise;
+    },
     get diagnostics() {
       return { ...stats, backlog: Number(!!active) + Number(!!queued),
         ageMs: active ? performance.now() - active.started : 0 };
