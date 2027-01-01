@@ -1,3 +1,4 @@
+import type { SimulationRole } from "./localHost";
 import { writing } from "./changes";
 import { nextDelay } from "./deadlines";
 import { startSimulation } from "./simulation";
@@ -44,7 +45,7 @@ export type PatchedWorld = {
   deferredRemovals: { entities: Set<TypedEntity> };
 };
 
-export default function createWorld() {
+export default function createWorld(role: SimulationRole = "solo") {
   const world = ECS.createWorld() as unknown as PatchedWorld;
 
   let presentationId = -1;
@@ -275,6 +276,7 @@ export default function createWorld() {
     assertByIdAndComponents,
 
     metadata: {
+      role,
       gameEntity: {} as TypedEntity<"LEVEL" | "RENDERABLE" | "REFERENCE">,
       listeners: {} as Record<number, (reset?: boolean) => void>,
       sequenceEntity: {} as TypedEntity<"RENDERABLE" | "REFERENCE">,

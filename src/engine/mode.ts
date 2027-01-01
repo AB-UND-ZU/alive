@@ -8,6 +8,7 @@ export const isRemote = (world?: World | null) =>
   !!world?.metadata.network && !world.metadata.network.local;
 
 export const isMultiplayer = (world: World) =>
+  world.metadata.role === "authority" || world.metadata.role === "speculative" ||
   !!world.metadata.warpPlayer || isRemote(world);
 
 export const isTestMode = (world: World, player?: Partial<Entity>) =>

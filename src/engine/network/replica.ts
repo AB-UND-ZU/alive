@@ -62,7 +62,7 @@ export type StateFrame = {
 
 /** No gameplay systems are installed in this authoritative-state view. */
 export const createReplica = (now?: () => number, sendStep?: Parameters<typeof createPrediction>[3]) => {
-  const world = createWorld();
+  const world = createWorld("view");
   const remote = createRemoteMotion(world);
   const { discover } = setupInteract(world);
   let prompt: { hero: TypedEntity; target: TypedEntity; stop: () => void } | undefined;

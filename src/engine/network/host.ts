@@ -1,3 +1,4 @@
+import { advanceWorld, wakeInput } from "../localHost";
 import { createSignals } from "./signals";
 import { createJournal, freezeBatch } from "../journal";
 import { createRng } from "../../game/math/rng";
@@ -264,6 +265,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
   const defeatedBosses: NonNullable<World["metadata"]["gameEntity"]["LEVEL"]["defeatedBosses"]> = {};
   const startRealm = (realm: Realm) => {
     const { world } = realm;
+    world.metadata.role = local ? "solo" : "authority";
     world.metadata.epoch = progress.epoch;
     // A new destination can be created during transfer, after the existing
     // realms have advanced but before the host publishes the completed cut.
@@ -578,19 +580,12 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
         const input = getInput(accountId, current);
         if (!input) continue;
         const reference = world.getEntityById(player.MOVABLE?.reference)?.REFERENCE;
-        const idle = reference?.suspended || reference?.suspensionCounter === 0;
-        commandSessions.get(accountId)?.drain(input, tick, now, cutoff);
-        capture(world, () =>
-          withSoundSource(
-            soundSource(world, player, true),
-            input.onUpdate
-          )
-        );
-        // A newly woken actor can spend one ready turn. Time spent asleep
-        // before this input must never shorten the following cooldown.
-        if (at !== undefined && idle && reference && !reference.suspended &&
-            reference.delta + delta >= reference.tick)
-          writing(reference).delta = reference.tick - Math.min(delta, reference.tick);
+        const apply = () => {
+          commandSessions.get(accountId)?.drain(input, tick, now, cutoff);
+          capture(world, () => withSoundSource(soundSource(world, player, true), input.onUpdate));
+        };
+        if (at === undefined) apply();
+        else wakeInput(reference, delta, apply);
       }
     }
     for (const { world, dormant } of realms.values()) {
@@ -612,7 +607,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
           return grantNativePermits(world, actors);
         },
         () => observeEffects(world, (effect) => recordEffect(world, tick, effect),
-          () => capture(world, () => world.update(delta)))
+          () => capture(world, () => at === undefined ? world.update(delta) : advanceWorld(world, at)))
       );
     }
     for (const { input, world, id } of inputs.values()) {
