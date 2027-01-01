@@ -4,7 +4,7 @@
 
 ## Saving
 
-The World component saves when the game pauses, on the pause screen's **SAVE** button and before **MENU** returns to the main menu. The pause screen keeps an odd number of rows so it stays centered on the cell grid. Switching browser tabs pauses and therefore saves too. `canSave` refuses the main menu, the loading screen and worlds where the player can't move, such as while stepping through a portal.
+The World component saves every ten seconds during active solo play, when the game pauses, on the pause screen's **SAVE** button and before **MENU** returns to the main menu. The pause screen keeps an odd number of rows so it stays centered on the cell grid. Switching browser tabs pauses and therefore saves too. `canSave` refuses the main menu, the loading screen and worlds where the player can't move, such as while stepping through a portal.
 
 A save is a summary plus a [world snapshot](../../engine/snapshot.md). The summary holds the package version, level, class, hair color, hero level, equipped items, the tamed pet’s sprite, playtime, kills and deaths for the saves dialog. Its name is the local time in `YYYYMMDD-HHMMSS` format, 15 characters that fill a popup row next to the hero sprite.
 
@@ -14,7 +14,7 @@ Playtime counts world updates outside the main menu. Kills and deaths are totals
 
 ## Storage
 
-Summaries and saves are separate object stores in one database. The menu normally reads only summaries. `storeGame` also asks the browser to persist site storage, to reduce eviction when space runs low; the browser may decline. Clearing site data still deletes them.
+Summaries and saves are separate object stores in one database. A [save worker](storage.md) commits the summary, slot record and latest changes together. Choosing **SAVE** rebuilds the slot directly from the current world. The menu normally reads only summaries. `storeGame` also asks the browser to persist site storage, to reduce eviction when space runs low; the browser may decline. Clearing site data still deletes them.
 
 The summaries are kept in memory, latest first, because popups render synchronously. They are read once on start and updated after each save or erase. Erasing removes the summary right away and deletes the stored save through `world.metadata.eraseGame`.
 

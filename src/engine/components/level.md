@@ -11,6 +11,7 @@ Stores the active level’s dimensions, cell matrices, spatial map, and generati
 | `objects`     | Object kinds stored at each [x][y] cell.              |
 | `initialized` | Whether the entities for each cell have been created. |
 | `map`         | Registered entities grouped by x, y and entity ID.    |
+| `aiGeneration` | Last world tick processed by [AI](../systems/ai.md). |
 | `defeatedBosses` | Unique enemies already defeated across hosted levels. |
 | `departure`   | Clocks, quest and respawn state kept between visits.  |
 
@@ -34,6 +35,7 @@ export type BiomeName = "jungle" | "desert" | "ocean" | "glacier";
 ```ts src/engine/components/level.ts
 export type Level = {
   name: LevelName;
+  aiGeneration?: number;
   departure?: {
     sequence: number;
     render: number;

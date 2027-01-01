@@ -1,6 +1,6 @@
 # AI
 
-Runs the queued patterns in [Behaviour](../components/behaviour.md) when the world generation changes. Dead, frozen or patternless units do not act.
+Runs the queued patterns in [Behaviour](../components/behaviour.md) when the world generation changes. The [level](../components/level.md) remembers the last generation processed so preloading a save cannot repeat a decision. Dead, frozen or patternless units do not act.
 
 | Pattern work          | State                                      |
 | --------------------- | ------------------------------------------ |

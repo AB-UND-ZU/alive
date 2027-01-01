@@ -6,7 +6,7 @@
 
 Create the world, call `createLevel`, install systems with `createSystems`, run the level generator, then call `preloadLevel`. The React World component follows that order. Preloading registers positioned entities and performs an initial update.
 
-A saved game is restored from a [snapshot](snapshot.md) instead of a generator, then gets systems and a preload the same way.
+The [change journal](journal.md) tracks entity lifetimes, component changes and writes to shared records. A saved game is restored from a [snapshot](snapshot.md) instead of a generator, then gets systems and a preload the same way.
 
 Metadata holds level entities, render counters, listeners, interaction state, and UI callbacks. `getEntityById` can return nothing. The assert variants throw when an ID or required component is missing.
 
@@ -42,6 +42,8 @@ export type PatchedWorld = {
   ecs: World;
   nextId: number;
   entities: TypedEntity[];
+  spatialChange?: (id: number, from: number | undefined, to: number | undefined) => void;
+  membership?: (id: number, value: TypedEntity | null) => void;
   entityIds: { get(entity: object): number | undefined };
   deferredRemovals: { entities: Set<TypedEntity> };
 };

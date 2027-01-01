@@ -2,6 +2,8 @@
 
 `createHost` accepts a generated or restored solo world with its systems attached. On a dedicated server it creates the menu or restores the saved worlds and installs their systems. Both use the same [protocol](../protocol/index.md). `step` advances a fixed 30 Hz simulation, retaining the slower world reference and each actor's own reference phase. Transport handlers only place validated intent into actor mailboxes. They cannot provide positions, clock deltas, inventory or character IDs.
 
+Before accepting players the persistent server restores saved realms and prepares missing ones. The epoch and level determine the generation seed for each missing destination. A never-entered realm has systems and a spatial index, but its first update waits for arrival. Saving or restarting preserves that distinction. The [save journal](../journal.md) captures every realm at one completed host step after transfers and unlock checks.
+
 Authenticated account IDs bind to the optional `PLAYER.accountId` component field. Existing actors reconnect by account ID. Death and respawn carry ownership to the replacement ghost and hero. The host records a world epoch, completed simulation commit and elapsed milliseconds independently of peer revisions. A realm and its monotonically allocated ECS ID identify an entity within that epoch. The saved host includes each level world’s snapshot and spawn template, plus elapsed simulation time; reconnect credentials remain separate in server persistence.
 
 A hosted traveler steps onto the portal and sees the destination text as vision shrinks. The three-second sequence belongs to the traveler so other players can still use the portal. When it ends, the host transfers the character at the simulation boundary. The first visit to each world opens vision from the portal radius. Returning restores the full radius immediately, including equipment bonuses.
@@ -27,7 +29,6 @@ Each reader of a public popup has a separate selection, scroll position, viewpoi
 Each view covers nearby cells around the player and camera. Outside the dungeon, shared windows use an eight-cell grid. The host refreshes the window when the player moves more than six cells from its center, leaving room for predicted steps while the next strip arrives. It includes casts whose range overlaps the window, even when their origin lies outside it. It keeps named entities, points of interest, non-spatial state and referenced parents and particles. In the Dungeon, the view follows each step and retains the centered room camera when it extends beyond the player window. It keeps one distant cover tile per room name and follows inventories and equipment from their owners. Opening the map requests explored rows separately. Saves retain the complete world.
 
 The local peer confirms movement in the same render, so it keeps a smaller margin around the player and camera. Carried items travel with their owners. Distant landmarks keep their names and fog for quests, while closed dialogs load on approach. The dungeon keeps every nearby cover tile and one distant tile per room name for chat completion.
-
 <!-- source-types -->
 
 ## Spawn
@@ -43,14 +44,14 @@ type Spawn = {
 ## Realm
 
 ```ts src/engine/network/host.ts
-type Realm = { world: World; spawn: Spawn };
+type Realm = { world: World; spawn: Spawn; dormant?: boolean; journal?: ReturnType<typeof createJournal> };
 ```
 
 ## HostedWorld
 
 ```ts src/engine/network/host.ts
 export type HostedWorld = SimulationPoint & {
-  realms: { snapshot: WorldSnapshot; spawn: Spawn }[];
+  realms: { snapshot: WorldSnapshot; spawn: Spawn; dormant?: boolean }[];
 };
 ```
 

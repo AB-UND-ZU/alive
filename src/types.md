@@ -98,6 +98,7 @@
 | [Exertable](engine/components/exertable.md#type-exertable) | `src/engine/components/exertable.ts` |
 | [Faction](engine/components/belongable.md#type-faction) | `src/engine/components/belongable.ts` |
 | [Farmable](engine/components/farmable.md#type-farmable) | `src/engine/components/farmable.ts` |
+| [Fields](engine/saveGraph.md#type-fields) | `src/engine/saveGraph.ts` |
 | [Fishable](engine/components/fishable.md#type-fishable) | `src/engine/components/fishable.ts` |
 | [FlashSequence](engine/components/sequencable.md#type-flashsequence) | `src/engine/components/sequencable.ts` |
 | [FocusSequence](engine/components/sequencable.md#type-focussequence) | `src/engine/components/sequencable.ts` |
@@ -179,10 +180,15 @@
 | [NpcSequence](engine/components/sequencable.md#type-npcsequence) | `src/engine/components/sequencable.ts` |
 | [NpcType](engine/components/npc.md#type-npctype) | `src/engine/components/npc.ts` |
 | [Npc](engine/components/npc.md#type-npc) | `src/engine/components/npc.ts` |
+| [Observer](engine/changes.md#type-observer) | `src/engine/changes.ts` |
 | [Offhand](engine/components/item.md#type-offhand) | `src/engine/components/item.ts` |
 | [Orientable](engine/components/orientable.md#type-orientable) | `src/engine/components/orientable.ts` |
 | [Orientation](engine/components/orientable.md#type-orientation) | `src/engine/components/orientable.ts` |
+| [Owner](engine/changes.md#type-owner) | `src/engine/changes.ts` |
+| [PageReply](engine/saveGraph.md#type-pagereply) | `src/engine/saveGraph.ts` |
+| [PageRequest](engine/saveGraph.md#type-pagerequest) | `src/engine/saveGraph.ts` |
 | [Palette](game/assets/ui.md#type-palette) | `src/game/assets/ui.ts` |
+| [Part](game/saves/database.md#type-part) | `src/game/saves/database.ts` |
 | [PartialDescriptionTemplate](game/assets/descriptions.md#type-partialdescriptiontemplate) | `src/game/assets/descriptions.ts` |
 | [PartialSpriteTemplate](game/assets/templates/index.md#type-partialspritetemplate) | `src/game/assets/templates/index.ts` |
 | [Particle](engine/components/particle.md#type-particle) | `src/engine/components/particle.ts` |
@@ -235,6 +241,7 @@
 | [RendererProps](renderers/interface/types.md#type-rendererprops) | `src/renderers/interface/types.ts` |
 | [RequestPet](engine/systems/evilPet.md#type-requestpet) | `src/engine/systems/evilPet.ts` |
 | [Request](engine/systems/evilPet.md#type-request) | `src/engine/systems/evilPet.ts` |
+| [Request](game/saves/storage.md#type-request) | `src/game/saves/storage.ts` |
 | [ResourceItem](engine/components/item.md#type-resourceitem) | `src/engine/components/item.ts` |
 | [Resource](engine/components/harvestable.md#type-resource) | `src/engine/components/harvestable.ts` |
 | [Restorable](engine/components/restorable.md#type-restorable) | `src/engine/components/restorable.ts` |
@@ -243,8 +250,13 @@
 | [Row](testing/checkpoints.md#type-row) | `src/testing/checkpoints.ts` |
 | [Sample](engine/network/serverClock.md#type-sample) | `src/engine/network/serverClock.ts` |
 | [Sample](testing/replay.md#type-sample) | `src/testing/replay.ts` |
+| [SaveCut](engine/journal.md#type-savecut) | `src/engine/journal.ts` |
 | [SaveGame](game/saves/index.md#type-savegame) | `src/game/saves/index.ts` |
+| [SaveHeader](engine/saveGraph.md#type-saveheader) | `src/engine/saveGraph.ts` |
 | [SaveItem](game/saves/index.md#type-saveitem) | `src/game/saves/index.ts` |
+| [SavePage](engine/saveGraph.md#type-savepage) | `src/engine/saveGraph.ts` |
+| [SaveRow](engine/saveGraph.md#type-saverow) | `src/engine/saveGraph.ts` |
+| [SaveSegment](engine/saveGraph.md#type-savesegment) | `src/engine/saveGraph.ts` |
 | [SaveStatus](renderers/interface/hooks.md#type-savestatus) | `src/renderers/interface/hooks.ts` |
 | [SaveSummary](game/saves/index.md#type-savesummary) | `src/game/saves/index.ts` |
 | [SceneEntity](renderers/interface/scene.md#type-sceneentity) | `src/renderers/interface/scene.ts` |
@@ -259,6 +271,7 @@
 | [SequenceState](engine/components/sequencable.md#type-sequencestate) | `src/engine/components/sequencable.ts` |
 | [Sequence](engine/components/sequencable.md#type-sequence) | `src/engine/components/sequencable.ts` |
 | [ServerTiming](engine/network/serverClock.md#type-servertiming) | `src/engine/network/serverClock.ts` |
+| [Session](game/saves/storage.md#type-session) | `src/game/saves/storage.ts` |
 | [SfxOptions](game/sound/index.md#type-sfxoptions) | `src/game/sound/index.ts` |
 | [Shootable](engine/components/shootable.md#type-shootable) | `src/engine/components/shootable.ts` |
 | [Sight](engine/systems/visibility.md#type-sight) | `src/engine/systems/visibility.ts` |
@@ -266,6 +279,7 @@
 | [Skill](engine/components/item.md#type-skill) | `src/engine/components/item.ts` |
 | [SlashSequence](engine/components/sequencable.md#type-slashsequence) | `src/engine/components/sequencable.ts` |
 | [Slot](engine/components/equippable.md#type-slot) | `src/engine/components/equippable.ts` |
+| [Slot](game/saves/database.md#type-slot) | `src/game/saves/database.ts` |
 | [SmokeSequence](engine/components/sequencable.md#type-smokesequence) | `src/engine/components/sequencable.ts` |
 | [Soul](engine/components/soul.md#type-soul) | `src/engine/components/soul.ts` |
 | [SoundBuffer](game/sound/resumable.md#type-soundbuffer) | `src/game/sound/resumable.ts` |
@@ -273,8 +287,8 @@
 | [SoundOptions](game/sound/index.md#type-soundoptions) | `src/game/sound/index.ts` |
 | [SoundPreset](game/sound/index.md#type-soundpreset) | `src/game/sound/index.ts` |
 | [SoundProgress](game/sound/index.md#type-soundprogress) | `src/game/sound/index.ts` |
-| [SoundSource](game/sound/spatial.md#type-soundsource) | `src/game/sound/spatial.ts` |
 | [SoundSource](game/sound/events.md#type-soundsource) | `src/game/sound/events.ts` |
+| [SoundSource](game/sound/spatial.md#type-soundsource) | `src/game/sound/spatial.ts` |
 | [SoundVariant](game/sound/index.md#type-soundvariant) | `src/game/sound/index.ts` |
 | [Spawn](engine/network/host.md#type-spawn) | `src/engine/network/host.ts` |
 | [Spawn](engine/simulation.md#type-spawn) | `src/engine/simulation.ts` |

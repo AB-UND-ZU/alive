@@ -2,7 +2,7 @@
 
 Stores player input, quick items, popup state, chat history, combat counters and exploration.
 
-In a shared world, `sight` holds the cells currently visible to this player. `explored` keeps discovered cells and rooms by level across portals, death and revival. [Visibility](../systems/visibility.md) rebuilds sight from active lights each update. Both records stay on the host.
+In a shared world, `sight` holds the cells currently visible to this player. `explored` keeps discovered cells in groups of 256 indices and records discovered rooms by level across portals, death and revival. [Visibility](../systems/visibility.md) rebuilds sight from active lights each update. Both records stay on the host.
 
 Quick slots store item attributes. A slot with `type: "drop"` drops one item. Slots without a type use or equip the item.
 
@@ -47,7 +47,7 @@ export type Player = {
   // Cell indices are local to the level. Only exploration travels between realms.
   sight?: Record<number, true>;
   explored?: Partial<Record<LevelName, {
-    cells: Record<number, true>;
+    cells: Record<number, Record<number, true>>;
     rooms: Record<string, true>;
   }>>;
   username?: string;

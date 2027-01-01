@@ -1,6 +1,6 @@
 # World snapshots
 
-`snapshot.ts` copies every entity of a world into plain data and restores a world from it. Saved games use it, see [saving](../game/saves/index.md).
+`snapshot.ts` copies every entity of a world into plain data and restores a world from it. The [save graph](saveGraph.md) reconstructs the same snapshot shape for [saved games](../game/saves/index.md).
 
 ## What a snapshot holds
 

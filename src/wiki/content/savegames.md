@@ -14,7 +14,7 @@ The pause screen opens immediately and shows SAVING until the save finishes. Use
 | [[button:SAVE]] | Save again without leaving the pause screen |
 | [[button:MENU]] | Save and return to the main menu |
 
-Switching browser tabs also pauses and saves. Saving is unavailable in the main menu, during loading and while stepping through a portal.
+In solo play, the game also saves every ten seconds while you play. Switching browser tabs pauses the game and requests a save. Saving is unavailable in the main menu, during loading and while stepping through a portal.
 
 Each new game gets one save. Saving again replaces it. The name below [[button:SAVE]] is the last save's local date and time: [[data:20261011-151323]] means [[data:11 October 2026 at 15:13:23]].
 

@@ -1,6 +1,8 @@
 # Server persistence and credentials
 
-`createPersistence(file)` stores server-owned data with V8 structured serialization, preserving shared objects, cycles and infinite stat caps. It captures data synchronously, orders writes, flushes a private temporary file, and atomically renames that file over the previous save. The dedicated server lends terrain grids and records with scalar fields to the synchronous serializer for the duration of a simulation step. This avoids copying them twice. Nested entity references and built-in signs still use the snapshot substitutions. A failed serialization leaves the previous durable save untouched. Load failures propagate; corrupt data must never silently create a replacement world.
+The file selected by `ALIVE_SERVER_SAVE` is a manifest. Its sibling files hold a complete base and subsequent immutable segments. To back up a server, stop it cleanly and copy the manifest and all files sharing its name prefix. Keep the files together when restoring.
+
+The persistence worker reads bounded pages from the [authority](../../src/engine/journal.md). It validates graph links, uses V8 serialization, writes a private temporary file, syncs it and renames it. It checks the stored bytes before atomically publishing a new manifest and syncs directory changes on supported filesystems. A clean checkpoint replaces the chain. Only then can the old files be removed. Missing segments, corrupt bytes or invalid parents stop recovery.
 
 `createCredential` returns a public random account ID, a 256-bit random bearer token and its SHA-256 hash. Return the token only to its owner during account creation. Persist only the ID and hash alongside that account's character binding, never the raw token or the server's account table in a world snapshot. `verifyCredential` validates the bounded token format and compares hashes with a constant-time comparison. Possessing an entity ID or another account's token is insufficient.
 
