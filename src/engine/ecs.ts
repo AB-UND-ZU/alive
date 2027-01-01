@@ -156,6 +156,7 @@ export default function createWorld(role: SimulationRole = "solo") {
   ) => {
     for (const componentName of componentNames) {
       if (!entity[componentName]) {
+        world.ecs.metadata.region?.missing(getEntityId(entity));
         const message = `${getEntityId(
           entity
         )}: Missing component "${componentName}"!`;

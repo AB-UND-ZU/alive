@@ -979,3 +979,28 @@ it.each([0, 1, 123456])("resolves simultaneous chase choices against native occu
   send(2);
   expect(forecastTurn(view)).not.toBe(turn);
 });
+
+it("isolates a missing pursuit target from an independent chase on the same tick", () => {
+  const { server, replica, send } = setup(undefined, 32);
+  const hero = assertHero(server);
+  moveEntity(server, hero, { x: 4, y: 2 });
+  const [near, remote, adjacent] = [2, 12, 13].map(x => {
+    const mob = createCell(server, { x, y: 2 }, "eye", "visible", false).cell!;
+    registerEntity(server, mob);
+    mob.BEHAVIOUR!.patterns = [{ name: "chase", memory: { range: 8 } }];
+    return server.getEntityId(mob);
+  });
+  server.cleanup();
+  const game = server.metadata.gameEntity;
+  game.REFERENCE.delta = game.REFERENCE.tick - 1;
+  send(1);
+  const view = replica.world;
+  view.assertByIdAndComponents(remote, ["BEHAVIOUR"]).BEHAVIOUR.targeting = { active: 9999999 };
+  const turn = forecastTurn(view);
+  expect(turn.unresolved?.reason).toBe("entity");
+  expect(turn.positions.has(view.assertById(remote))).toBe(false);
+  expect(turn.positions.has(view.assertById(adjacent))).toBe(false);
+  server.update(1);
+  expect(turn.positions.get(view.assertById(near))).toEqual(server.assertById(near).POSITION);
+  expect(server.assertById(near).POSITION).not.toEqual(view.assertById(near).POSITION);
+});

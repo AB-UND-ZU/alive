@@ -38,7 +38,10 @@ export function* decisions<T extends TypedEntity>(
         actor: actor.BEHAVIOUR?.birth ?? [seed, LEVEL.name, world.getEntityId(actor)],
         children: 0,
       };
+      const region = world.metadata.region;
+      if (region) region.deciding = world.getEntityId(actor);
       yield actor;
+      if (region) delete region.deciding;
     }
   } finally {
     current = previous;

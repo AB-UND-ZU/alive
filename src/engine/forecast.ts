@@ -1,11 +1,14 @@
 import type { World } from "./ecs";
 import type { TypedEntity } from "./entities";
 import type { Position } from "./components/position";
-import { createRegion, Unresolved } from "./region";
+import { getDistance } from "../game/math/std";
+import { createRegion, regionLimit, Unresolved } from "./region";
 import { sequenceDelay } from "../game/assets/sequences";
 import { prepareSight } from "./systems/visibility";
 import setupAi from "./systems/ai";
 import setupTick, { turnDelay } from "./systems/tick";
+import setupFreeze from "./systems/freeze";
+import setupPush from "./systems/push";
 import setupDamage from "./systems/damage";
 import setupMovement from "./systems/movement";
 import { advanceWorld } from "./localHost";
@@ -33,40 +36,62 @@ export function forecastTurn(view: World): Forecast {
   const clock = view.getEntityId(game);
   const actors = view.getEntities(["POSITION", "MOVABLE"]).filter(actor =>
     actor.PLAYER || actor.MOVABLE.reference === clock);
-  if (!actors.some(actor => actor.BEHAVIOUR)) return result;
-  try {
-    const fork = createRegion(view);
-    fork.run(world => {
-      for (const actor of actors) {
-        const unit = world.assertByIdAndComponents(view.getEntityId(actor), ["POSITION", "MOVABLE"]);
-        if (unit.PLAYER) {
-          unit.MOVABLE.orientations = [];
-          delete unit.MOVABLE.pendingOrientation;
-          delete unit.MOVABLE.momentum;
+  // If an actor needs an unavailable row, retry once without its whole
+  // occupancy group. A lookup crossing back into that group stops the retry.
+  const excluded = new Set<number>();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const active = attempt ? actors.filter(actor => !excluded.has(view.getEntityId(actor))) : actors;
+    if (!active.some(actor => actor.BEHAVIOUR)) break;
+    let fork: ReturnType<typeof createRegion> | undefined;
+    try {
+      fork = createRegion(view, regionLimit - result.bytes, excluded);
+      fork.run(world => {
+        for (const actor of active) {
+          const unit = world.assertByIdAndComponents(view.getEntityId(actor), ["POSITION", "MOVABLE"]);
+          if (unit.PLAYER) {
+            unit.MOVABLE.orientations = [];
+            delete unit.MOVABLE.pendingOrientation;
+            delete unit.MOVABLE.momentum;
+          }
+        }
+        world.addSystem(setupTick);
+        world.addSystem(setupFreeze);
+        world.addSystem(setupAi);
+        world.addSystem(setupPush);
+        world.addSystem(setupDamage);
+        world.addSystem(setupMovement);
+        advanceWorld(world, world.metadata.elapsed + delay);
+        for (const actor of active) {
+          const next = world.getEntityById(view.getEntityId(actor));
+          if (!next?.POSITION) continue;
+          result.positions.set(actor, { ...next.POSITION });
+          if (actor.MELEE && next.MELEE && next.MELEE.hits > actor.MELEE.hits) result.strikes.add(actor);
+          if (next.STATS) result.health.set(actor, next.STATS.hp);
+        }
+      });
+      result.bytes += fork.bytes;
+      break;
+    } catch (error) {
+      if (!(error instanceof Unresolved)) throw error;
+      result.unresolved = error;
+      result.bytes += fork?.bytes ?? 0;
+      result.positions.clear();
+      result.health.clear();
+      result.strikes.clear();
+      const failed = fork?.world.metadata.region?.deciding;
+      if (attempt || !failed || error.reason === "budget") break;
+      const source = actors.find(actor => view.getEntityId(actor) === failed);
+      if (!source) break;
+      const group = new Set([source]);
+      for (const unit of group) {
+        excluded.add(view.getEntityId(unit));
+        for (const actor of actors) {
+          if (getDistance(unit.POSITION, actor.POSITION, game.LEVEL.size, 1, false) <= 2 ||
+              actor.FRAGMENT?.structure === view.getEntityId(unit) ||
+              unit.FRAGMENT?.structure === view.getEntityId(actor)) group.add(actor);
         }
       }
-      for (const part of view.getEntities(["FRAGMENT", "POSITION"]))
-        if (part.MOVABLE?.reference === clock) world.getEntityById(view.getEntityId(part));
-      world.addSystem(setupTick);
-      world.addSystem(setupAi);
-      world.addSystem(setupDamage);
-      world.addSystem(setupMovement);
-      advanceWorld(world, world.metadata.elapsed + delay);
-      for (const actor of actors) {
-        const next = world.getEntityById(view.getEntityId(actor));
-        if (!next?.POSITION) continue;
-        result.positions.set(actor, { ...next.POSITION });
-        if (actor.MELEE && next.MELEE && next.MELEE.hits > actor.MELEE.hits) result.strikes.add(actor);
-        if (next.STATS) result.health.set(actor, next.STATS.hp);
-      }
-    });
-    result.bytes = fork.bytes;
-  } catch (error) {
-    if (!(error instanceof Unresolved)) throw error;
-    result.unresolved = error;
-    result.positions.clear();
-    result.health.clear();
-    result.strikes.clear();
+    }
   }
   return result;
 }
@@ -95,7 +120,9 @@ export function forecastPet(view: World, pet: TypedEntity, owner: TypedEntity, d
         delete player.MOVABLE.pendingOrientation;
       }
       world.addSystem(setupTick);
+      world.addSystem(setupFreeze);
       world.addSystem(setupAi);
+      world.addSystem(setupPush);
       world.addSystem(setupDamage);
       world.addSystem(setupMovement);
       advanceWorld(world, world.metadata.elapsed + delay);

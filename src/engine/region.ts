@@ -7,6 +7,7 @@ import { normalize } from "../game/math/std";
 import { captureSounds } from "../game/sound/events";
 
 export type Region = {
+  deciding?: number;
   allocate: () => void;
   load: (id: number) => void;
   cell: (position: Position) => void;
@@ -23,7 +24,7 @@ export const regionLimit = 2 * 1024 * 1024;
 
 // A fork reads only installed, viewer-specific component pages. Detach a row
 // on its first use, including nested AI memory, before handing it to any system.
-export function createRegion(view: World, limit = regionLimit) {
+export function createRegion(view: World, limit = regionLimit, excluded?: Set<number>) {
   const world = createWorld("speculative");
   const source = view.metadata;
   const level = source.gameEntity.LEVEL;
@@ -56,6 +57,7 @@ export function createRegion(view: World, limit = regionLimit) {
   }
   function load(id: number) {
     if (id <= 0 || loaded.has(id)) return;
+    if (excluded?.has(id)) throw new Unresolved("entity", id);
     const row = view.getEntityById(id);
     if (!row) return;
     charge(128);

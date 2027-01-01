@@ -40,6 +40,9 @@ it("fails closed on missing references, unknown cells and exhausted pages", () =
   expect(() => createRegion(view, 32)).toThrow("budget");
   const { world } = createRegion(view);
   expect(() => world.assertById(999999)).toThrow(Unresolved);
+  const game = view.getEntityId(view.metadata.gameEntity);
+  expect(() => world.assertByIdAndComponents(game, ["PLAYER"])).toThrow(Unresolved);
+  expect(() => view.assertByIdAndComponents(game, ["PLAYER"])).toThrow("Missing component");
   view.metadata.gameEntity.LEVEL.initialized[0][0] = false;
   expect(() => getCellEntities(world, { x: 0, y: 0 })).toThrow("cell");
 });
