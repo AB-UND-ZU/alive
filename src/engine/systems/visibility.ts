@@ -273,7 +273,7 @@ export default function setupVisibility(world: World) {
     if (hosted) {
       for (const player of world.getEntities(["PLAYER"])) {
         if (player.PLAYER.connected === false) {
-          delete writing(player.PLAYER).sight;
+          if (player.PLAYER.sight) delete writing(player.PLAYER).sight;
           continue;
         }
         observers.set(world.getEntityId(player), player);
@@ -282,17 +282,21 @@ export default function setupVisibility(world: World) {
     }
 
     let viewers: TypedEntity<"PLAYER">[] = [];
-    // New sight maps are private until this pass returns. Record the
-    // replacement once and avoid a journal lookup for each revealed cell.
-    const maps = new Map<TypedEntity<"PLAYER">, Record<number, true>>();
+    // Multiple lights and layers can contribute the same cell. Build the
+    // wire mask only when the union differs from the last published sight.
+    const maps = new Map<TypedEntity<"PLAYER">, Set<number>>();
+    const gained = new Set<TypedEntity<"PLAYER">>();
     const discoveries = new Map([...observers.values()].map(player => {
-      maps.set(player, {});
+      maps.set(player, new Set());
       return [player, exploration(world, player).cells] as const;
     }));
     const reveal = (index: number) => {
       for (const viewer of viewers) {
-        maps.get(viewer)![index] = true;
-        if (!previous.get(viewer)?.[index]) explore(discoveries.get(viewer)!, index);
+        maps.get(viewer)!.add(index);
+        if (!previous.get(viewer)?.[index]) {
+          gained.add(viewer);
+          explore(discoveries.get(viewer)!, index);
+        }
       }
       if (marks[index] === visibleMark) return;
       writing(marks)[index] = visibleMark;
@@ -348,9 +352,10 @@ export default function setupVisibility(world: World) {
       for (const [player, map] of maps) {
         const last = previous.get(player);
         // Stable identity lets the socket reuse its current visibility mask.
-        if (last && Object.keys(last).length === Object.keys(map).length &&
-            Object.keys(map).every(cell => last[Number(cell)])) continue;
-        writing(player.PLAYER).sight = map;
+        if (last && !gained.has(player) && Object.keys(last).length === map.size) continue;
+        const sight: Record<number, true> = {};
+        for (const index of map) sight[index] = true;
+        writing(player.PLAYER).sight = sight;
       }
       // Inspect a shared cell once, even if a structure appeared under
       // stationary observers. Only those who see a part learn its outline.
