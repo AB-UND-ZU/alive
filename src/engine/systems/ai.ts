@@ -391,7 +391,7 @@ export default function setupAi(world: World) {
     const generation = world.metadata.gameEntity[RENDERABLE].generation;
     // Preloading a saved level must not choose another move for this tick.
     const level = world.metadata.gameEntity[LEVEL];
-    const worldTick = level.aiGeneration !== generation;
+    const worldTick = (level.aiGeneration ?? -1) !== generation;
     if (worldTick) writing(level).aiGeneration = generation;
     const rageHero = worldTick ? world.getEntity([PLAYER, POSITION]) : undefined;
     let bandits: TypedEntity<"POSITION" | "STATS" | "BELONGABLE">[] | undefined;
