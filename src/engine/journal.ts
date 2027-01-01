@@ -9,7 +9,7 @@ const derived = new Set(["SEQUENCABLE_ACTIVE", "BURNABLE_COMBUSTED", "DROPPABLE_
 
 // Keep root order independent of splices in ECS queries. During a cut the
 // index is pinned and only structural changes go to the successor.
-export function createJournal(world: World) {
+export function createJournal(world: World, publication = false) {
   const ecs = world.metadata.ecs;
   const roots = new Map<number, TypedEntity>();
   for (const entity of ecs.entities) {
@@ -28,7 +28,7 @@ export function createJournal(world: World) {
     if (ids.has(value)) dirty.add(value);
   };
   const observer = new WeakRef(mark);
-  ecs.membership = (id, value) => {
+  ecs[publication ? "publication" : "membership"] = (id, value) => {
     if (!value && busy && roots.has(id)) deleted.set(roots.get(id)!, id);
     if (value && changed.get(id) === null) {
       changed.delete(id);
@@ -95,10 +95,11 @@ export function createJournal(world: World) {
       const row = (Array.isArray(data) ? [] : {}) as Fields;
       const role = roles.get(source);
       for (const key in data) {
-        if (id < 0 && derived.has(key)) continue;
-        if (hosted && role === "PLAYER" && key === "admin") continue;
+        if (!publication && id < 0 && derived.has(key)) continue;
+        if (!publication && hosted && role === "PLAYER" && key === "admin") continue;
         if (hosted && role === "LEVEL") {
-          if (key === "serverPlayers") continue;
+          if (publication ? key === "objects" || key === "biomes" || key === "cellPositions"
+            : key === "serverPlayers") continue;
           if (key === "map" || key === "walkable") {
             row[key] = key === "map" ? {} : [];
             continue;

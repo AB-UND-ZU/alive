@@ -164,6 +164,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
   let wallNow = 0;
   const commandSessions = new Map<string, ReturnType<typeof createCommandSession>>();
   const realms = new Map<LevelName, Realm>();
+  const publication = new WeakMap<World, ReturnType<typeof createJournal>>();
   const transfers = new Map<string, Transfer>();
   let eventId = 0;
   const effects = new WeakMap<World, EffectEvent[]>();
@@ -593,6 +594,32 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
         Math.random = random;
       }
       for (const realm of realms.values()) realm.journal ??= createJournal(realm.world);
+    },
+    capturePublication(base: boolean, since: number) {
+      const active = [...realms.values()].filter(realm => !realm.dormant);
+      const cuts = active.map(({ world }) => {
+        let journal = publication.get(world);
+        const fresh = !journal;
+        if (!journal) {
+          journal = createJournal(world, true);
+          publication.set(world, journal);
+        }
+        return journal.seal(base || fresh);
+      });
+      const data = {
+        sequence, elapsed, commit: progress.commit,
+        realms: active.map(({ world }, i) => ({
+          name: world.metadata.gameEntity.LEVEL.name, header: cuts[i].header,
+          paths: paths.get(world)?.filter(event => event[0] > since),
+          sounds: sounds.get(world)?.filter(event => event.tick > since),
+          effects: effects.get(world)?.filter(event => event.tick > since),
+        })),
+        seats: Array.from(inputs, ([id, slot]) => ({
+          id, realm: slot.world.metadata.gameEntity.LEVEL.name,
+          actor: slot.id, motion: slot.input.motion, scope: commandSessions.get(id)?.scope,
+        })),
+      };
+      return { data, cuts };
     },
     captureSave(clean: boolean) {
       unlock();

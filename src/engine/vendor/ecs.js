@@ -53,6 +53,7 @@ export function createEntity(world) {
   world.entityIds.set(world.nextId, entity);
   world.entityIds.set(entity, world.nextId);
   world.membership?.(world.nextId, entity);
+  world.publication?.(world.nextId, entity);
   world.nextId++;
   world.listeners._added.add(entity);
   return entity;
@@ -136,6 +137,7 @@ export function removeEntity(world, entity, deferredRemoval = true) {
   if (!world.entityIds.has(entity)) return;
 
   world.membership?.(world.entityIds.get(entity), null);
+  world.publication?.(world.entityIds.get(entity), null);
   world.listeners._removed.add(entity);
 
   if (deferredRemoval) {

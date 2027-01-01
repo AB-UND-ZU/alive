@@ -36,6 +36,7 @@ export type PatchedWorld = {
   nextId: number;
   entities: TypedEntity[];
   spatialChange?: (id: number, from: number | undefined, to: number | undefined) => void;
+  publication?: (id: number, value: TypedEntity | null) => void;
   membership?: (id: number, value: TypedEntity | null) => void;
   entityIds: { get(entity: object): number | undefined };
   deferredRemovals: { entities: Set<TypedEntity> };
