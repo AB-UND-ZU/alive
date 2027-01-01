@@ -22,7 +22,7 @@ Bring your own items and choose your own reward for each [quest](quests.md). You
 
 The first tutorial stick belongs to whoever collects it. Other players can break fences to get their own sticks and wooden swords. Dungeon quest hints follow the room each character enters.
 
-Each player can read the same dialog independently. Shops share stock, except for the Guide’s dungeon key. Players also share brewing queues. Teammates can pass through each other. Fight barriers close when combat begins and players outside wait until the fight ends.
+Each player can read the same dialog independently. Players share shop stock and brewing queues. If a player leaves with a key, it stays in their inventory. Teammates can pass through each other. Fight barriers close when combat begins and players outside wait until the fight ends.
 
 [[key:C]] Open chat.
 

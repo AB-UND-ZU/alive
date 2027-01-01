@@ -31,7 +31,7 @@ import { getCameraMotion, getRenderedPosition } from "../motion";
 import { initiateWarp, openDoor } from "../systems/trigger";
 import { levelConfig } from "../../game/levels";
 import { seedRandom } from "../../testing/env";
-import { giveItems, getItems } from "../../testing/harness";
+import { countItems, giveItems, getItems } from "../../testing/harness";
 import { createReplica } from "./replica";
 
 type Host = ReturnType<typeof createHost>;
@@ -410,7 +410,7 @@ it("reconnects a saved ghost and restores its owned camera and interfaces after 
   expect(host.actorId("second")).not.toBe(owner);
 });
 
-it("lets the second player buy the dungeon key from the freshly generated Guide", () => {
+it("shares the Guide’s one dungeon key even if the buyer disconnects", () => {
   const host = createHost();
   host.join("first");
   host.join("second");
@@ -435,11 +435,18 @@ it("lets the second player buy the dungeon key from the freshly generated Guide"
   expect(view[POPUP].source).toBe(world.getEntityId(guide));
   expect(view[POPUP].owner).toBe(world.getEntityId(shopper));
   expect(guide[POPUP].owner).toBe(world.getEntityId(shopper));
-  expect(player(host, "first")[PLAYER].popup).toBeUndefined();
+  const first = player(host, "first");
+  expect(first.PLAYER.popup).toBeUndefined();
+  moveEntity(world, first, { x: guide.POSITION.x + 1, y: guide.POSITION.y });
+  giveItems(world, first, [{ stackable: "coin", amount: 1 }]);
+  openPopup(world, first, guide, true);
+  const other = world.assertByIdAndComponents(first.PLAYER.popup, [POPUP]);
+  expect(other.POPUP.deals[0].stock).toBe(1);
   sendHostCommand(host, "second", { kind: "right", target: popupTarget(world, shopper, view) });
   for (let frame = 0; frame < 30; frame++) host.step();
   expect(view.POPUP.deals[0].stock).toBe(0);
-  expect(guide.POPUP.deals[0].stock).toBe(1);
+  expect(guide.POPUP.deals[0].stock).toBe(0);
+  expect(other.POPUP.deals[0].stock).toBe(0);
   const stock = (seat: string) => {
     const replica = createReplica();
     replica.world.metadata.localPlayerId = host.actorId(seat);
@@ -447,18 +454,19 @@ it("lets the second player buy the dungeon key from the freshly generated Guide"
     return replica.world.assertByIdAndComponents(world.getEntityId(guide), [POPUP]).POPUP.deals[0].stock;
   };
   expect(stock("second")).toBe(0);
-  expect(stock("first")).toBe(1);
-  const first = player(host, "first");
-  openPopup(world, first, guide, true);
-  expect(world.assertByIdAndComponents(first.PLAYER.popup, [POPUP]).POPUP.deals[0].stock).toBe(1);
-  expect(getItems(world, shopper)).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({ consume: "key", material: "iron", amount: 1 }),
-    ])
-  );
-  expect(
-    getItems(world, shopper).some((item) => item.stackable === "coin")
-  ).toBe(false);
+  expect(stock("first")).toBe(0);
+  host.disconnect("second");
+  sendHostCommand(host, "first", { kind: "right", target: popupTarget(world, first, other) });
+  for (let frame = 0; frame < 30; frame++) host.step();
+  expect(guide.POPUP.deals[0].stock).toBe(0);
+  const key = { consume: "key", material: "iron" } as const;
+  const coin = { stackable: "coin" } as const;
+  expect(countItems(world, first, key)).toBe(0);
+  expect(countItems(world, first, coin)).toBe(1);
+  host.join("second");
+  const returning = player(host, "second");
+  expect(countItems(world, returning, key)).toBe(1);
+  expect(countItems(world, returning, coin)).toBe(0);
 });
 
 it("prepares realms independently of order and leaves unseen realms asleep through restore", () => {

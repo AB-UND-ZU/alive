@@ -78,7 +78,6 @@ const popups = [
 ] as const;
 
 export type QuestId =
-  | "guideKey"
   | "compass" | "wood" | "plants" | "ilex" | "oak" | "haven"
   | "earthDruid" | "earthSmith" | "fireGateGuard"
   | "golem" | "nomad" | "worm" | "boat" | "fireSmith" | "fireDruid"

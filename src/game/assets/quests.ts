@@ -126,8 +126,7 @@ export const centerQuest: Sequence<QuestSequence, "POSITION"> = (world, entity, 
     POSITION,
   ]);
   const spawnSign = getIdentifierAndComponents(world, "spawn_sign", [POSITION]);
-  const key = getIdentifierAndComponents(world, "spawn_key", [POSITION]);
-  const spawnKey = key && !collectedDrop(world, entity, world.getEntityId(key)) ? key : undefined;
+  const spawnKey = getIdentifierAndComponents(world, "spawn_key", [POSITION]);
 
   // save hero position to update highlight
   if (!state.args.memory.savedPosition) {

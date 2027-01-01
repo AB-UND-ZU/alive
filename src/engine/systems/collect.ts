@@ -216,7 +216,7 @@ export const collectItem = (
     ? itemEntity[ITEM].amount
     : 1;
 
-  if (world.metadata.warpPlayer && (target.LOOTABLE?.personal || target.IDENTIFIABLE?.name === "spawn_key")) {
+  if (world.metadata.warpPlayer && target.LOOTABLE?.personal) {
     const id = world.getEntityId(target);
     if (!entity.PLAYER || collectedDrop(world, entity, id)) return false;
     const receipts = writing(entity.PLAYER).questDrops ??= {};

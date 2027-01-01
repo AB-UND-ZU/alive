@@ -10,7 +10,7 @@ Read [[unit:sign]] for nearby instructions. Approach a character when [[button:Q
 
 ## Multiplayer
 
-Each player pays for their own requests and chooses their own rewards. A defeated boss or a finished workstation counts for everyone. Regular enemy hunts count your own kills, including your pet’s. Each player can collect the books, golem parts and dungeon keys they need, even if someone else reached them first.
+Each player pays for their own requests and chooses their own rewards. A defeated boss or a finished workstation counts for everyone. Regular enemy hunts count your own kills, including your pet’s. Each player can collect quest books and golem parts even if someone else reached them first. Only one player can pick up each Dungeon key or buy the Guide’s iron key.
 
 If the Nomad dies or his chest is destroyed, use the sign at his home to finish his requests.
 

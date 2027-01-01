@@ -14,4 +14,4 @@ The Earth Druid, Smith and Fire Gate Guard check the reader’s progress with th
 
 A defeated unique boss counts for everyone. Hosted levels share the same defeat record so that the Water Chief can recognize the giant’s defeat in the Glacier. Ordinary kill counts belong to the last player or pet owner to attack the unit. Existing workstations count when they meet the requested type and location.
 
-Limited quest drops stay at their original cells. `PLAYER.questDrops` records the drop IDs collected by each character per level. Collection, collision and network snapshots ignore a drop after that player takes it. The Guide sells one iron key per character. Ordinary loot, including the first Dungeon stick and keys released from containers, remains shared.
+Limited quest drops stay at their original cells. `PLAYER.questDrops` records the drop IDs collected by each character per level. Collection, collision and network snapshots ignore a drop after that player takes it. The first Dungeon stick and all ground keys are shared loot. The Guide sells one iron key from shared shop stock. Disconnecting keeps the key in the buyer’s inventory.

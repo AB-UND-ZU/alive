@@ -1054,14 +1054,7 @@ const getPopupView = (world: World, player: TypedEntity, source: TypedEntity<"PO
     if (source[RESTORABLE]) world.addComponentToEntity(view, RESTORABLE, {});
     writing(viewers)[owner] = world.getEntityId(view);
   }
-  if (source.NPC?.type === "guide") {
-    // The only finite stock here is the key for the dungeon door.
-    writing(view.POPUP).lines = offer.lines;
-    writing(view.POPUP).deals = offer.deals.map(deal => deal.item.consume === "key"
-      ? { ...deal, stock: player.PLAYER?.completedQuests?.guideKey ? 0 : deal.stock }
-      : deal);
-    writing(view.POPUP).sourceRevision = offer.revision;
-  } else if (!offer.questId) bindPopupView(view, source);
+  if (!offer.questId) bindPopupView(view, source);
   return view;
 };
 

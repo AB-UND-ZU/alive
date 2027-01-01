@@ -512,8 +512,6 @@ export const performTrade = (
 
   // reduce stock
   const source = world.getEntityById(shop.POPUP.source);
-  if (source?.NPC?.type === "guide" && deal.item.consume === "key" && entity.PLAYER)
-    writing((writing(entity.PLAYER).completedQuests ??= {})).guideKey = true;
   writing(deal).stock -= 1;
   if (Number.isFinite(deal.stock) && source?.POPUP?.deals.includes(deal)) {
     // Shared stock changes without changing the offer or resetting cursors.

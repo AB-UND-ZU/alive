@@ -322,21 +322,21 @@ it("keeps dungeon cameras in each player's own room", () => {
   expect(second?.[POSITION]).toEqual({ x: 0, y: 0 });
 });
 
-it("lets a second visitor collect the dungeon key while the first still holds it", () => {
+it("transfers the Dungeon spawn key to only the first collector", () => {
   const { world, hero } = setupTutorial();
   world.metadata.warpPlayer = () => {};
   const second = createHero(world, hero);
   registerEntity(world, second);
-  const key = assertIdentifierAndComponents(world, "spawn_key", [INVENTORY, POSITION]);
-  for (const actor of [hero, second]) {
-    expect(getLootable(world, key.POSITION, actor)).toBe(key);
-    expect(collectItem(world, actor, key)).toBe(true);
-    advance(world, 800);
-    expect(getLootable(world, key.POSITION, actor)).toBeUndefined();
-    expect(countItems(world, world.assertComponents(actor, [INVENTORY]), {
-      consume: "key", material: "iron",
-    })).toBe(1);
-  }
+  const drop = assertIdentifierAndComponents(world, "spawn_key", [INVENTORY, POSITION]);
+  const position = { ...drop.POSITION };
+  const key = { consume: "key", material: "iron" } as const;
+  expect(getLootable(world, position, second)).toBe(drop);
+  expect(collectItem(world, hero, drop)).toBe(true);
+  expect(collectItem(world, second, drop)).toBe(false);
+  advance(world, 800);
+  expect(getLootable(world, position, second)).toBeUndefined();
+  expect(countItems(world, world.assertComponents(hero, [INVENTORY]), key)).toBe(1);
+  expect(countItems(world, world.assertComponents(second, [INVENTORY]), key)).toBe(0);
 });
 
 it.each([1, 2])("waits for proximity before sealing the bandit arena with %i players", count => {
