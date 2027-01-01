@@ -457,3 +457,26 @@ it("lets the second player buy the dungeon key from the freshly generated Guide"
     getItems(world, shopper).some((item) => item.stackable === "coin")
   ).toBe(false);
 });
+
+it("prepares realms independently of order and leaves unseen realms asleep through restore", () => {
+  const saved = { epoch: 7301, elapsed: 0, commit: 0, realms: [] };
+  const prepare = (names: LevelName[]) => {
+    const host = createHost(saved);
+    host.prepare(names);
+    return host;
+  };
+  const names: LevelName[] = ["LEVEL_GLACIER", "LEVEL_TUTORIAL"];
+  const host = prepare(names);
+  const glacier = (source: typeof host) => source.save().realms.find(realm =>
+    realm.snapshot.entities.some(([, row]) => (row.LEVEL as { name?: string })?.name === "LEVEL_GLACIER")
+  );
+  const before = glacier(host);
+  expect(before?.dormant).toBe(true);
+  expect(glacier(prepare([...names].reverse()))).toEqual(before);
+  host.join("visitor");
+  for (let i = 0; i < 12; i++) host.step(i * 34);
+  expect(glacier(host)).toEqual(before);
+  const restarted = createHost(host.save());
+  restarted.step(1000);
+  expect(glacier(restarted)).toEqual(before);
+});

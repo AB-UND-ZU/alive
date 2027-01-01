@@ -46,8 +46,9 @@ exports.createWriter = file => {
   let worker, abort;
   const write = (capture, parent) => new Promise((resolve, reject) => {
     const { cuts, data } = capture;
+    const timeout = setTimeout(() => fail(new Error("Save worker timed out")), 180000);
     const headers = cuts.map(cut => cut.header);
-    let realm = 0, cursor, released = false;
+    let released = false;
     let handoffMs = 0, longestPageMs = 0, pages = 0;
     const release = () => {
       if (!released) for (const cut of cuts) cut.finish();
@@ -56,6 +57,7 @@ exports.createWriter = file => {
     const finish = (error, result) => {
       if (abort !== fail) return;
       abort = undefined;
+      clearTimeout(timeout);
       release();
       worker?.removeListener("message", message);
       if (error) {
@@ -71,25 +73,14 @@ exports.createWriter = file => {
       if (reply.result) return finish(null, reply.result);
       try {
         const started = performance.now();
-        while (realm < cuts.length) {
-          cursor ??= cuts[realm].read();
-          const rows = [];
-          let done = false;
-          while (rows.length < 384) {
-            const item = cursor.next();
-            if (item.done) { done = true; break; }
-            rows.push(item.value);
-            if (!(rows.length % 32) && performance.now() - started > 0.65) break;
-          }
-          if (rows.length) worker.postMessage({ realm, rows });
-          if (done) { realm++; cursor = undefined; }
-          if (rows.length) {
-            const elapsed = performance.now() - started;
-            handoffMs += elapsed;
-            longestPageMs = Math.max(longestPageMs, elapsed);
-            pages++;
-            return;
-          }
+        const page = capture.pages.next();
+        if (!page.done) {
+          worker.postMessage(page.value);
+          const elapsed = performance.now() - started;
+          handoffMs += elapsed;
+          longestPageMs = Math.max(longestPageMs, elapsed);
+          pages++;
+          return;
         }
         release();
         worker.postMessage({ end: true });

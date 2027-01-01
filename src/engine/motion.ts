@@ -1,3 +1,4 @@
+import { writing } from "./changes";
 import { selectViewable } from "./players";
 import { requireComponent, TypedEntity } from "./entities";
 import type { SpringConfig } from "@react-spring/three";
@@ -298,7 +299,7 @@ export const bumpEntity = (
   orientation: Orientation | undefined,
   generation = requireComponent(entity, RENDERABLE).generation
 ) => {
-  const bump = requireComponent(entity, BUMPABLE);
+  const bump = writing(requireComponent(entity, BUMPABLE));
   bump.generation = generation;
   bump.orientation = orientation;
   if (!bump?.orientation || bumps.get(entity)?.generation === bump.generation)

@@ -1,3 +1,5 @@
+import { createJournal, savePages } from "../journal";
+import { createRng } from "../../game/math/rng";
 import { writing } from "../changes";
 import { advanceSimulation, SimulationPoint, startSimulation } from "../simulation";
 import { systemsFrame } from "../../renderers/interface/clock";
@@ -73,9 +75,9 @@ type Spawn = {
   SPAWNABLE: Spawnable;
   BELONGABLE: Belongable;
 };
-type Realm = { world: World; spawn: Spawn };
+type Realm = { world: World; spawn: Spawn; dormant?: boolean; journal?: ReturnType<typeof createJournal> };
 export type HostedWorld = SimulationPoint & {
-  realms: { snapshot: WorldSnapshot; spawn: Spawn }[];
+  realms: { snapshot: WorldSnapshot; spawn: Spawn; dormant?: boolean }[];
 };
 type Transfer = {
   accountId: string;
@@ -268,7 +270,9 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
         });
     };
     realms.set(world.metadata.gameEntity[LEVEL].name, realm);
-    preloadLevel(world);
+    if (realm.dormant) {
+      for (const entity of world.getEntities([POSITION])) registerEntity(world, entity);
+    } else preloadLevel(world);
     return realm;
   };
   for (const data of saved?.realms || []) {
@@ -296,11 +300,19 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       }
     createSystems(world);
     world.metadata.initial = false;
-    startRealm({ world, spawn: data.spawn });
+    startRealm({ world, spawn: data.spawn, dormant: data.dormant });
   }
-  const getRealm = (name: LevelName) => {
+  const getRealm = (name: LevelName, prepare = false) => {
     const existing = realms.get(name);
-    if (existing) return existing;
+    if (existing) {
+      if (existing.dormant && !prepare) {
+        existing.dormant = false;
+        existing.world.metadata.elapsed = elapsed;
+        existing.world.metadata.commit = progress.commit + 1;
+        existing.world.update(0);
+      }
+      return existing;
+    }
     const world = local ?? createWorld();
     world.metadata.headless = true;
     if (!local) {
@@ -330,7 +342,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     }
     disposeEntity(world, template);
     world.cleanup();
-    return startRealm({ world, spawn });
+    return startRealm({ world, spawn, dormant: prepare });
   };
   const menu = getRealm(local?.metadata.gameEntity.LEVEL.name ?? "LEVEL_MENU");
   const getInput = (accountId: string, current = actor(accountId)) => {
@@ -533,7 +545,8 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
         );
       }
     }
-    for (const { world } of [...realms.values()]) {
+    for (const { world, dormant } of realms.values()) {
+      if (dormant) continue;
       withNativeOrder(
         world,
         () => {
@@ -565,7 +578,51 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     sequence = tick;
     progress = advanceSimulation(progress, elapsed);
   };
+  const unlock = () => {
+    for (const { world, dormant } of realms.values()) {
+      if (dormant) continue;
+      for (const player of world.getEntities([PLAYER])) {
+        if (!player[PLAYER].accountId) continue;
+        checkUnlocks(world, undefined, player);
+      }
+    }
+  };
+
   return {
+    prepare(names = Object.keys(levelConfig) as LevelName[]) {
+      if (local) return;
+      const random = Math.random;
+      try {
+        for (const name of names) {
+          if (realms.has(name)) continue;
+          // An untouched realm has its own generation stream, independent of
+          // which other realms survived the previous checkpoint.
+          Math.random = createRng(progress.epoch + Object.keys(levelConfig).indexOf(name));
+          getRealm(name, true);
+        }
+      } finally {
+        Math.random = random;
+      }
+      for (const realm of realms.values()) realm.journal ??= createJournal(realm.world);
+    },
+    captureSave(clean: boolean) {
+      unlock();
+      const records = [...realms.values()];
+      const cuts = records.map(realm => {
+        const journal = realm.journal ??= createJournal(realm.world);
+        // Administrative edits can adjust progress outside a gameplay system.
+        if (!clean && !realm.dormant) for (const player of realm.world.getEntities([PLAYER])) {
+          if (player[STATS]) journal.mark(player[STATS]);
+          journal.mark(player[PLAYER].defeatedUnits);
+        }
+        return journal.seal(clean);
+      });
+      return {
+        cuts, pages: savePages(cuts),
+        progress,
+        realms: records.map(({ spawn, dormant }) => ({ spawn, dormant })),
+      };
+    },
     configure(
       command: World["metadata"]["serverCommand"],
       name: World["metadata"]["chooseUsername"]
@@ -816,12 +873,10 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       return data;
     },
     save(serializing = false): HostedWorld {
-      for (const { world } of realms.values())
-        for (const player of world.getEntities([PLAYER]))
-          if (player[PLAYER].accountId) checkUnlocks(world, undefined, player);
+      unlock();
       return {
         ...progress,
-        realms: [...realms.values()].map(({ world, spawn }) => {
+        realms: [...realms.values()].map(({ world, spawn, dormant }) => {
           const snapshot = createSnapshot(world, undefined, undefined, serializing);
           for (const [, components] of snapshot.entities) {
             if (components[PLAYER]) {
@@ -831,7 +886,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
             if (components[LEVEL])
               delete (components[LEVEL] as { serverPlayers?: unknown }).serverPlayers;
           }
-          return { snapshot, spawn };
+          return { snapshot, spawn, ...(dormant && { dormant }) };
         }),
       };
     },

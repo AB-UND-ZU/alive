@@ -1,3 +1,4 @@
+import { restoreGraphs, SaveSegment } from "../saveGraph";
 import { deserialize, serialize } from "v8";
 import { advance, assertHero, createAreaWorld, FRAME, giveItems } from "../../testing/harness";
 import { captureChanges, applyChanges } from "../../testing/checkpoints";
@@ -108,12 +109,24 @@ it("keeps aliasing, cycles, ordered replacements and unbounded values across a c
 it("matches one hundred more input outcomes after full and incremental restore", () => {
   const original = createHost(fixture());
   const id = original.join("one");
-  const base = original.save();
+  const chain: SaveSegment[] = [];
+  const capture = () => {
+    const { cuts, progress, realms, pages } = original.captureSave(!chain.length);
+    chain.push(deserialize(serialize({
+      parent: chain.length || null, commit: chain.length + 1,
+      headers: cuts.map(cut => cut.header), pages: [...pages],
+    })));
+    cuts.forEach(cut => cut.finish());
+    const snapshots = restoreGraphs(chain);
+    return { ...progress, realms: realms.map(({ spawn }, i) => ({ spawn, snapshot: snapshots[i] })) };
+  };
+  expect(capture()).toEqual(original.save());
   const input = replaySeat(original, "one", 1);
   input.send({ kind: "axes", dirs: ["right"] }, 0);
   for (let i = 0; i < 9; i++) original.step(i * FRAME);
   const full = original.save();
-  const restored = applyChanges(base, captureChanges(base, full));
+  const restored = capture();
+  expect(restored).toEqual(full);
   const run = (saved: HostedWorld) => {
     seedRandom(42);
     const host = createHost(deserialize(serialize(saved)));

@@ -5,6 +5,7 @@ const {
   createCredential,
   verifyCredential,
   createPersistence,
+  createWriter,
 } = require("./persistence.cjs");
 
 exports.createGameServer = async ({
@@ -28,6 +29,7 @@ exports.createGameServer = async ({
     throw new Error("Invalid server save");
   let simulation = engine.createHost(saved?.world);
   let checkpoint = saved && simulation.progress;
+  if (persistence) simulation.prepare();
   const accounts = new Map(
     (saved?.accounts || []).map((account) => [account.id, account])
   );
@@ -38,6 +40,72 @@ exports.createGameServer = async ({
   const administrativeWrites = [];
   const ledgers = new Map();
   const claimRetentionMs = 10 * 60 * 1000;
+  let closing = false,
+    restarting = false,
+    connectionNumber = 0,
+    viewNumber = 0;
+  let installRestart;
+  const writer = persistence && createWriter(file);
+  const diagnostics = { failures: 0, coalesced: 0 };
+  let pending, active, parent = null, lastSuccess, retryAt = 0;
+  const save = (clean = false) => {
+    if (!writer) return Promise.resolve();
+    if (!pending) pending = { ...Promise.withResolvers(), since: performance.now(), clean };
+    else {
+      pending.clean ||= clean;
+      diagnostics.coalesced++;
+    }
+    return pending.promise;
+  };
+  const flushSave = async () => {
+    if (!pending || active) return;
+    const request = active = pending;
+    pending = undefined;
+    const started = performance.now();
+    try {
+      const capture = simulation.captureSave(request.clean || parent === null);
+      const { progress, realms, cuts, pages } = capture;
+      const data = { progress, realms, accounts: [...accounts.values()] };
+      const sealed = performance.now();
+      const result = await writer.write({ data, cuts, pages }, request.clean ? null : parent);
+      lastSuccess = performance.now();
+      parent = result.commit;
+      diagnostics.last = { ...result, sealMs: sealed - started, queueMs: started - request.since,
+        totalMs: lastSuccess - started, clean: request.clean };
+      diagnostics.failures = 0;
+      retryAt = 0;
+      checkpoint = progress;
+      request.resolve();
+    } catch (error) {
+      // The worker may have failed on either side of rename. Re-read the
+      // authority on retry, independent of its previous graph identifiers.
+      parent = null;
+      diagnostics.failures++;
+      retryAt = performance.now() + Math.min(60000, 5000 * 2 ** (diagnostics.failures - 1));
+      request.reject(error);
+    } finally {
+      active = undefined;
+      if (pending) void flushSave();
+    }
+  };
+  const drain = async reason => {
+    const boundary = simulation.progress.commit;
+    const saved = save();
+    void flushSave();
+    let timeout;
+    try {
+      await Promise.race([saved, new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error(reason + " save timed out at " + boundary)), 30000);
+      })]);
+    } finally { clearTimeout(timeout); }
+  };
+  // Bootstrap while loading. A failed initial write leaves the previous
+  // generation intact. The next request still requires a complete base.
+  if (writer) {
+    const initial = save(true);
+    void flushSave();
+    await initial.catch(error => console.error("Initial checkpoint failed:", error));
+  }
   const server = new WebSocketServer({
     host,
     port,
@@ -48,39 +116,10 @@ exports.createGameServer = async ({
   await new Promise((resolve, reject) => {
     server.once("listening", resolve);
     server.once("error", reject);
+  }).catch(async error => {
+    await writer?.close();
+    throw error;
   });
-  let closing = false,
-    restarting = false,
-    connectionNumber = 0,
-    viewNumber = 0;
-  let saveRequest;
-  let installRestart;
-  const save = async () => {
-    if (!persistence) return;
-    if (!saveRequest) {
-      const request = {};
-      request.promise = new Promise((resolve, reject) => Object.assign(request, { resolve, reject }));
-      saveRequest = request;
-    }
-    return saveRequest.promise;
-  };
-  const flushSave = () => {
-    if (!saveRequest) return;
-    const request = saveRequest;
-    saveRequest = undefined;
-    try {
-      const captured = simulation.progress;
-      persistence.save({
-        accounts: [...accounts.values()],
-        // Persistence serializes borrowed data before the next step.
-        world: simulation.save(true),
-      }).then(() => {
-        // More steps may have completed while this write waited for disk.
-        checkpoint = captured;
-        request.resolve();
-      }, request.reject);
-    } catch (error) { request.reject(error); }
-  };
   const administration = createAdministration({
     accounts,
     clients,
@@ -102,10 +141,12 @@ exports.createGameServer = async ({
           client.account = undefined;
           socket.close(1012, "Server restarting");
         }
-        await save();
+        await drain("Restart");
         const data = await persistence.load();
         installRestart = () => {
           simulation = engine.createHost(data.world);
+          simulation.prepare();
+          parent = null;
           configure();
           administration.reset();
         };
@@ -304,21 +345,22 @@ exports.createGameServer = async ({
       },
     });
     timers.push(setInterval(() => stepClock.observe(clock()), 10));
-    let saving = false;
-    if (persistence)
-      timers.push(
-        setInterval(async () => {
-          if (saving) return;
-          saving = true;
-          try {
-            await save();
-          } catch (error) {
-            console.error("Server saving failed:", error);
-          } finally {
-            saving = false;
-          }
-        }, 5000)
-      );
+    if (writer) {
+      const schedule = clean => {
+        if (closing || restarting || (!clean && (active?.clean || pending?.clean ||
+            performance.now() < retryAt))) return;
+        if (!pending) void save(clean).catch(error => console.error("Server saving failed:", error));
+        else {
+          pending.clean ||= clean;
+          diagnostics.coalesced++;
+        }
+        // Timer callbacks run between complete synchronous updates. A minute
+        // checkpoint does not need a gameplay event to release it.
+        void flushSave();
+      };
+      timers.push(setInterval(() => schedule(false), 5000));
+      timers.push(setInterval(() => schedule(true), 60000));
+    }
   }
   timers.push(
     setInterval(() => {
@@ -333,6 +375,12 @@ exports.createGameServer = async ({
     }, 5000)
   );
   return {
+    get persistenceStats() {
+      const now = performance.now();
+      return { ...diagnostics, ageMs: lastSuccess && now - lastSuccess,
+        oldestMs: active || pending ? now - (active || pending).since : 0,
+        backlog: Number(!!active) + Number(!!pending) };
+    },
     get checkpoint() {
       return checkpoint;
     },
@@ -354,9 +402,13 @@ exports.createGameServer = async ({
       for (const socket of clients.keys()) socket.terminate();
       await new Promise((resolve) => server.close(resolve));
       detachSeats(clock());
-      const finalSave = save();
-      flushSave();
-      await finalSave;
+      try { await drain("Shutdown"); }
+      finally {
+        // A timed out drain can still have a successor waiting behind it.
+        pending?.reject(new Error("Server closed before checkpoint"));
+        pending = undefined;
+        await writer?.close();
+      }
     },
   };
 };

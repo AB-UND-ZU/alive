@@ -133,3 +133,21 @@ export function createJournal(world: World) {
 }
 
 export type SaveCut = ReturnType<ReturnType<typeof createJournal>["seal"]>;
+
+// The persistence worker requests the next page only after it has received
+// the previous one. Yield between pages even during a large replacement.
+export function* savePages(cuts: SaveCut[]) {
+  for (const [realm, cut] of cuts.entries()) {
+    let rows: SaveRow[] = [];
+    let started = performance.now();
+    for (const row of cut.read()) {
+      rows.push(row);
+      if (rows.length >= 384 || (!(rows.length % 32) && performance.now() - started > 0.65)) {
+        yield { realm, rows };
+        rows = [];
+        started = performance.now();
+      }
+    }
+    if (rows.length) yield { realm, rows };
+  }
+}

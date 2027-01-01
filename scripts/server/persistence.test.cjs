@@ -125,3 +125,24 @@ test("a failed or corrupt segment cannot advance a recovered chain", () =>
     await rm(base);
     await assert.rejects(store.load(), /ENOENT/);
   }));
+
+test("a stopped capture releases its cut and the writer can restart", () =>
+  temporaryStore(async (store, directory) => {
+    const writer = require("./persistence.cjs").createWriter(path.join(directory, "world.bin"));
+    let releases = 0;
+    const capture = () => ({
+      data: { accounts: [], progress: { commit: 17 }, realms: [{}] },
+      cuts: [{ header: { game: 1, render: 1, sequence: 1 }, finish: () => releases++ }],
+      pages: [{ realm: 0, rows: [[-1, { LEVEL: {} }]] }].values(),
+    });
+    try {
+      const first = writer.write(capture(), null);
+      const stopped = assert.rejects(first, /stopped/);
+      await writer.close();
+      await stopped;
+      assert.equal(await store.load(), undefined);
+      await writer.write(capture(), null);
+      assert.equal((await store.load()).world.commit, 17);
+      assert.equal(releases, 2);
+    } finally { await writer.close(); }
+  }));

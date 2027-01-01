@@ -1143,12 +1143,13 @@ test("tracks completed saves independently of steps, failed writes and restarts"
   const start = () => createGameServer({ engine, file, manual: true });
   let server = await start();
   try {
-    assert.equal(server.checkpoint, undefined);
+    const initial = server.simulation.progress;
+    assert.deepEqual(server.checkpoint, initial);
     const pending = server.save();
     server.step();
     const captured = server.simulation.progress;
     server.step();
-    assert.equal(server.checkpoint, undefined);
+    assert.deepEqual(server.checkpoint, initial);
     await pending;
     assert.deepEqual(server.checkpoint, captured);
     assert.equal(server.simulation.progress.commit, captured.commit + 1);
