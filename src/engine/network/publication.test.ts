@@ -1,4 +1,6 @@
+import { projectedTurns } from "../presentation";
 import { chooseTarget } from "../systems/ai";
+import { pursuitTarget } from "./contact";
 import { createCell } from "../../bindings/creation";
 import { registerEntity } from "../systems/map";
 import { deserialize, serialize } from "v8";
@@ -67,6 +69,11 @@ it("announces target switches two turns ahead, filters private identities and ca
   expect(new Map(host.frame("a").snapshot.entities).get(id)?.BEHAVIOUR).not.toHaveProperty("challenger");
   expect(chooseTarget(world, mob, 12)).toBe(first);
   expect(mob.BEHAVIOUR.targeting).toEqual({ active: a, pending: b, effective: 14 });
+  projectedTurns.set(world, 13);
+  expect(pursuitTarget(world, mob)).toBe(first);
+  projectedTurns.set(world, 14);
+  expect(pursuitTarget(world, mob)).toBe(second);
+  projectedTurns.delete(world);
   const restored = createHost(host.save());
   const loaded = restored.world.assertByIdAndComponents(id, ["BEHAVIOUR", "POSITION"]);
   expect(loaded.BEHAVIOUR.targeting).toEqual(mob.BEHAVIOUR.targeting);
@@ -99,10 +106,12 @@ it("announces target switches two turns ahead, filters private identities and ca
   expect(chooseTarget(world, mob, 16)).toBeUndefined();
   capture();
   expect(read("a")).toMatchObject({ targeting: { active: null, pending: a, effective: 18 } });
-  writing(first.PLAYER).connected = false;
+  host.disconnect("a");
+  expect(mob.BEHAVIOUR.targeting).toEqual({ active: null });
+  expect(pursuitTarget(world, mob)).toBeUndefined();
   expect(chooseTarget(world, mob, 17)).toBeUndefined();
   expect(mob.BEHAVIOUR.targeting).toEqual({ active: null });
-  writing(first.PLAYER).connected = true;
+  host.join("a");
   chooseTarget(world, mob, 18);
   expect(chooseTarget(world, mob, 19)).toBeUndefined();
   expect(chooseTarget(world, mob, 20)).toBe(first);

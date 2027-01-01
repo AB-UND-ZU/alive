@@ -388,6 +388,21 @@ const canRollTumbleweed = (world: World, position: Position) =>
 
 // Do not defer losing an invalid target. Voluntary switches require the
 // same candidate to remain eligible through the announced world tick.
+// A player can leave between world turns. Keep any other announced deadline.
+export function forgetTarget(world: World, id: number) {
+  for (const mob of world.getEntities([BEHAVIOUR, POSITION])) {
+    const behaviour = mob.BEHAVIOUR;
+    if (behaviour.challenger?.id === id) delete writing(behaviour).challenger;
+    const plan = behaviour.targeting;
+    if (plan?.active === id || plan?.pending === id) {
+      writing(behaviour).targeting = plan.pending === id
+        ? { active: plan.active }
+        : { ...plan, active: null };
+      noteEffect(world, "presentation", world.getEntityId(mob), mob.POSITION);
+    }
+  }
+}
+
 export function chooseTarget(world: World, entity: TypedEntity<"POSITION" | "BEHAVIOUR">, generation: number) {
   const eye = entity.BEHAVIOUR.patterns.some(p => p.name === "eye");
   const eligible = (player: TypedEntity<"POSITION" | "PLAYER">) =>
@@ -464,10 +479,6 @@ export default function setupAi(world: World) {
       const entityId = world.getEntityId(entity);
       const size = world.metadata.gameEntity[LEVEL].size;
 
-      const target = world.metadata.warpPlayer ? chooseTarget(world, entity, generation) : undefined;
-      const localTarget = world.metadata.warpPlayer ? target : rageHero;
-      const heroForPattern = () => world.metadata.warpPlayer
-        ? target : getClosestPlayer(world, entity[POSITION], [PLAYER]);
       if (entity[TAMEABLE]) {
         const memory = patterns.find(pattern => pattern.name === "pet")?.memory;
         const frame = world.getEntityByIdAndComponents(entity[MOVABLE].reference, [RENDERABLE]);
@@ -503,6 +514,10 @@ export default function setupAi(world: World) {
         continue;
       }
 
+      const target = world.metadata.warpPlayer ? chooseTarget(world, entity, generation) : undefined;
+      const localTarget = world.metadata.warpPlayer ? target : rageHero;
+      const heroForPattern = () => world.metadata.warpPlayer
+        ? target : getClosestPlayer(world, entity[POSITION], [PLAYER]);
       let chaseTarget: TypedEntity<"POSITION"> | undefined = target;
       for (const pattern of [...patterns]) {
         let movement = pattern.name;
@@ -1499,6 +1514,7 @@ export default function setupAi(world: World) {
             writing(entity[TOOLTIP]).changed = true;
           }
         } else if (pattern.name === "chase" || pattern.name === "chase_slow") {
+          if (world.metadata.warpPlayer && !chaseTarget) break;
           const attackingOrientations = chaseOrientations(world, entity[POSITION], pattern.memory.range, chaseTarget);
           if (!attackingOrientations) break;
           const halfStep = pattern.name === "chase_slow";
@@ -2331,6 +2347,7 @@ export default function setupAi(world: World) {
             continue;
           }
 
+          if (world.metadata.warpPlayer && !target) break;
           const fleeingOrientations = roseEscape(world, entity.POSITION, target);
           if (fleeingOrientations) {
             // sidestep if against a wall

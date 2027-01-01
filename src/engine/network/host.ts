@@ -3,6 +3,7 @@ import { createJournal, freezeBatch } from "../journal";
 import { createRng } from "../../game/math/rng";
 import { writing } from "../changes";
 import { Action, lifetime, advanceSimulation, SimulationPoint, startSimulation } from "../simulation";
+import { forgetTarget } from "../systems/ai";
 import { prepareEntry } from "../systems/initialize";
 import { nextDelay } from "../deadlines";
 import { systemsFrame } from "../../renderers/interface/clock";
@@ -238,6 +239,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       pendingCues.push({ event: sound, world, source: event.source?.entity ?? event.source?.owner, phase: event.preset });
       if (events.length > 512) events.shift();
     }, run);
+  const deadPlayers = new WeakSet<object>();
   const inputs = new Map<
     string,
     { world: World; id: number; seat: number; input: ReturnType<typeof createPlayerInput> }
@@ -469,6 +471,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     player: TypedEntity<"PLAYER" | "POSITION">
   ) => {
     const owner = world.getEntityId(player);
+    forgetTarget(world, owner);
     const vessel = world.getEntityByIdAndComponents(player[PLAYER].mount, [
       MOUNTABLE,
       POSITION,
@@ -610,7 +613,12 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
           () => capture(world, () => world.update(delta)))
       );
     }
-    for (const { input } of inputs.values()) {
+    for (const { input, world, id } of inputs.values()) {
+      const player = world.getEntityById(id);
+      if (player?.STATS && player.STATS.hp <= 0) {
+        if (!deadPlayers.has(player)) forgetTarget(world, id);
+        deadPlayers.add(player);
+      } else if (player) deadPlayers.delete(player);
       input.finishNative();
       if (input.motion?.tick === tick && input.motion.result === "moved") lastUrgent = tick;
     }
@@ -847,6 +855,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       closeCommands(accountId, now);
       const current = actor(accountId);
       if (!current) return;
+      forgetTarget(current.world, current.world.getEntityId(current.player));
       writing(current.player[PLAYER]).connected = false;
       delete writing(current.player[PLAYER]).sight;
       const popup = current.world.getEntityById(current.player[PLAYER].popup);

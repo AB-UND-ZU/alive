@@ -14,6 +14,16 @@ import { isMovable, isWalkable } from "../systems/movement";
 export const onWorldClock = (world: World, unit: TypedEntity) =>
   unit.MOVABLE?.reference === world.getEntityId(world.metadata.gameEntity);
 
+export function pursuitTarget(world: World, unit: TypedEntity) {
+  const plan = unit.BEHAVIOUR?.targeting;
+  if (!plan) return unit.POSITION && getClosestPlayer(world, unit.POSITION, ["POSITION"]);
+  const tick = Math.max(displayTurn(world), world.metadata.gameEntity.RENDERABLE.generation + 1);
+  const id = plan.effective !== undefined && tick >= plan.effective ? plan.pending : plan.active;
+  const player = world.getEntityByIdAndComponents(id ?? undefined, ["POSITION", "PLAYER", "STATS"]);
+  if (player && player.STATS.hp > 0 && !player.PLAYER.ghost && player.PLAYER.connected !== false)
+    return player;
+}
+
 // Only project a visible walk with a known first choice. Never roll the
 // host's random turn at a wall, pick a diagonal or move a confirmed entity.
 export const nextMobCell = (world: World, unit: TypedEntity) => {
@@ -23,13 +33,10 @@ export const nextMobCell = (world: World, unit: TypedEntity) => {
   const pattern = unit.BEHAVIOUR?.patterns.find(p =>
     p.name !== "eye" && p.name !== "vulnerable" && !(p.name === "wait" && p.memory.ticks === 0));
   const size = world.metadata.gameEntity.LEVEL.size;
-  const plan = unit.BEHAVIOUR?.targeting;
-  const tick = displayTurn(world);
-  const id = plan?.effective !== undefined && tick >= plan.effective ? plan.pending : plan?.active;
-  const targetPlayer = plan ? world.getEntityByIdAndComponents(id ?? undefined, ["POSITION", "PLAYER", "STATS"]) : undefined;
-  if (plan && (!targetPlayer || targetPlayer.STATS.hp <= 0 || targetPlayer.PLAYER.ghost || targetPlayer.PLAYER.connected === false)) return;
+  const targetPlayer = pursuitTarget(world, unit);
+  if (pattern?.name !== "prism" && unit.BEHAVIOUR?.targeting && !targetPlayer) return;
   if (unit.BEHAVIOUR?.patterns.some(p => p.name === "eye")) {
-    const player = targetPlayer ?? getClosestPlayer(world, unit.POSITION, ["POSITION"]);
+    const player = targetPlayer;
     if (!player || !eyeCanChase(getDistance(unit.POSITION, player.POSITION, size, 0.69), !unit.TOOLTIP?.idle)) return;
   }
   let direction;
@@ -41,7 +48,7 @@ export const nextMobCell = (world: World, unit: TypedEntity) => {
   } else if ((pattern?.name === "orb" || pattern?.name === "violet") &&
              !pattern.memory.stationary && !unit.ORIENTABLE?.facing && !unit.TOOLTIP?.idle) {
     // At melee range both casters flee straight away before trying a random sidestep.
-    const hero = targetPlayer ?? getClosestPlayer(world, unit.POSITION, ["POSITION"]);
+    const hero = targetPlayer;
     if (!hero || getDistance(hero.POSITION, unit.POSITION, size, 1) !== 1) return;
     direction = relativeOrientations(world, hero.POSITION, unit.POSITION, 1)[0];
     if (!direction || !isMovable(world, unit, combine(size, unit.POSITION, orientationPoints[direction]))) return;
