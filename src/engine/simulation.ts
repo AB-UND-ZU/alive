@@ -1,3 +1,4 @@
+import { createRng } from "../game/math/rng";
 import type { LevelName } from "./components/level";
 import type { CommandKey } from "./network/commandLedger";
 
@@ -37,3 +38,22 @@ export const actionKey = ({ actor, turn, command }: Action) =>
 
 export const effectKey = (action: Action, phase: string, occurrence = 0) =>
   JSON.stringify([actionKey(action), phase, occurrence]);
+
+// A predicted child keeps its birth identity when its server ID arrives.
+export type Spawn = readonly [cause: string, child: number];
+
+// FNV-1a over UTF-16 code units of a fixed tuple, followed by Mulberry32.
+// Index each draw directly so a skipped neighbour or a replay cannot shift it.
+export const decisionDraw = (
+  seed: number,
+  actor: Lifetime | Spawn,
+  decision: number,
+  choice: string,
+  index = 0
+) => {
+  const key = JSON.stringify([seed, actor, decision, choice, index]);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++)
+    hash = Math.imul(hash ^ key.charCodeAt(i), 0x01000193);
+  return createRng(hash)();
+};
