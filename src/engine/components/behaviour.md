@@ -2,6 +2,8 @@
 
 Stores queued AI behavior patterns.
 
+A hostile mob can keep its current target for two more world ticks when another player becomes closer. The pending target must remain eligible until the effective tick. If the current target becomes invalid, the mob can choose again immediately. A hidden target appears as `null` in another player's view.
+
 [AI](../systems/ai.md) dispatches each pattern by name. Its `memory` belongs to that pattern; it is not shared between all units.
 <!-- source-types -->
 
@@ -78,5 +80,7 @@ export type Pattern = {
 ```ts src/engine/components/behaviour.ts
 export type Behaviour = {
   patterns: Pattern[];
+  // A null identity is outside this viewer's sight.
+  targeting?: { active: number | null; pending?: number | null; effective?: number };
 };
 ```

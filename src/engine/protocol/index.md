@@ -6,7 +6,7 @@ Each entry lists the host's rules, the client's drawing work and the data they s
 
 The [client](../network/client.md) sends JSON through `Channel`. A `Receiver` handles incoming messages. The [host](../network/host.md) sends replies through `ReplyChannel`. The two implementations live in `websocket.ts` and `memory.ts`.
 
-Both use `createMessageReader` to validate input, `createPeer` to process commands and publish state, and `createClient` to apply replies to a separate [replica](../network/replica.md). The renderer only reads the replica and its local presentation. Predicted movement and popup cursors never write to the simulation.
+Both use `createMessageReader` to validate input and `createPeer` to publish state. The WebSocket server keeps the command session in the simulation and runs publication in a worker. Both transports use `createClient` to apply replies to a separate [replica](../network/replica.md). The renderer only reads the replica and its local presentation. Predicted movement and popup cursors never write to the simulation.
 
 - Offline play uses the same world for input, simulation and rendering. Pausing stops its clock. The device saves that world. It does not create a peer or predict actions.
 - In protocol tests, the memory channel queues replies until the sender has recorded its command or revision. It passes detached state directly to the same validation and restore steps used for network messages. Recording a protocol trace uses the WebSocket encoding so the trace can be replayed.
@@ -17,6 +17,10 @@ Both use `createMessageReader` to validate input, `createPeer` to process comman
 The client sends one step per walking turn, a pause request or an action. An action can identify a view, revision, tab, row, selection path and items. A receipt means queued. The outcome reports the actual decision and its tick. Key changes and swipes stay on the client. The player never sends a position, hit, reward or elapsed time.
 
 A WebSocket client sends a numbered ping as soon as it receives the welcome, then once a second. This lets the first movement use the server clock. The pong echoes its number and the last completed update. Pongs and new command receipts include the elapsed milliseconds in the current update when the server is keeping up. The client uses its own send and receive times to estimate clock offset and input arrival. The memory peer already shares the host schedule.
+
+A WebSocket hint describes visible committed steps, contacts or launches. It carries the simulation time and commit, actor turn and next deadline. The client can begin motion or a spell immediately. Hints can be skipped and never change the acknowledged revision. The next state supplies the authoritative trajectory and sequence.
+
+An outcome and its public effects can share an action identity. A cue records the phase, occurrence and commit alongside the event ID. The owner can match the command. Other viewers only receive visible actor identities and turns. A confirmed decay sequence carries its start and speed. A receipt or a hit alone cannot confirm removal.
 
 The host expires movement commands while a character is frozen. Holding a direction sends fresh steps after thawing.
 
