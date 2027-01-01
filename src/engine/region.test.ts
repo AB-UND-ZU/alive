@@ -1,4 +1,5 @@
-import { advance, assertHero, createTestWorld, giveItems } from "../testing/harness";
+import { advance, createAreaWorld, assertHero, createTestWorld, giveItems } from "../testing/harness";
+import { findPath } from "../game/math/path";
 import { createRegion, Unresolved } from "./region";
 import { getCellEntities, moveEntity } from "./systems/map";
 import { castSpell } from "./systems/trigger";
@@ -57,4 +58,19 @@ it("rebinds shared and circular references to a single draft row", () => {
   expect(state.origin).toBe(actor.POSITION);
   expect(state.target).toBe(world.assertById(view.getEntityId(target)));
   expect(state.target).not.toBe(target);
+});
+
+it("uses the same wrap and obstacle detour with a single projected grid", () => {
+  const view = createAreaWorld("|♀  █   |", { size: 32 });
+  const level = view.metadata.gameEntity.LEVEL;
+  const from = { x: 30, y: 0 };
+  const to = { x: 5, y: 0 };
+  const expected = findPath(level.walkable, from, to, true, true);
+  expect(expected.length).toBeGreaterThan(7);
+  level.walkable = level.walkable.slice(0, level.size).map(row => row.slice(0, level.size));
+  const { world } = createRegion(view);
+  const path = () => findPath(world.metadata.gameEntity.LEVEL.walkable, from, to, true, true);
+  expect(path()).toEqual(expected);
+  level.initialized[to.x][to.y] = false;
+  expect(() => findPath(createRegion(view).world.metadata.gameEntity.LEVEL.walkable, from, to)).toThrow("cell");
 });

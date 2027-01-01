@@ -1,6 +1,7 @@
 import createWorld, { type World } from "./ecs";
 import type { TypedEntity } from "./entities";
 import type { Position } from "./components/position";
+import { isPathable } from "./systems/movement";
 import { setCellEntity } from "./systems/map";
 import { normalize } from "../game/math/std";
 import { captureSounds } from "../game/sound/events";
@@ -63,8 +64,15 @@ export function createRegion(view: World, limit = regionLimit) {
     for (const key of Object.keys(row) as (keyof TypedEntity)[]) {
       const value = key === "LEVEL" ? {
         ...level, map: {}, aiGeneration: source.gameEntity.RENDERABLE.generation,
-        // These grids are read only. Writes to cell membership use the draft map.
-        walkable: level.walkable, initialized: level.initialized,
+        initialized: level.initialized,
+        walkable: Object.assign([], { region: {
+          size: 2 * level.size,
+          weight(x: number, y: number) {
+            const point = { x: x % level.size, y: y % level.size };
+            cell(point);
+            return isPathable(world, point) ? 1 : 0;
+          },
+        } }),
       } : detach(row[key]);
       world.addComponentToEntity(actor, key, value as never);
     }
