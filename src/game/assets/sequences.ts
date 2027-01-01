@@ -571,6 +571,7 @@ import {
   canPlow,
   nearWater,
   getHarvestTarget,
+  playHarvest,
   isPlantable,
   performDig,
   performHarvest,
@@ -872,12 +873,6 @@ export const blockCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITI
 
   return { finished, updated };
 };
-
-export function playHarvest(world: World, actor: TypedEntity, target: TypedEntity, tool?: string) {
-  play(world, target, "harvest", {
-    actor, variant: tool === "hammer" ? 3 : tool === "pickaxe" ? 2 : 1,
-  });
-}
 
 export const toolCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITIONABLE" | "EQUIPPABLE" | "POSITION"> = (
   world,

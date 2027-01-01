@@ -1,5 +1,4 @@
 import { play } from "../../game/sound";
-import { playHarvest } from "../../game/assets/sequences";
 import { previewSound } from "./sound";
 import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
@@ -11,7 +10,7 @@ import { canPlot, getBuildingDeal } from "../systems/build";
 import { missingFunds } from "../systems/popup";
 import { getItemStats } from "../../game/balancing/equipment";
 import { getConditionAmount, getSelectedConstruction } from "../systems/trigger";
-import { blocksTool, getBuildTarget, getHarvestTarget, saplings } from "../systems/harvest";
+import { blocksTool, getBuildTarget, getHarvestTarget, playHarvest, saplings } from "../systems/harvest";
 import { isSnowy } from "../systems/freeze";
 import { getPresentations, notifyPresentations, pendingHooks, pendingPlots, presentationSprites, toolSwings } from "../presentation";
 import { canExtendLine } from "../systems/fishing";

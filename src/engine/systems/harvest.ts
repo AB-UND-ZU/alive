@@ -1,3 +1,4 @@
+import { play } from "../../game/sound";
 import { writing } from "../changes";
 import { resolveSprite, spriteRef } from "../../game/assets/spriteIds";
 import { bumpEntity } from "../motion";
@@ -233,6 +234,12 @@ export const getBuildTarget = (
     }
   }
 };
+
+export function playHarvest(world: World, actor: TypedEntity, target: TypedEntity, tool?: Tool) {
+  play(world, target, "harvest", {
+    actor, variant: tool === "hammer" ? 3 : tool === "pickaxe" ? 2 : 1,
+  });
+}
 
 export const triggerTool = (world: World, entity: TypedEntity<"CONDITIONABLE" | "ORIENTABLE" | "POSITION">, tool: TypedEntity<"ITEM">) => {
   const orientation = entity[ORIENTABLE].facing || "up";
