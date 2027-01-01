@@ -10,6 +10,7 @@ import { isPlantable } from "./harvest";
 import { updateMovementInterval, getHasteInterval, popupHaste } from "./movement";
 import { rerenderEntity } from "./renderer";
 import {
+  canForge, isQuestCompleted, pushTabSelection, popTabSelection, setVerticalIndex,
   canOpenMap, clearChat, gearSlots, getPopupLength, getQuickOptions, getQuickSlot, quickMenuAction,
   getTab, isChatInput, getTabSelections, getVerticalIndex, navigatePopup, navigateQuickMenu, pickAppearance, updatePopupSelection,
 } from "./popup";
@@ -75,6 +76,11 @@ export const popupTarget = (world: World, hero: TypedEntity, view: View): PopupT
   };
 };
 
+// These paths are private until the player submits a recipe, starts the
+// anvil or claims a reward. Later stages belong to the host.
+const browsing = (name: string, depth: number) =>
+  name === "brew" || (name === "forge" && depth <= 2) || (name === "quest" && depth <= 1);
+
 const same = (a: number[], b: number[]) =>
   a.length === b.length && a.every((value, i) => value === b[i]);
 
@@ -111,10 +117,17 @@ export const applyPopupTarget = (world: World, hero: TypedEntity<"PLAYER">, acti
     }
   }
   if (indices && ((name !== "chat" && !(name === "server" && popup.server?.adding && !world.metadata.warpPlayer)) || indices.length > (hero.PLAYER.naming ? 16 : 128))) return false;
-  // Editing is private. Only clearing a bound slot or assigning a validated
-  // inventory row to an empty slot needs a turn.
-  const draft = name === "use" ? target.path : undefined;
-  if (draft) {
+  const submit = action.kind === "right" && browsing(name, popup.selections[tab].length);
+  const draft = name === "use" || submit ? target.path : undefined;
+  if (submit) {
+    const path = target.path;
+    if (name === "brew") {
+      if (path.length !== 2 || path[0] !== 0 || !popup.recipes[path[1]]?.options[row]) return false;
+    } else if (name === "forge") {
+      if (path.length !== 2 || row !== 0 || path.some(index => !hero.INVENTORY?.items[index])) return false;
+    } else if (path.length && (path.length !== 1 || !popup.choices.length ||
+        !isQuestCompleted(world, hero, view) || !popup.choices[row])) return false;
+  } else if (draft) {
     if (draft.length && draft[0] !== 0) return false;
     if (action.kind === "use") {
       if (action.index === undefined || draft.length > 1 ||
@@ -134,7 +147,8 @@ export const applyPopupTarget = (world: World, hero: TypedEntity<"PLAYER">, acti
   const previousPath = popup.selections[tab];
   if (draft) popup.selections[tab] = [...draft];
   popup.horizontalIndex = tab;
-  if (row >= Math.max(1, getPopupLength(world, hero, view))) {
+  if (row >= Math.max(1, getPopupLength(world, hero, view)) ||
+      (submit && name === "forge" && !canForge(world, hero, view))) {
     popup.horizontalIndex = previous;
     popup.selections[tab] = previousPath;
     return false;
@@ -201,8 +215,23 @@ export const popupInput = (world: World, hero: TypedEntity, action: InputAction)
     if (result === "handled") return;
     if (result === "confirm") action = { kind: "right" };
   }
+  const path = getTabSelections(world, view);
+  if (browsing(tab, path.length)) {
+    if (action.kind === "left" && path.length) {
+      setVerticalIndex(world, view, popTabSelection(world, view) ?? 0);
+      return;
+    }
+    if (action.kind === "right" && (
+      (tab === "brew" && path.length < 2) ||
+      (tab === "forge" && path.length < 2 && canForge(world, hero, view)) ||
+      (tab === "quest" && !path.length && view.POPUP.choices.length && isQuestCompleted(world, hero, view))
+    )) {
+      pushTabSelection(world, view);
+      if (tab !== "forge" || path.length === 2) setVerticalIndex(world, view, 0);
+      return;
+    }
+  }
   if (tab === "dialog") {
-    const path = getTabSelections(world, view);
     const row = getVerticalIndex(world, view);
     if (action.kind === "right" && !path.length && view.POPUP.dialogs?.[row]) {
       path.push(row);
@@ -266,6 +295,10 @@ export const preservePopup = (world: World) => {
     if (next === popup) return;
     if (popup.tabs.includes("class")) next.selections = popup.selections;
     if (popup.tabs[tab] === "server" && popup.server?.adding && next.server?.adding && popup.server.address === next.server.address) next.selections[tab] = [...popup.selections[tab]];
+    for (const [index, name] of popup.tabs.entries()) {
+      if (browsing(name, popup.selections[index].length) && browsing(name, next.selections[index].length))
+        next.selections[index] = [...popup.selections[index]];
+    }
     if (!same(popup.selections[tab], next.selections[tab]) && tab !== chat && popup.tabs[tab] !== "dialog") return;
     if (popup.tabs[tab] === "dialog") next.selections[tab] = [...popup.selections[tab]];
     next.horizontalIndex = tab;

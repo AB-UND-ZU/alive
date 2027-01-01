@@ -343,7 +343,15 @@ export function projectFog(world: World, snapshot: WorldSnapshot, player: TypedE
       const { brewer, ...item } = entity.ITEM;
       const bound = brewer !== player.PLAYER?.accountId;
       if (variants) key += bound ? "b" : "-";
+      if (bound) continue;
       row = [row[0], { ...row[1], ITEM: { ...item, bound } }];
+    }
+    if (entity.BREWABLE && entity.INVENTORY?.items.length) {
+      const items = entity.INVENTORY.items.filter(id => {
+        const brewer = world.getEntityById(id)?.ITEM?.brewer;
+        return brewer === undefined || brewer === player.PLAYER?.accountId;
+      });
+      row = [row[0], { ...row[1], INVENTORY: { ...entity.INVENTORY, items } }];
     }
     if (entity.LOOTABLE?.personal || entity.IDENTIFIABLE?.name === "spawn_key") {
       if (variants) key += claimed?.[row[0]] ? "C" : "U";

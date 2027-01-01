@@ -14,13 +14,12 @@ import type { PopupSequence, SequenceState, SpellSequence, SlashSequence } from 
 import type { Orientation } from "./components/orientable";
 import { castableSkill, castableSpell, getSkillSlot } from "./systems/action";
 import { canCast } from "./systems/magic";
-import { createTurnPreview, refresh as refreshPreview } from "./network/turnPreview";
+import { refresh as refreshPreview } from "./network/turnPreview";
 import { canTrade, getDeal, pendingTrades } from "./systems/popup";
 import { canBuild } from "./systems/build";
 import { buildConstructions } from "../game/balancing/building";
 import { opensBuildMenu } from "./network/harvest";
-import { canSeed, tradeMessage } from "./systems/trigger";
-import { systemsFrame } from "../renderers/interface/clock";
+import { canSeed } from "./systems/trigger";
 import { getAbilityStats } from "../game/balancing/abilities";
 
 // Draw on the caster until the outcome identifies the effect entity. Never
@@ -148,7 +147,7 @@ const previewPopup = (world: World, action: InputAction) => {
       reader.POPUP.horizontalIndex = popup.horizontalIndex;
       reader.POPUP.verticalIndezes = popup.verticalIndezes;
       if (popup.tabs.includes("class")) reader.POPUP.selections = popup.selections;
-      if (["chat", "dialog", "use"].includes(popup.tabs[popup.horizontalIndex]))
+      if (["chat", "dialog", "use", "brew", "forge", "quest"].includes(popup.tabs[popup.horizontalIndex]))
         reader.POPUP.selections[popup.horizontalIndex] = popup.selections[popup.horizontalIndex];
       const local = presentations.get(world);
       const states = local?.get(id);
@@ -189,7 +188,6 @@ export const createActionPreviews = (world: World) => {
   const effects = new Map<number, {
     tick?: number;
     effectId?: number;
-    afterRender?: () => void;
     finish: (rejected?: boolean, effectId?: number) => void;
   }>();
   const redrawPopup = (id: number) => {
@@ -221,22 +219,17 @@ export const createActionPreviews = (world: World) => {
         if (!shop || !shopper || !canTrade(world, shopper, shop)) return false;
         const deal = getDeal(world, shopper, shop);
         if (!deal || (deal.item.stat && !deal.item.material)) return false;
-        // The shop trades after the sequence pass. Draw the new balances
-        // alongside the first line on the following frame.
+        // Reserve the price and stock locally. The receipt comes from the host.
         const row = tab === "buy" ? action.target.row : undefined;
-        const finish = createTurnPreview(world).announce(shopper, { ...tradeMessage(deal.item), delay: systemsFrame });
+        if (!pendingTrades.has(shopper)) pendingTrades.set(shopper, new Map());
+        pendingTrades.get(shopper)!.set(seq, { shop, row, deal });
+        refreshPreview(shopper);
         effects.set(seq, {
-          afterRender() {
-            if (!pendingTrades.has(shopper)) pendingTrades.set(shopper, new Map());
-            pendingTrades.get(shopper)!.set(seq, { shop, row, deal });
-            refreshPreview(shopper);
-          },
-          finish(rejected) {
+          finish() {
             const pending = pendingTrades.get(shopper);
             pending?.delete(seq);
             if (!pending?.size) pendingTrades.delete(shopper);
             refreshPreview(shopper);
-            finish(!rejected);
           },
         });
         return true;
@@ -320,13 +313,6 @@ export const createActionPreviews = (world: World) => {
         return true;
       }
       return false;
-    },
-    afterRender() {
-      for (const effect of effects.values()) {
-        if (!effect.afterRender) continue;
-        effect.afterRender();
-        delete effect.afterRender;
-      }
     },
     beforeFrame() {
       opening?.view.hide();

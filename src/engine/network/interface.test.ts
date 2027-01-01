@@ -2,7 +2,7 @@ import { assertIdentifierAndComponents } from "../utils";
 import { leverOff, leverOn, popupSelection } from "../../game/assets/sprites";
 import { createCell } from "../../bindings/creation";
 import { sendHostCommand } from "../../testing/hostCommands";
-import { popupTarget } from "../systems/popupInput";
+import { applyPopupTarget, popupInput, popupTarget } from "../systems/popupInput";
 import { applySnow } from "../systems/freeze";
 import { createActionPreviews } from "../actionPreviews";
 import { selectNetworkView } from "./interest";
@@ -59,13 +59,25 @@ it("shows only each brewer's pickups across shared and cached publications", () 
   for (let i = 0; i < 900 && kettle.BREWABLE.queue.length; i++) host.step();
   const [result] = kettle.INVENTORY.items;
   expect(result).toBeDefined();
+  for (const seat of ["first", "second"]) {
+    const player = world.assertByIdAndComponents(host.actorId(seat), [POSITION]);
+    moveEntity(world, player, { x: 2, y: 0 });
+    openPopup(world, player, kettle, true);
+  }
+  host.step();
   for (const split of [true, true, false]) {
     const end = host.beginPublication();
     for (const name of ["second", "first"]) {
-      const rows = host.frame(name, -1, split).snapshot.entities;
-      const item = rows.find(([id]) => id === result)![1].ITEM;
-      expect(item).toMatchObject({ bound: name === "second" });
-      expect(item).not.toHaveProperty("brewer");
+      const frame = host.frame(name, -1, split);
+      const rows = [...frame.snapshot.entities, ...frame.parts?.personal.entities ?? []];
+      const reader = world.assertByIdAndComponents(host.actorId(name), [PLAYER]).PLAYER.popup;
+      const display = rows.find(([id]) => id === reader)![1];
+      expect(display.INVENTORY).toMatchObject({ items: name === "second" ? [] : [result] });
+      const item = rows.find(([id]) => id === result)?.[1].ITEM;
+      const inventory = rows.find(([id]) => id === world.getEntityId(kettle))![1].INVENTORY;
+      expect(inventory).toMatchObject({ items: name === "second" ? [] : [result] });
+      expect(item).toEqual(name === "second" ? undefined : expect.objectContaining({ bound: false }));
+      expect(item ?? {}).not.toHaveProperty("brewer");
     }
     end();
   }
@@ -444,13 +456,17 @@ it("renders an anvil locally while only the host resolves its hit", () => {
     stepHost(frames);
     receive();
   };
-  confirm(12);
-  expect(view.POPUP.selections[0]).toEqual([0]);
+  expect(popupInput(world, hero, { kind: "right" })).toBeUndefined();
+  expect(local.POPUP.selections[0]).toEqual([0]);
+  expect(view.POPUP.selections[0]).toEqual([]);
   createPopupControl(world).move("down");
   expect(getVerticalIndex(world, local)).toBe(1);
   expect(getVerticalIndex(host.world, view)).toBe(0);
-  confirm(12);
-  expect(view.POPUP.selections[0]).toEqual([0, 1]);
+  expect(popupInput(world, hero, { kind: "right" })).toBeUndefined();
+  stepHost(2);
+  receive();
+  expect(local.POPUP.selections[0]).toEqual([0, 1]);
+  expect(view.POPUP.selections[0]).toEqual([]);
   confirm(12);
   expect(local.FORGABLE.lastAction).toBe("swing");
   expect(getSequence(world, local, "popup")!.particles.hammer).toBeLessThan(0);
@@ -586,4 +602,78 @@ it("decrements a finite offer for two open readers and refuses the stale purchas
   performTrade(world, other.hero, other.reader);
   expect(source.POPUP.deals[0].stock).toBe(0);
   expect(countItems(world, other.hero, { stackable: "apple" })).toBe(1);
+});
+
+it("browses the kettle locally and spends ingredients only for a validated submission", () => {
+  const host = createHost();
+  const id = host.join("cook");
+  const actor = host.world.assertByIdAndComponents(id, [PLAYER, POSITION, "INVENTORY"]);
+  const station = host.world.assertComponents(
+    createCell(host.world, { x: 1, y: 0 }, "kettle", "visible", false).cell,
+    [POPUP, "BREWABLE", POSITION]
+  );
+  registerEntity(host.world, station);
+  giveItems(host.world, actor, brewingRecipes[0].options[0]);
+  for (let i = 0; i < 30; i++) host.step();
+  openPopup(host.world, actor, station, true);
+  for (let i = 0; i < 15; i++) host.step();
+  const reader = host.world.assertByIdAndComponents(actor.PLAYER.popup, [POPUP]);
+  const replica = createReplica();
+  const world = replica.world;
+  world.metadata.localPlayerId = id;
+  replica.receive(host.frame("cook"));
+  const hero = world.assertByIdAndComponents(id, [PLAYER]);
+  const local = world.assertByIdAndComponents(hero.PLAYER.popup, [POPUP]);
+  const right = () => popupInput(world, hero, { kind: "right" });
+  expect(right()).toBeUndefined();
+  expect(right()).toBeUndefined();
+  expect(local.POPUP.selections[0]).toEqual([0, 0]);
+  expect(popupInput(world, hero, { kind: "left" })).toBeUndefined();
+  expect(local.POPUP.selections[0]).toEqual([0]);
+  expect(right()).toBeUndefined();
+  host.step();
+  replica.receive(host.frame("cook"));
+  expect(local.POPUP.selections[0]).toEqual([0, 0]);
+  expect(reader.POPUP.selections[0]).toEqual([]);
+  const before = host.frame("cook").sequence;
+  const submit = right()!;
+  expect(submit.target?.path).toEqual([0, 0]);
+  expect(applyPopupTarget(host.world, actor, { ...submit, target: { ...submit.target!, path: [0, 999] } })).toBe(false);
+  expect(station.BREWABLE.queue).toHaveLength(0);
+  expect(sendHostCommand(host, "cook", { kind: "right", target: submit.target! })).toBe(true);
+  for (let i = 0; i < 14; i++) host.step();
+  expect(station.BREWABLE.queue).toHaveLength(1);
+  const cell = station.POSITION.x * world.metadata.gameEntity.LEVEL.size + station.POSITION.y;
+  expect(host.nearbyActivity("cook", before, [cell], true)).toBe(true);
+});
+
+it("browses reward choices locally and confirms only the selected reward", () => {
+  const host = createHost();
+  const { world } = host;
+  const id = host.join("guest");
+  const actor = world.assertByIdAndComponents(id, [PLAYER, POSITION, "INVENTORY"]);
+  for (let i = 0; i < 30; i++) host.step();
+  const sign = world.getEntities([POPUP, POSITION]).find(entity => entity.POPUP.tabs.includes("info"))!;
+  moveEntity(world, actor, { x: sign.POSITION.x, y: sign.POSITION.y + 1 });
+  createPopup(world, sign, { tabs: ["quest"], choices: [
+    { stackable: "stick", amount: 1 }, { stackable: "apple", amount: 1 },
+  ] });
+  openPopup(world, actor, sign, true);
+  for (let i = 0; i < 10; i++) host.step();
+  const replica = createReplica();
+  const local = replica.world;
+  local.metadata.localPlayerId = id;
+  replica.receive(host.frame("guest"));
+  const player = local.assertByIdAndComponents(id, [PLAYER]);
+  const view = local.assertByIdAndComponents(player.PLAYER.popup, [POPUP]);
+  expect(popupInput(local, player, { kind: "right" })).toBeUndefined();
+  expect(view.POPUP.selections[0]).toEqual([0]);
+  popupInput(local, player, { kind: "down" });
+  const submit = popupInput(local, player, { kind: "right" })!;
+  expect(submit.target?.row).toBe(1);
+  expect(countItems(world, actor, { stackable: "apple" })).toBe(0);
+  expect(sendHostCommand(host, "guest", { kind: "right", target: submit.target! })).toBe(true);
+  for (let i = 0; i < 24; i++) host.step();
+  expect(countItems(world, actor, { stackable: "apple" })).toBe(1);
+  expect(countItems(world, actor, { stackable: "stick" })).toBe(0);
 });

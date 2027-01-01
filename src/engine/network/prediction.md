@@ -6,7 +6,7 @@ The client advances a private copy of the player and world clocks. Terrain and a
 
 Each walking turn sends one numbered step and previews the same direction. A reply never restarts the local clock. The client keeps up to three unconfirmed steps. When a frame arrives, it removes the steps the host processed and replays the rest from the confirmed cell. This also works when two opposite steps return to the same cell.
 
-During a predicted step, the renderer traces the local player's view from the displayed cell. When the whole trace is loaded, it shows terrain, creatures, loot and other players in sight immediately. A refused step restores the confirmed view. The host still controls exploration and room discovery.
+During a predicted step, the renderer traces the local player's view from the displayed cell. Loaded cells inside that trace reveal terrain, creatures, loot and other players immediately, including cells hidden by unexplored or remembered fog. A missing cell blocks only the rays passing through it. A refused step restores the confirmed view. The host still controls exploration and room discovery.
 
 When a delayed update confirms three strides at the predicted destination, the client keeps the movement spring and held direction. During a stall the client waits at the third predicted tile while the player holds the key. It sends no extra turns for missed frames. A committed step stays visible until the corresponding position arrives. A genuine teleport still clears the prediction.
 
@@ -16,11 +16,11 @@ The host checks contact damage before it moves monsters, then moves players last
 
 The client rules out stationary training dummies and checks known travel directions before treating a cell as contested. If a monster could step into the next cell, the player starts moving a fifth of a tile toward it. The displayed cell stays put until the step is resolved. The spring continues into a clear cell or returns to the starting point.
 
-A step toward a visible pickup hides the selected stack and animates it toward the player. If another player could reach the same stack within the queued movement window, the player reaches immediately. The item stays on the ground until the host chooses the recipient. Only then does it fly to that player and display the pickup message. A refused pickup reveals the stack again. The host chooses the item and updates the inventory.
+A step toward a visible pickup hides the selected stack and animates it toward the player. If another player could reach the same stack, the client waits for the host to confirm the recipient before showing the collection message. A refused pickup reveals the stack again. The host chooses the item and updates the inventory.
 
-The shop previews the selected deal, including the message, stock and player balances. Each pending trade belongs to one command. Confirmation replaces those amounts with the host's counts. Rejection removes the pending trade.
+The shop previews stock and player balances immediately. The item receipt appears only when the host confirms the transaction. Each pending trade belongs to one command. Confirmation replaces those amounts with the host's counts. Rejection removes the pending trade.
 
-Equipping a tool starts its animation immediately. A numbered step toward a visible resource swings the tool and shows the impact halfway through the turn. While the equip action is pending, the client uses the same tool strength as the host. It counts pending swings even after the animation ends. The host checks the target again at impact and decides how much remains.
+Equipping a tool starts its animation immediately. A shovel previews dry or wet soil at impact. The host decides whether digging succeeds and creates the farmable tile. A numbered step toward a visible resource swings the tool and shows the impact halfway through the turn. While the equip action is pending, the client uses the same tool strength as the host. It counts pending swings even after the animation ends. The host checks the target again at impact and decides how much remains.
 
 The planting and building menus preview a valid selection. The host checks materials and places the crop or construction. A planted crop can show its next growth stage on the scheduled world turn.
 

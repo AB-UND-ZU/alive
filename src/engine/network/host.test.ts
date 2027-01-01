@@ -357,7 +357,9 @@ it.each(["spell", "forge"] as const)(
     const hero = world.assertComponents(first, [PLAYER]);
     if (kind === "forge") {
       const view = world.assertByIdAndComponents(hero.PLAYER.popup, [POPUP]);
-      sendHostCommand(host, "first", { kind: "right", target: popupTarget(world, hero, view) });
+      const selection = popupTarget(world, hero, view);
+      const items = world.assertComponents(hero, ["INVENTORY"]).INVENTORY.items.slice(0, 2);
+      sendHostCommand(host, "first", { kind: "right", target: { ...selection, path: [0, 1], items } });
     } else {
       sendHostCommand(host, "first", { kind: "spell" });
     }
@@ -366,7 +368,7 @@ it.each(["spell", "forge"] as const)(
     expect(second.POSITION).toEqual(target);
     const acted = kind === "spell"
       ? first.STATS!.mp < 5
-      : world.assertByIdAndComponents(hero.PLAYER.popup, [POPUP]).POPUP.selections[0].length === 1;
+      : world.assertByIdAndComponents(hero.PLAYER.popup, ["FORGABLE"]).FORGABLE.lastAction === "swing";
     expect(acted).toBe(true);
   }
 );

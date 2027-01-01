@@ -659,6 +659,8 @@ export const queueBrew = (
     item: { ...deal.item, brewer: entity.PLAYER?.accountId },
     duration: recipe.duration,
   });
+  if (brewing.POSITION)
+    noteEffect(world, "presentation", brewing.POPUP?.source ?? world.getEntityId(brewing), brewing.POSITION);
 
   queueMessage(world, entity, {
     delay: 0,
@@ -801,6 +803,7 @@ export default function setupHarvest(world: World) {
         continue;
 
       entity[BREWABLE].queue.shift();
+      noteEffect(world, "presentation", world.getEntityId(entity), entity.POSITION);
       addToInventory(
         world,
         entity,

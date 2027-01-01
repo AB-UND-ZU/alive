@@ -454,7 +454,6 @@ export const createClient = (
       // Paint before generation can block the host, even if the transfer reset is late.
       if (departure && through !== undefined && through >= departure.at - systemsFrame)
         showLoading(departure.level);
-      previews.afterRender();
     },
     reconnect() {
       if (stopped || status !== "connected") return;
