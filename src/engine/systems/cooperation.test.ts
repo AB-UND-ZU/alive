@@ -14,6 +14,8 @@ import { playerPopup, recordDefeat } from "./cooperation";
 import { createHero } from "./fate";
 import { registerEntity } from "./map";
 import { closePopup, isQuestCompleted, openPopup } from "./popup";
+import { applyPopupTarget, popupInput } from "./popupInput";
+import { requestAction } from "../playerInput";
 import { completeQuest } from "./trigger";
 
 const setup = () => {
@@ -224,4 +226,34 @@ it("credits a slain gold prism only to its attacker after decay", () => {
   advanceUntil(world, () => hero.PLAYER.defeatedUnits.goldPrism === 1);
   expect(second.PLAYER.defeatedUnits.goldPrism).toBeUndefined();
   expect(second.PLAYER.kills).toBe(0);
+});
+
+it.each([true, false])("accepts the second player's compass after Ilex (already reading %s)", (reading) => {
+  const { world, hero, second, chief, claim, read } = setup();
+  const open = () => {
+    read(second, chief, "compass");
+    step(world, 10);
+    return popupInput(world, second, { kind: "right" })!;
+  };
+  const pending = reading && open();
+  claim(hero, chief, "compass");
+  claim(hero, chief, "wood");
+  claim(hero, chief, "plants");
+  recordDefeat(world, "ilexElite", world.getEntityId(hero));
+  claim(hero, chief, "ilex");
+  const action = pending || open();
+  expect(action.target!.revision).not.toBe(chief.POPUP.revision);
+  expect(applyPopupTarget(world, second, action)).toBe(true);
+  requestAction(world, second, action);
+  step(world, 12);
+  expect(countItems(world, second, { accessory: "compass" })).toBe(1);
+  expect(playerPopup(chief.POPUP, second)?.questId).toBe("wood");
+  expect(playerPopup(chief.POPUP, hero)?.questId).toBe("oak");
+  expect(applyPopupTarget(world, second, action)).toBe(false);
+  const dismiss = popupInput(world, second, { kind: "left" })!;
+  expect(applyPopupTarget(world, second, dismiss)).toBe(true);
+  requestAction(world, second, dismiss);
+  step(world, 12);
+  expect(second.PLAYER.popup).toBeUndefined();
+  read(second, chief, "wood");
 });

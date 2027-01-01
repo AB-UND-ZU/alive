@@ -5,6 +5,7 @@ import type { InputAction, PopupTarget } from "../network/input";
 import { POPUP } from "../components/popup";
 import { getInteraction, getLocalPlayer, getPlayerInterface } from "../players";
 import { slots } from "../components/equippable";
+import { playerPopup } from "./cooperation";
 import { updateActions } from "./action";
 import { isPlantable } from "./harvest";
 import { updateMovementInterval, getHasteInterval, popupHaste } from "./movement";
@@ -109,7 +110,9 @@ export const applyPopupTarget = (world: World, hero: TypedEntity<"PLAYER">, acti
     return false;
   if (popup.source !== undefined) {
     const source = world.getEntityByIdAndComponents(popup.source, ["POPUP", "POSITION"]);
-    if (!source || source.POPUP.revision !== target.revision) return false;
+    if (!source) return false;
+    const offer = popup.questId ? playerPopup(source.POPUP, hero) : source.POPUP;
+    if (!offer || offer.revision !== target.revision || offer.questId !== popup.questId) return false;
     if (["buy", "sell", "quest", "craft", "forge", "brew", "warp"].includes(name)) {
       const size = world.metadata.gameEntity.LEVEL.size;
       if (!hero.POSITION || Math.abs(signedDistance(hero.POSITION.x, source.POSITION.x, size)) > 1 ||
@@ -216,6 +219,9 @@ export const popupInput = (world: World, hero: TypedEntity, action: InputAction)
     if (result === "confirm") action = { kind: "right" };
   }
   const path = getTabSelections(world, view);
+  // The giver can already be offering the next quest on the reward screen.
+  if (action.kind === "left" && tab === "quest" && path.length === 2)
+    return { kind: "close", target: popupTarget(world, hero, view) };
   if (browsing(tab, path.length)) {
     if (action.kind === "left" && path.length) {
       setVerticalIndex(world, view, popTabSelection(world, view) ?? 0);
