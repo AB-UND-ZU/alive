@@ -1,7 +1,7 @@
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { once, EventEmitter } = require("node:events");
-const { mkdtemp, rm } = require("node:fs/promises");
+const { mkdir, mkdtemp, rm, rmdir } = require("node:fs/promises");
 const { tmpdir } = require("node:os");
 const path = require("node:path");
 const { WebSocket } = require("ws");
@@ -1122,3 +1122,43 @@ for (const [earlier, ready] of [[1, true], [0, true], [1, false]]) {
     } finally { await server.close(); }
   });
 }
+
+test("tracks completed saves independently of steps, failed writes and restarts", async () => {
+  const file = path.join(directory, "checkpoints.save");
+  const start = () => createGameServer({ engine, file, manual: true });
+  let server = await start();
+  try {
+    assert.equal(server.checkpoint, undefined);
+    const pending = server.save();
+    server.step();
+    const captured = server.simulation.progress;
+    server.step();
+    assert.equal(server.checkpoint, undefined);
+    await pending;
+    assert.deepEqual(server.checkpoint, captured);
+    assert.equal(server.simulation.progress.commit, captured.commit + 1);
+
+    // Block replacement of the test file without touching a live server.
+    await rm(file);
+    await mkdir(file);
+    try {
+      const failure = server.save();
+      server.step();
+      await assert.rejects(failure);
+      assert.deepEqual(server.checkpoint, captured);
+    } finally {
+      await rmdir(file);
+    }
+
+    const last = server.simulation.progress;
+    await server.close();
+    assert.deepEqual(server.checkpoint, last);
+    server = await start();
+    assert.deepEqual(server.checkpoint, last);
+    server.step();
+    assert.equal(server.simulation.progress.commit, last.commit + 1);
+    assert.deepEqual(server.checkpoint, last);
+  } finally {
+    await server.close();
+  }
+});

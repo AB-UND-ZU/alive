@@ -27,6 +27,7 @@ exports.createGameServer = async ({
   if (saved && (!Array.isArray(saved.accounts) || !saved.world))
     throw new Error("Invalid server save");
   let simulation = engine.createHost(saved?.world);
+  let checkpoint = saved && simulation.progress;
   const accounts = new Map(
     (saved?.accounts || []).map((account) => [account.id, account])
   );
@@ -68,11 +69,16 @@ exports.createGameServer = async ({
     const request = saveRequest;
     saveRequest = undefined;
     try {
+      const captured = simulation.progress;
       persistence.save({
         accounts: [...accounts.values()],
         // Persistence serializes borrowed data before the next step.
         world: simulation.save(true),
-      }).then(request.resolve, request.reject);
+      }).then(() => {
+        // More steps may have completed while this write waited for disk.
+        checkpoint = captured;
+        request.resolve();
+      }, request.reject);
     } catch (error) { request.reject(error); }
   };
   const administration = createAdministration({
@@ -327,6 +333,9 @@ exports.createGameServer = async ({
     }, 5000)
   );
   return {
+    get checkpoint() {
+      return checkpoint;
+    },
     get simulation() {
       return simulation;
     },

@@ -16,6 +16,8 @@ The server accepts 125 players by default and allows six extra sockets during au
 
 A held-direction refresh leaves one open slot and one rate token for a new direction edge. This reserves capacity within the existing direction limits; it does not increase quotas, change arrival order, or extend an expired lease. A burst can refuse a redundant refresh without refusing the player's next direction change.
 
+The in-process server exposes `simulation.progress` for the last completed game step and `checkpoint` for the last successful disk save. Each includes the world epoch, commit and elapsed simulation milliseconds. A pending or failed write leaves the previous checkpoint in place. These fields stay on the server.
+
 New account state is persisted before its credential is returned. Interrupted joins remove their unclaimed actor. An authenticated reconnect replaces the old connection for the same account. The old socket loses ownership before closing, so its close callback cannot disconnect the new session. Unauthenticated sockets expire after five seconds. Closing the server releases sockets and writes the current authoritative state. Use WSS on untrusted networks because reconnect tokens are bearer credentials.
 
 Socket tests exercise shared actions, bounded input and release, stale commands, ownership on reconnect, persistent restarts and state repair. Hosted gameplay is described in `src/engine/network/host.md`.
