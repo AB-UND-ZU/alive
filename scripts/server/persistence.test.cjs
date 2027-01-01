@@ -87,3 +87,41 @@ test("an unreadable or corrupt save fails instead of silently starting over", ()
     await writeFile(path.join(directory, "world.bin"), "corrupt world");
     await assert.rejects(store.load());
   }));
+
+for (const stop of ["beforeSegment", "afterSegment", "beforeManifest", "afterManifest"]) {
+  test("an interruption at " + stop + " exposes exactly one complete root", () =>
+    temporaryStore(async (store, directory) => {
+      const file = path.join(directory, "world.bin");
+      const { commit } = require("./checkpoint.cjs");
+      await store.save({ turn: 1 });
+      await assert.rejects(commit(file, { turn: 2 }, undefined, point => {
+        if (point === stop) throw new Error("interrupted");
+      }), /interrupted/);
+      assert.deepEqual(await store.load(), { turn: stop === "afterManifest" ? 2 : 1 });
+    }));
+}
+
+test("a failed or corrupt segment cannot advance a recovered chain", () =>
+  temporaryStore(async (store, directory) => {
+    const file = path.join(directory, "world.bin");
+    const { commit } = require("./checkpoint.cjs");
+    const data = { accounts: [], progress: {}, realms: [{}] };
+    const graph = (parent, turn) => ({
+      parent, headers: [{ game: 1, render: 1, sequence: 1 }],
+      pages: [{ realm: 0, rows: [[-1, { turn }]] }],
+    });
+    await commit(file, data, graph(null, 1));
+    await assert.rejects(commit(file, data, graph(1, 2), point => {
+      if (point === "afterSegment") throw new Error("ENOSPC");
+    }), /ENOSPC/);
+    assert.equal((await store.load()).world.realms[0].snapshot.entities[0][1].turn, 1);
+    await commit(file, data, graph(1, 3));
+    await assert.rejects(commit(file, data, graph(1, 4)), /Stale/);
+    assert.equal((await store.load()).world.realms[0].snapshot.entities[0][1].turn, 3);
+    const root = require("node:v8").deserialize(await readFile(file));
+    const base = file + "." + root.chain[0].name;
+    await writeFile(base, "bad");
+    await assert.rejects(store.load(), /Corrupt/);
+    await rm(base);
+    await assert.rejects(store.load(), /ENOENT/);
+  }));
