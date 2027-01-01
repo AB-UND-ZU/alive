@@ -3,6 +3,7 @@ import { stingEntity } from "../systems/spike";
 import { noteEffect } from "../effectEvents";
 import { CommandVerb } from "../protocol";
 import { popupTarget } from "../systems/popupInput";
+import { replaySeat } from "../../testing/replay";
 import { sendHostCommand } from "../../testing/hostCommands";
 import {
   getIndexFromKey,
@@ -1047,4 +1048,40 @@ it("shows the key flight, keyhole and opening on both sides of a hosted unlock",
   }
   expect(sent).toBe(true);
   for (const { phases } of viewers) expect([...phases]).toEqual(["key", "hole", "open"]);
+});
+
+it.each(["first", "second"] as const)("records the contested key and its dependent unlock for %s", winner => {
+  const { host, world, first, second, target } = stageContest();
+  const seats = { first: replaySeat(host, "first", 1), second: replaySeat(host, "second", 2) };
+  const other = winner === "first" ? "second" : "first";
+  const actors = { first, second };
+  const key = { consume: "key", material: "iron", amount: 1 } as const;
+  placeDrop(world, target, [key]);
+  const gate = createCell(world, { ...actors[winner].POSITION, y: target.y - 1 }, "iron_door", "visible", false).cell;
+  registerEntity(world, gate);
+  for (const seat of [winner, other] as const) {
+    const { REFERENCE: clock } = world.assertByIdAndComponents(actors[seat].MOVABLE.reference, ["REFERENCE"]);
+    clock.delta = clock.tick;
+    clock.suspended = true;
+    seats[seat].send({ kind: "axes", dirs: [seat === "first" ? "right" : "left"] }, 100);
+  }
+  const trace = Array.from({ length: 75 }, (_, i) => {
+    const now = 110 + i * 1000 / 30;
+    if (i === 25) seats[winner].send({ kind: "interact", focus: world.getEntityId(gate) }, now);
+    host.step(now);
+    return {
+      win: seats[winner].sample(), lose: seats[other].sample(),
+      keys: countItems(world, actors[winner], key),
+      otherKeys: countItems(world, actors[other], key),
+    };
+  });
+  expect(trace[0].win.messages[0]).toMatchObject({ type: "receipt", ordinal: 1 });
+  expect(trace[0].lose.messages[0]).toMatchObject({ type: "receipt", ordinal: 2 });
+  expect(trace.some(t => t.keys === 1)).toBe(true);
+  expect(trace.every(t => t.otherKeys === 0)).toBe(true);
+  expect(trace.flatMap(t => t.win.messages)).toContainEqual(expect.objectContaining({
+    type: "outcome", seq: 1, reason: "ok",
+  }));
+  expect(gate.LOCKABLE?.locked).toBe(false);
+  expect(trace[trace.length - 1].keys).toBe(0);
 });
