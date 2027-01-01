@@ -17,7 +17,7 @@ import { SEQUENCABLE_ACTIVE } from "./components/sequencable";
 import type { PopupSequence, SequenceState } from "./components/sequencable";
 import type { Orientation } from "./components/orientable";
 import { forecastCast } from "./spellForecast";
-import { localTurn } from "./localTurn";
+import { forecastArrow, localTurn } from "./localTurn";
 import { refresh as refreshPreview } from "./network/turnPreview";
 import { canTrade, getDeal, pendingTrades } from "./systems/popup";
 import { canBuild } from "./systems/build";
@@ -72,6 +72,7 @@ export const previewCast = (world: World, kind: "spell" | "skill", direction?: O
     };
   }
   if (turn.path.length && effect.SPRITE) {
+    if (seq !== undefined) forecastArrow(world, turn, seq);
     const state: SequenceState<{}> = {
       name: "projectedLaunch", reference: caster, elapsed: 0, particles: {},
       args: { path: turn.path, interval: turn.interval, sprite: effect.SPRITE, facing: effect.ORIENTABLE?.facing },

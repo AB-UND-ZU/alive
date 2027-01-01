@@ -492,6 +492,7 @@ export const createClient = (
       if (rev === null || repairAt !== undefined) return;
       if (replay.size) replay.advance(timing()?.arrival ?? replica.world.metadata.elapsed);
       popup.render(delta);
+      if (!paused) sounds.advance(delta);
       const through = replica.render(delta, roundTrip, timing());
       // Paint before generation can block the host, even if the transfer reset is late.
       if (departure && through !== undefined && through >= departure.at - systemsFrame)

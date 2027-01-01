@@ -1,4 +1,5 @@
-import { soundBatch } from "./network/sound";
+import setupBallistics, { getShootable } from "./systems/ballistics";
+import { atImpact, soundBatch } from "./network/sound";
 import { isDecaying, playDeath } from "./systems/drop";
 import setupPopup from "./systems/popup";
 import { updateActions } from "./systems/action";
@@ -102,6 +103,28 @@ export function localTurn(view: World, verb: NativeVerb) {
     if (error instanceof Unresolved) return;
     throw error;
   }
+}
+
+// A launch may be acknowledged before the arrow lands. Recheck the last
+// visible cell before spending the impact slot on the native collision.
+export function forecastArrow(view: World, turn: NonNullable<ReturnType<typeof localTurn>>, seq: number) {
+  const { effect, fork, path, interval } = turn;
+  if (!effect?.PROJECTILE || !interval || path.length < 2) return;
+  const cell = path[path.length - 1];
+  const target = getShootable(view, cell);
+  if (target?.FOG?.visibility !== "visible") return;
+  atImpact(view, seq, (path.length - 1) * interval, () => {
+    if (target.FOG?.visibility !== "visible" || getShootable(view, cell) !== target) return;
+    try {
+      fork.run(world => {
+        delete effect.SEQUENCABLE.states.arrow;
+        setupBallistics(world, effect).onUpdate(0);
+      }, turn.sounds.collect);
+      turn.sounds.flush(view, seq);
+    } catch (error) {
+      if (!(error instanceof Unresolved)) throw error;
+    }
+  });
 }
 
 // Keep all outstanding steps on the same detached occupancy grid. A fresh

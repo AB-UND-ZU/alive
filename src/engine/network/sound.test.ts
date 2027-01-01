@@ -2,7 +2,7 @@ import { sendHostCommand } from "../../testing/hostCommands";
 import { playedSounds } from "../../testing/env";
 import { connectLocal } from "../protocol/memory";
 import { systemsFrame } from "../../renderers/interface/clock";
-import { createSoundPlayer, previewUnit, soundBatch } from "./sound";
+import { atImpact, createSoundPlayer, previewUnit, soundBatch } from "./sound";
 import { createCell } from "../../bindings/creation";
 import { registerEntity } from "../systems/map";
 import { createAreaWorld, assertHero, giveItems } from "../../testing/harness";
@@ -215,4 +215,40 @@ it("keeps two autonomous attackers and later world turns distinct through confir
   previewUnit(world, 8, 40, cues);
   previewUnit(world, 8, 41, cues);
   expect(playedSounds).toEqual(["hit", "hit", "hit"]);
+});
+
+it("drops rejected, stale and disconnected flight deadlines and adopts early impacts", () => {
+  const world = createAreaWorld("|      |\n| ♀    |", { size: 32 });
+  const id = world.getEntityId(assertHero(world));
+  world.metadata.localPlayerId = id;
+  const sounds = createSoundPlayer();
+  const frame: StateFrame = { sequence: 1, serverTime: 1, snapshot: createSnapshot(world) };
+  const receive = () => sounds.receive(world, frame, false, 1, 2, 3);
+  receive();
+  playedSounds.length = 0;
+  const arrow = { preset: "arrow" as const, options: {} };
+  const travel = (seq: number) => atImpact(world, seq, 150, () => {
+    const batch = soundBatch();
+    batch.collect(arrow, undefined, "arrowImpact");
+    batch.flush(world, seq);
+  });
+  travel(0);
+  travel(1);
+  travel(2);
+  sounds.advance(149);
+  expect(playedSounds).toEqual([]);
+  sounds.cancel(0);
+  frame.sounds = [{ ...arrow, id: 1, time: 1, cue: { phase: "arrowImpact", occurrence: 0,
+    commit: 5, action: { actor: [1, world.metadata.gameEntity.LEVEL.name, id], turn: 8,
+      command: { conn: 2, scope: 3, openedAt: 0, seq: 1 } } } }];
+  receive();
+  expect(playedSounds).toEqual(["arrow"]);
+  sounds.advance(1);
+  expect(playedSounds).toEqual(["arrow", "arrow"]);
+  travel(3);
+  sounds.advance(1000);
+  travel(4);
+  sounds.reset();
+  sounds.advance(150);
+  expect(playedSounds).toEqual(["arrow", "arrow"]);
 });

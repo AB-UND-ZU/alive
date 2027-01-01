@@ -6,6 +6,12 @@ import { POSITION } from "../components/position";
 
 export const completionSounds = new WeakMap<object, () => void>();
 
+type Pending = { remaining: number; resolve: () => void };
+const deadlines = new WeakMap<World, Map<number, Pending>>();
+export function atImpact(world: World, seq: number, remaining: number, resolve: () => void) {
+  deadlines.get(world)?.set(seq, { remaining, resolve });
+}
+
 type Preview = (seq: number, phase: string, occurrence: number, sound: SoundEvent) => void;
 type WorldCue = { sound: SoundEvent; phase: string; occurrence: number };
 type WorldPreview = (actor: number, turn: number, cue: WorldCue) => void;
@@ -59,15 +65,18 @@ function output(world: World, sound: SoundEvent, own: boolean, signal: AbortSign
 export const createSoundPlayer = () => {
   let lastId: number | undefined;
   let session = new AbortController();
+  const pending = new Map<number, Pending>();
   const scheduled = new Map<number, AbortController>();
   function cancel(seq?: number) {
     if (seq !== undefined) {
+      pending.delete(seq);
       scheduled.get(seq)?.abort();
       scheduled.delete(seq);
       return;
     }
     for (const controller of scheduled.values()) controller.abort();
     scheduled.clear();
+    pending.clear();
     session.abort();
     session = new AbortController();
   }
@@ -119,9 +128,18 @@ export const createSoundPlayer = () => {
   };
   return {
     cancel,
+    advance(delta: number) {
+      for (const [seq, entry] of pending) {
+        entry.remaining -= delta;
+        if (entry.remaining > 0) continue;
+        pending.delete(seq);
+        if (entry.remaining >= -500) entry.resolve();
+      }
+    },
     reset(keepHistory = false) {
       cancel();
       if (current) {
+        deadlines.delete(current);
         listeners.delete(current);
         autonomous.delete(current);
       }
@@ -138,9 +156,11 @@ export const createSoundPlayer = () => {
       conn?: number, scope?: number) {
       current = world;
       if (paused) {
+        deadlines.delete(world);
         listeners.delete(world);
         autonomous.delete(world);
       } else {
+        deadlines.set(world, pending);
         listeners.set(world, preview);
         autonomous.set(world, unit);
       }

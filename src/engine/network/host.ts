@@ -183,18 +183,18 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
   // Tool impacts occur on a later update, often after the next input.
   const tools = new WeakMap<TypedEntity, Action>();
   const occurrences = new WeakMap<Action, Map<string, number>>();
-  const pendingCues: { world: World; source?: number; phase: string; event: SoundEvent | EffectEvent }[] = [];
+  const pendingCues: { world: World; origin?: Action; source?: number; phase: string; event: SoundEvent | EffectEvent }[] = [];
   const stamp = () => {
-    for (const { world, source, phase, event } of pendingCues) {
-      const entity = world.getEntityById(source);
+    for (const { world, source, phase, event, origin } of pendingCues) {
+      const entity = world.getEntityById(source) ?? world.getEntityById(origin?.actor[2]);
       if (!entity) continue;
       const actor = world.getEntityById(entity.CASTABLE?.caster) ?? entity;
       const id = world.getEntityId(actor);
       const tool = phase === "harvest" || phase === "dig";
-      const action = births.get(entity) ?? (tool ? tools.get(actor) : undefined) ?? commands.get(actor) ?? {
+      const action = origin ?? births.get(entity) ?? (tool ? tools.get(actor) : undefined) ?? commands.get(actor) ?? {
         actor: lifetime(progress, world.metadata.gameEntity.LEVEL.name, id), turn: sequence + 1,
       };
-      if (!births.has(entity) && !tool) commands.set(actor, action);
+      if (!origin && !births.has(entity) && !tool) commands.set(actor, action);
       let counts = occurrences.get(action);
       if (!counts) occurrences.set(action, counts = new Map());
       const slot = "preset" in event ? "sound." + phase : phase;
@@ -246,7 +246,9 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       const sound = { ...event, id: ++eventId, time: eventTime, tick: sequence + 1 };
       events.push(sound);
       const source = cause ? world.getEntityId(cause) : event.source?.entity ?? event.source?.owner;
-      pendingCues.push({ event: sound, world, source, phase: phase ?? event.preset });
+      // A projectile may have been disposed by the time the command is stamped.
+      const origin = cause && births.get(cause);
+      pendingCues.push({ event: sound, world, source, origin, phase: phase ?? event.preset });
       if (events.length > 512) events.shift();
     }, run);
   const deadPlayers = new WeakSet<object>();

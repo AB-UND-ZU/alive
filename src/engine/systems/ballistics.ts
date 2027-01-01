@@ -1,3 +1,4 @@
+import { lethalCause, withSoundCause } from "../../game/sound/events";
 import { writing } from "../changes";
 import { recordPetOpponent } from "./petSkills";
 import { groundShadow, SHADOWABLE } from "../components/shadowable";
@@ -179,7 +180,7 @@ export const shootArrow = (
   return shotEntity;
 };
 
-export default function setupBallistics(world: World) {
+export default function setupBallistics(world: World, shot?: TypedEntity) {
   let referenceGenerations = -1;
 
   const onUpdate = (delta: number) => {
@@ -202,6 +203,7 @@ export default function setupBallistics(world: World) {
       ]),
     ];
     for (const entity of selectedProjectiles) {
+      if (shot && entity !== shot) continue;
       // hit crossing enemies
       const isFlying = getSequence(world, entity, "arrow");
       const shootable = getShootable(world, entity[POSITION]);
@@ -268,10 +270,12 @@ export default function setupBallistics(world: World) {
           noteEffect(world, "impact", world.getEntityId(entity), hitBox, [
             world.getEntityId(targetEntity),
           ]);
-          play(world, fragmentEntity, "arrow", {
-            actor: world.getEntityById(isFlying?.args.caster),
-            variant: 3,
-          });
+          lethalCause(targetEntity, entity);
+          withSoundCause(entity, "arrowImpact", () =>
+            play(world, fragmentEntity, "arrow", {
+              actor: world.getEntityById(isFlying?.args.caster),
+              variant: 3,
+            }));
           disposeEntity(world, entity, false);
 
           // add hit marker
@@ -317,8 +321,10 @@ export default function setupBallistics(world: World) {
           getSequence(world, entity, "arrow")?.args.caster !==
             world.getEntityId(shootable))
       ) {
-        play(world, entity, "arrow", { variant: 2 });
-        play(world, entity, "arrow", { variant: 4, delay: 160 });
+        withSoundCause(entity, "arrowImpact", () => {
+          play(world, entity, "arrow", { variant: 2 });
+          play(world, entity, "arrow", { variant: 4, delay: 160 });
+        });
         const targetPosition = add(
           entity[POSITION],
           orientationPoints[oppositeOrientation]
