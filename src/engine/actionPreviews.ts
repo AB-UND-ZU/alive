@@ -14,6 +14,7 @@ import { getQuickItems, pendingQuickItems, popupArgs, setQuickItem } from "./sys
 import { SEQUENCABLE_ACTIVE } from "./components/sequencable";
 import type { PopupSequence, SequenceState } from "./components/sequencable";
 import type { Orientation } from "./components/orientable";
+import { forecastCast } from "./spellForecast";
 import { localTurn } from "./localTurn";
 import { refresh as refreshPreview } from "./network/turnPreview";
 import { canTrade, getDeal, pendingTrades } from "./systems/popup";
@@ -21,7 +22,7 @@ import { canBuild } from "./systems/build";
 import { buildConstructions } from "../game/balancing/building";
 import { opensBuildMenu } from "./network/harvest";
 import { canSeed } from "./systems/trigger";
-import { pendingMana, previewOwners } from "./presentation";
+import { pendingMana, previewOwners, previewImpacts } from "./presentation";
 
 // Run the real cast against detached components. Only its initial sequence
 // and reversible resource display leave the fork. The outcome binds its ID.
@@ -84,6 +85,10 @@ export const previewCast = (world: World, kind: "spell" | "skill", direction?: O
   const type = initial.aura ? "aura" : initial.slash ? "slash" : "spell";
   const state = initial[type];
   if (!state) return;
+  if (effect.CASTABLE) {
+    const impacts = forecastCast(world, turn, effect, state);
+    if (impacts) previewImpacts.set(state, impacts);
+  }
   delete state.started;
   state.reference = caster;
   if ("castable" in state.args) state.args.castable = caster;
@@ -94,7 +99,8 @@ export const previewCast = (world: World, kind: "spell" | "skill", direction?: O
   local.set(caster, states);
   previewSequences.add(state);
   return (rejected?: boolean, effectId?: number) => {
-    if (states[key] !== state || presentations.get(world) !== local) return;
+    if (states[key] !== state || presentations.get(world) !== local)
+      return previewImpacts.get(state)?.clear();
     delete states[key];
     previewOwners.delete(state);
     pendingMana.delete(hero);
@@ -104,6 +110,7 @@ export const previewCast = (world: World, kind: "spell" | "skill", direction?: O
         playing.name !== state.name || playing.args.material !== material ||
         (type !== "slash" && (effect.ORIENTABLE?.facing !== orientation || playing.args.element !== element)) ||
         local.get(effectId)?.[type]) {
+      previewImpacts.get(state)?.clear();
       disposeParticles(world, state);
     } else {
       state.reference = playing.reference;

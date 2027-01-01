@@ -1,3 +1,4 @@
+import { castSpell } from "../systems/trigger";
 import { assignQuickItem } from "../systems/popup";
 import { skills } from "../components/item";
 import { getIdentifier } from "../utils";
@@ -7,7 +8,9 @@ import { BranchSequence } from "../components/sequencable";
 import { queueMessage } from "../../game/assets/utils";
 import { createText } from "../../game/assets/ui";
 import { displayedStats } from "../systems/consume";
-import { getBrightness, presentations } from "../presentation";
+import { previewCast } from "../actionPreviews";
+import { renderPresentations } from "../network/presentation";
+import { getBrightness, presentations, predictedHealth } from "../presentation";
 import { getBumpMotion, getCameraMotion } from "../motion";
 import { moveEntity } from "../systems/map";
 import { createShop } from "../../features/workstations/helpers";
@@ -907,4 +910,47 @@ it("rolls back a rejected equipment change and its dependent cast", () => {
     expect(world.getEntities(["SEQUENCABLE"]).some(e =>
       e.SEQUENCABLE.states.spell?.name === "castWave1")).toBe(false);
   } finally { connection.close(); }
+});
+
+it.each(["beam", "wave", "bolt", "wand"] as const)("retracts a provisional %s impact without modifying the victim", spell => {
+  const area = "|       |\n|  ♀A   |\n|       |";
+  const item = spell === "wand" ? { skill: spell, weapon: spell, material: "iron" as const } :
+    { spell, material: "wood" as const };
+  const { world: local, hero } = setupHero(area, [
+    { ...item, amount: 1 }, { stackable: "charge", amount: 3 },
+  ], { size: 48, legend: { A: "dummy" } });
+  hero.STATS.mp = hero.STATS.maxMp = 10;
+  step(local, 70);
+  face(local, "right");
+  const unit = getUnit(local, area, "A");
+  const connection = connectLocal(local);
+  const { world } = connection;
+  try {
+    connection.render(0);
+    const target = world.assertByIdAndComponents(local.getEntityId(unit), ["STATS"]);
+    const hp = target.STATS.hp;
+    const reject = previewCast(world, spell === "wand" ? "skill" : "spell", "right");
+    expect(reject).toBeDefined();
+    for (let n = 0; n < 20 && !predictedHealth.has(target); n++)
+      renderPresentations(world, world.metadata.elapsed + 500, 25, 500);
+    const estimate = predictedHealth.get(target) ?? hp;
+    // Plain Bolt has no player damage bonus. A wand uses the same
+    // animation but carries the actual weapon damage.
+    expect(estimate < hp).toBe(spell !== "bolt");
+    const messages = presentations.get(world)?.get(world.getEntityId(target))?.message?.args.messages;
+    expect(messages ?? []).toHaveLength(spell === "bolt" ? 0 : 1);
+    expect(target.STATS.hp).toBe(hp);
+    expect(unit.STATS.hp).toBe(hp);
+    reject!(true);
+    expect(presentations.get(world)?.get(world.getEntityId(target))?.message).toBeUndefined();
+    expect(predictedHealth.has(target)).toBe(false);
+    expect(target.STATS.hp).toBe(hp);
+    expect(world.getEntities(["EXERTABLE"])).toHaveLength(0);
+    const equipped = hero.EQUIPPABLE[spell === "wand" ? "weapon" : "spell"];
+    castSpell(local, hero, local.assertByIdAndComponents(equipped, ["ITEM"]), "right");
+    for (let n = 0; n < 20 && unit.STATS.hp === hp; n++) step(local);
+    expect(unit.STATS.hp).toBe(estimate);
+  } finally {
+    connection.close();
+  }
 });

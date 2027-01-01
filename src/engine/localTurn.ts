@@ -93,7 +93,7 @@ export function localTurn(view: World, verb: NativeVerb) {
         }
       } else if (effect?.SEQUENCABLE.states.aura?.name === "totemAura" && effect.POSITION)
         path.push({ ...effect.POSITION });
-      return { actor, effect, bytes: fork.bytes, path, interval };
+      return { actor, effect, fork, bytes: fork.bytes, path, interval };
     });
   } catch (error) {
     if (error instanceof Unresolved) return;

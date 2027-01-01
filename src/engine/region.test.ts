@@ -74,3 +74,10 @@ it("uses the same wrap and obstacle detour with a single projected grid", () => 
   level.initialized[to.x][to.y] = false;
   expect(() => findPath(createRegion(view).world.metadata.gameEntity.LEVEL.walkable, from, to)).toThrow("cell");
 });
+
+it("also stops provisional allocations at the page limit", () => {
+  const view = createTestWorld();
+  const fork = createRegion(view, createRegion(view).bytes + 1024);
+  fork.world.createEntity();
+  expect(() => fork.world.createEntity()).toThrow("budget");
+});

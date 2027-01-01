@@ -12,6 +12,7 @@ import { createXpPrediction, displayXp } from "./xp";
 import { createDiscTurns } from "./discs";
 import { createPetTurns } from "./pet";
 import { createIncomingMelee } from "./melee";
+import { previewImpacts } from "../presentation";
 import { createWorldTurns } from "./worldTurns";
 import { createGrowthPrediction } from "./harvest";
 import { createPrediction } from "./prediction";
@@ -154,11 +155,13 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       projectedTurns.delete(world);
       remote.clear();
       for (const states of presentations.get(world)?.values() || [])
-        for (const state of Object.values(states))
+        for (const state of Object.values(states)) {
+          previewImpacts.get(state)?.clear();
           for (const id of Object.values(state.particles)) {
             const particle = world.getEntityById(id);
             if (particle) world.removeEntity(particle, false);
           }
+        }
       presentations.delete(world);
     }
     if (changeRealm && world.metadata.gameEntity[LEVEL]) {

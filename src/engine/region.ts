@@ -7,6 +7,7 @@ import { normalize } from "../game/math/std";
 import { captureSounds } from "../game/sound/events";
 
 export type Region = {
+  allocate: () => void;
   load: (id: number) => void;
   cell: (position: Position) => void;
   missing: (id?: number) => never;
@@ -96,14 +97,14 @@ export function createRegion(view: World, limit = regionLimit) {
   }
   const missing = (id?: number): never => { throw new Unresolved("entity", id); };
   Object.assign(world.metadata, {
-    region: { load, cell, missing }, headless: true, initial: false, scheduled: true,
+    region: { load, cell, missing, allocate: () => charge(1024) }, headless: true, initial: false, scheduled: true,
     localPlayerId: source.localPlayerId, elapsed: source.elapsed, renderTime: source.elapsed,
     epoch: source.epoch, commit: source.commit, dimensions: source.dimensions,
   });
   for (const key of ["gameEntity", "sequenceEntity", "renderEntity"] as const)
     Object.assign(world.metadata, { [key]: world.assertById(view.getEntityId(source[key])) });
   return {
-    world,
+    world, detach,
     get bytes() { return bytes; },
     run<T>(apply: (draft: World) => T) {
       return captureSounds(() => {}, () => apply(world));

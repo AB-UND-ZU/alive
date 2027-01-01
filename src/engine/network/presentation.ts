@@ -17,6 +17,7 @@ import {
   isPresentationSequence,
   getPresentations,
   previewOwners,
+  previewImpacts,
   previewSequences,
   completedPresentations as completed,
   presentations,
@@ -85,6 +86,7 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
             state.elapsed += delta;
           if (state.name === "acquireXp" && state.elapsed < 0.001) continue;
           const actor = world.assertComponents(entity, [SEQUENCABLE, RENDERABLE]);
+          previewImpacts.get(state)?.advance(state.elapsed);
           const owner = previewOwners.get(state);
           const draw = () => (sequences[state.name] as Sequence<unknown>)(world, owner ?? actor, state);
           const result = owner ? captureSounds(() => {}, draw) : draw();
@@ -114,6 +116,7 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
           playing.started !== state.started ||
           playing.reference !== state.reference
         ) {
+          previewImpacts.get(state)?.clear();
           disposeParticles(world, state);
           delete states[type];
           if (entity?.[RENDERABLE]) rerenderEntity(world, entity);
@@ -245,6 +248,7 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
             Math.max(state.elapsed, world.metadata.elapsed - playing.started) + delta
           );
         }
+        if (previewSequences.has(state)) previewImpacts.get(state)?.advance(state.elapsed);
         if (state.name === "transientMessage" && !state.args.messages.length) continue;
         if (completed.has(state)) continue;
         let changed = false;

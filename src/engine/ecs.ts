@@ -53,6 +53,7 @@ export default function createWorld(role: SimulationRole = "solo") {
   let provisionalId = -0x40000000;
   const createEntity = (): TypedEntity => {
     if (role !== "speculative" && !world.ecs?.metadata.presentation) return ECS.createEntity(world);
+    world.ecs.metadata.region?.allocate();
     const ids = world as unknown as { nextId: number };
     const nextId = ids.nextId;
     ids.nextId = role === "speculative" ? provisionalId-- : presentationId--;
