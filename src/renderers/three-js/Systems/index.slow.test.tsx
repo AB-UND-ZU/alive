@@ -1,3 +1,4 @@
+import ReactThreeTestRenderer from "@react-three/test-renderer";
 import Systems from ".";
 import Camera from "../Camera";
 import {
@@ -262,9 +263,9 @@ describe("Systems", () => {
     const { renderer, advanceFrames } = await renderScene(world, <Systems />);
     await advanceFrames(2);
 
-    holdMove(world, ["right"]);
+    await ReactThreeTestRenderer.act(async () => { holdMove(world, ["right"]); });
     await advanceFrames(10);
-    holdMove(world, []);
+    await ReactThreeTestRenderer.act(async () => { holdMove(world, []); });
 
     const moved = { x: spawn.x + 1, y: spawn.y };
     expect(hero[POSITION]).toEqual(moved);
@@ -272,6 +273,7 @@ describe("Systems", () => {
       entity: hero,
       ...moved,
     });
+    await renderer.unmount();
   });
 
   it("does not advance the world while paused", async () => {
