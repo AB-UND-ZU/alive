@@ -323,30 +323,30 @@ it.each([0, 31])("stocks the iron keys before the player leaves spawn (seed %i)"
   const carriers = world.getEntities(["ITEM"])
     .filter(({ ITEM }) => ITEM.consume === "key" && ITEM.material === "iron")
     .map(({ ITEM }) => world.assertByIdAndComponents(ITEM.carrier, ["POSITION"]));
-  const [entry] = rooms.find(room => room.kind === "giant")!.doors;
-  for (const { kind, center, doors } of rooms) {
+  for (const { kind, center } of rooms) {
     if (kind === "reward" || kind === "giant") continue;
     const inside = carriers.filter(({ POSITION }) =>
       Math.abs(POSITION.x - center.x) < 10 && Math.abs(POSITION.y - center.y) < 6
     );
-    const approach = doors.some(door => door.x === entry.x && door.y === entry.y);
-    expect(inside).toHaveLength(approach ? 0 : 1);
-    if (approach) continue;
+    expect(inside).toHaveLength(1);
     const carrier = inside[0];
-    const expected = kind === "spikes" || kind === "discs" || kind === "miniboss2" ? /^loose$/ :
+    const source = carrier.LOOTABLE ? "loose" :
+      kind === "miniboss2" ? carrier.NPC?.type : carrier.SPRITE?.id;
+    const expected = kind === "spikes" || kind === "discs" ? /^loose$/ :
+      kind === "miniboss2" ? /^chick$/ :
       kind === "miniboss" ? /^pet$/ :
       kind === "bandits" ? /^unit_gold_chest$/ : /^unit_(pot|wood_chest|iron_chest)$/;
-    expect(carrier.LOOTABLE ? "loose" : carrier.SPRITE?.id).toMatch(expected);
+    expect(source).toMatch(expected);
   }
 });
 
-it("keeps spawner formations symmetric on clear ground", () => {
+it("keeps combat formations symmetric on clear ground", () => {
   const fixtures = [0, 31].map(createGlacier);
   for (const kind of ["diamonds", "flowers", "knock", "golems"]) {
     const { world, rooms } = fixtures.find(f => f.rooms.some(room => room.kind === kind))!;
     const { center } = rooms.find(room => room.kind === kind)!;
-    const spawners = world.getEntities(["IDENTIFIABLE", "POSITION"]);
-    const sites = spawners.filter(e => e.IDENTIFIABLE.name === `glacier:${kind}:spawner`)
+    const role = kind === "flowers" || kind === "golems" ? "mob" : "spawner";
+    const sites = world.getEntities(["IDENTIFIABLE", "POSITION"]).filter(e => e.IDENTIFIABLE.name === `glacier:${kind}:${role}`)
       .map(e => e.POSITION);
     expect(sites).toHaveLength(kind === "flowers" ? 6 : 4);
     for (const { x, y } of sites) {

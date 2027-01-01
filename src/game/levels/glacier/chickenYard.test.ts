@@ -34,6 +34,6 @@ it("gives every chicken-yard path a gate and keeps the approaches clear", () => 
     for (let x = -3; x <= 3; x++)
       for (let y = -1; y <= 1; y++) expect(cell(x, y)).not.toBe("path");
     expect(cell(0, 0)).toBe("air");
-    expect(level.objects[center.x][center.y]).toEqual(["iron_key"]);
+    expect(level.objects[center.x][center.y]).toBeUndefined();
   }
 });

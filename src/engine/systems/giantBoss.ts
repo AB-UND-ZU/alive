@@ -446,7 +446,9 @@ export function updateGiant(
     return true;
   };
   const distance = (p: Position, target: Position) => getDistance(p, target, level.size, 1);
-  if (inside && !memory.barrier) {
+  const waking = inside && memory.phase === "watch" &&
+    getDistance(center, hero.POSITION, level.size, giantRatio) <= giantRingRadii[0];
+  if (inside && (waking || (memory.phase && memory.phase !== "watch")) && !memory.barrier) {
     memory.barrier = createRoomBarrier(world, center, {
       x: giantSize.x + 1, y: giantSize.y + 1,
     }).map(world.getEntityId);
@@ -467,7 +469,7 @@ export function updateGiant(
       return;
     }
     case "watch":
-      if (!inside || getDistance(center, hero.POSITION, level.size, giantRatio) > giantRingRadii[0]) return;
+      if (!waking) return;
       queue.unshift(...shout(choice("Intruder\u0112", "Go away\u0112", "Leave me alone\u0112", "An enemy\u0112")), move(center));
       memory.phase = "freeze";
       return;

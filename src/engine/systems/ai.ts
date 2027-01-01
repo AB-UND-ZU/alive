@@ -2585,10 +2585,9 @@ export default function setupAi(world: World) {
               (mob) => mob[IDENTIFIABLE].name === `${pattern.memory.name}:mob`
             );
 
-          const nextSpawn: string | number | undefined = pattern.memory.types[0];
+          const nextSpawn: string | undefined = pattern.memory.types[0];
           if (
             spawnedEntities.length > 0 &&
-            typeof nextSpawn !== "number" &&
             pattern.memory.countdown === undefined
           )
             break;
@@ -2618,11 +2617,7 @@ export default function setupAi(world: World) {
             pattern.memory.types.shift();
             pattern.memory.countdown = undefined;
 
-            if (typeof nextSpawn === "number") {
-              const mob = world.getEntityByIdAndComponents(nextSpawn, [BEHAVIOUR]);
-              const dormant = mob?.BEHAVIOUR.patterns.find(p => p.name === "passive" || p.name === "golem");
-              if (dormant) dormant.memory.awake = true;
-            } else if (nextSpawn) {
+            if (nextSpawn) {
               const mobEntity = createCell(
                 world,
                 entity[POSITION],
@@ -4049,7 +4044,7 @@ export default function setupAi(world: World) {
             // set initial phase
             patterns.splice(patterns.indexOf(pattern), 1, {
               name: "golem",
-              memory: { phase: 0 },
+              memory: { phase: 0, awake: pattern.memory.awake },
             });
             break;
           }

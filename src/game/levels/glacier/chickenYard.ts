@@ -1,4 +1,4 @@
-import { CellType, createCell } from "../../../bindings/creation";
+import { CellType, createCell, populateInventory } from "../../../bindings/creation";
 import { World } from "../../../engine";
 import { registerEntity } from "../../../engine/systems/map";
 import { setIdentifier } from "../../../engine/utils";
@@ -9,7 +9,7 @@ import { roomSize } from "../tutorial/areas";
 import { doorDirection, GlacierRoom } from "./rooms";
 
 export function plantChickenYard(world: World, room: GlacierRoom) {
-  const { cells, objects } = world.metadata.gameEntity.LEVEL;
+  const { cells } = world.metadata.gameEntity.LEVEL;
   const sides = room.doors.map(door => doorDirection(room, door));
   const [entrance] = sides;
   const gates = sides.length > 1 ? sides : [...sides, { x: -entrance.x, y: -entrance.y }];
@@ -38,13 +38,15 @@ export function plantChickenYard(world: World, room: GlacierRoom) {
   });
   // Leave open ground for the revenge flock.
   for (const { x, y } of shuffle(lawn).slice(0, 100)) cells[x][y] = "air";
-  objects[room.center.x][room.center.y] = ["iron_key"];
 }
 
 export function placeChickenYard(world: World, room: GlacierRoom) {
   for (const side of [-1, 1]) {
     const chick = createCell(world, add(room.center, { x: side, y: side }),
       side < 0 ? "chick_female" : "chick_male", "hidden", false).cell;
+    populateInventory(world, world.assertComponents(chick, ["POSITION", "INVENTORY"]), [
+      side < 0 ? { consume: "key", material: "iron", amount: 1 } : { consume: "key", element: "water", amount: 1 },
+    ]);
     registerEntity(world, chick);
     setIdentifier(world, chick, "glacier:miniboss2:chicken");
   }

@@ -52,7 +52,7 @@ function encounter() {
   return { world, hero, pet, blocked, approach, asking, takeRewards };
 }
 
-it("keeps the room sealed for the second player and accepts a teammate's matching gift", () => {
+it("keeps the room open for the second player and accepts a teammate's matching gift", () => {
   const { world, hero, blocked, pet, asking } = encounter();
   world.metadata.warpPlayer = () => {};
   const visitor = createHero(world, hero);
@@ -60,20 +60,26 @@ it("keeps the room sealed for the second player and accepts a teammate's matchin
   moveEntity(world, hero, { x: 32, y: 12 });
   moveEntity(world, visitor, { x: 15, y: 12 });
   giveItems(world, visitor, [{ stackable: "apple", amount: 1 }]);
-  expect(blocked()).toBe(true);
+  expect(blocked()).toBe(false);
   advanceUntil(world, () => asking({ stackable: "apple" }), 1500);
   moveEntity(world, hero, { x: 12, y: 12 });
   const [apple] = giveItems(world, hero, [{ stackable: "apple", amount: 1 }]);
   dropBagItem(world, hero, world.assertComponents(apple, ["ITEM", "SPRITE"]), { x: 13, y: 12 });
   advanceUntil(world, () => countItems(world, pet, { stackable: "apple" }) === 1, 2000);
   visitor.PLAYER.connected = false;
-  expect(blocked()).toBe(true);
+  expect(blocked()).toBe(false);
   moveEntity(world, hero, { x: 32, y: 12 });
   expect(blocked()).toBe(false);
 });
 
-it("asks for the cheapest and costliest food, a valuable gift, and a game of fetch before releasing the room", () => {
+it.each([1, 2])("rewards food, a valuable gift and a game of fetch only once with %i players", count => {
   const { world, hero, pet, blocked, approach, asking, takeRewards } = encounter();
+  if (count === 2) {
+    world.metadata.warpPlayer = () => {};
+    const visitor = createHero(world, hero);
+    registerEntity(world, visitor);
+    moveEntity(world, visitor, { x: 6, y: 14 });
+  }
   toughen(hero);
   const gifts = giveItems(world, hero, [
     { stackable: "apple", amount: 2 }, { stackable: "soup", amount: 1 },
@@ -88,7 +94,7 @@ it("asks for the cheapest and costliest food, a valuable gift, and a game of fet
 
   advance(world, 1000);
   expect([sleep1.id, sleep2.id]).toContain(pet.TOOLTIP.idle?.id);
-  expect(blocked()).toBe(true);
+  expect(blocked()).toBe(false);
   approach();
   const apples = offer(0, 2);
   advanceUntil(world, () => countItems(world, apples, { stackable: "apple" }) === 1);
@@ -115,11 +121,11 @@ it("asks for the cheapest and costliest food, a valuable gift, and a game of fet
 
   takeRewards(true);
   advance(world, heartAt + 2600 - world.metadata.playtime);
-  expect(blocked()).toBe(true);
+  expect(blocked()).toBe(false);
   expect(pet.TOOLTIP.idle?.id).toBe(heart.id);
   const center = { x: 14, y: 12 };
   moveEntity(world, hero, center);
-  advanceUntil(world, () => !blocked());
+  advanceUntil(world, () => [sleep1.id, sleep2.id].includes(pet.TOOLTIP.idle?.id ?? ""));
   expect([sleep1.id, sleep2.id]).toContain(pet.TOOLTIP.idle?.id);
   expect(pet.POSITION).not.toEqual(center);
   moveEntity(world, hero, { x: 15, y: 13 });

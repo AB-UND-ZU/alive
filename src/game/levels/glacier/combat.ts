@@ -1,14 +1,11 @@
 import { getClosestPlayer } from "../../../engine/players";
 import { createCell } from "../../../bindings/creation";
-import { entities, World } from "../../../engine";
+import { World } from "../../../engine";
 import { Position } from "../../../engine/components/position";
-import { createItemAsDrop, findAdjacentDroppable } from "../../../engine/systems/drop";
-import { getItemBaseSprite } from "../../assets/utils";
 import { isDead } from "../../../engine/systems/damage";
 import { shootHoming } from "../../../engine/systems/homing";
 import {
   disposeEntity,
-  getCellEntities,
   registerEntity,
 } from "../../../engine/systems/map";
 import { castSpell } from "../../../engine/systems/trigger";
@@ -30,6 +27,7 @@ type Combat = {
   foes: number[];
   chickens?: ChickenRoomState;
   blockers: number[];
+  started?: boolean;
   cleared?: boolean;
   tick?: number;
   tower?: number;
@@ -81,13 +79,6 @@ export function placeGlacierCombat(world: World, room: GlacierRoom) {
   const spawn = (offset: Position, type: string) => {
     const pos = add(room.center, offset);
     const result = place(world, pos, type);
-    if (room.kind === "golems" || room.kind === "flowers") {
-      setIdentifier(
-        world,
-        place(world, pos, "spawner").cell,
-        `${name}:spawner`
-      );
-    }
     if (room.kind === "golems") {
       const chase = result.cell.BEHAVIOUR?.patterns.find(pattern => pattern.name === "chase_slow");
       if (chase) chase.memory.range = roomSize.x;
@@ -119,11 +110,6 @@ export function placeGlacierCombat(world: World, room: GlacierRoom) {
       shuffle([...colors, ...shuffle(colors).slice(0, 2)]).forEach(
         (type, i) => {
           const plant = spawn(sites[i], type);
-          // The room's countdown wakes these plants instead of a player bump.
-          world.removeComponentFromEntity(
-            world.assertComponents(plant, ["CLICKABLE"]),
-            "CLICKABLE"
-          );
           for (const pattern of plant.BEHAVIOUR!.patterns) {
             if (["clover", "chase_slow", "violet"].includes(pattern.name))
               pattern.memory.range = roomSize.x;
@@ -150,24 +136,11 @@ export function placeGlacierCombat(world: World, room: GlacierRoom) {
   }
 }
 
-function startWave(world: World, name: string, types?: string[]) {
-  const spawners = getIdentifiersAndComponents(world, `${name}:spawner`, [
-    "BEHAVIOUR",
-    "POSITION",
-  ]);
+function startWave(world: World, name: string, types: string[]) {
+  const spawners = getIdentifiersAndComponents(world, `${name}:spawner`, ["BEHAVIOUR"]);
   for (const spawner of spawners) {
-    const dormant =
-      !types &&
-      getCellEntities(world, spawner.POSITION).find(
-        (e) => e.IDENTIFIABLE?.name === `${name}:mob`
-      );
-    const wave = types
-      ? [...types]
-      : dormant
-      ? [world.getEntityId(dormant)]
-      : [];
     spawner.BEHAVIOUR.patterns = [
-      { name: "spawner", memory: { name, types: wave } },
+      { name: "spawner", memory: { name, types: [...types] } },
     ];
   }
   return spawners.map(world.getEntityId);
@@ -195,34 +168,48 @@ export function updateGlacierCombat(
     return false;
   }
 
-  if (!memory.combat) {
-    const occupants = getIdentifiersAndComponents(world, `${name}:mob`, [
-      "BEHAVIOUR",
-    ]);
-    let foes = occupants.map(world.getEntityId);
-    if (room.kind === "golems" || room.kind === "flowers") {
-      foes = startWave(world, name);
-    } else if (room.kind === "diamonds") {
-      foes = startWave(world, name, shuffle(["diamondEye", "diamondPrism", "diamondOrb"]));
-    } else if (room.kind === "knock") {
-      foes = startWave(world, name, ["glacierTower"]);
-    }
-    memory.combat = { foes, blockers: [] };
-  }
-  const state = memory.combat;
+  const state: Combat = memory.combat ??= {
+    foes: getIdentifiersAndComponents(world, `${name}:mob`, ["BEHAVIOUR", "STATS"]).map(world.getEntityId),
+    blockers: [],
+  };
   if (room.kind === "miniboss2") {
-    const chickens = state.chickens ??= {};
-    if (updateChickenRoom(world, room, chickens, world.getEntityId(hero))) {
-      if (!chickens.rewarded) {
-        const key = { consume: "key", element: "water", amount: 1 } as const;
-        const spot = findAdjacentDroppable(world, hero.POSITION, 2, false);
-        createItemAsDrop(world, spot, entities.createItem, { ITEM: key, SPRITE: getItemBaseSprite(key) });
-        chickens.rewarded = true;
-      }
+    const chickens: ChickenRoomState = state.chickens ??= {};
+    const done = updateChickenRoom(world, room, chickens, world.getEntityId(hero));
+    if (done || !chickens.spawners) {
       if (state.blockers.length) unblock(world, state);
-      return true;
+      return done;
     }
   } else {
+    if (!state.started) {
+      if (room.kind === "diamonds" || room.kind === "knock") {
+        // Wait for the room's own key to leave its container, even during decay.
+        if (room.keyChest === undefined) return false;
+        const chest = world.getEntityById(room.keyChest);
+        if (chest?.INVENTORY?.items.some(id => world.getEntityById(id)?.ITEM?.consume === "key")) return false;
+        state.foes = startWave(world, name, room.kind === "knock"
+          ? ["glacierTower"] : shuffle(["diamondEye", "diamondPrism", "diamondOrb"]));
+      } else {
+        const mobs = state.foes.flatMap(id => {
+          const mob = world.getEntityByIdAndComponents(id, ["BEHAVIOUR", "STATS"]);
+          return mob ? [mob] : [];
+        });
+        const awake = mobs.some(mob => {
+          if (room.kind === "flowers") return mob.CLICKABLE?.clicked || mob.BELONGABLE?.faction === "wild";
+          if (room.kind === "golems") return mob.STATS.hp < mob.STATS.maxHp;
+          if (room.kind === "bandits") return mob.BEHAVIOUR.patterns.some(p => p.name === "bandit_camp" && p.memory.engaged);
+          return mob.BELONGABLE?.faction === "hostile";
+        });
+        if (!awake && mobs.some(mob => !isDead(world, mob))) {
+          return room.kind === "miniboss" && !!mobs[0].BEHAVIOUR.patterns
+            .find(p => p.name === "evil_pet")?.memory.peaceful;
+        }
+        for (const mob of mobs) {
+          const dormant = mob.BEHAVIOUR.patterns.find(p => p.name === "passive" || p.name === "golem");
+          if (dormant) dormant.memory.awake = true;
+        }
+      }
+      state.started = true;
+    }
     state.foes = state.foes.filter(id => {
       const entity = world.getEntityById(id);
       return entity && !isDead(world, entity);
@@ -231,13 +218,6 @@ export function updateGlacierCombat(
       unblock(world, state);
       state.cleared = true;
       return true;
-    }
-    if (room.kind === "miniboss") {
-      const pet = world.getEntityById(state.foes[0]);
-      if (pet?.BEHAVIOUR?.patterns.find(p => p.name === "evil_pet")?.memory.peaceful) {
-        if (state.blockers.length) unblock(world, state);
-        return true;
-      }
     }
   }
   if (!state.blockers.length)

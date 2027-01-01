@@ -16,10 +16,7 @@ import { NpcSequence, Sequence } from "../../../engine/components/sequencable";
 import { Position } from "../../../engine/components/position";
 import { getLockable } from "../../../engine/systems/action";
 import { initializeArea } from "../../../engine/systems/initialize";
-import { isEmpty } from "../../../engine/systems/collect";
-import { spendItem } from "../../../engine/systems/trigger";
 import {
-  disposeEntity,
   getCellEntities,
   moveEntity,
   registerEntity,
@@ -102,8 +99,10 @@ function furnish(world: World, room: GlacierRoom) {
   }
   const exit = room.doors[room.doors.length - 1];
   const spots = supplySpots(world, room);
-  if (room.kind !== "bandits" && room.kind !== "miniboss")
-    addKeyChest(world, spots.shift() ?? doorChest(room, exit));
+  if (room.kind !== "bandits" && room.kind !== "miniboss") {
+    const chest = addKeyChest(world, spots.shift() ?? doorChest(room, exit));
+    if (room.kind === "diamonds" || room.kind === "knock") room.keyChest = world.getEntityId(chest);
+  }
   for (const p of spots.slice(0, random(2, 3))) {
     const container = createCell(
       world,
@@ -202,9 +201,6 @@ export function* generateGlacier(world: World) {
   }
   level.cells = smoothenBeaches(smoothenWater(level.cells), true);
   const giant = rooms.find(room => room.kind === "giant")!;
-  const entry = giant.doors[0];
-  const approach = rooms.find(room => room !== giant &&
-    room.doors.some(door => door.x === entry.x && door.y === entry.y))!;
   placeGiantArena(world, giant.center, giant.doors[0]);
   for (const room of rooms) {
     if (room === giant) continue;
@@ -230,14 +226,6 @@ export function* generateGlacier(world: World) {
   npcSequence(world, view, "glacierRoomsNpc", { rooms, fights: {} });
   // Drops create carriers, and structures have non-cell children.
   world.getEntities(["POSITION"]).forEach((e) => registerEntity(world, e));
-  // The arena door takes a Water Key. The approach has no iron-key exit.
-  for (const item of world.getEntities(["ITEM"])) {
-    if (item.ITEM.consume !== "key" || item.ITEM.material !== "iron") continue;
-    const carrier = world.getEntityByIdAndComponents(item.ITEM.carrier, ["POSITION", "INVENTORY"]);
-    if (!carrier || !isInsideGlacierRoom(approach, carrier.POSITION)) continue;
-    spendItem(world, carrier, item.ITEM, item);
-    if (carrier.LOOTABLE?.disposable && isEmpty(world, carrier)) disposeEntity(world, carrier, false);
-  }
 }
 
 export const glacierRoomsNpc: Sequence<NpcSequence, "POSITION" | "VIEWABLE"> = (

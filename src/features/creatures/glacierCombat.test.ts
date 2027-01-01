@@ -1,6 +1,8 @@
 import type { NpcType } from "../../engine/components/npc";
 import { createCell } from "../../bindings/creation";
-import { getCellEntities, moveEntity, registerEntity } from "../../engine/systems/map";
+import { createHero } from "../../engine/systems/fate";
+import { addKeyChest } from "../../game/levels/glacier/puzzles";
+import { disposeEntity, getCellEntities, moveEntity, registerEntity } from "../../engine/systems/map";
 import { getSequence } from "../../engine/systems/sequence";
 import { resolveSprite } from "../../game/assets/spriteIds";
 import { colors } from "../../game/assets/colors";
@@ -25,11 +27,16 @@ import {
 
 function setup(kind: GlacierRoom["kind"], enter = true) {
   const { world, hero } = createCreatureWorld("| ♀ |");
-  const room = { kind, center: { x: 14, y: 12 }, doors: [{ x: 14, y: 18 }] };
+  const room: GlacierRoom = { kind, center: { x: 14, y: 12 }, doors: [{ x: 14, y: 18 }] };
   moveEntity(world, hero, { x: 14, y: 16 });
   toughen(hero);
   const memory: Parameters<typeof updateGlacierCombat>[2] = {};
   placeGlacierCombat(world, room);
+  if (kind === "diamonds" || kind === "knock") {
+    const chest = addKeyChest(world, { x: 12, y: 12 });
+    room.keyChest = world.getEntityId(chest);
+    if (enter) chest.STATS.hp = 0;
+  }
   const update = () => updateGlacierCombat(world, room, memory);
   const tick = () => {
     advanceTicks(world, 1);
@@ -37,11 +44,14 @@ function setup(kind: GlacierRoom["kind"], enter = true) {
   };
   const blocked = () =>
     getCellEntities(world, room.doors[0]).some((e) => e.BLOCKABLE);
-  if (enter) update();
+  if (enter) {
+    if (kind === "flowers") getCreatures(world, "glacierTulip")[0].CLICKABLE!.clicked = true;
+    update();
+  }
   return { world, hero, room, memory, update, tick, blocked };
 }
 
-it("seals the sleeping pet's room and releases its key and potions after combat", () => {
+it("seals the pet's room on aggression and releases its key and potions after combat", () => {
   const { world, hero } = createCreatureWorld("| ♀ |", {}, { level: "LEVEL_GLACIER", size: 64 });
   toughen(hero);
   const room: GlacierRoom = { kind: "miniboss", center: { x: 12, y: 12 }, doors: [{ x: 12, y: 18 }] };
@@ -60,7 +70,7 @@ it("seals the sleeping pet's room and releases its key and potions after combat"
 
   moveEntity(world, hero, { x: 12, y: 16 });
   update();
-  expect(blocked()).toBe(true);
+  expect(blocked()).toBe(false);
   advanceTicks(world, 2);
   expect(pet.POSITION).toEqual(room.center);
   expect(pet.TOOLTIP.dialogs).toEqual([]);
@@ -69,11 +79,13 @@ it("seals the sleeping pet's room and releases its key and potions after combat"
   holdMove(world, ["up"]);
   advanceUntil(world, () => pet.BELONGABLE.faction === "hostile");
   holdMove(world, []);
+  update();
   expect(pet.STATS.hp).toBeLessThan(250);
   expect(blocked()).toBe(true);
   pet.STATS.hp = 0;
   advanceUntil(world, () => { update(); return !blocked(); });
   advanceUntil(world, () => countDrops(world, { consume: "key", material: "iron" }) === 1);
+  expect(countDrops(world, { consume: "key", element: "water" })).toBe(1);
   expect(countDrops(world, { consume: "potion", stat: "hp", material: "iron" })).toBe(5);
 });
 
@@ -96,7 +108,9 @@ it("brings a companion through the room barrier and lets it step off the hero's 
   pet.MOVABLE.pendingOrientation = "down";
 
   update();
-  expect(blocked()).toBe(true);
+  expect(blocked()).toBe(false);
+  moveEntity(world, hero, { ...room.center, y: room.center.y + 2 });
+  advanceUntil(world, () => { update(); return blocked(); });
   expect(pet.POSITION).toEqual(hero.POSITION);
   expect(pet.MOVABLE.orientations).toEqual([]);
   expect(pet.MOVABLE.pendingOrientation).toBeUndefined();
@@ -125,6 +139,35 @@ it("wakes the optional gold golem when hit and drops its gold key with its treas
   expect(countDrops(world, { stackable: "ingot" })).toBe(0);
   expect(countDrops(world, { stat: "xp" })).toBe(3);
   expect(countDrops(world, { consume: "potion", material: "gold", stat: "hp" })).toBe(3);
+});
+
+it.each(["diamonds", "knock"] as const)("waits for the %s room key to drop before starting both players' fight", kind => {
+  const { world, hero, room, update, blocked } = setup(kind, false);
+  world.metadata.warpPlayer = () => {};
+  const visitor = createHero(world, hero);
+  registerEntity(world, visitor);
+  moveEntity(world, visitor, { x: 14, y: 19 });
+  const spawners = world.getEntities(["IDENTIFIABLE", "BEHAVIOUR"])
+    .filter(e => e.IDENTIFIABLE.name === `glacier:${kind}:spawner`);
+  expect(spawners).toHaveLength(4);
+  update();
+  advanceTicks(world, 20);
+  expect(blocked()).toBe(false);
+  moveEntity(world, visitor, { x: 12, y: 13 });
+  update();
+  expect(spawners.every(e => !e.BEHAVIOUR.patterns.length)).toBe(true);
+  const chest = world.assertByIdAndComponents(room.keyChest!, ["INVENTORY", "STATS"]);
+  const key = chest.INVENTORY.items.map(id => world.assertByIdAndComponents(id, ["ITEM"]))
+    .find(item => item.ITEM.consume === "key")!;
+  chest.STATS.hp = 0;
+  update();
+  expect(blocked()).toBe(false);
+  advanceUntil(world, () => { update(); return blocked(); });
+  expect(world.getEntityById(key.ITEM.carrier)?.LOOTABLE).toBeDefined();
+  expect(spawners.every(e => e.BEHAVIOUR.patterns[0]?.name === "spawner")).toBe(true);
+  visitor.PLAYER.connected = false;
+  update();
+  expect(blocked()).toBe(true);
 });
 
 it("spawns all three diamond waves in varying order, with four of the same kind per wave", () => {
@@ -274,6 +317,7 @@ it("pursues from the far corner of the four-golem room", () => {
   moveEntity(world, hero, corner);
   const far = getCreatures(world, "golem").find(golem => golem.POSITION.x === 21 && golem.POSITION.y === 16)!;
   expect(far).toBeDefined();
+  getCreatures(world, "golem")[0].STATS.hp--;
   let chased = false;
   for (let i = 0; i < 45; i++) {
     tick();
@@ -285,7 +329,7 @@ it("pursues from the far corner of the four-golem room", () => {
   expect(chased).toBe(true);
 });
 
-it("counts down under each stone formation, lets a hit wake one early and clears after four golems", () => {
+it("waits for a hit before waking all four golems", () => {
   const { world, update, tick, blocked } = setup("golems");
   const golems = getCreatures(world, "golem");
   expect(golems).toHaveLength(4);
@@ -294,11 +338,15 @@ it("counts down under each stone formation, lets a hit wake one early and clears
       getCellEntities(world, golem.POSITION).some(
         (e) => e.IDENTIFIABLE?.name === "glacier:golems:spawner"
       )
-    ).toBe(true);
+    ).toBe(false);
+  for (let i = 0; i < 20; i++) tick();
+  expect(blocked()).toBe(false);
   golems[0].STATS.hp--;
+  update();
+  expect(blocked()).toBe(true);
   for (let i = 0; i < 6; i++) tick();
   expect(golems[0].SPRITE?.id).not.toBe("rock2");
-  expect(golems.slice(1).every((g) => g.SPRITE?.id === "rock2")).toBe(true);
+  expect(golems.slice(1).every((g) => g.SPRITE?.id !== "rock2")).toBe(true);
   for (let i = 0; i < 15; i++) tick();
   expect(golems.every((g) => g.SPRITE?.id !== "rock2")).toBe(true);
   golems.forEach((golem) => {
@@ -309,8 +357,8 @@ it("counts down under each stone formation, lets a hit wake one early and clears
   expect(getCreatures(world, "dummy")).toHaveLength(0);
 });
 
-it("wakes neutral flowers after the countdown and has Lilies retreat until an ally needs healing", () => {
-  const { world, hero, room, tick } = setup("flowers");
+it("wakes neutral flowers on first touch and has Lilies retreat until an ally needs healing", () => {
+  const { world, hero, room, tick, update, blocked } = setup("flowers", false);
   const flowers = world
     .getEntities(["NPC", "STATS", "POSITION", "BELONGABLE"])
     .filter((e) => e.NPC.type.startsWith("glacier"));
@@ -321,9 +369,14 @@ it("wakes neutral flowers after the countdown and has Lilies retreat until an al
       getCellEntities(world, flower.POSITION).some(
         (e) => e.IDENTIFIABLE?.name === "glacier:flowers:spawner"
       )
-    ).toBe(true);
-  for (let i = 0; i < 10; i++) tick();
+    ).toBe(false);
+  for (let i = 0; i < 24; i++) tick();
   expect(flowers.every((f) => f.BELONGABLE.faction === "unit")).toBe(true);
+  expect(blocked()).toBe(false);
+  expect(world.getEntities(["HOMING"])).toHaveLength(0);
+  flowers[0].CLICKABLE!.clicked = true;
+  update();
+  expect(blocked()).toBe(true);
   for (let i = 0; i < 14; i++) tick();
   expect(
     flowers.every((f) => f.ATTACKABLE && f.BELONGABLE.faction === "wild")
@@ -332,7 +385,8 @@ it("wakes neutral flowers after the countdown and has Lilies retreat until an al
   const lily = flowers.find((f) => f.NPC.type === "glacierLily")!;
   const wounded = flowers.find((f) => f.NPC.type === "glacierViolet")!;
   for (const other of flowers) {
-    if (other !== lily && other !== wounded) other.STATS.hp = 0;
+    // Loot from the other four flowers can block every tile next to the patient.
+    if (other !== lily && other !== wounded) disposeEntity(world, other);
   }
   moveEntity(world, lily, { x: room.center.x - 7, y: room.center.y - 3 });
   moveEntity(world, wounded, { x: room.center.x + 6, y: room.center.y + 1 });

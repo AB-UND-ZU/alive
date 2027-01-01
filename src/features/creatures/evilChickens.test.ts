@@ -1,10 +1,11 @@
+import { createHero } from "../../engine/systems/fate";
 import { World } from "../../engine";
 import { growthAlert } from "../../game/assets/ui";
 import { heart } from "../../game/assets/sprites";
 import { createAmountMarker } from "../../engine/systems/damage";
 import { collectItem } from "../../engine/systems/collect";
 import { dropBagItem } from "../../engine/systems/drop";
-import { getCellEntities, moveEntity } from "../../engine/systems/map";
+import { getCellEntities, moveEntity, registerEntity } from "../../engine/systems/map";
 import { updateGlacierCombat, placeGlacierCombat } from "../../game/levels/glacier/combat";
 import { GlacierRoom } from "../../game/levels/glacier/rooms";
 import { getIdentifiersAndComponents } from "../../engine/utils";
@@ -44,9 +45,15 @@ function eggs(world: World) {
     .filter(e => e.ITEM.stackable === "egg" && e.ITEM.amount > 0);
 }
 
-it("seals the pen until both chicks grow, their fed parents mate and the egg hatches", () => {
+it.each([1, 2])("keeps the pen open through hatching and drops one key from each parent with %i players", count => {
   const { world, chicks, advanceTo, feed, blocked, hero } = coop();
-  expect(blocked()).toBe(true);
+  if (count === 2) {
+    world.metadata.warpPlayer = () => {};
+    const visitor = createHero(world, hero);
+    registerEntity(world, visitor);
+    moveEntity(world, visitor, { x: 6, y: 14 });
+  }
+  expect(blocked()).toBe(false);
   feed(chicks[0]);
   const onlyOne = world.metadata.elapsed;
   advanceTo(() => world.metadata.elapsed >= onlyOne + 5500);
@@ -60,7 +67,7 @@ it("seals the pen until both chicks grow, their fed parents mate and the egg hat
   expect(chicks.map(b => b.NPC.type).sort()).toEqual(["hen", "rooster"]);
   expect(chicks.every(b => b.TOOLTIP.idle?.id === growthAlert.id)).toBe(true);
   advanceTo(() => chicks.every(b => b.TOOLTIP.idle?.id !== growthAlert.id), 1100);
-  expect(blocked()).toBe(true);
+  expect(blocked()).toBe(false);
   moveEntity(world, chicks[0], { x: 10, y: 12 });
   moveEntity(world, chicks[1], { x: 13, y: 12 });
   for (const bird of chicks) feed(bird);
@@ -72,15 +79,23 @@ it("seals the pen until both chicks grow, their fed parents mate and the egg hat
   expect(laid - adultFed).toBeLessThanOrEqual(5000);
   expect(chicks.every(b => b.TOOLTIP.idle?.id === heart.id)).toBe(true);
   advanceTo(() => chicks.every(b => b.TOOLTIP.idle?.id !== heart.id), 1100);
-  expect(blocked()).toBe(true);
+  expect(blocked()).toBe(false);
   advanceTo(() => world.getEntities(["LOOTABLE"]).some(drop => drop.LOOTABLE.crack === 3));
   chicks[0].STATS.hp--;
   createAmountMarker(world, chicks[0], -1, "up", "melee");
-  advanceTo(() => !blocked(), 8000);
+  advanceTo(() => getCreatures(world, "chick").length === 1, 8000);
+  expect(blocked()).toBe(false);
   expect(world.metadata.elapsed - laid).toBeGreaterThanOrEqual(3000);
   expect(world.metadata.elapsed - laid).toBeLessThanOrEqual(5000);
   expect(getCreatures(world, "chick")).toHaveLength(1);
+  for (const bird of chicks) {
+    const id = world.getEntityId(bird);
+    advanceTo(() => world.getEntities(["LOOTABLE", "INVENTORY"]).some(drop =>
+      drop.LOOTABLE.droppedBy === id && drop.INVENTORY.items.some(item =>
+        world.getEntityById(item)?.ITEM?.consume === "key")));
+  }
   expect(waterKeys(world)).toHaveLength(1);
+  expect(world.getEntities(["ITEM"]).filter(e => e.ITEM.consume === "key" && e.ITEM.material === "iron")).toHaveLength(1);
   const resting = world.metadata.elapsed;
   advanceTo(() => world.metadata.elapsed >= resting + 600);
   expect(blocked()).toBe(false);
@@ -124,7 +139,10 @@ it("counts down ten separate roosters after a chick dies and opens only when all
   advanceTo(() => hero.STATS.hp < hp);
   expect(hp - hero.STATS.hp).toBe(1);
   expect(blocked()).toBe(true);
-  expect(waterKeys(world)).toHaveLength(0);
+  expect(waterKeys(world)).toHaveLength(1);
+  expect(waterKeys(world)[0].ITEM.carrier).toBe(world.getEntityId(chicks[1]));
+  chicks[1].STATS.hp = 0;
+  advanceTo(() => !!world.getEntityById(waterKeys(world)[0].ITEM.carrier)?.LOOTABLE);
   bird.STATS.hp = 0;
   advanceTo(() => !blocked());
   step(world);

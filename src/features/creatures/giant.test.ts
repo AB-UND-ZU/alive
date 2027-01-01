@@ -60,11 +60,7 @@ it("keeps the unlocked Water entrance open and waits for the hero to reach the i
   advanceTicks(world, 8);
   expect(entry.LOCKABLE).toMatchObject({ locked: false, element: "water" });
   const edge = (x: number, y: number) => getCellEntities(world, { x, y }).find(e => e.BLOCKABLE)?.SPRITE?.id;
-  for (const x of [28, 68]) {
-    for (const y of [36, 60]) expect(edge(x, y)).toBe("barrier_corner");
-    expect(edge(x, 48)).toBe("barrier_side");
-  }
-  expect(edge(48, 60)).toBe("barrier_side");
+  expect(edge(48, 60)).toBeUndefined();
   for (const [side, position] of Object.entries({
     up: { x: 48, y: 38 }, right: { x: 65, y: 48 },
     down: { x: 48, y: 58 }, left: { x: 31, y: 48 },
@@ -75,6 +71,11 @@ it("keeps the unlocked Water entrance open and waits for the hero to reach the i
   expect(boss.POSITION).toEqual({ x: 49, y: 48 });
   moveEntity(world, hero, { x: 48, y: 51 });
   advanceUntil(world, () => boss.TOOLTIP.dialogs.length > 0);
+  for (const x of [28, 68]) {
+    for (const y of [36, 60]) expect(edge(x, y)).toBe("barrier_corner");
+    expect(edge(x, 48)).toBe("barrier_side");
+  }
+  expect(edge(48, 60)).toBe("barrier_side");
   expect(["Intruder\u0112", "Go away\u0112", "Leave me alone\u0112", "An enemy\u0112"].map(createShout))
     .toContainEqual(boss.TOOLTIP.dialogs[0]);
   expect(boss.TOOLTIP.enemy).toBe(true);
@@ -87,6 +88,9 @@ it("starts the Small Giant fight for a teammate while the first player waits out
   const teammate = createHero(world, hero);
   teammate.PLAYER.connected = true;
   registerEntity(world, teammate);
+  moveEntity(world, teammate, { x: 48, y: 58 });
+  advanceTicks(world, 3);
+  expect(getCellEntities(world, { x: 48, y: 60 }).some(entity => entity.BLOCKABLE)).toBe(false);
   moveEntity(world, teammate, { x: 48, y: 51 });
   advanceUntil(world, () => boss.TOOLTIP.dialogs.length > 0, 3000);
   expect(getCellEntities(world, { x: 48, y: 60 }).some(entity => entity.BLOCKABLE)).toBe(true);

@@ -3,7 +3,7 @@ import { World } from "../../../engine";
 import { TypedEntity } from "../../../engine/entities";
 import { chickenEmote, growChicken, layEgg } from "../../../engine/systems/ai";
 import { consumeChickenFeed } from "../../../engine/systems/collect";
-import { hatchEgg } from "../../../engine/systems/drop";
+import { dropBagItem, hatchEgg } from "../../../engine/systems/drop";
 import { getCellEntities, registerEntity } from "../../../engine/systems/map";
 import { isWalkable } from "../../../engine/systems/movement";
 import { getIdentifiersAndComponents, setIdentifier } from "../../../engine/utils";
@@ -20,7 +20,6 @@ export type ChickenRoomState = {
   peaceful?: { hp: number; hit?: number }[];
   target?: number;
   done?: boolean;
-  rewarded?: boolean;
   tick?: number;
   egg?: number;
   at?: number;
@@ -108,6 +107,13 @@ export function updateChickenRoom(world: World, room: GlacierRoom, state: Chicke
       const chick = hatchEgg(world, nest, true);
       if (chick) {
         setIdentifier(world, chick, familyName);
+        // Use the same keys the parents would drop on death.
+        for (const parent of family) {
+          const key = parent.INVENTORY.items
+            .map(id => world.getEntityByIdAndComponents(id, ["ITEM", "SPRITE"]))
+            .find(item => item?.ITEM.consume === "key");
+          if (key) dropBagItem(world, parent, key);
+        }
         state.family.push(world.getEntityId(chick));
         state.peaceful = [...family, world.assertComponents(chick, ["STATS"])].map(wounds);
       }
