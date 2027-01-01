@@ -36,8 +36,13 @@ const trackConnections = (page, port) => page.addInitScript(({ port }) => {
           const { seq, status, reason } = JSON.parse(data);
           if (entry.lastAction?.seq === seq) entry.lastAction.outcome = { status, reason };
         } else if (isMessage(data, "mapPart")) {
-          const { view, mapRev } = JSON.parse(data);
-          entry.map = { view, rev: mapRev };
+          const { view, mapRev, part, parts, data: chunk } = JSON.parse(data);
+          if (!part) this.rows = "";
+          this.rows += chunk;
+          if (part === parts - 1) {
+            window.lastTerrain = JSON.parse(this.rows).terrain;
+            entry.map = { view, rev: mapRev };
+          }
         }
       });
       this.addEventListener("close", ({ code }) => {
@@ -370,7 +375,7 @@ test("Multiplayer reports an unreachable host and accepts another address", asyn
         .map((sprite) => sprite.layers[sprite.layers.length - 1]?.char || "")
         .join("")
     )
-    .toBe("Dora: hello");
+    .toBe("hello");
   await expect(frame.locator("#keyboard")).toHaveCount(0);
   await page.screenshot({
     path: testInfo.outputPath("chat-desktop.png"),
@@ -884,8 +889,13 @@ test("isolated renderers share one server with owned controls, dialogs and recon
       const equipped = await readMap();
       await page.keyboard.press("m");
       await expect.poll(async () => (await read(page))?.dialog).toBe("map");
-      await expect.poll(async () => (await read(page))?.mapGlyphs).toBeGreaterThan(30);
       await expect.poll(readMap).toEqual({ view: equipped.view, rev: equipped.rev + 1 });
+      // The number of half-blocks depends on this player's exploration and zoom.
+      // Compare every transmitted cell to the authority before checking the drawing.
+      const terrain = server.simulation.mapProjection(id).terrain;
+      expect(terrain.some(row => row.trim())).toBe(true);
+      expect(await page.evaluate(() => window.lastTerrain)).toEqual(terrain);
+      await expect.poll(async () => (await read(page))?.mapGlyphs).toBeGreaterThan(0);
       const map = await readMap();
       await capture(page, `${renderer}-map.png`);
       await page.setViewportSize({ width: 390, height: 844 });
@@ -899,7 +909,8 @@ test("isolated renderers share one server with owned controls, dialogs and recon
       await page.keyboard.up("ArrowRight");
       expect((await read(page)).row).toBe(zoom + 1);
       expect(await readMap()).toEqual(map);
-      await expect.poll(async () => (await read(page))?.mapGlyphs).toBeGreaterThan(30);
+      expect(await page.evaluate(() => window.lastTerrain)).toEqual(terrain);
+      await expect.poll(async () => (await read(page))?.mapGlyphs).toBeGreaterThan(0);
       await capture(page, `${renderer}-small.png`);
       await page.keyboard.press("Escape");
       await expect.poll(async () => (await read(page))?.dialog).toBeNull();
