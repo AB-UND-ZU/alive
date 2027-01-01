@@ -28,13 +28,14 @@ export const lifetime = (point: SimulationPoint, realm: LevelName, entity: numbe
 export type Action = Readonly<{
   actor: Lifetime;
   turn: number;
-  command?: CommandKey & { scope: number };
+  // Connections and scopes restart after load. Keep the opening commit.
+  command?: CommandKey & { scope: number; openedAt: number };
 }>;
 
 // Match an input even when its authoritative turn moves. Autonomous actions
 // have no command and instead use the actor's decision number.
 export const actionKey = ({ actor, turn, command }: Action) =>
-  JSON.stringify([actor, command ? [command.conn, command.scope, command.seq] : turn]);
+  JSON.stringify([actor, command ? [command.openedAt, command.conn, command.scope, command.seq] : turn]);
 
 export const effectKey = (action: Action, phase: string, occurrence = 0) =>
   JSON.stringify([actionKey(action), phase, occurrence]);

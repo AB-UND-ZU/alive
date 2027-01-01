@@ -11,6 +11,7 @@ import { getIdentifier } from "../utils";
 import { INVENTORY } from "../components/inventory";
 import { SPAWNABLE } from "../components/spawnable";
 import { hasUnlock } from "../../game/unlocks";
+import { lifetime } from "../simulation";
 import { createHost } from "./host";
 import { LEVEL, LevelName } from "../components/level";
 import { PLAYER } from "../components/player";
@@ -346,6 +347,9 @@ it("reconnects a saved ghost and restores its owned camera and interfaces after 
   warp(host, "first", "LEVEL_TUTORIAL");
   warp(host, "second", "LEVEL_TUTORIAL");
   const level = host.worldFor("first")!;
+  const identity = () => lifetime(host.progress,
+    host.worldFor("first")!.metadata.gameEntity.LEVEL.name, host.actorId("first")!);
+  const alive = identity();
   moveEntity(level, player(host, "first"), { x: 0, y: 60 });
   for (let frame = 0; frame < 5; frame++) host.step();
   expect(player(host, "first").PLAYER.explored?.LEVEL_TUTORIAL?.rooms.north1).toBe(true);
@@ -362,10 +366,13 @@ it("reconnects a saved ghost and restores its owned camera and interfaces after 
       .worldFor("first")!
       .assertByIdAndComponents(host.actorId("first"), [PLAYER]);
   until(() => actor()[PLAYER].ghost);
+  const dead = identity();
+  expect(dead).not.toEqual(alive);
   host = createHost(host.save());
   host.join("first");
   host.join("second");
   const ghost = actor();
+  expect(identity()).toEqual(dead);
   expect(ghost.PLAYER.explored?.LEVEL_TUTORIAL?.rooms.north1).toBe(true);
   const world = host.worldFor("first")!;
   until(
@@ -374,6 +381,8 @@ it("reconnects a saved ghost and restores its owned camera and interfaces after 
   until(() => !!ghost.ACTIONABLE?.spawn);
   sendHostCommand(host, "first", { kind: "interact" });
   until(() => !actor()[PLAYER].ghost);
+  expect(identity()).not.toEqual(dead);
+  expect(identity()).not.toEqual(alive);
   const revived = actor(),
     owner = world.getEntityId(revived);
   expect(revived.PLAYER.completedQuests).toEqual({ compass: true });

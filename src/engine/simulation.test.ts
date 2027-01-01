@@ -20,11 +20,11 @@ it("separates replacements, parallel realms, restarts and local presentation", (
 });
 
 it("matches a shifted input without merging different turns, sessions or impacts", () => {
-  const command = { conn: 2, seq: 3, scope: 4 };
+  const command = { conn: 2, seq: 3, scope: 4, openedAt: 0 };
   const action = { actor, command, turn: 5 };
   const first = effectKey(action, "impact");
   expect(effectKey({ ...action, turn: 6 }, "impact")).toBe(first);
-  for (const field of ["conn", "scope", "seq"]) {
+  for (const field of ["conn", "scope", "seq", "openedAt"]) {
     const other = { ...command, [field]: 99 };
     expect(effectKey({ ...action, command: other }, "impact")).not.toBe(first);
   }

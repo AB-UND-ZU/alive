@@ -132,3 +132,22 @@ it("matches one hundred more input outcomes after full and incremental restore",
   expect(expected.flatMap(s => s.messages).filter(m => m.type === "outcome")).toHaveLength(100);
   expect(firstDivergence(expected, run(restored))).toBeUndefined();
 });
+
+it("distinguishes commands after a restart that reuses a connection and sequence number", () => {
+  const attempt = (saved: HostedWorld) => {
+    const host = createHost(saved);
+    host.join("one");
+    const seat = replaySeat(host, "one", 1);
+    seat.send({ kind: "axes", dirs: ["right"] }, 0);
+    for (let i = 0; i < 22; i++) {
+      host.step(i * FRAME);
+      const sample = seat.sample();
+      if (sample.action) return { sample, saved: host.save() };
+    }
+    throw new Error("Expected a native turn");
+  };
+  const first = attempt(fixture());
+  const next = attempt(first.saved);
+  expect(next.sample.actor).toEqual(first.sample.actor);
+  expect(next.sample.action).not.toBe(first.sample.action);
+});

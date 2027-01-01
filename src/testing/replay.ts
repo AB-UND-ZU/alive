@@ -12,6 +12,7 @@ export const replaySeat = (host: Host, id: string, conn: number) => {
   const messages: (CommandReceipt | CommandOutcome)[] = [];
   const session = host.openCommands(id, conn, createCommandLedger(), message => messages.push(message));
   session.setReady(true);
+  const openedAt = host.progress.commit;
   let seq = 0;
   const inputs: { seq: number; arrival: number; verb: CommandVerb }[] = [];
   return {
@@ -36,7 +37,7 @@ export const replaySeat = (host: Host, id: string, conn: number) => {
       const action: Action | undefined = (attempt || committed) && {
         actor,
         turn: point.commit,
-        command: sequence === undefined ? undefined : { conn, scope: session.scope, seq: sequence },
+        command: sequence === undefined ? undefined : { conn, scope: session.scope, seq: sequence, openedAt },
       };
       const frame = host.frame(id, host.tick - 1);
       const effects = frame.effects.filter(event => event.source === actorId);
