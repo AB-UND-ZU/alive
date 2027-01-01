@@ -1583,7 +1583,8 @@ export const play = <P extends SoundPreset>(
   world: World | undefined,
   origin: TypedEntity | undefined,
   preset: P,
-  playback: SfxOptions<P> = {}
+  playback: SfxOptions<P> = {},
+  signal?: AbortSignal
 ) => {
   if (captureSound(world, origin, preset, playback)) return true;
   const {
@@ -1631,7 +1632,8 @@ export const play = <P extends SoundPreset>(
       (gain / cached.gain) * volume,
       source,
       playbackRate,
-      offset / 1000
+      offset / 1000,
+      signal
     );
   }
   return true;

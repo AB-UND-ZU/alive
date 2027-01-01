@@ -376,6 +376,7 @@ export const createClient = (
           if (matching && committed && uint(message.commitTick))
             replica.prediction.applied(message.seq, message.commitTick);
           if (matching) {
+            if (result === null) sounds.cancel(message.seq);
             previews.outcome(message.seq, result, uint(message.effectId) ? message.effectId : undefined);
             if (result !== null && result <= tick)
               for (const action of previews.applied(tick) ?? []) connection.action(action);
@@ -484,6 +485,7 @@ export const createClient = (
       previews.clear();
       // The local clock stops, so the first frame after resume contains fresh sounds.
       if (!options.local) sounds.reset(true);
+      else if (next) sounds.cancel();
       if (status === "connected" && rev !== null && repairAt === undefined) pauseCommand();
     },
     render(delta: number) {
@@ -509,6 +511,7 @@ export const createClient = (
       replay.clear();
       previews.clear();
       map.clear();
+      sounds.reset();
       clearInterval(timer);
       clearTimeout(retry);
       socket?.close();

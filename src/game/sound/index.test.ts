@@ -277,6 +277,15 @@ describe("sound", () => {
     expect(starts).toEqual([0.1, 0.1, 0.1125, 0.1625, 0.2125, 0.1405, 0, 0.1, 0.1]);
   });
 
+  it("cancels just the notes that have not started when a predicted action is rejected", () => {
+    const controller = new AbortController();
+    play(undefined, undefined, "trap", { notes: 3, spacing: 70 }, controller.signal);
+    expect(starts).toEqual([0, 0.07, 0.14]);
+    const stops = sources.map(source => jest.spyOn(source, "stop"));
+    controller.abort();
+    expect(stops.map(stop => stop.mock.calls.length)).toEqual([0, 1, 1]);
+  });
+
   it("detunes each cue in five-cent steps and keeps harmonic sounds in tune", () => {
     const world = createAreaWorld("|♀ |", { size: 64 });
     const roll = jest.spyOn(Math, "random");

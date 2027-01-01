@@ -43,7 +43,7 @@ export function previewSound(world: World, seq: number, run: () => void) {
   batch.flush(world, seq);
 }
 
-function output(world: World, sound: SoundEvent, own: boolean, age = 0) {
+function output(world: World, sound: SoundEvent, own: boolean, signal: AbortSignal, age = 0) {
   const id = world.metadata.localPlayerId;
   const player = world.getEntityByIdAndComponents(id, [POSITION]);
   if (!player || (sound.source?.owner !== undefined && sound.source.owner !== id)) return;
@@ -53,11 +53,24 @@ function output(world: World, sound: SoundEvent, own: boolean, age = 0) {
     ...sound.options,
     actor: own && sound.direct ? player : origin,
     delay: Math.max(0, (sound.options.delay || 0) - age),
-  });
+  }, signal);
 }
 
 export const createSoundPlayer = () => {
   let lastId: number | undefined;
+  let session = new AbortController();
+  const scheduled = new Map<number, AbortController>();
+  function cancel(seq?: number) {
+    if (seq !== undefined) {
+      scheduled.get(seq)?.abort();
+      scheduled.delete(seq);
+      return;
+    }
+    for (const controller of scheduled.values()) controller.abort();
+    scheduled.clear();
+    session.abort();
+    session = new AbortController();
+  }
   let current: World | undefined;
   // Sequence numbers never repeat within a connection. A shifted commit,
   // corrected target or different block preset still spends the same slot.
@@ -68,7 +81,10 @@ export const createSoundPlayer = () => {
     // More than the entire replay queue and five seconds of admitted input.
     if (seq > floor + 256) {
       floor = seq - 256;
-      for (const old of heard.keys()) if (old <= floor) heard.delete(old);
+      for (const old of heard.keys()) if (old <= floor) {
+        cancel(old);
+        heard.delete(old);
+      }
     }
     let slots = heard.get(seq);
     if (!slots) heard.set(seq, slots = new Set());
@@ -93,13 +109,18 @@ export const createSoundPlayer = () => {
     return true;
   }
   const unit: WorldPreview = (actor, turn, { sound, phase, occurrence }) => {
-    if (current && firstUnit(actor, turn, phase, occurrence)) output(current, sound, false);
+    if (current && firstUnit(actor, turn, phase, occurrence)) output(current, sound, false, session.signal);
   };
   const preview: Preview = (seq, phase, occurrence, sound) => {
-    if (current && first(seq, phase, occurrence)) output(current, sound, true);
+    if (!current || !first(seq, phase, occurrence)) return;
+    let controller = scheduled.get(seq);
+    if (!controller) scheduled.set(seq, controller = new AbortController());
+    output(current, sound, true, controller.signal);
   };
   return {
+    cancel,
     reset(keepHistory = false) {
+      cancel();
       if (current) {
         listeners.delete(current);
         autonomous.delete(current);
@@ -137,7 +158,7 @@ export const createSoundPlayer = () => {
           action.actor[1] === world.metadata.gameEntity.LEVEL.name;
         if (own && !first(command.seq, phase!, occurrence!)) continue;
         const age = time - event.time;
-        if (live && age <= 500 && event.time <= frame.serverTime) output(world, event, own, age);
+        if (live && age <= 500 && event.time <= frame.serverTime) output(world, event, own, session.signal, age);
       }
     },
   };
