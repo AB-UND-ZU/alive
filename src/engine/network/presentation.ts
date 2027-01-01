@@ -229,7 +229,7 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
         } else if (state.name === "flaskConsume") {
           // Follow the confirmed dose between packets without leading it by an input frame.
           state.elapsed = Math.max(
-            state.elapsed ? state.elapsed + delta : 0,
+            state.particles.consumable ? state.elapsed + delta : 0,
             world.metadata.elapsed - playing.started
           );
         } else if (state.name === "soulRespawn") {

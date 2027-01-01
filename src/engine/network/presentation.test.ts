@@ -1,4 +1,5 @@
 import { createCell } from "../../bindings/creation";
+import { createTimeline } from "../timeline";
 import { giveItems } from "../../testing/harness";
 import { signKeys } from "../../game/assets/signContent";
 import { entities } from "..";
@@ -416,7 +417,10 @@ it.each(["hp", "mp"] as const)("plays an automatic %s dose between updates and c
   const dose = { consume: "potion", material: "wood", stat } as const;
   giveItems(host.world, hero, [{ ...dose, amount: 1 }]);
   const item = hero.INVENTORY.items[0];
-  for (let i = 0; i < 200 && !hero.SEQUENCABLE.states.consume; i++) host.step();
+  const timeline = createTimeline(0, () => host.nextEvent(host.serverTime), at => host.step(at, at));
+  for (let i = 0; i < 200 && !hero.SEQUENCABLE.states.consume; i++) timeline.drain(timeline.next);
+  const start = host.serverTime;
+  expect(hero.SEQUENCABLE.states.consume?.started).toBe(start);
 
   expect(hero.SEQUENCABLE.states.consume?.particles).toEqual({});
   expect(hero.INVENTORY.items).toEqual([]);
@@ -455,7 +459,9 @@ it.each(["hp", "mp"] as const)("plays an automatic %s dose between updates and c
   expect(particles().countable).toBeUndefined();
 
   // Resume in the return flight after missing the midpoint.
-  for (let i = 0; i < 22; i++) host.step();
+  // An unrelated update can publish partway through the second leg.
+  timeline.enqueue(start + 733.333, () => {});
+  timeline.drain(start + 733.333);
   publish();
   replica.render(0);
   expect(particles().consumable).toBe(flask);
@@ -469,7 +475,9 @@ it.each(["hp", "mp"] as const)("plays an automatic %s dose between updates and c
   expect(view.getEntityById(flask)).toBeUndefined();
   expect(actor.STATS[stat]).toBe(6);
 
-  for (let i = 0; i < 10; i++) host.step();
+  timeline.drain(start + 999.999);
+  expect(hero.STATS[stat]).toBe(6);
+  timeline.drain(start + 1000);
   expect(hero.SEQUENCABLE.states.consume).toBeUndefined();
   expect(hero.STATS[stat]).toBe(stat === "hp" ? 8 : 7);
   publish();
