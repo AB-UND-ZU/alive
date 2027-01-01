@@ -88,6 +88,9 @@ export function createReplay(view: World) {
       if (!entry) return;
       entry.launch = launch;
       advance(entry.at);
+      // Cancel only the local launch. The command still needs its own
+      // decision even if a prerequisite was rejected.
+      return () => { delete entry.launch; };
     },
   };
 }

@@ -279,7 +279,13 @@ export const createActionPreviews = (world: World) => {
     dependsOn?: number;
     finish: (rejected?: boolean, effectId?: number) => void;
   }>();
-  let loadout: { seq: number; view: NonNullable<ReturnType<typeof previewLoadout>> } | undefined;
+  const loadouts = new Map<number, {
+    action: InputAction; tab?: string; view: ReturnType<typeof previewLoadout>;
+  }>();
+  function hideLoadouts() {
+    if (loadouts.size)
+      for (const entry of Array.from(loadouts.values()).reverse()) entry.view?.hide();
+  }
   const redrawPopup = (id: number) => {
     const view = world.getEntityById(id);
     if (view) refreshPreview(view);
@@ -324,14 +330,20 @@ export const createActionPreviews = (world: World) => {
         });
         return true;
       }
-      const gear = !loadout && previewLoadout(world, action, tab);
+      const gear = previewLoadout(world, action, tab);
       if (gear) {
-        loadout = { seq, view: gear };
+        loadouts.set(seq, { action, tab, view: gear });
         gear.show();
         effects.set(seq, { finish: rejected => {
-          gear.hide();
-          loadout = undefined;
+          hideLoadouts();
+          loadouts.delete(seq);
           if (rejected) {
+            // A later swap may affect a different slot. Re-evaluate it
+            // against the surviving equipment before showing it again.
+            for (const [later, entry] of loadouts) {
+              if (later > seq) entry.view = previewLoadout(world, entry.action, entry.tab);
+              entry.view?.show();
+            }
             for (const [later, pending] of effects)
               if (later > seq && pending.tick === undefined && pending.dependsOn === seq) {
                 pending.finish(true);
@@ -354,7 +366,7 @@ export const createActionPreviews = (world: World) => {
       }
       if (gear) return true;
       if (animation) {
-        effects.set(seq, { finish: animation, dependsOn: loadout?.seq });
+        effects.set(seq, { finish: animation, dependsOn: Array.from(loadouts.keys()).at(-1) });
         return true;
       }
       if (!opening && !closing) {
@@ -422,7 +434,7 @@ export const createActionPreviews = (world: World) => {
       return false;
     },
     beforeFrame() {
-      loadout?.view.hide();
+      hideLoadouts();
       opening?.view.hide();
       closing?.undo?.();
     },
@@ -452,7 +464,7 @@ export const createActionPreviews = (world: World) => {
         use.finish(false, use.effectId);
         effects.delete(seq);
       }
-      loadout?.view.show();
+      for (const entry of loadouts.values()) entry.view?.show();
       if (closing) {
         if (closing.tick !== undefined && tick >= closing.tick) closing = undefined;
         else closing.undo = previewClose(world, closing.id, closing.reference);
@@ -473,6 +485,8 @@ export const createActionPreviews = (world: World) => {
       closing = undefined;
       opening?.view.hide();
       opening = undefined;
+      hideLoadouts();
+      loadouts.clear();
       for (const use of effects.values()) use.finish(true);
       effects.clear();
     },

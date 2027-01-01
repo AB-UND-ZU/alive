@@ -992,3 +992,33 @@ it("retracts lethal spell decay without removing the confirmed occupant or award
     expect(target.INVENTORY.items).toEqual(items);
   } finally { connection.close(); }
 });
+
+it.each([true, false])("replays consecutive shortcuts across the first result (rejected %s)", reject => {
+  const local = createTestWorld();
+  const actor = assertHero(local);
+  giveItems(local, actor, [{ spell: "beam", material: "wood", amount: 1 },
+    { spell: "wave", material: "iron", amount: 1 }, { spell: "bolt", material: "gold", amount: 1 }]);
+  advance(local, 2500);
+  const [wave, bolt] = ["wave", "bolt"].map((spell, index) => {
+    const id = actor.INVENTORY!.items.find(id => local.getEntityById(id)?.ITEM?.spell === spell)!;
+    assignQuickItem(local, actor, local.assertByIdAndComponents(id, ["ITEM"]).ITEM, 4 + index);
+    return id;
+  });
+  const connection = connectLocal(local);
+  const { world } = connection;
+  try {
+    connection.render(0);
+    const hero = assertHero(world);
+    requestAction(world, hero, { kind: "use", index: 4 });
+    expect(hero.EQUIPPABLE?.spell).toBe(wave);
+    requestAction(world, hero, { kind: "use", index: 5 });
+    expect(hero.EQUIPPABLE?.spell).toBe(bolt);
+    if (reject) delete actor.PLAYER.quickItems[4];
+    for (let frame = 0; frame < 30; frame++) {
+      connection.render(systemsFrame);
+      expect(hero.EQUIPPABLE?.spell).toBe(bolt);
+      expect(hero.ACTIONABLE?.spell).toBe(bolt);
+    }
+    expect(actor.EQUIPPABLE?.spell).toBe(bolt);
+  } finally { connection.close(); }
+});

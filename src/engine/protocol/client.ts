@@ -463,10 +463,13 @@ export const createClient = (
       if (sample && (action.kind === "spell" || !replica.world.getEntityById(reset?.actor)?.ACTIONABLE?.toolEquipped)) {
         let finish: ReturnType<typeof replica.prediction.action>;
         replica.prediction.reserve(sent, inputLead());
-        replay.queue(sent, () => {
+        const cancel = replay.queue(sent, () => {
           finish = replica.prediction.action(action.kind, sent, 0, { direction });
         });
-        previews.start(action, sent, (rejected, id) => finish?.(rejected, id));
+        previews.start(action, sent, (rejected, id) => {
+          cancel?.();
+          finish?.(rejected, id);
+        });
         return;
       }
       const animation = replica.prediction.action(action.kind, sent, inputLead());
