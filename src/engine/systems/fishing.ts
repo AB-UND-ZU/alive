@@ -23,7 +23,7 @@ import { isSubmerged } from "./immersion";
 import { BUMPABLE } from "../components/bumpable";
 import { BAITABLE } from "../components/baitable";
 import { attemptBubbleAbsorb } from "./magic";
-import { add, getDistance } from "../../game/math/std";
+import { add, combine, getDistance } from "../../game/math/std";
 import { LEVEL } from "../components/level";
 import { play } from "../../game/sound";
 
@@ -47,6 +47,14 @@ export const isWireTossable = (world: World, position: Position) =>
   isWalkable(world, position) ||
   getHookable(world, position) ||
   isSubmerged(world, position);
+
+export function canExtendLine(world: World, origin: Position, facing: Orientation, length: number) {
+  const size = world.metadata.gameEntity.LEVEL.size;
+  const offset = orientationPoints[facing];
+  const from = combine(size, origin, { x: offset.x * length, y: offset.y * length });
+  const next = combine(size, from, offset);
+  return !getHookable(world, from) && !!isWireTossable(world, next);
+}
 
 export const aimedHook = (world: World, entity: TypedEntity, origin: Position, direction: Orientation) => {
   const hook = entity[CONDITIONABLE]?.hook;

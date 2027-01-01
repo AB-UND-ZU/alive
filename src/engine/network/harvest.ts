@@ -10,7 +10,9 @@ import { getItemStats } from "../../game/balancing/equipment";
 import { getConditionAmount, getSelectedConstruction } from "../systems/trigger";
 import { blocksTool, getBuildTarget, getHarvestTarget, saplings } from "../systems/harvest";
 import { isSnowy } from "../systems/freeze";
-import { getPresentations, notifyPresentations, pendingPlots, presentationSprites, toolSwings } from "../presentation";
+import { getPresentations, notifyPresentations, pendingHooks, pendingPlots, presentationSprites, toolSwings } from "../presentation";
+import { canExtendLine } from "../systems/fishing";
+import { disposeParticles } from "../systems/map";
 import { refresh } from "./turnPreview";
 
 export const opensBuildMenu = (world: World, hero: TypedEntity) =>
@@ -109,3 +111,32 @@ export const createGrowthPrediction = (world: World) => {
     if (growing.size) notifyPresentations(world);
   };
 };
+
+// Only the line is speculative. Bait and catches belong to the host.
+export function previewLine(world: World, hero: TypedEntity, origin: Position, facing: Orientation) {
+  const state = getPresentations(world).get(world.getEntityId(hero))?.condition;
+  const hook = hero.CONDITIONABLE?.hook;
+  if (!hook || hook.orientation || state?.name !== "hookCondition" || pendingHooks.has(state)) return;
+  let length = 0;
+  while (length < hook.modifier && canExtendLine(world, origin, facing, length)) length++;
+  const pending = { ...hook, orientation: facing, generation: state.elapsed, modifier: length };
+  pendingHooks.set(state, pending);
+  refresh(hero);
+  return {
+    target: hero,
+    replay: (from: Position) => from.x === origin.x && from.y === origin.y &&
+      getPresentations(world).get(world.getEntityId(hero))?.condition === state,
+    settle(accepted: boolean) {
+      if (pendingHooks.get(state) !== pending) return;
+      pendingHooks.delete(state);
+      const actual = hero.CONDITIONABLE?.hook;
+      if (accepted && actual?.orientation === facing) {
+        state.elapsed = Math.max(state.elapsed, actual.generation + state.elapsed - pending.generation);
+      } else {
+        disposeParticles(world, state);
+        delete state.args.tossed;
+      }
+      refresh(hero);
+    },
+  };
+}

@@ -1,10 +1,11 @@
+import { bait } from "../../game/assets/sprites";
 import { assertHero, createAreaWorld, FRAME, giveItems, step } from "../../testing/harness";
 import { getBumpMotion, getRenderedPosition } from "../motion";
 import { createSnapshot } from "../snapshot";
 import { selectNetworkView } from "./interest";
 import { createReplica } from "./replica";
 import { connectLocal } from "../protocol/memory";
-import { createGrowthPrediction, previewHarvest } from "./harvest";
+import { createGrowthPrediction, previewHarvest, previewLine } from "./harvest";
 import { renderPresentations } from "./presentation";
 import { presentationSprites } from "../presentation";
 import { requestAction } from "../playerInput";
@@ -263,4 +264,37 @@ it.each(["rose", "lever"] as const)("predicts one touch on a %s until a correcti
   for (let i = 0; i < 10; i++) replica.render(FRAME);
   expect(getBumpMotion(actor)).toBeDefined();
   expect(getBumpMotion(actor)).not.toBe(bump);
+});
+
+it("casts the line up to the first obstacle and retracts a refused cast without creating bait", () => {
+  const host = createAreaWorld("|♀  █≈≈≈≈≈≈|", { size: 32 });
+  const hero = assertHero(host);
+  giveItems(host, hero, [
+    { tool: "hook", material: "wood", amount: 1 },
+    { stackable: "worm", amount: 2 },
+  ]);
+  step(host, 64);
+  const client = connectLocal(host);
+  const { world } = client;
+  try {
+    client.render(0);
+    const actor = world.assertByIdAndComponents(host.getEntityId(hero), ["POSITION", "CONDITIONABLE"]);
+    requestAction(world, actor, { kind: "skill" });
+    for (let frame = 0; frame < 15; frame++) client.render(FRAME);
+    const toss = previewLine(world, actor, actor.POSITION, "right");
+    expect(toss).toBeDefined();
+    expect(previewLine(world, actor, actor.POSITION, "right")).toBeUndefined();
+    for (let frame = 0; frame < 15; frame++)
+      renderPresentations(world, world.metadata.elapsed + 500, FRAME, 500);
+    const state = getSequence(world, actor, "condition")!;
+    expect(state.particles["wire-1"]).toBeLessThan(0);
+    expect(state.particles["wire-2"]).toBeUndefined();
+    expect(world.assertById(state.particles.bait).SPRITE?.id).toBe(bait.id);
+    expect(world.getEntities(["BAITABLE"])).toHaveLength(0);
+    expect(actor.CONDITIONABLE.hook?.orientation).toBeUndefined();
+    toss!.settle(false);
+    renderPresentations(world, world.metadata.elapsed + 500, FRAME, 500);
+    expect(Object.keys(state.particles)).toEqual(["tool"]);
+    expect(hero.CONDITIONABLE?.hook?.orientation).toBeUndefined();
+  } finally { client.close(); }
 });

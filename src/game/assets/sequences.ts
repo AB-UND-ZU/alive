@@ -21,7 +21,7 @@ import { carryPet, landPets } from "../../engine/systems/vessel";
 import { warnOn, warnOff } from "./sprites/particles";
 import { aim, getMotion, getRenderedPosition, sampleMotion, setParticleMotion, updateCameraMotion } from "../../engine/motion";
 import { isImmersible } from "../../engine/systems/immersion";
-import { displayTurn, pendingPlots, pendingStrikes, predictedHealth, previewSequences, toolSwings, xpRecipients } from "../../engine/presentation";
+import { displayTurn, pendingHooks, pendingPlots, pendingStrikes, predictedHealth, previewSequences, toolSwings, xpRecipients } from "../../engine/presentation";
 import { displaySpriteBuilder } from "./spriteBuilder";
 import { completeChatCommand } from "./cheatCommands";
 import { NPC } from "../../engine/components/npc";
@@ -579,9 +579,8 @@ import { requireComponent, hasComponent, TypedEntity } from "../../engine/entiti
 import { BUMPABLE } from "../../engine/components/bumpable";
 import { artilleryImpact, createScratchParticle, drawArtilleryTrail, getSequence, hitScratchDuration } from "../../engine/systems/sequence";
 import {
-  getHookable,
   getHookables,
-  isWireTossable,
+  canExtendLine,
 } from "../../engine/systems/fishing";
 import { BAITABLE } from "../../engine/components/baitable";
 import { SWIMMABLE } from "../../engine/components/swimmable";
@@ -1295,7 +1294,7 @@ export const hookCondition: Sequence<ConditionSequence, "CONDITIONABLE" | "EQUIP
   state
 ) => {
   const size = world.metadata.gameEntity[LEVEL].size;
-  const condition = (entity[CONDITIONABLE] as Conditionable).hook;
+  const condition = pendingHooks.get(state) ?? (entity[CONDITIONABLE] as Conditionable).hook;
   const entityId = world.getEntityId(entity);
   const isCatching = state.args.catching ?? state.args.modifier <= 0;
   const catchGeneration =
@@ -1349,20 +1348,7 @@ export const hookCondition: Sequence<ConditionSequence, "CONDITIONABLE" | "EQUIP
 
         if (wireLength >= condition.modifier) break;
 
-        const current = {
-          x: delta.x * wireLength,
-          y: delta.y * wireLength,
-        };
-        const offset = {
-          x: delta.x * (wireLength + 1),
-          y: delta.y * (wireLength + 1),
-        };
-        const target = combine(size, entity[POSITION], offset);
-
-        if (
-          getHookable(world, combine(size, entity[POSITION], current)) ||
-          !isWireTossable(world, target)
-        ) {
+        if (!canExtendLine(world, entity[POSITION], condition.orientation, wireLength)) {
           writing(condition);
           condition.modifier = wireLength;
           break;
@@ -1482,7 +1468,9 @@ export const hookCondition: Sequence<ConditionSequence, "CONDITIONABLE" | "EQUIP
     const length = isCatching
       ? Math.max(0, condition.modifier - catchGeneration + 1)
       : Math.min(condition.modifier, Math.max(0, hookGeneration));
-    const visible = isCatching ? !!state.args.showBait : !baitEntity && hookGeneration <= condition.modifier + 1;
+    // The projected line can land before the bait row arrives.
+    const visible = isCatching ? !!state.args.showBait :
+      !baitEntity && (world.metadata.presentation || hookGeneration <= condition.modifier + 1);
     const sprite = visible ? bait : none;
     if (baitParticle[SPRITE]?.id !== sprite.id ||
         baitParticle[PARTICLE].offsetX !== delta.x * length ||

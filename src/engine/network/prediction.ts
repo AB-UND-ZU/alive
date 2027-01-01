@@ -9,7 +9,7 @@ import { orientationPoints } from "../components/orientable";
 import { arrivingMob, canContest, nextMobCell, onWorldClock } from "./contact";
 import type { StateFrame } from "./replica";
 import type { Orientation } from "../components/orientable";
-import { blocksToolPush, opensBuildMenu, previewHarvest, previewPlot } from "./harvest";
+import { blocksToolPush, opensBuildMenu, previewHarvest, previewLine, previewPlot } from "./harvest";
 import { createSailing } from "./sailing";
 import { previewTouch } from "./worldTurns";
 import { previewPickup } from "./pickup";
@@ -63,7 +63,7 @@ type Input = {
   tick?: number;
   arrival?: Arrival;
   dirs: Orientation[];
-  preview?: ReturnType<typeof previewMelee> | ReturnType<typeof previewPickup> | ReturnType<typeof previewHarvest> | ReturnType<typeof previewTouch>;
+  preview?: ReturnType<typeof previewMelee> | ReturnType<typeof previewPickup> | ReturnType<typeof previewHarvest> | ReturnType<typeof previewLine> | ReturnType<typeof previewTouch>;
 };
 const same = (a: Position, b: Position) => a.x === b.x && a.y === b.y;
 
@@ -180,7 +180,7 @@ export const createPrediction = (
     const advance = localSteps(world, hero);
     for (const step of steps) {
       if (!step.preview) continue;
-      predictedHealth.delete(step.preview.target);
+      if (step.preview.target !== hero) predictedHealth.delete(step.preview.target);
       if (!allowed) {
         step.preview.settle(false);
         step.preview = undefined;
@@ -199,7 +199,10 @@ export const createPrediction = (
         if (momentum) break;
         const window = step.arrival && stepWindow(world, serverTime, steps.slice(0, index + 1));
         const cell = combine(world.metadata.gameEntity.LEVEL.size, position, orientationPoints[facing]);
-        if (aimedHook(world, owner, position, facing)) continue;
+        if (aimedHook(world, owner, position, facing)) {
+          if (step === fresh && !step.preview) step.preview = previewLine(world, owner, position, facing);
+          continue;
+        }
         // Collection and movement both run before Sequence. Only the previous
         // update can have landed the item or removed its former carrier.
         const before = (window?.earliest ?? step.arrival?.early ?? serverTime) - 0.001;

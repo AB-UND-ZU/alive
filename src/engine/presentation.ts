@@ -1,3 +1,4 @@
+import type { Conditionable } from "./components/conditionable";
 import type { SpriteRef } from "./components/sprite";
 import type { TypedEntity } from "./entities";
 import type { World } from "./ecs";
@@ -64,6 +65,7 @@ export const presentationNames = new Set([
 ]);
 
 export const completedPresentations = new WeakSet<object>();
+export const pendingHooks = new WeakMap<object, NonNullable<Conditionable["hook"]>>();
 export const previewOwners = new WeakMap<object, TypedEntity<"RENDERABLE" | "SEQUENCABLE">>();
 export const previewImpacts = new WeakMap<object, { advance: (age: number) => void; clear: () => void }>();
 export const pendingMana = new WeakMap<TypedEntity, number>();
