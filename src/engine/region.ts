@@ -31,14 +31,21 @@ export function createRegion(view: World, limit = regionLimit) {
   function charge(cost: number) {
     if ((bytes += cost) > limit) throw new Unresolved("budget");
   }
+  const copies = new WeakMap<object, object>();
   function detach<T>(value: T): T {
     if (!value || typeof value !== "object") {
       charge(typeof value === "string" ? 16 + value.length * 2 : 16);
       return value;
     }
+    // Sequence arguments can alias component data or refer back to an
+    // actor. Preserve that identity within this fork only.
+    const previous = copies.get(value);
+    if (previous) return previous as T;
+    const id = source.ecs.entityIds.get(value);
+    if (id !== undefined) return world.assertById(id) as T;
     charge(64);
-    if (Array.isArray(value)) return value.map(detach) as T;
-    const result = {} as T;
+    const result = (Array.isArray(value) ? [] : {}) as T & object;
+    copies.set(value, result);
     for (const key in value) {
       charge(32);
       result[key] = detach(value[key]);
@@ -52,6 +59,7 @@ export function createRegion(view: World, limit = regionLimit) {
     charge(128);
     loaded.add(id);
     const actor = world.restoreEntity(id);
+    copies.set(row, actor);
     for (const key of Object.keys(row) as (keyof TypedEntity)[]) {
       const value = key === "LEVEL" ? {
         ...level, map: {}, aiGeneration: source.gameEntity.RENDERABLE.generation,

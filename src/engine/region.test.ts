@@ -42,3 +42,19 @@ it("fails closed on missing references, unknown cells and exhausted pages", () =
   view.metadata.gameEntity.LEVEL.initialized[0][0] = false;
   expect(() => getCellEntities(world, { x: 0, y: 0 })).toThrow("cell");
 });
+
+it("rebinds shared and circular references to a single draft row", () => {
+  const view = createTestWorld();
+  const hero = assertHero(view);
+  const id = view.getEntityId(hero);
+  const target = view.createEntity();
+  const memory = { owner: hero, target, origin: hero.POSITION };
+  view.addComponentToEntity(hero, "BEHAVIOUR", { patterns: [{ name: "passive", memory }] });
+  const { world } = createRegion(view);
+  const actor = world.assertByIdAndComponents(id, ["POSITION", "BEHAVIOUR"]);
+  const state = actor.BEHAVIOUR.patterns[0].memory;
+  expect(state.owner).toBe(actor);
+  expect(state.origin).toBe(actor.POSITION);
+  expect(state.target).toBe(world.assertById(view.getEntityId(target)));
+  expect(state.target).not.toBe(target);
+});
