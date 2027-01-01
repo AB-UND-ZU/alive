@@ -1626,3 +1626,19 @@ it("uses the occupied boat's confirmed phase to cross a turn between paints", ()
   send(3);
   expect(getRenderedPosition(rider)).toEqual(hero.POSITION);
 });
+
+it("waits for evidence of contact when a stall spans two independent mob turns", () => {
+  const { server, replica, send, actor } = setup();
+  giveItems(server, assertHero(server), [{ weapon: "sword", material: "wood", amount: 1 }]);
+  const mob = createCell(server, { x: 2, y: 1 }, "prism", "visible", false).cell!;
+  registerEntity(server, mob);
+  const clock = server.metadata.gameEntity.REFERENCE;
+  clock.delta = clock.tick - FRAME;
+  send(2);
+  const time = server.metadata.elapsed;
+  replica.prediction.move(["right"]);
+  replica.render(FRAME, 0, { time, arrival: time + clock.tick + 2 * FRAME, margin: 0 });
+  expect(getSequence(replica.world, actor, "melee")).toBeUndefined();
+  replica.prediction.assigned(10, time);
+  expect(getSequence(replica.world, actor, "melee")).toBeDefined();
+});

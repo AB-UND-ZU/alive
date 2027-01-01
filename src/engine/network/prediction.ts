@@ -244,7 +244,11 @@ export const createPrediction = (
         // attack cell only on a strictly earlier turn.
         const leaving = target && window?.moved && nextMobCell(world, target) && isWalkable(world, cell, target);
         const entering = window?.moved && !target ? arrivingMob(world, cell) : undefined;
-        if (step === fresh && !step.preview && !leaving)
+        // The forecast covers one world turn. After a stall a roaming mob
+        // may already have moved again. Recover the contact on a fresh receipt.
+        const beyondForecast = target?.BEHAVIOUR && onWorldClock(world, target) &&
+          window && window.turns > 1 && !window.moved;
+        if (step === fresh && !step.preview && !leaving && !beyondForecast)
           step.preview = previewMelee(world, owner, position, facing, delta, entering,
             !!(target && window?.inReach && onWorldClock(world, target)), step);
         if (step.preview) {
