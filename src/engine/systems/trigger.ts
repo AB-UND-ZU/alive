@@ -494,7 +494,7 @@ export const performTrade = (
 ) => {
   const deal = getDeal(world, entity, shop);
 
-  if (!deal) return;
+  if (!deal || deal.stock <= 0) return;
 
   for (const priceItem of deal.prices) {
     spendItem(world, entity, priceItem);
@@ -508,6 +508,15 @@ export const performTrade = (
   if (source?.NPC?.type === "guide" && deal.item.consume === "key" && entity.PLAYER)
     (entity.PLAYER.completedQuests ??= {}).guideKey = true;
   deal.stock -= 1;
+  if (Number.isFinite(deal.stock) && source?.POPUP?.deals.includes(deal)) {
+    // Shared stock changes without changing the offer or resetting cursors.
+    noteEffect(world, "presentation", world.getEntityId(source), shop.POSITION);
+    rerenderEntity(world, source);
+    for (const id of Object.values(source.POPUP.viewers || {})) {
+      const reader = world.getEntityById(id);
+      if (reader !== shop && reader?.POPUP?.active) rerenderEntity(world, reader);
+    }
+  }
 
   // remove from storage
   const carrierEntity = world.getEntityByIdAndComponents(deal.carrier, [

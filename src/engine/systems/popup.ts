@@ -616,7 +616,10 @@ export const canTrade = (
 
   const selections = getTabSelections(world, shopEntity);
 
-  if (tab === "buy") return canShop(world, heroEntity, deal);
+  if (tab === "buy") {
+    const row = getVerticalIndex(world, shopEntity);
+    return canShop(world, heroEntity, shopDeals(heroEntity, shopEntity)[row]);
+  }
   if (tab === "sell") return canSell(world, deal.prices[0]);
   if (tab === "forge")
     return selections.length === 4 && canShop(world, heroEntity, deal);

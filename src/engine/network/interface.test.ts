@@ -5,12 +5,15 @@ import { sendHostCommand } from "../../testing/hostCommands";
 import { popupTarget } from "../systems/popupInput";
 import { applySnow } from "../systems/freeze";
 import { createActionPreviews } from "../actionPreviews";
+import { selectNetworkView } from "./interest";
 import { createReplica } from "./replica";
 import { createHost } from "./host";
 import { requestAction } from "../playerInput";
-import { closePopup, createPopup, getVerticalIndex, isPopupAvailable, openPopup, removePopup } from "../systems/popup";
+import { performTrade } from "../systems/trigger";
+import { canTrade, closePopup, createPopup, getVerticalIndex, isPopupAvailable, openPopup, removePopup } from "../systems/popup";
 import { createPopupControl } from "../systems/popupInput";
 import {
+  countItems,
   createAreaWorld,
   assertHero,
   advance,
@@ -28,7 +31,7 @@ import { VIEWABLE } from "../components/viewable";
 import { POSITION } from "../components/position";
 import { POPUP } from "../components/popup";
 import { SEQUENCABLE } from "../components/sequencable";
-import { getMotion, sampleMotion } from "../motion";
+import { getMotion, sampleMotion, setPredictedPosition } from "../motion";
 import { getParticles, getSequence } from "../systems/sequence";
 import { PARTICLE } from "../components/particle";
 import { createSnapshot, restoreSnapshot } from "../snapshot";
@@ -509,4 +512,78 @@ it("keeps menu selection and control switches on the device that moved", () => {
   expect(controls(alice.world).SPRITE.id).toBe(leverOff.id);
   expect(controls(bob.world).SPRITE.id).toBe(leverOn.id);
   expect(controls(host.world).SPRITE.id).toBe(leverOn.id);
+});
+
+it("discovers the sign at the predicted step and opens its offer before the host replies", () => {
+  const { world, first } = setup();
+  world.metadata.warpPlayer = jest.fn();
+  const viewer = world.getEntityId(first);
+  world.metadata.headless = true;
+  const snapshot = () => createSnapshot(world, selectNetworkView(world, viewer, false, []));
+  const replica = createReplica();
+  const local = replica.world;
+  local.metadata.localPlayerId = viewer;
+  local.metadata.network = { action: jest.fn(), move: jest.fn(), render: jest.fn(), pause: jest.fn() };
+  const sign = world.getEntities([POPUP, POSITION]).find(e => e.POSITION.x === 3 && isPopupAvailable(world, e))!;
+  const id = world.getEntityId(sign);
+  first.PLAYER.sight = { [3 * 32 + 1]: true };
+  replica.receive({ sequence: 1, serverTime: world.metadata.elapsed, snapshot: snapshot() });
+  const hero = local.assertByIdAndComponents(viewer, [PLAYER, POSITION]);
+  setPredictedPosition(hero, { x: 2, y: 1 });
+  replica.render(34);
+  expect(getInteraction(local, hero).active).toBe(id);
+  expect(hero.ACTIONABLE?.popup).toBeUndefined();
+  const target = local.assertByIdAndComponents(id, [POPUP]);
+  expect(getSequence(local, target, "interact")?.args.active).toBe(true);
+  const previews = createActionPreviews(local);
+  expect(previews.start({ kind: "interact", focus: id }, 1)).toBe(true);
+  expect(hero.PLAYER.popup).toBe(id);
+  replica.render(34);
+  expect(getSequence(local, target, "popup")).toBeDefined();
+  previews.outcome(1, null);
+  setPredictedPosition(hero, undefined);
+  replica.render(34);
+  expect(getInteraction(local, hero).active).toBeUndefined();
+  expect(hero.PLAYER.popup).toBeUndefined();
+  expect(getSequence(local, target, "interact")).toBeUndefined();
+
+  // Approach again and let the host confirm the same sign.
+  setPredictedPosition(hero, { x: 2, y: 1 });
+  replica.render(34);
+  const pending = getSequence(local, target, "interact");
+  expect(pending).toBeDefined();
+  moveEntity(world, first, { x: 2, y: 1 });
+  advance(world, 400);
+  expect(first.PLAYER.interact?.active).toBe(id);
+  replica.receive({ sequence: 2, serverTime: world.metadata.elapsed, snapshot: snapshot() });
+  replica.render(34);
+  const prompt = local.assertByIdAndComponents(first.PLAYER.interface!.prompts![id], [SEQUENCABLE]);
+  expect(getSequence(local, prompt, "interact") === pending).toBe(true);
+  expect(getSequence(local, target, "interact")).toBeUndefined();
+});
+
+it("decrements a finite offer for two open readers and refuses the stale purchase", () => {
+  const { world, first, second } = setup();
+  world.metadata.warpPlayer = jest.fn();
+  const source = world.getEntities([POPUP, POSITION]).find(e => e.POSITION.x === 3 && isPopupAvailable(world, e))!;
+  createPopup(world, source, { tabs: ["buy"], deals: [{
+    item: { stackable: "coin", amount: 1 }, prices: [{ stackable: "apple", amount: 1 }], stock: 1,
+  }] });
+  const readers = [first, second].map((player, index) => {
+    moveEntity(world, player, { x: 2 + index * 2, y: 1 });
+    const hero = world.assertComponents(player, ["INVENTORY"]);
+    giveItems(world, hero, [{ stackable: "apple", amount: 1 }]);
+    openPopup(world, player, source, true);
+    const reader = world.assertByIdAndComponents(player.PLAYER.popup, [POPUP, POSITION]);
+    return { hero, reader };
+  });
+  const firstView = readers[0], other = readers[1];
+  expect(canTrade(world, other.hero, other.reader)).toBe(true);
+  const before = other.reader.RENDERABLE!.generation;
+  performTrade(world, firstView.hero, firstView.reader);
+  expect(other.reader.RENDERABLE!.generation).toBeGreaterThan(before);
+  expect(canTrade(world, other.hero, other.reader)).toBe(false);
+  performTrade(world, other.hero, other.reader);
+  expect(source.POPUP.deals[0].stock).toBe(0);
+  expect(countItems(world, other.hero, { stackable: "apple" })).toBe(1);
 });

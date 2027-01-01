@@ -5,7 +5,7 @@ import { getIdentifierAndComponents } from "./utils";
 import { VIEWABLE } from "./components/viewable";
 import { renderedStructure } from "./components/layer";
 import { STRUCTURABLE } from "./components/structurable";
-import { PLAYER } from "./components/player";
+import { Interaction, PLAYER } from "./components/player";
 import { POSITION, Position } from "./components/position";
 import { STATS } from "./components/stats";
 import { LEVEL } from "./components/level";
@@ -136,9 +136,11 @@ export const assertPlayerInterface = <C extends keyof Entity>(
   return target;
 };
 
+export const predictedInteractions = new WeakMap<Partial<Entity>, Interaction>();
+
 export const getInteraction = (world: World, player: Partial<Entity>) => {
   if (world.metadata.network)
-    return player[PLAYER]?.interact || world.metadata.interact;
+    return predictedInteractions.get(player) || player[PLAYER]?.interact || world.metadata.interact;
   if (!player[PLAYER]?.accountId) return world.metadata.interact;
   return (player[PLAYER].interact ||= {
     position: { x: 0, y: 0 },

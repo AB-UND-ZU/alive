@@ -424,6 +424,14 @@ it("lets the second player buy the dungeon key from the freshly generated Guide"
   for (let frame = 0; frame < 30; frame++) host.step();
   expect(view.POPUP.deals[0].stock).toBe(0);
   expect(guide.POPUP.deals[0].stock).toBe(1);
+  const stock = (seat: string) => {
+    const replica = createReplica();
+    replica.world.metadata.localPlayerId = host.actorId(seat);
+    replica.receive(host.frame(seat));
+    return replica.world.assertByIdAndComponents(world.getEntityId(guide), [POPUP]).POPUP.deals[0].stock;
+  };
+  expect(stock("second")).toBe(0);
+  expect(stock("first")).toBe(1);
   const first = player(host, "first");
   openPopup(world, first, guide, true);
   expect(world.assertByIdAndComponents(first.PLAYER.popup, [POPUP]).POPUP.deals[0].stock).toBe(1);

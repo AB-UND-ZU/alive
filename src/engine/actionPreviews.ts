@@ -85,7 +85,7 @@ const previewPopup = (world: World, action: InputAction) => {
       (action.kind === "map" && !hero.EQUIPPABLE?.map) ||
       (!shared && !planting && !building && !["stats", "gear", "equip", "inspect", "use", "chat", "map"].includes(action.kind))) return;
   const view = shared
-    ? world.getEntityByIdAndComponents(hero.ACTIONABLE?.popup, ["POPUP", "POSITION", "SEQUENCABLE"])
+    ? world.getEntityByIdAndComponents(action.focus ?? hero.ACTIONABLE?.popup, ["POPUP", "POSITION", "SEQUENCABLE"])
     : getPlayerInterface(world, hero, "use", ["POPUP", "POSITION", "SEQUENCABLE"]);
   if (!view || view.SEQUENCABLE.states.popup || view.POPUP.sprite) return;
   const id = world.getEntityId(view);
@@ -123,6 +123,8 @@ const previewPopup = (world: World, action: InputAction) => {
       const active = view[SEQUENCABLE_ACTIVE];
       view.SEQUENCABLE.states = { ...previousStates, popup: state };
       if (!active) world.addComponentToEntity(view, SEQUENCABLE_ACTIVE, true);
+      // Preserve the local cursor while adopting changes to shared offers.
+      popup.deals = previous.deals;
       view.POPUP = popup;
       hero.PLAYER.popup = id;
       undo = () => {

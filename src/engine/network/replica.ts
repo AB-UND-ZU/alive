@@ -1,5 +1,8 @@
 import type { Fog } from "../components/fog";
-import { refresh } from "./turnPreview";
+import { createTurnPreview, refresh } from "./turnPreview";
+import { getLocalPlayer, predictedInteractions } from "../players";
+import setupInteract from "../systems/interact";
+import type { TypedEntity } from "../entities";
 import type { ServerTiming } from "./serverClock";
 import { createRemoteMotion } from "./remoteMotion";
 import { preservePopup } from "../systems/popupInput";
@@ -22,6 +25,7 @@ import type { SoundEvent } from "../../game/sound/events";
 import { LEVEL, LevelName } from "../components/level";
 import type { Light } from "../components/light";
 import {
+  getRenderedPosition,
   releaseCameraMotion,
   moveMotion,
   bumpEntity,
@@ -58,6 +62,53 @@ export type StateFrame = {
 export const createReplica = (now?: () => number, sendStep?: Parameters<typeof createPrediction>[3]) => {
   const world = createWorld();
   const remote = createRemoteMotion(world);
+  const { discover } = setupInteract(world);
+  let prompt: { hero: TypedEntity; target: TypedEntity; stop: () => void } | undefined;
+  let lastProbe = "";
+  const previewInteraction = () => {
+    if (!world.metadata.network || world.metadata.network.local) return;
+    const hero = getLocalPlayer(world, ["POSITION", "SEQUENCABLE", "RENDERABLE"]);
+    if (!hero) return;
+    const position = getRenderedPosition(hero);
+    const key = [sequence, world.getEntityId(hero), position.x, position.y, hero.PLAYER.popup].join("/");
+    if (key === lastProbe) return;
+    lastProbe = key;
+    const current = hero.PLAYER.interact;
+    const preview = !current?.active && !hero.PLAYER.popup && !hero.PLAYER.ghost &&
+      !hero.CONDITIONABLE?.build && Number.isInteger(position.x) && Number.isInteger(position.y)
+      ? discover(hero, position) : undefined;
+    const target = world.getEntityById(preview?.interaction.active);
+    if (prompt && (target !== prompt.target || prompt.hero !== hero)) {
+      predictedInteractions.delete(prompt.hero);
+      prompt.stop();
+      prompt = undefined;
+    }
+    if (!target || !preview?.args) return;
+    predictedInteractions.set(hero, preview.interaction);
+    if (prompt) return;
+    const { start, settle, local } = createTurnPreview(world);
+    const state = start(target, "interact", "popupInteract", preview.args);
+    const source = world.getEntityId(target);
+    prompt = { hero, target, stop() {
+      // The private prompt gets its own anchor on confirmation. Keep the
+      // existing animation and sound when both sides picked the same unit.
+      const id = hero.PLAYER?.interface?.prompts?.[source];
+      const anchor = world.getEntityById(id);
+      const confirmed = anchor?.SEQUENCABLE?.states.interact;
+      const states = local.get(source);
+      if (id && anchor && confirmed && states?.interact === state &&
+          hero.PLAYER?.interact?.active === source && confirmed.args.text === state.args.text &&
+          confirmed.args.orientation === state.args.orientation && !local.get(id)?.interact) {
+        delete states.interact;
+        state.reference = confirmed.reference;
+        state.started = confirmed.started;
+        local.set(id, { ...local.get(id), interact: state });
+        refresh(target);
+        refresh(anchor);
+      } else settle(false)(target, "interact", state);
+    } };
+    refresh(target);
+  };
   const discs = createDiscTurns(world);
   const turnTimes: number[] = [];
   const pets = createPetTurns(world);
@@ -94,6 +145,9 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
     world.metadata.elapsed = presentationTime;
     world.metadata.renderTime = presentationTime;
     if (reset) {
+      if (prompt) predictedInteractions.delete(prompt.hero);
+      prompt = undefined;
+      lastProbe = "";
       projectedTurns.delete(world);
       remote.clear();
       for (const states of presentations.get(world)?.values() || [])
@@ -411,6 +465,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
       discs.render(through, turnTimes);
       growth(generation);
       turns.render(through, generation, prediction.owns(world.metadata.localPlayerId ?? -1), turnTimes.at(-1) ?? serverTime, !!timing);
+      previewInteraction();
       renderPresentations(world, limit, step, roundTrip, timing, through);
       return through;
     },

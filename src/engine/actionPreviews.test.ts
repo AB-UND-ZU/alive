@@ -191,6 +191,7 @@ it("previews the price and last stock without spending anything on a refused tra
   expect(previews.start(popupInput(world, hero, { kind: "right" })!, 1)).toBe(true);
   previews.afterRender();
   expect(shopDeals(hero, view)[0].stock).toBe(0);
+  expect(previews.start(popupInput(world, hero, { kind: "right" })!, 2)).toBe(false);
   expect(shopAmount(world, hero, apple)).toBe(1);
   expect(apple.ITEM.amount).toBe(3);
   expect(view.POPUP.deals[0].stock).toBe(1);

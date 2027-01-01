@@ -346,6 +346,14 @@ export function projectFog(world: World, snapshot: WorldSnapshot, player: TypedE
       if (variants) key += claimed?.[row[0]] ? "C" : "U";
       if (claimed?.[row[0]]) continue;
     }
+    if (entity.NPC?.type === "guide" && entity.POPUP) {
+      const sold = !!player.PLAYER?.completedQuests?.guideKey;
+      if (variants) key += sold ? "sold" : "available";
+      if (sold) {
+        const deals = entity.POPUP.deals.map(deal => deal.item.consume === "key" ? { ...deal, stock: 0 } : deal);
+        row = [row[0], { ...row[1], POPUP: { ...entity.POPUP, deals } }];
+      }
+    }
     if (entity.POPUP && !entity.POPUP.source && (entity.POPUP.questId || entity.POPUP.previousQuests)) {
       const offer = playerPopup(entity.POPUP, player);
       if (variants) key += `[${offer?.questId ?? ""}/${offer?.revision ?? "-"}]`;

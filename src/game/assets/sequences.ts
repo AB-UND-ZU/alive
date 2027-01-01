@@ -9211,7 +9211,7 @@ export const discoveryIdle: Sequence<DiscoverySequence, "POSITION"> = (
     world.getEntityById(
       heroEntity?.[PLAYER].interface?.prompts?.[world.getEntityId(entity)]
     ) || entity;
-  const interactSequence = getSequence(world, prompt, "interact");
+  const interactSequence = getSequence(world, prompt, "interact") || getSequence(world, entity, "interact");
   const shouldHide = state.args.force === false;
 
   const finished = state.args.idle.id === none.id;
