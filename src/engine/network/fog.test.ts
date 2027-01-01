@@ -443,3 +443,27 @@ it("keeps an incoming bolt visible between snapshots without showing its caster"
   expect(getParticles(view, anchor)).toHaveLength(1);
   expect(view.metadata.visibleCells.has(index(4, 8))).toBe(false);
 });
+
+it("previews a shovel impact and digs through the host's retained air mask", () => {
+  const { host, world, a } = setup();
+  const masks = () => world.getEntities(["FOG", "POSITION"]).filter(tile =>
+    tile.FOG.type === "air" && tile.POSITION.x === a.POSITION.x && tile.POSITION.y === a.POSITION.y);
+  expect(masks()).toHaveLength(1);
+  giveItems(world, a, [
+    { weapon: "sword", material: "wood", amount: 1 },
+    { tool: "shovel", material: "wood", amount: 1 },
+  ]);
+  for (let i = 0; i < 35; i++) host.step();
+  const replica = createObserver(host, "0");
+  replica.receive(host.frame("0"));
+  const hero = replica.world.assertById(world.getEntityId(a));
+  const finish = replica.prediction.action("skill", 1);
+  for (let i = 0; i < 20; i++) replica.render(33);
+  expect(getSequence(replica.world, hero, "condition")?.particles.soil).toBeLessThan(0);
+  finish?.(true);
+  expect(getSequence(replica.world, hero, "condition")).toBeUndefined();
+  expect(sendHostCommand(host, "0", { kind: "skill" })).toBe(true);
+  for (let i = 0; i < 30; i++) host.step();
+  expect(world.getEntities(["FARMABLE", "POSITION"]).map(tile => tile.POSITION)).toContainEqual(a.POSITION);
+  expect(masks()).toHaveLength(1);
+});

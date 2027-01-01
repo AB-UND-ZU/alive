@@ -772,6 +772,10 @@ export default function setupDrop(world: World) {
           });
         }
 
+        const facing = entity[HARVESTABLE].dropFacing;
+        const direction = facing && isDroppable(world,
+          combine(world.metadata.gameEntity.LEVEL.size, entity[POSITION], orientationPoints[facing]))
+          ? facing : undefined;
         if (yields.length > 0) {
           const placeholder: TypedEntity<
             "INVENTORY" | "POSITION" | "LOOTABLE"
@@ -788,7 +792,7 @@ export default function setupDrop(world: World) {
             placeholder[POSITION],
             !isDigging,
             undefined,
-            undefined,
+            direction,
             isDigging ? 0 : lootSpeed + decayTime
           );
         }
@@ -799,7 +803,7 @@ export default function setupDrop(world: World) {
           entity[POSITION],
           yields.length === 0 && !isDigging,
           undefined,
-          undefined,
+          direction,
           isDigging ? 0 : lootSpeed + decayTime / (yields.length === 0 ? 1 : 2)
         );
       } else if (

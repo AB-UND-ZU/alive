@@ -110,6 +110,7 @@ describe("shovel", () => {
     const { yields } = getHarvestConfig(resource);
 
     expect(getResource(world, position)).toBeUndefined();
+    expect(findLoot(world)).toEqual({ x: position.x + 1, y: position.y });
     expect(getLootItems(world, findLoot(world))).toEqual(yields);
 
     collectAdjacentLoot(world);

@@ -44,6 +44,7 @@ import {
   particleHeight,
   selectionHeight,
   tooltipHeight,
+  terrainHeight,
   transientHeight,
   wireHeight,
 } from "../../renderers/interface/segments";
@@ -156,6 +157,8 @@ import {
   portalEntered,
   fountain,
   fountainDrop,
+  soil,
+  soilWet,
   fountainHeal,
   fountainHealing,
   meleeHit,
@@ -563,6 +566,8 @@ import {
   MAX_DROP_RADIUS,
 } from "../../engine/systems/drop";
 import {
+  canPlow,
+  nearWater,
   getHarvestTarget,
   isPlantable,
   performDig,
@@ -1110,7 +1115,7 @@ export const shovelCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDIT
     !entity[ACTIONABLE].toolEquipped ||
     (!entity[CONDITIONABLE][conditionName] && !previewSequences.has(state)) ||
     !harvestSpeed ||
-    state.elapsed > harvestSpeed ||
+    (previewSequences.has(state) ? Math.floor((state.elapsed + 0.001) / systemsFrame) * systemsFrame : state.elapsed) > harvestSpeed ||
     toolEntity?.[ITEM].tool !== "shovel";
 
   // requires tool to be worn
@@ -1118,6 +1123,11 @@ export const shovelCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDIT
     return { updated: false, finished: true };
   }
 
+  if (state.particles.soil) {
+    const position = getRenderedPosition(entity);
+    const origin = state.args.soil!;
+    return { finished: position.x !== origin.x || position.y !== origin.y, updated: false };
+  }
   if (!world.metadata.headless && !state.particles.tool) {
     const toolParticle = entities.createParticle(world, {
       [PARTICLE]: {
@@ -1136,11 +1146,26 @@ export const shovelCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDIT
     updated = true;
   }
 
-  if (finished && previewSequences.has(state) && entity.BUMPABLE)
-    previewBump(world, entity, "down")();
+  if (finished && previewSequences.has(state)) {
+    if (entity.BUMPABLE) previewBump(world, entity, "down")();
+    const position = getRenderedPosition(entity);
+    if (canPlow(world, entity, position)) {
+      // Keep a cosmetic tile until the host replaces or rejects the condition.
+      disposeParticles(world, state);
+      const tile = entities.createParticle(world, {
+        [PARTICLE]: { offsetX: 0, offsetY: 0, offsetZ: terrainHeight, amount: 1 },
+        [RENDERABLE]: { generation: 1 },
+        [SPRITE]: nearWater(world, position) ? soilWet : soil,
+      });
+      state.args.soil = copy(position);
+      state.particles.soil = world.getEntityId(tile);
+      return { finished: false, updated: true };
+    }
+  }
   if (finished && !world.metadata.presentation) {
     play(world, entity, "dig");
     performDig(world, entity, toolEntity);
+    noteEffect(world, "presentation", world.getEntityId(entity), entity[POSITION]);
 
     if (entity[BUMPABLE]) {
       bumpEntity(world, entity, "down");

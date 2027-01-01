@@ -79,7 +79,8 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
             (state.name !== "discLaunch" || entity.POSITION) &&
             (state.name !== "dialogText" || (entity.TOOLTIP && entity.POSITION && entity.SPRITE))) {
           if (completed.has(state)) continue;
-          state.elapsed += delta;
+          if (state.name !== "shovelCondition" || state.particles.tool || state.particles.soil)
+            state.elapsed += delta;
           if (state.name === "acquireXp" && state.elapsed < 0.001) continue;
           const actor = world.assertComponents(entity, [SEQUENCABLE, RENDERABLE]);
           const result = (sequences[state.name] as Sequence<unknown>)(world, actor, state);

@@ -270,7 +270,10 @@ export const performDig = (
     (!adjacentWater ||
       !trenchResources.includes(harvestable[HARVESTABLE].resource))
   ) {
-    performHarvest(world, entity, toolEntity, harvestable, "down");
+    const facing = entity[ORIENTABLE]?.facing || "down";
+    for (const target of performHarvest(world, entity, toolEntity, harvestable, facing)) {
+      if (target.HARVESTABLE?.amount === 0) target.HARVESTABLE.dropFacing = facing;
+    }
   } else if (harvestable && adjacentWater) {
     performTrench(world, entity, toolEntity, entity[POSITION]);
   } else {
@@ -396,7 +399,7 @@ export const isCell = (world: World, entity: TypedEntity) =>
 
 export const canPlow = (world: World, entity: TypedEntity, position: Position) =>
   !getCellEntities(world, position).some(
-    (cell) => isCell(world, cell) && !cell[LIQUID] && cell !== entity
+    (cell) => isCell(world, cell) && cell[FOG]?.type !== "air" && !cell[LIQUID] && cell !== entity
   );
 
 export const canTrench = (world: World, entity: TypedEntity, position: Position) => {
@@ -543,6 +546,10 @@ export const placeTrenchWater = (world: World, position: Position) => {
   updateShoreline(world, position);
 };
 
+export const nearWater = (world: World, position: Position) =>
+  !!iterateMatrixFromCenter(world.metadata.gameEntity[LEVEL].initialized, position,
+    (x, y) => isImmersible(world, { x, y }), soilWaterDistance);
+
 export const plantSoil = (world: World, position: Position) => {
   const farmable = getFarmable(world, position);
   if (farmable) {
@@ -550,24 +557,13 @@ export const plantSoil = (world: World, position: Position) => {
     return;
   }
 
-  let nearbyWater = false;
-  iterateMatrixFromCenter(
-    world.metadata.gameEntity[LEVEL].cells,
-    position,
-    (x, y) => {
-      if (isImmersible(world, { x, y })) {
-        nearbyWater = true;
-        return true;
-      }
-    },
-    soilWaterDistance
-  );
-
+  const nearbyWater = nearWater(world, position);
   createCell(
     world,
     copy(position),
     nearbyWater ? "soil_wet" : "soil",
-    "hidden"
+    "hidden",
+    false
   );
 };
 

@@ -153,6 +153,7 @@ export type MeleeSequence = {
   pose?: Orientation;
 };
 export type ConditionSequence = {
+  soil?: Position;
   tossed?: boolean;
   showBait?: boolean;
   catching?: boolean;

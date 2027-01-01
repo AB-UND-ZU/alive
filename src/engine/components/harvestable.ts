@@ -50,6 +50,7 @@ export type Harvestable = {
   resource: Resource;
   amount: number;
   maximum: number;
+  dropFacing?: import("./orientable").Orientation;
 };
 
 export type HarvestStats = {
