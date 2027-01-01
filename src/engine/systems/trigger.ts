@@ -624,6 +624,11 @@ const conditionConfig: Record<
   build: { sequence: "buildCondition", stat: "build" },
 };
 
+export const getConditionAmount = (type: ConditionType, stats: ItemStats, amount: number) => {
+  const stat = conditionConfig[type].stat;
+  return stat ? stats[stat] : amount;
+};
+
 export const applyCondition = (
   world: World,
   entity: TypedEntity,
@@ -771,7 +776,6 @@ export const castConditionable = (
   }
 
   const modifierStat = conditionConfig[condition].modifier;
-  const conditionStat = conditionConfig[condition].stat;
   applyCondition(
     world,
     entity,
@@ -779,7 +783,7 @@ export const castConditionable = (
     condition,
     material,
     modifierStat ? itemStats[modifierStat] : 0,
-    conditionStat ? itemStats[conditionStat] : amount
+    getConditionAmount(condition, itemStats, amount)
   );
 
   if (condition === "zap") {

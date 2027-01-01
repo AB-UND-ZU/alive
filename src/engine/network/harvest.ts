@@ -7,8 +7,9 @@ import { add, combine } from "../../game/math/std";
 import { spriteRef } from "../../game/assets/spriteIds";
 import { canPlot, getBuildingDeal } from "../systems/build";
 import { missingFunds } from "../systems/popup";
-import { getSelectedConstruction } from "../systems/trigger";
-import { getBuildTarget, getHarvestTarget, saplings } from "../systems/harvest";
+import { getItemStats } from "../../game/balancing/equipment";
+import { getConditionAmount, getSelectedConstruction } from "../systems/trigger";
+import { blocksTool, getBuildTarget, getHarvestTarget, saplings } from "../systems/harvest";
 import { isSnowy } from "../systems/freeze";
 import { castableSkill } from "../systems/action";
 import { getPresentations, notifyPresentations, pendingPlots, presentationSprites, toolSwings } from "../presentation";
@@ -44,6 +45,14 @@ export const previewTool = (world: World, hero: TypedEntity<"POSITION">) => {
   return (rejected = false) => settle(!rejected)(hero, "condition", state, hero.SEQUENCABLE?.states.condition);
 };
 
+export const blocksToolPush = (world: World, hero: TypedEntity, cell: Position) => {
+  const tool = world.getEntityById(hero.EQUIPPABLE?.tool)?.ITEM?.tool;
+  if (tool !== "axe" && tool !== "pickaxe") return false;
+  const state = getPresentations(world).get(world.getEntityId(hero))?.condition;
+  return !!(hero.CONDITIONABLE?.[tool] || state?.name === "toolCondition") &&
+    !isSnowy(world, cell) && blocksTool(world, hero, cell);
+};
+
 export const previewHarvest = (
   world: World, hero: TypedEntity<"POSITION">, origin: Position, facing: Orientation
 ) => {
@@ -65,7 +74,9 @@ export const previewHarvest = (
   const available = previous?.target === target
     ? Math.min(amount, previous.remaining) : amount;
   if (available <= 0) return;
-  const remaining = available - (hero.CONDITIONABLE?.[tool]?.amount ?? 0);
+  // The first swing can precede confirmation of the equip action.
+  const strength = hero.CONDITIONABLE?.[tool]?.amount ?? getConditionAmount(tool, getItemStats(item.ITEM), 1);
+  const remaining = available - strength;
   const swing = { target, facing, started: state.elapsed, remaining, pending: true };
   toolSwings.set(state, swing);
   return {

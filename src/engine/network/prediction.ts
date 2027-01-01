@@ -7,7 +7,7 @@ import { orientationPoints } from "../components/orientable";
 import { arrivingMob, canContest, nextMobCell, onWorldClock } from "./contact";
 import type { StateFrame } from "./replica";
 import type { Orientation } from "../components/orientable";
-import { opensBuildMenu, previewHarvest, previewPlot, previewTool } from "./harvest";
+import { blocksToolPush, opensBuildMenu, previewHarvest, previewPlot, previewTool } from "./harvest";
 import { createSailing } from "./sailing";
 import { previewTouch } from "./worldTurns";
 import { previewPickup } from "./pickup";
@@ -214,12 +214,13 @@ export const createPrediction = (
               elapsed: delta ? systemsFrame - delta + Math.min(delta, steering.remainder) + 0.001 : 0,
             }) ??
             previewHarvest(world, owner, position, facing);
-        // Push runs before melee and moves the box before its owner. Replay
-        // queued pushes from the last preview without changing map occupancy.
-        if (owner.PUSHABLE && isControllable(world, owner)) {
+        // Harvest and collection spend the turn before push. Replay queued
+        // pushes from the last preview without changing map occupancy.
+        if (!step.preview && owner.PUSHABLE && isControllable(world, owner)) {
           const candidate = destination && same(destination, cell) ? box : getPushTarget(world, cell);
           if (candidate?.POSITION && candidate.MOVABLE && !candidate.MOUNTABLE &&
               !candidate.MOVABLE.momentum && candidate.FOG?.visibility === "visible") {
+            if (blocksToolPush(world, owner, cell)) continue;
             const next = walkTarget(world, candidate, cell, [facing]);
             if (next && (!box || candidate === box)) {
               box = world.assertComponents(candidate, ["POSITION"]);

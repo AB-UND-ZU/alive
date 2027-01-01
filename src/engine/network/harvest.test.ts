@@ -1,5 +1,8 @@
 import { assertHero, createAreaWorld, FRAME, giveItems, step } from "../../testing/harness";
 import { getBumpMotion, getRenderedPosition } from "../motion";
+import { createSnapshot } from "../snapshot";
+import { selectNetworkView } from "./interest";
+import { createReplica } from "./replica";
 import { connectLocal } from "../protocol/memory";
 import { createGrowthPrediction, previewHarvest } from "./harvest";
 import { renderPresentations } from "./presentation";
@@ -70,6 +73,61 @@ it.each([["axe", "#"], ["pickaxe", "█"]] as const)(
     expect(outcomes.slice(0, 4)).toEqual(Array(4).fill("applied"));
   }
 );
+
+it.each([
+  ["axe", true], ["axe", false], ["pickaxe", true], ["pickaxe", false],
+] as const)("keeps a box in place during %s turns (equip confirmed %s)", (tool, confirmed) => {
+  const host = createAreaWorld("|      |\n| ♀■   |\n|      |", { size: 32 });
+  const hero = assertHero(host);
+  giveItems(host, hero, [
+    { weapon: "sword", material: "wood", amount: 1 },
+    { tool, material: "iron", amount: 1 },
+  ]);
+  step(host, 64);
+  const id = host.getEntityId(hero);
+  const box = host.getEntities(["DISPLACABLE", "HARVESTABLE", "POSITION"])[0];
+  const client = connectLocal(host);
+  try {
+    client.render(0);
+    const equip = () => {
+      requestAction(client.world, client.world.assertById(id), { kind: "skill" });
+      for (let frame = 0; frame < 15; frame++) client.render(FRAME);
+    };
+    if (confirmed) equip();
+    const selection = selectNetworkView(host, id);
+    let seq = 0;
+    const replica = createReplica(undefined, () => ++seq);
+    const view = replica.world;
+    view.metadata.localPlayerId = id;
+    replica.receive({ sequence: 1, serverTime: host.metadata.elapsed, cells: selection.sorted,
+      snapshot: createSnapshot(host, selection) });
+    const actor = view.assertById(id);
+    const target = view.assertById(host.getEntityId(box));
+    replica.render(0);
+    if (!confirmed) replica.prediction.action("skill", 0);
+    replica.prediction.move(["right"]);
+    let hits = 0;
+    let scratching = false;
+    // Hold through two impacts and one more turn without a host update.
+    for (let frame = 0; frame < (confirmed ? 27 : 36); frame++) {
+      replica.render(FRAME);
+      expect(getRenderedPosition(actor)).toEqual(hero.POSITION);
+      expect(getRenderedPosition(target)).toEqual(box.POSITION);
+      expect(getBumpMotion(actor)).toBeUndefined();
+      const hit = !!getSequence(view, actor, "condition")?.particles["scratch-0"];
+      if (hit && !scratching) hits++;
+      scratching = hit;
+    }
+    expect(seq).toBe(3);
+    expect(hits).toBe(tool === "axe" ? 2 : 0);
+    if (!confirmed) equip();
+    client.move(["right"]);
+    for (let frame = 0; frame < 27; frame++) client.render(FRAME);
+    expect(hero.POSITION.x).toBe(1);
+    expect(box.POSITION.x).toBe(2);
+    expect(box.HARVESTABLE.amount).toBe(tool === "axe" ? 0 : 4);
+  } finally { client.close(); }
+});
 
 it("swings at a dormant plant without previewing a touch during logging or decay", () => {
   const host = createAreaWorld("|       |\n| ♀P    |\n|       |", { size: 32, legend: { P: "rose" } });

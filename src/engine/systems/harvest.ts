@@ -172,6 +172,13 @@ export const getHarvestTarget = (
   return harvestable;
 };
 
+// With an active cutting tool, even a spent or incompatible resource can
+// consume the turn. Walking, collection and spike contact still run.
+export const blocksTool = (world: World, entity: TypedEntity, position: Position) =>
+  !isLimbWalkable(world, entity, position) &&
+  !getLootable(world, position, entity) &&
+  !getSpikable(world, position);
+
 export const getBuildables = (world: World, position: Position) => {
   const buildables: TypedEntity[] = [];
 
@@ -923,16 +930,9 @@ export default function setupHarvest(world: World) {
         harvestItem,
         targetOrientation
       );
-      const walkable = isLimbWalkable(world, entity, targetPosition);
-      const lootable = getLootable(world, targetPosition, entity);
-      const spikable = getSpikable(world, targetPosition);
-
       if (targetEntity) {
         triggerTool(world, entity, harvestItem);
-      } else if (walkable || lootable || spikable) {
-        // prevent all actions except walking and looting
-        continue;
-      }
+      } else if (!blocksTool(world, entity, targetPosition)) continue;
 
       entity[MOVABLE].lastInteraction = entityReference;
       reportNativeMotion(world, entity, entityReference, targetEntity ? "idle" : "blocked");
