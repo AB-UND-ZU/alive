@@ -349,6 +349,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     world.metadata.headless = true;
     if (!local) {
       world.metadata.elapsed = elapsed;
+      world.metadata.epoch = progress.epoch;
       createLevel(world, name, levelConfig[name].size);
       createSystems(world);
       const generation = levelConfig[name].generator(world);

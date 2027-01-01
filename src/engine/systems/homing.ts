@@ -6,11 +6,10 @@ import { POSITION } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
 import {
   add,
-  choice,
   combine,
   copy,
-  random,
 } from "../../game/math/std";
+import { choice, random, decisions } from "../decisions";
 import { play } from "../../game/sound";
 import { REFERENCE } from "../components/reference";
 import { MOVABLE } from "../components/movable";
@@ -251,7 +250,7 @@ export default function setupHoming(world: World) {
     }
 
     // handle disc effects
-    for (const entity of world.getEntities([CASTABLE, HOMING, POSITION])) {
+    for (const entity of decisions(world, world.getEntities([CASTABLE, HOMING, POSITION]), "homing")) {
       if (!isHomingDisposable(world, entity)) continue;
 
       const affectedId = Object.keys(entity[CASTABLE].affected)[0];

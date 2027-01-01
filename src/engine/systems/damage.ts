@@ -1,3 +1,4 @@
+import { actorRandom } from "../decisions";
 import { writing } from "../changes";
 import { resolveSprite } from "../../game/assets/spriteIds";
 import { orderNativeAttempts, reportNativeMotion } from "../nativeOrder";
@@ -9,7 +10,6 @@ import { Position, POSITION } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
 import {
   add,
-  choice,
   combine,
   copy,
   getDistance,
@@ -510,8 +510,9 @@ export const triggerZap = (
 
   // hit other enemies first before retriggering target again
   const ordered = [];
+  const roll = actorRandom(world, attackerEntity, "zap");
   while (ordered.length < count) {
-    const sorted = shuffle(targets);
+    const sorted = shuffle(targets, roll);
     writing(sorted).sort(
       (left, right) =>
         getDistance(requireComponent(fragmentEntity, POSITION), requireComponent(left, POSITION), size, 1) -
@@ -779,7 +780,7 @@ export const knockEntity = (
     return;
 
   const size = world.metadata.gameEntity[LEVEL].size;
-  if (!orientation) orientation = choice(...orientations);
+  if (!orientation) orientation = orientations[Math.floor(actorRandom(world, entity, "knock")() * orientations.length)];
   const delta = orientationPoints[orientation];
 
   if (amount > 0 && !entity[FRAGMENT] && (entity[MOVABLE] || entity[LOOTABLE]?.disposable)) {

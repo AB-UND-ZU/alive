@@ -9,7 +9,8 @@ import { giantFountainSites, giantRingCells, placeGiantSpawners } from "../../ga
 import { giantRingRadii, giantSize, isInsideGiantArena } from "../../game/levels/glacier/rooms";
 import { invertOrientation } from "../../game/math/path";
 import { getObstruction } from "../../game/math/tracing";
-import { add, choice, clamp, distribution, random, range, shuffle } from "../../game/math/std";
+import { add, clamp, range } from "../../game/math/std";
+import { choice, random, distribution, shuffle } from "../decisions";
 import { play } from "../../game/sound";
 import { particleHeight } from "../../renderers/interface/segments";
 import { entities } from "..";

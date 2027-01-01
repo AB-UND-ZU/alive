@@ -6,7 +6,8 @@ import { addBackground, createDialog, createShout, recolorSprite, sleep1, sleep2
 import { getItemSprite } from "../../game/assets/utils";
 import { getItemSellPrice } from "../../game/balancing/trading";
 import { roomSize } from "../../game/levels/tutorial/areas";
-import { choice, combine, getDistance, shuffle, signedDistance } from "../../game/math/std";
+import { combine, getDistance, signedDistance } from "../../game/math/std";
+import { choice, shuffle } from "../decisions";
 import { Item } from "../components/item";
 import { Position } from "../components/position";
 import { orientations, orientationPoints } from "../components/orientable";

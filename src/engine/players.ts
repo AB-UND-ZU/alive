@@ -55,7 +55,7 @@ export const getClosestPlayer = <C extends keyof Entity>(
     )
       continue;
     const next = getDistance(position, player[POSITION], size);
-    if (next < distance) {
+    if (next < distance || (next === distance && closest && world.getEntityId(player) < world.getEntityId(closest))) {
       closest = player;
       distance = next;
     }

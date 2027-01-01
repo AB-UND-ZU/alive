@@ -27,22 +27,20 @@ import {
 } from "./movement";
 import {
   add,
-  choice,
   combine,
   copy,
+  distribution as privateDistribution,
   directedDistance,
-  distribution,
   getDistance,
   normalize,
-  random,
   range,
   repeat,
   reversed,
   rotate,
-  shuffle,
   signedDistance,
   within,
 } from "../../game/math/std";
+import { choice, random, distribution, shuffle, decisions, draw } from "../decisions";
 import {
   calculateHealing,
   createAmountMarker,
@@ -474,7 +472,7 @@ export default function setupAi(world: World) {
 
     const actors = worldTick ? world.getEntities([POSITION, MOVABLE, BEHAVIOUR]) :
       world.getEntities([POSITION, MOVABLE, BEHAVIOUR, TAMEABLE]);
-    for (const entity of actors) {
+    for (const entity of decisions(world, actors, "ai")) {
       const patterns = (entity[BEHAVIOUR] as Behaviour).patterns;
       const entityId = world.getEntityId(entity);
       const size = world.metadata.gameEntity[LEVEL].size;
@@ -1091,7 +1089,7 @@ export default function setupAi(world: World) {
 
           if (bird.type === "chick") {
             if (stats.hp <= 0) continue;
-            if (!memory.growAt && Math.random() < 0.003 && chickenFeed(world, entity).length) {
+            if (!memory.growAt && draw("growth") < 0.003 && chickenFeed(world, entity).length) {
               writing(memory);
               memory.growAt = generation + 2;
               chickenEmote(entity, memory, memory.growAt - 1, growthAlert);
@@ -1152,7 +1150,7 @@ export default function setupAi(world: World) {
               delete memory.courtUntil;
               delete memory.mate;
             }
-            if (!memory.courtUntil && Math.random() < 0.005 && chickenFeed(world, entity).length) {
+            if (!memory.courtUntil && draw("court") < 0.005 && chickenFeed(world, entity).length) {
               writing(memory);
               memory.courtUntil = generation + 30;
               chickenEmote(entity, memory, memory.courtUntil, heart);
@@ -1297,7 +1295,7 @@ export default function setupAi(world: World) {
               writing(pattern.memory).wander = undefined;
             } else if (
               nearby &&
-              Math.random() < 0.01 &&
+              draw("food") < 0.01 &&
               !pattern.memory.noise
             ) {
               const call = bird.type === "hen" ? "Bok bok bok" : bird.type === "rooster" ? "\u010d" : "Chirp";
@@ -1310,7 +1308,7 @@ export default function setupAi(world: World) {
 
           // Wander or peck the cell in front of the chick's beak.
           if (!movement && !pattern.memory.wander) {
-            if (entity[BUMPABLE] && Math.random() < 0.2) {
+            if (entity[BUMPABLE] && draw("peck") < 0.2) {
               const target = combine(size, entity[POSITION], orientationPoints.right);
               const soil = getFarmable(world, target);
               const resource = getHarvestable(world, target)?.[
@@ -1318,7 +1316,7 @@ export default function setupAi(world: World) {
               ].resource;
               if (soil || resource === "grass" || resource === "bush") {
                 bumpEntity(world, entity, "right", generation);
-                if (soil?.[FARMABLE].planted && Math.random() < (bird.type === "chick" ? 0.2 : 0.4)) {
+                if (soil?.[FARMABLE].planted && draw("grain") < (bird.type === "chick" ? 0.2 : 0.4)) {
                   const sapling = world.getEntityByIdAndComponents(
                     soil[FARMABLE].sapling,
                     [HARVESTABLE]
@@ -1326,12 +1324,12 @@ export default function setupAi(world: World) {
                   if (sapling) harvestResource(world, sapling, 1);
                 }
               }
-            } else if (Math.random() < 0.15) {
+            } else if (draw("rest") < 0.15) {
               movement = choice(...orientations);
               writing(pattern.memory).wander = movement;
             }
           } else if (!movement && pattern.memory.wander) {
-            if (Math.random() < 0.5) {
+            if (draw("turn") < 0.5) {
               writing(pattern.memory).wander = undefined;
             } else {
               movement = pattern.memory.wander;
@@ -1862,7 +1860,7 @@ export default function setupAi(world: World) {
                   writing(sidestepOrientations).push(
                     invertOrientation(sidestepOrientations[0])
                   );
-                  if (Math.random() > 0.5) {
+                  if (draw("evade") > 0.5) {
                     writing(sidestepOrientations).reverse();
                   }
                   writing(sidestepOrientations).push(
@@ -1885,7 +1883,7 @@ export default function setupAi(world: World) {
             );
             let randomize = 0;
             if (fleeingOrientations.length === 1) {
-              randomize = Math.random() ** (distance - 0.5);
+              randomize = draw("distance") ** (distance - 0.5);
               writing(fleeingOrientations).push(
                 orientations[
                   (orientations.indexOf(fleeingOrientations[0]) +
@@ -1898,7 +1896,7 @@ export default function setupAi(world: World) {
             writing(fleeingOrientations).push(invertOrientation(fleeingOrientations[1]));
 
             if (randomize > 0.9) {
-              if (Math.random() > 0.5) {
+              if (draw("dodge") > 0.5) {
                 writing(fleeingOrientations).reverse();
               } else {
                 writing(fleeingOrientations).push(writing(fleeingOrientations).shift()!);
@@ -2827,7 +2825,7 @@ export default function setupAi(world: World) {
               fishingDistributionLevels[baitEntity[BAITABLE].amount];
             const fishChoice =
               fishingDistribution[
-                distribution(...fishingDistribution.map((fish) => fish[0]))
+                privateDistribution(...fishingDistribution.map((fish) => fish[0]))
               ][1];
             const fishItem = { ...fishChoice, bound: false };
 
@@ -2959,8 +2957,8 @@ export default function setupAi(world: World) {
             }
           } else if (!fishEntity && entity[FISHABLE].population === 0) {
             // regenerate habitat
-            if (Math.random() < habitatRegenerationChance) {
-              writing(entity[FISHABLE]).population = distribution(...habitatPopulationWeights) + 1;
+            if (draw("regenerate") < habitatRegenerationChance) {
+              writing(entity[FISHABLE]).population = privateDistribution(...habitatPopulationWeights) + 1;
             }
           }
         } else if (pattern.name === "ilex") {

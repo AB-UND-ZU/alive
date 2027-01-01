@@ -1,3 +1,4 @@
+import * as simulation from "../../engine/simulation";
 import { createHero } from "../../engine/systems/fate";
 import { colors } from "../../game/assets/colors";
 import { castAs } from "../spells/helpers";
@@ -459,7 +460,7 @@ it.each([false, true])("only occasionally scratches an adjacent chick (tamed %s)
     pet[BELONGABLE].faction = "animal";
   }
   const hp = chick[STATS].hp;
-  const roll = jest.spyOn(Math, "random").mockReturnValue(0.5);
+  const roll = jest.spyOn(simulation, "decisionDraw").mockReturnValue(0.5);
   try {
     advanceTicks(world, 5);
     expect(chick[STATS].hp).toBe(hp);
@@ -505,7 +506,7 @@ it.each(["Water", "Stick"])("asks three times for %s, waits eight seconds, then 
   pet[TAMEABLE].attributes = { vocal: name === "Water" };
   const speaking = (spriteName: string) => pet[TOOLTIP].override === "visible" &&
     pet[TOOLTIP].dialogs[0]?.some(sprite => sprite.name === spriteName);
-  const roll = jest.spyOn(Math, "random").mockReturnValue(0);
+  const roll = jest.spyOn(simulation, "decisionDraw").mockReturnValue(0);
   try {
     for (let ask = 0; ask < 3; ask++) {
       advanceUntil(world, () => !!speaking(name), 90000);
@@ -529,7 +530,7 @@ it.each(["Water", "Stick"])("asks three times for %s, waits eight seconds, then 
 it("accepts the requested water within reach during a refusal", () => {
   const { world, pet, hero } = setup("|              |\n|   P  ♀       |\n|              |");
   pet[TAMEABLE].attributes.vocal = true;
-  const roll = jest.spyOn(Math, "random").mockReturnValue(0);
+  const roll = jest.spyOn(simulation, "decisionDraw").mockReturnValue(0);
   try {
     advanceUntil(world, () => pet[TOOLTIP].dialogs.some(line =>
       line.some(sprite => sprite.name === "Blocked")), 90000);
@@ -555,7 +556,7 @@ it("shows its owner's equipped portrait in a speech bubble", () => {
   const shield = { offhand: "shield", material: "iron", amount: 1 } as const;
   giveItems(world, hero, [sword, shield]);
   pet[TAMEABLE].attributes.vocal = true;
-  const roll = jest.spyOn(Math, "random").mockReturnValue(0.30);
+  const roll = jest.spyOn(simulation, "decisionDraw").mockReturnValue(0.30);
   try {
     advanceUntil(world, () => pet[TOOLTIP].dialogs[0]?.[1]?.name === "Mage", 20000);
     expect(pet[TOOLTIP].override).toBe("visible");

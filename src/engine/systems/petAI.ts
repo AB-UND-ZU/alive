@@ -17,7 +17,8 @@ import {
   relativeOrientations,
   rotateOrientation,
 } from "../../game/math/path";
-import { choice, combine, getDistance, random, signedDistance } from "../../game/math/std";
+import { combine, getDistance, signedDistance } from "../../game/math/std";
+import { choice, random } from "../decisions";
 import { BUMPABLE } from "../components/bumpable";
 import { traceCircularVisiblity } from "../../game/math/tracing";
 import { FRAGMENT } from "../components/fragment";

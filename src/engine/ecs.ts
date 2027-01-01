@@ -1,3 +1,4 @@
+import { birth } from "./decisions";
 import type { SimulationRole } from "./localHost";
 import { writing } from "./changes";
 import { nextDelay } from "./deadlines";
@@ -203,6 +204,10 @@ export default function createWorld(role: SimulationRole = "solo") {
         ? spriteRef(componentData as SpriteRef)
         : componentData
     );
+    if (componentName === "BEHAVIOUR" && entity.BEHAVIOUR && !entity.BEHAVIOUR.birth) {
+      const identity = birth(ecs);
+      if (identity) entity.BEHAVIOUR.birth = identity;
+    }
     if (componentName === PARTICLE) initializeParticleMotion(ecs, entity);
     if (componentName === "EXERTABLE") ecs.metadata.pendingMagic = true;
 
@@ -366,6 +371,7 @@ export const createLevel = (world: World, name: LevelName, size: number) => {
   world.metadata.gameEntity = entities.createGame(world, {
     [LEVEL]: {
       name,
+      movementSeed: world.metadata.epoch >>> 0,
       map: {},
       size,
       walkable: [],

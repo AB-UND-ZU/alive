@@ -67,6 +67,7 @@ export type Pattern = {
 
 export type Behaviour = {
   patterns: Pattern[];
+  birth?: import("../simulation").Spawn;
   challenger?: { id: number; generation: number };
   // A null identity is outside this viewer's sight.
   targeting?: { active: number | null; pending?: number | null; effective?: number };
