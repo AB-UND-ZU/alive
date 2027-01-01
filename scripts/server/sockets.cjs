@@ -79,7 +79,11 @@ parent.on("message", packet => {
       if (socket.readyState !== WebSocket.OPEN) return;
       if (socket.bufferedAmount + Buffer.byteLength(data) > 262144) return socket.close(1013, "slow");
       if (data.startsWith('{"type":"reset"')) {
-        client.view = JSON.parse(data).view;
+        const reset = JSON.parse(data);
+        client.view = reset.view;
+        client.actor = reset.actor;
+        client.realm = reset.realm;
+        client.from = reset.tick;
         client.complete = false;
       } else if (data.startsWith('{"type":"fullPart"') && !client.complete) {
         const part = JSON.parse(data);
@@ -99,6 +103,25 @@ parent.on("message", packet => {
   if (packet.tick !== undefined) {
     tick = packet.tick;
     phaseAt = packet.phaseAt;
+    const { masks, scenes, commit, epoch, time } = packet.signals;
+    const updates = new Map(masks.map(mask => [mask.scope, mask]));
+    for (const client of connections.values()) {
+      const mask = updates.get(client.scope);
+      if (mask) client.mask = { ...mask, cells: new Set(mask.cells) };
+      const current = client.mask;
+      if (!current || !client.complete || client.realm !== current.realm ||
+          client.actor !== current.actor || tick <= client.from ||
+          client.socket.readyState !== WebSocket.OPEN || client.socket.bufferedAmount > 131072) continue;
+      const scene = scenes.find(group => group.realm === current.realm);
+      if (!scene?.rows.length) continue;
+      const visible = current.cells;
+      const rows = scene.rows.filter(row =>
+        (row.actor === client.actor || visible.has(row.origin)) &&
+        (visible.has(row.cell) || (row.actor === client.actor && row.kind === "move"))).slice(0, 64);
+      if (!rows.length || client.controls > 32768) continue;
+      control(client, { type: "hint", view: client.view, scope: client.scope, tick, commit, epoch, time, rows });
+      if (workerData.metrics) parent.postMessage({ metrics: { enqueueMs: performance.now() - packet.at } });
+    }
     return;
   }
   const { key, credit, message, close, scope } = packet;
@@ -108,6 +131,7 @@ parent.on("message", packet => {
   if (credit) client.queued -= credit;
   if (scope !== undefined) {
     client.scope = scope;
+    client.mask = undefined;
     client.complete = false;
   }
   if (close) return socket.close(...close);

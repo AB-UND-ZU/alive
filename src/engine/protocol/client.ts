@@ -1,3 +1,4 @@
+import { isSignal } from "../network/signals";
 import { portalDuration } from "../../game/assets/warp";
 import { systemsFrame } from "../../renderers/interface/clock";
 import type { LevelName } from "../components/level";
@@ -303,6 +304,15 @@ export const createClient = (
         if (conn === undefined && claim && (message.type === "reset" || message.type === "fullPart"))
           return cut();
         if (conn === undefined) return cut(1002);
+        if (message.type === "hint") {
+          if (!reset || message.view !== reset.view || message.scope !== reset.scope ||
+              repairAt !== undefined || rev === null || paused) return;
+          if (!uint(message.tick) || message.tick <= tick || !uint(message.commit) || !uint(message.epoch) ||
+              typeof message.time !== "number" || !Number.isFinite(message.time) ||
+              !Array.isArray(message.rows) || message.rows.length > 64 || !message.rows.every(isSignal)) return;
+          replica.hint(message.tick, message.rows);
+          return;
+        }
         if (message.type === "reset") {
           if (!wireFields(message, "type", "view", "scope", "actor", "realm", "tick", "reason", "baseTick") ||
             (message.baseTick !== undefined && (!uint(message.baseTick) || message.reason !== "transfer")) ||

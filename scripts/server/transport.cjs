@@ -21,6 +21,7 @@ exports.createGameServer = async ({
   transient = false,
   clock: suppliedClock,
   observe,
+  onMetrics,
 }) => {
   const clock = suppliedClock ?? (() => performance.now());
   if (transient && (host !== "127.0.0.1" || adminIds.length))
@@ -187,7 +188,9 @@ exports.createGameServer = async ({
     joins.clear();
     if (joining) administration.sync();
     simulation.step(clock());
-    server.update(simulation.tick, stepClock?.phase(clock()));
+    const at = performance.now();
+    server.update(simulation.tick, stepClock?.phase(clock()), simulation.signals(), at);
+    onMetrics?.({ signalMs: performance.now() - at });
     void administration.flush();
     flushSave();
   };
@@ -201,6 +204,7 @@ exports.createGameServer = async ({
   let lastOrder = 0;
   const server = await listen({
     host, port, maxPlayers, manual, engine: engine.serverBundle, customClock: !!suppliedClock,
+    metrics: !!onMetrics,
   }, socket => {
     if (restarting || clients.size >= maxPlayers + 6) {
       socket.close(1013, "Server full");
@@ -310,6 +314,7 @@ exports.createGameServer = async ({
       const arrival = suppliedClock ? clock() : received;
       if (order <= lastOrder) throw Error("Out of order socket message");
       lastOrder = order;
+      if (parsed.type === "cmd") onMetrics?.({ admissionMs: performance.now() - received });
       if (parsed.type !== "join") {
         if (!client.account || !client.wire) return reject(socket);
         client.wire.receive(parsed, arrival, readyScope);
@@ -322,6 +327,7 @@ exports.createGameServer = async ({
     await writer?.close();
     throw error;
   });
+  if (onMetrics) server.thread.on("message", packet => { if (packet.metrics) onMetrics(packet.metrics); });
   const publisher = createPublisher({
     engine, ingress: server.thread, simulation: () => simulation, manual, clock, observe,
   });

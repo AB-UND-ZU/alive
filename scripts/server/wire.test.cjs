@@ -334,11 +334,21 @@ test("peers see the same spell start, mana cost and native hit", async () => {
     const views = await Promise.all(peers.map(loadView));
     caster.send({ type: "cmd", scope: views[0].reset.scope, seq: 0, verb: { kind: "spell" } });
     await caster.delivered();
-    for (let i = 0; i < 100 && dummy.STATS.hp === health; i++) simulation.step();
+    server.pausePublication(true);
+    server.publish();
+    for (let i = 0; i < 100 && dummy.STATS.hp === health; i++) server.step();
     const result = await caster.take("outcome");
     assert.equal(result.status, "started", JSON.stringify(result));
     assert.ok(actor.STATS.mp < 20 && dummy.STATS.hp < health);
     const impactTick = simulation.tick;
+    for (const [i, peer] of peers.entries()) {
+      const first = await peer.take("hint", m => m.rows.some(r => r.kind === "launch"));
+      assert.equal(first.view, views[i].reset.view);
+      assert.equal(first.tick, result.commitTick);
+      assert.equal(first.rows.find(r => r.kind === "launch").actor, caster.reset.actor);
+      assert.ok(first.rows.every(r => r.next >= first.time));
+    }
+    server.pausePublication(false);
     server.publish();
     const [a, b] = await Promise.all(peers.map(async (peer, i) => engine.decodeFrame((await peer.take("delta",
       (frame) => frame.tick === impactTick && frame.view === views[i].reset.view)).data)));
@@ -1273,6 +1283,9 @@ test("keeps outcomes independent of paused publication and rebuilds the latest c
     for (let i = 0; i < 30; i++) server.step();
     assert.equal(server.publicationStats.backlog, 2);
     assert.ok(server.publicationStats.coalesced >= 29);
+    const hint = await peers[0].take("hint", m => m.rows.some(r => r.actor === peers[0].reset.actor));
+    assert.equal(hint.scope, peers[0].reset.scope);
+    assert.equal(hint.rows.find(r => r.actor === peers[0].reset.actor).kind, "move");
     await server.restartPublication();
     const repaired = await Promise.all(peers.map(loadView));
     for (const [i, { reset }] of repaired.entries()) {

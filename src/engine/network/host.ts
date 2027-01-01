@@ -1,3 +1,4 @@
+import { createSignals } from "./signals";
 import { createJournal } from "../journal";
 import { createRng } from "../../game/math/rng";
 import { writing } from "../changes";
@@ -164,6 +165,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
   let wallNow = 0;
   const commandSessions = new Map<string, ReturnType<typeof createCommandSession>>();
   const realms = new Map<LevelName, Realm>();
+  const signals = createSignals();
   let publishing = false;
   const publication = new WeakMap<World, ReturnType<typeof createJournal>>();
   const transfers = new Map<string, Transfer>();
@@ -597,6 +599,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
       }
       for (const realm of realms.values()) realm.journal ??= createJournal(realm.world);
     },
+    signals: () => signals(sequence, progress, inputs, commandSessions, paths, effects),
     preparePublication() {
       publishing = true;
       for (const { world } of realms.values())

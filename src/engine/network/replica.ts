@@ -1,3 +1,4 @@
+import type { Signal } from "./signals";
 import type { Fog } from "../components/fog";
 import { createTurnPreview, refresh } from "./turnPreview";
 import { getLocalPlayer, predictedInteractions } from "../players";
@@ -181,6 +182,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
         ) {
           ownerMoved ||= id === world.metadata.localPlayerId;
           if (prediction.owns(id) || turns.owns(entity) || pets.owns(entity) || discs.owns(entity)) continue;
+          if (remote.hinted(entity)) continue;
           if (entity.NPC && remote.pending(entity)) continue;
           if (entity.SEQUENCABLE?.states.revive?.args.inFlight) continue;
           // A dash removes MOVABLE while charging. Its confirmed landing
@@ -350,6 +352,7 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
     afterRestore?.();
     const camera = getCameraMotion(world);
     const oldX = camera?.x, oldY = camera?.y;
+    remote.installed(frame.sequence);
     turns.receive(frame.serverTime, reset);
     // Adopt a pet's hit before replaying a simultaneous player attack.
     pets.receive(frame.serverTime, reset);
@@ -392,6 +395,9 @@ export const createReplica = (now?: () => number, sendStep?: Parameters<typeof c
     world,
     receive,
     prediction,
+    hint(tick: number, rows: Signal[]) {
+      if (tick > sequence) remote.hint(tick, rows, turns.owns);
+    },
     detach(discard = false) {
       world.metadata.localPlayerId = undefined;
       world.metadata.initial = true;

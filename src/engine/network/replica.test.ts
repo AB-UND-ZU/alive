@@ -886,3 +886,34 @@ it("holds a sleeping eye until the player reaches its native aggro range", () =>
   send(2);
   expect(nextMobCell(replica.world, actor)).toEqual({ x: 6, y: 1 });
 });
+
+it("presents a timely step once without advancing the installed baseline", () => {
+  const server = createAreaWorld("| ♀       |", { size: 32 });
+  const mob = createCell(server, { x: 3, y: 0 }, "prism", "visible", false).cell!;
+  registerEntity(server, mob);
+  const id = server.getEntityId(mob);
+  const replica = createReplica();
+  const snapshot = createSnapshot(server);
+  replica.receive({ sequence: 0, serverTime: 0, snapshot, visibleCells: [96, 128] });
+  const actor = replica.world.assertByIdAndComponents(id, ["POSITION"]);
+  const row = { kind: "move" as const, actor: id, cell: 128, origin: 128, next: 350, turn: 1 };
+  replica.hint(1, [row]);
+  expect(actor.POSITION.x).toBe(3);
+  expect(getRenderedPosition(actor).x).toBe(4);
+  const start = getMotion(actor)?.startedAt;
+  replica.render(20);
+  replica.hint(1, [{ ...row, cell: 96 }]);
+  expect(getRenderedPosition(actor).x).toBe(4);
+  replica.receive({ sequence: 1, serverTime: systemsFrame, removed: [], waypoints: [[1, id, 128]],
+    snapshot: { ...snapshot, entities: [[id, { POSITION: { x: 4, y: 0 } }]] } });
+  expect(actor.POSITION.x).toBe(4);
+  expect(getMotion(actor)?.startedAt).toBe(start);
+  replica.hint(1, [{ ...row, cell: 96 }]);
+  replica.hint(2, [{ ...row, cell: 160 }]);
+  expect(getRenderedPosition(actor).x).toBe(4);
+  replica.hint(3, [{ ...row, cell: 96 }]);
+  expect(getRenderedPosition(actor).x).toBe(3);
+  replica.receive({ sequence: 3, serverTime: 3 * systemsFrame, removed: [], visibleCells: [],
+    snapshot: { ...snapshot, entities: [] } });
+  expect(getRenderedPosition(actor).x).toBe(4);
+});

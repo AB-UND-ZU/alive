@@ -7,7 +7,8 @@ import type { World } from "../ecs";
 import type { TypedEntity } from "../entities";
 import type { Position } from "../components/position";
 import { signedDistance } from "../../game/math/std";
-import { getMotion, moveMotion, retargetMotion } from "../motion";
+import type { Signal } from "./signals";
+import { aim, getRenderedPosition, previewBump, getMotion, moveMotion, retargetMotion } from "../motion";
 
 type Sample = { time: number; at: number; position: Position };
 type Actor = TypedEntity<"POSITION">;
@@ -16,6 +17,8 @@ type Actor = TypedEntity<"POSITION">;
 // movement spring interpolates each segment, including across world seams.
 export const createRemoteMotion = (world: World) => {
   const tracks = new Map<Actor, Sample[]>();
+  const early = new Map<Actor, number>();
+  let lastHint = -1;
   let delay = 100;
   let offset = Infinity;
   let playback: number | undefined;
@@ -35,7 +38,37 @@ export const createRemoteMotion = (world: World) => {
     previewPosition(world, actor);
   };
   return {
+    hint(tick: number, rows: Signal[], predicted: (actor: Actor) => boolean) {
+      if (tick <= lastHint) return;
+      lastHint = tick;
+      const size = world.metadata.gameEntity.LEVEL.size;
+      for (const { kind, actor: id, cell, bump } of rows) {
+        const actor = world.getEntityByIdAndComponents(id, ["POSITION", "MOVABLE"]);
+        if (!actor || cell >= size * size || !world.metadata.visibleCells.has(cell) ||
+            id === world.metadata.localPlayerId || predicted(actor) || actor.TAMEABLE?.owner) continue;
+        if (kind === "impact" && bump && actor.BUMPABLE) previewBump(world, actor, bump)();
+        if (kind !== "move" || !actor.MOVABLE.spring || tracks.has(actor)) continue;
+        const to = { x: Math.floor(cell / size), y: cell % size };
+        const from = getRenderedPosition(actor);
+        if (Math.abs(signedDistance(from.x, to.x, size)) + Math.abs(signedDistance(from.y, to.y, size)) !== 1) continue;
+        early.set(actor, tick);
+        previewPosition(world, actor, to);
+        aim(world, actor, to);
+      }
+    },
+    installed(tick: number) {
+      for (const [actor, at] of early) {
+        if (at > tick && world.getEntityById(world.getEntityId(actor)) === actor &&
+            world.metadata.visibleCells.has(actor.POSITION.x * world.metadata.gameEntity.LEVEL.size + actor.POSITION.y)) continue;
+        early.delete(actor);
+        previewPosition(world, actor);
+        if (actor.POSITION) aim(world, actor, actor.POSITION);
+      }
+    },
     clear() {
+      for (const actor of early.keys()) previewPosition(world, actor);
+      early.clear();
+      lastHint = -1;
       for (const actor of tracks.keys()) forget(actor);
       delay = 100;
       offset = Infinity;
@@ -49,15 +82,18 @@ export const createRemoteMotion = (world: World) => {
       for (const [tick, id, cell] of points) {
         if (tick <= previous) continue;
         const actor = world.getEntityByIdAndComponents(id, ["POSITION", "NPC", "MOVABLE"]);
-        if (!actor?.MOVABLE.spring || actor.TAMEABLE?.owner || predicted(actor)) continue;
+        if (!actor?.MOVABLE.spring || actor.TAMEABLE?.owner || early.has(actor) || predicted(actor)) continue;
         const position = { x: Math.floor(cell / size), y: cell % size };
         const from = tracks.get(actor)?.at(-1)?.position ?? actor.POSITION;
         if (Math.abs(signedDistance(from.x, position.x, size)) +
             Math.abs(signedDistance(from.y, position.y, size)) !== 1) continue;
         const time = tick * systemsFrame;
-        trackFor(actor, size).push({ time, at: time + playback, position });
+        const track = trackFor(actor, size);
+        const timely = points.length === 1 && !track.length && delay <= systemsFrame && Math.abs(time - world.metadata.renderTime) <= systemsFrame;
+        track.push({ time, at: timely ? world.metadata.renderTime : time + playback, position });
       }
     },
+    hinted: (actor: Actor) => early.has(actor),
     pending: (actor: Actor) => tracks.has(actor),
     sample(actor: Actor, position: Position, time: number, size: number) {
       const arrival = world.metadata.renderTime;

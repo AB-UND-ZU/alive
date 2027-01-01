@@ -46,7 +46,7 @@ exports.listen = async (options, connect) => {
   });
   return {
     thread, address: ready.address,
-    update(tick, phase) { post({ tick, phaseAt: phase === undefined ? undefined : performance.now() - phase }); },
+    update(tick, phase, signals, at) { post({ tick, signals, at, phaseAt: phase === undefined ? undefined : performance.now() - phase }); },
     async close() {
       stopping = true;
       if (thread.threadId === -1) return;
