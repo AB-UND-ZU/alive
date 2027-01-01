@@ -190,6 +190,11 @@ export const pickupMessage = (world: World, entity: TypedEntity, item: Item, col
   }
 };
 
+export function playPickup(world: World, entity: TypedEntity, item: Item) {
+  if (item.stat && !item.material) return;
+  play(world, entity, "pickup", { ...pickupOptions[(item.stackable || item.consume)!] });
+}
+
 export const collectItem = (
   world: World,
   entity: TypedEntity,
@@ -204,9 +209,6 @@ export const collectItem = (
   if (target.BREWABLE) delete writing(itemEntity.ITEM).brewer;
   const itemId = world.getEntityId(itemEntity);
   // reduce counter items
-  const stat = itemEntity[ITEM].stat;
-  const material = itemEntity[ITEM].material;
-  const consume = itemEntity[ITEM].consume;
   const stackable = itemEntity[ITEM].stackable;
   const isEquipment = slots.some((slot) => itemEntity[ITEM][slot]);
   let collectedId = itemId;
@@ -254,11 +256,7 @@ export const collectItem = (
   const message = orientation && pickupMessage(world, entity, itemEntity[ITEM], collectAmount);
   if (message) queueMessage(world, entity, message);
 
-  // play sound
-  if (!(stat && !material)) {
-    const options = pickupOptions[(stackable || consume)!];
-    play(world, entity, "pickup", { ...options });
-  }
+  playPickup(world, entity, itemEntity.ITEM);
 
   // update walkable
   updateWalkable(world, position);

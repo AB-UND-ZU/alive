@@ -25,7 +25,9 @@ import { isActionable, isControllable } from "../systems/freeze";
 import { aimedHook } from "../systems/fishing";
 import { getPushTarget } from "../systems/push";
 import type { TypedEntity } from "../entities";
-import { isContested, isWalkable, walkTarget } from "../systems/movement";
+import { play } from "../../game/sound";
+import { previewSound } from "./sound";
+import { playStep, isContested, isWalkable, walkTarget } from "../systems/movement";
 import { combine, signedDistance } from "../../game/math/std";
 import { actorTick, Arrival, createSteering, stepWindow, worldTickMs } from "./axes";
 import {
@@ -210,7 +212,7 @@ export const createPrediction = (
         if (step === fresh && !step.preview)
           step.preview = previewTouch(world, owner, position, facing) ??
             previewPickup(world, owner, position, facing, undefined, {
-              before,
+              before, seq: step.seq,
               // Presentation adds this paint in full. Only the part after contact belongs to the flight.
               elapsed: Math.min(delta, steering.remainder) - delta,
             }) ??
@@ -225,6 +227,10 @@ export const createPrediction = (
             if (box && candidate !== box) break;
             const next = advance([facing], position, candidate);
             if (next?.box) {
+              if (step === fresh) previewSound(world, step.seq, () => {
+                play(world, candidate, "push");
+                playStep(world, hero, next.target, actorTick(world));
+              });
               box = world.assertComponents(candidate, ["POSITION"]);
               destination = next.box;
               position = next.target;
@@ -267,6 +273,8 @@ export const createPrediction = (
           };
           break;
         }
+        if (step === fresh && !step.attempted)
+          previewSound(world, step.seq, () => playStep(world, hero, next.target, actorTick(world)));
         position = next.target;
         momentum = next.momentum;
       }

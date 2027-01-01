@@ -8,12 +8,13 @@ import { getMotion, previewBump, sampleMotion, setParticleMotion } from "../moti
 import { getClosestPlayer } from "../players";
 import { maxPendingAxes } from "../protocol";
 import { pendingPickups, presentations, previewSequences } from "../presentation";
-import { findPickup, getCollecting, getLootable, pickupMessage } from "../systems/collect";
+import { previewSound } from "./sound";
+import { playPickup, findPickup, getCollecting, getLootable, pickupMessage } from "../systems/collect";
 import { createTurnPreview, refresh } from "./turnPreview";
 
 export const previewPickup = (
   world: World, hero: TypedEntity<"POSITION">, origin: Position, facing: Orientation,
-  selected?: number, turn?: { before: number; elapsed: number }
+  selected?: number, turn?: { before: number; elapsed: number; seq?: number }
 ) => {
   if ((!hero.COLLECTABLE && !hero.TAMEABLE) || !hero.SEQUENCABLE) return;
   const size = world.metadata.gameEntity.LEVEL.size;
@@ -44,6 +45,8 @@ export const previewPickup = (
   const contested = !hero.TAMEABLE && !target.LOOTABLE.personal &&
     getClosestPlayer(world, position, ["COLLECTABLE"], (cell, player) =>
       player !== hero && getDistance(position, cell, size, 1) <= maxPendingAxes + 1);
+  if (!contested && turn?.seq !== undefined)
+    previewSound(world, turn.seq, () => playPickup(world, hero, item.ITEM));
   const collect = start(hero, "collect", "itemCollect", { origin: position, itemId, amount, drop: false }, elapsed);
   const line = !hero.TAMEABLE && !contested && pickupMessage(world, hero, item.ITEM, amount);
   if (line) line.delay -= elapsed;

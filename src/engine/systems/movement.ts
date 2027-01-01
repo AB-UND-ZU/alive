@@ -1,3 +1,4 @@
+import { withSoundCause } from "../../game/sound/events";
 import { writing } from "../changes";
 import { noteEffect } from "../effectEvents";
 import { HOMING } from "../components/homing";
@@ -347,6 +348,25 @@ export function biomeDirections(world: World, entity: TypedEntity) {
     getBiome(world, combine(world.metadata.gameEntity.LEVEL.size, position, orientationPoints[direction])) === biome);
 }
 
+export function playStep(world: World, entity: TypedEntity, rootPosition: Position,
+  tick: number, destination = getCellEntities(world, rootPosition)) {
+  const variant = isImmersible(world, rootPosition)
+    ? 3
+    : getTempo(world, rootPosition) < 0
+    ? 2
+    : 1;
+  play(world, entity, "move", {
+    intensity: tick,
+    variant,
+    volume: destination.some(
+      (cell) =>
+        cell[RENDERABLE] && resolveSprite(cell[SPRITE])?.layers.length
+    )
+      ? 1
+      : 0.5,
+  });
+}
+
 export default function setupMovement(world: World) {
   let referenceGenerations = -1;
   const entityReferences: Record<string, number> = {};
@@ -482,7 +502,8 @@ export default function setupMovement(world: World) {
       }
 
       if (movedOrientation) {
-        if (pushSound) play(world, entity, "push");
+        if (pushSound !== undefined)
+          withSoundCause(world.getEntityById(pushSound) ?? entity, "push", () => play(world, entity, "push"));
         const delta = orientationPoints[movedOrientation];
         const rootPosition = combine(size, entity[POSITION], delta);
         const boat = entity[MOUNTABLE]?.medium === "water";
@@ -499,21 +520,7 @@ export default function setupMovement(world: World) {
           const destination = getCellEntities(world, rootPosition);
           const pet = destination.find(other => other[TAMEABLE]?.owner === entityId);
           if (pet?.[MOVABLE]) writing(pet[MOVABLE]).pendingOrientation = invertOrientation(movedOrientation);
-          const variant = isImmersible(world, rootPosition)
-            ? 3
-            : getTempo(world, rootPosition) < 0
-            ? 2
-            : 1;
-          play(world, entity, "move", {
-            intensity: movableReference[REFERENCE].tick,
-            variant,
-            volume: destination.some(
-              (cell) =>
-                cell[RENDERABLE] && resolveSprite(cell[SPRITE])?.layers.length
-            )
-              ? 1
-              : 0.5,
-          });
+          playStep(world, entity, rootPosition, movableReference[REFERENCE].tick, destination);
         } else if (
           entity[MOVABLE].flying &&
           entity[BEHAVIOUR]?.patterns.some((pattern) => pattern.name === "tumbleweed")

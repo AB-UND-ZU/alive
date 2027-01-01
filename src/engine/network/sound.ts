@@ -1,5 +1,5 @@
 import { play } from "../../game/sound";
-import type { SoundEvent, SoundSink } from "../../game/sound/events";
+import { captureSounds, SoundEvent, SoundSink } from "../../game/sound/events";
 import type { World } from "../ecs";
 import type { StateFrame } from "./replica";
 import { POSITION } from "../components/position";
@@ -25,6 +25,13 @@ export function soundBatch() {
       events.length = 0;
     },
   };
+}
+
+export function previewSound(world: World, seq: number, run: () => void) {
+  if (!listeners.has(world)) return;
+  const batch = soundBatch();
+  captureSounds(batch.collect, run);
+  batch.flush(world, seq);
 }
 
 function output(world: World, sound: SoundEvent, own: boolean, age = 0) {

@@ -116,7 +116,7 @@ export default function setupPush(world: World) {
       if (!targetEntity) continue;
 
       pushEntity(world, targetEntity, targetOrientation);
-      if (entity[PLAYER]) writing(requireComponent(targetEntity, DISPLACABLE)).pushSound = true;
+      if (entity[PLAYER]) writing(requireComponent(targetEntity, DISPLACABLE)).pushSound = entityId;
 
       // prevent attacking boxes but allow movements
       writing(entity[MOVABLE]).momentum = targetOrientation;
