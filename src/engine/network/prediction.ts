@@ -1,3 +1,4 @@
+import { localSteps } from "../localTurn";
 import { previewCast } from "../actionPreviews";
 import { previewPosition } from "./turnPreview";
 import type { World } from "../ecs";
@@ -20,7 +21,7 @@ import { Position } from "../components/position";
 import { maxPendingAxes } from "../protocol";
 import { getLocalPlayer } from "../players";
 import { getActiveSpell } from "../systems/magic";
-import { getSlide, isActionable, isControllable } from "../systems/freeze";
+import { isActionable, isControllable } from "../systems/freeze";
 import { aimedHook } from "../systems/fishing";
 import { getPushTarget } from "../systems/push";
 import type { TypedEntity } from "../entities";
@@ -176,10 +177,7 @@ export const createPrediction = (
     const hero = owner;
     const allowed = canPreviewStep(hero, !!hero.MOVABLE.momentum || thawing);
     let momentum = allowed ? owner.MOVABLE.momentum : undefined;
-    const slideAfter = (target: Position, direction: Orientation) => {
-      const { sliding, targetMovable } = getSlide(world, hero, target, direction);
-      return sliding && targetMovable ? direction : undefined;
-    };
+    const advance = localSteps(world, hero);
     for (const step of steps) {
       if (!step.preview) continue;
       predictedHealth.delete(step.preview.target);
@@ -193,8 +191,8 @@ export const createPrediction = (
         const facing = step.dirs[0];
         if (step.slideFrom) {
           if (momentum !== facing || !same(position, step.slideFrom)) continue;
-          const next = walkTarget(world, owner, position, [facing]);
-          momentum = next && slideAfter(next.target, facing);
+          const next = advance([facing], position);
+          momentum = next?.momentum;
           if (next) position = next.target;
           continue;
         }
@@ -220,11 +218,13 @@ export const createPrediction = (
           if (candidate?.POSITION && candidate.MOVABLE && !candidate.MOUNTABLE &&
               !candidate.MOVABLE.momentum && candidate.FOG?.visibility === "visible") {
             if (blocksToolPush(world, owner, cell)) continue;
-            const next = walkTarget(world, candidate, cell, [facing]);
-            if (next && (!box || candidate === box)) {
+            if (box && candidate !== box) break;
+            const next = advance([facing], position, candidate);
+            if (next?.box) {
               box = world.assertComponents(candidate, ["POSITION"]);
-              destination = next.target;
-              position = cell;
+              destination = next.box;
+              position = next.target;
+              momentum = next.momentum;
             }
             continue;
           }
@@ -251,7 +251,7 @@ export const createPrediction = (
         if (dying && !removed && owner.MELEE && owner.EQUIPPABLE?.weapon &&
             isControllable(world, owner) && !isFriendlyFire(world, owner, target)) continue;
         const cleared = removed && isWalkable(world, cell, target) && getAttackables(world, cell).length === 1;
-        const next = leaving || cleared ? { target: cell } : walkTarget(world, owner, position, step.dirs);
+        const next = advance(step.dirs, position, undefined, leaving || cleared ? target : undefined);
         if (!next) continue;
         if (!leaving && step.tick === undefined && isContested(world, owner, next.target,
             unit => canContest(world, unit, next.target, window?.turns))) {
@@ -264,7 +264,7 @@ export const createPrediction = (
           break;
         }
         position = next.target;
-        momentum = slideAfter(position, "direction" in next ? next.direction : facing);
+        momentum = next.momentum;
       }
     }
     steering.slide(momentum, landed);

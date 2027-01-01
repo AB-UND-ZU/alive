@@ -1,3 +1,11 @@
+import type { Position } from "./components/position";
+import type { TypedEntity } from "./entities";
+import type { Orientation } from "./components/orientable";
+import { getSlide } from "./systems/freeze";
+import { isImmersible } from "./systems/immersion";
+import setupMovement, { setMovementOrientations, walkTarget } from "./systems/movement";
+import setupPush from "./systems/push";
+import { unregisterEntity } from "./systems/map";
 import type { World } from "./ecs";
 import type { NativeVerb } from "./network/input";
 import type { TerminalResult } from "./network/commandLedger";
@@ -13,6 +21,15 @@ import setupTrigger from "./systems/trigger";
 import { getDashDistance } from "./systems/magic";
 import { arrowShot } from "../game/assets/sequences";
 import { moveEntity } from "./systems/map";
+
+// Owner motion can arrive before a redraw of the reference entity. The last
+// spent turn is a lower bound for its generation on a partial projection.
+function readyReference(world: World, actor: TypedEntity<"MOVABLE">) {
+  const clock = world.assertByIdAndComponents(actor.MOVABLE.reference, ["REFERENCE", "RENDERABLE"]);
+  clock.RENDERABLE.generation = Math.max(clock.RENDERABLE.generation, actor.MOVABLE.lastInteraction);
+  clock.REFERENCE.delta = clock.REFERENCE.tick;
+  return clock.REFERENCE;
+}
 
 // The input scheduler has already selected this turn. Resolve its action
 // slot with the same input admission, native permit and trigger as the host.
@@ -32,7 +49,6 @@ export function localTurn(view: World, verb: NativeVerb) {
         moveEntity(world, actor, { ...from });
       for (const effect of view.getEntities(["CASTABLE", "SEQUENCABLE"]))
         if (effect.CASTABLE.caster === id) world.getEntityById(view.getEntityId(effect));
-      const clock = world.assertByIdAndComponents(actor.MOVABLE.reference, ["REFERENCE"]);
       const input = createPlayerInput(world, id);
       const at = world.metadata.elapsed;
       const tick = world.metadata.commit + 1;
@@ -40,7 +56,7 @@ export function localTurn(view: World, verb: NativeVerb) {
       input.setClock(at, tick);
       if (!input.enqueueCommand(verb, 0, at, result => { outcome = result; })) return;
       input.onUpdate();
-      clock.REFERENCE.delta = clock.REFERENCE.tick;
+      readyReference(world, actor);
       world.addSystem(setupTick);
       world.addSystem(() => ({ onUpdate: () => prepareNativeOrder(world) }));
       world.addSystem(setupTrigger);
@@ -73,4 +89,60 @@ export function localTurn(view: World, verb: NativeVerb) {
     if (error instanceof Unresolved) return;
     throw error;
   }
+}
+
+// Keep all outstanding steps on the same detached occupancy grid. A fresh
+// baseline discards this fork, including reservations and pushed positions.
+export function localSteps(view: World, hero: TypedEntity<"MOVABLE" | "POSITION">) {
+  let branch: ReturnType<typeof createRegion> | undefined;
+  let frozen = false;
+  let momentum = hero.MOVABLE.momentum;
+  return (dirs: Orientation[], origin: Position, box?: TypedEntity, vacated?: TypedEntity) => {
+    if (frozen) return;
+    try {
+      // Ordinary footsteps only read occupancy. Use the engine's pure
+      // movement and momentum queries until the first structural change.
+      if (!branch && !box && !vacated && !hero.MOVABLE.swimming && !hero.MOVABLE.flying &&
+          !isImmersible(view, origin)) {
+        const next = walkTarget(view, hero, origin, dirs);
+        if (!next) return;
+        const { sliding, targetMovable } = getSlide(view, hero, next.target, next.direction);
+        momentum = sliding && targetMovable ? next.direction : undefined;
+        return { target: next.target, momentum, box: undefined };
+      }
+      if (!branch) {
+        branch = createRegion(view);
+        branch.world.addSystem(setupTick);
+        branch.world.addSystem(setupPush);
+        branch.world.addSystem(setupMovement);
+      }
+      return branch.run(world => {
+        const actor = world.assertByIdAndComponents(view.getEntityId(hero), ["POSITION", "MOVABLE"]);
+        if (actor.POSITION.x !== origin.x || actor.POSITION.y !== origin.y)
+          moveEntity(world, actor, { ...origin });
+        actor.MOVABLE.momentum = momentum;
+        if (vacated) {
+          const target = world.assertById(view.getEntityId(vacated));
+          unregisterEntity(world, target);
+          world.removeEntity(target, false);
+        }
+        const pushed = box && world.assertByIdAndComponents(view.getEntityId(box), ["POSITION"]);
+        if (!actor.MOVABLE.momentum && actor.AFFECTABLE?.freeze === 1) actor.AFFECTABLE.freeze = 0;
+        setMovementOrientations(world, actor, dirs);
+        Object.assign(readyReference(world, actor), { suspended: false, suspensionCounter: -1 });
+        advanceWorld(world, world.metadata.elapsed);
+        if (actor.POSITION.x === origin.x && actor.POSITION.y === origin.y) return;
+        momentum = actor.MOVABLE.momentum;
+        return {
+          target: { ...actor.POSITION },
+          momentum,
+          box: pushed && { ...pushed.POSITION },
+        };
+      });
+    } catch (error) {
+      if (!(error instanceof Unresolved)) throw error;
+      frozen = true;
+      return;
+    }
+  };
 }
