@@ -7,6 +7,18 @@ import { startSimulation } from "./simulation";
 
 const derived = new Set(["SEQUENCABLE_ACTIVE", "BURNABLE_COMBUSTED", "DROPPABLE_PENDING"]);
 
+// Every realm sealed at the same instant sees the same first write.
+// Share one copy even when the realm graphs reference the same object.
+export function freezeBatch(realms = 1) {
+  if (!realms) throw Error("Cannot freeze an empty batch");
+  const copies = new WeakMap<object, Fields>();
+  const stop = beforeCopy(value => {
+    if (!copies.has(value)) copies.set(value,
+      (Array.isArray(value) ? value.slice() : { ...value }) as Fields);
+  });
+  return { copies, release() { if (--realms === 0) stop(); } };
+}
+
 // Keep root order independent of splices in ECS queries. During a cut the
 // index is pinned and only structural changes go to the successor.
 export function createJournal(world: World, publication = false) {
@@ -45,7 +57,7 @@ export function createJournal(world: World, publication = false) {
     }
   };
 
-  const seal = (clean: boolean) => {
+  const seal = (clean: boolean, batch?: ReturnType<typeof freezeBatch>) => {
     if (busy) throw new Error("Save capture still active");
     if (clean) {
       ids = new WeakMap();
@@ -73,11 +85,7 @@ export function createJournal(world: World, publication = false) {
     changed = new Map();
     dirty = new Set();
     busy = true;
-    const copies = new WeakMap<object, Fields>();
-    const release = beforeCopy(value => {
-      if (!copies.has(value)) copies.set(value,
-        (Array.isArray(value) ? value.slice() : { ...value }) as Fields);
-    });
+    const { copies, release } = batch ?? freezeBatch();
     const first = next;
     const sources: object[] = [];
     const encode = (value: unknown, role?: string) => {

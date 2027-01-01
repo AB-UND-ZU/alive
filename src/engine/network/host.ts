@@ -1,5 +1,5 @@
 import { createSignals } from "./signals";
-import { createJournal } from "../journal";
+import { createJournal, freezeBatch } from "../journal";
 import { createRng } from "../../game/math/rng";
 import { writing } from "../changes";
 import { Action, lifetime, advanceSimulation, SimulationPoint, startSimulation } from "../simulation";
@@ -637,6 +637,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     },
     capturePublication(base: boolean, since: number) {
       const active = [...realms.values()].filter(realm => !realm.dormant);
+      const batch = freezeBatch(active.length);
       const cuts = active.map(({ world }) => {
         let journal = publication.get(world);
         const fresh = !journal || !journal.initialized;
@@ -644,7 +645,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
           journal = createJournal(world, true);
           publication.set(world, journal);
         }
-        return journal.seal(base || fresh);
+        return journal.seal(base || fresh, batch);
       });
       const data = {
         sequence, elapsed, commit: progress.commit,
@@ -664,6 +665,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
     captureSave(clean: boolean) {
       unlock();
       const records = [...realms.values()];
+      const batch = freezeBatch(records.length);
       const cuts = records.map(realm => {
         const journal = realm.journal ??= createJournal(realm.world);
         // Administrative edits can adjust progress outside a gameplay system.
@@ -671,7 +673,7 @@ export const createHost = (saved?: HostedWorld, local?: World) => {
           if (player[STATS]) journal.mark(player[STATS]);
           journal.mark(player[PLAYER].defeatedUnits);
         }
-        return journal.seal(clean);
+        return journal.seal(clean, batch);
       });
       return {
         cuts,
