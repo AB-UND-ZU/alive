@@ -297,6 +297,7 @@ import {
   VortexSequence,
   XpSequence,
   WeatherSequence,
+  RainBatch,
   sharesWeatherDrops,
   ConditionSequence,
   BranchSequence,
@@ -469,6 +470,8 @@ import { levelConfig } from "../levels";
 import { getActiveViewable } from "../../renderers/interface/hooks";
 import {
   getPrecipitation,
+  rainDrops,
+  weatherArea,
   createBubble,
   Weather,
 } from "../../engine/systems/water";
@@ -3541,11 +3544,10 @@ const weatherConfigs: Record<Weather, { sprite: Sprite; speed: number }> = {
     speed: 300,
   },
 };
-const weatherArea = { x: 36, y: 16 };
 const dropHeight = 12;
 const splashFrame = 250;
 const splashFrames = (type: "drop" | "splash" | "bubble") => type === "drop" ? 3 : 4;
-const rainLifetime = dropHeight * 2 * weatherConfigs.rain.speed + splashFrame * splashFrames("splash");
+export const rainLifetime = dropHeight * 2 * weatherConfigs.rain.speed + splashFrame * splashFrames("splash");
 
 export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
   world,
@@ -3585,6 +3587,11 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
     return particle;
   };
   const shared = world.metadata.presentation && sharesWeatherDrops(state.args);
+  const rain = state.args.type === "rain" && state.args.intensity !== 0;
+  if (rain && !local && world.metadata.headless) {
+    const batches = state.args.batches ??= [];
+    while (batches.length && state.elapsed - batches[0][0] >= rainLifetime) batches.shift();
+  }
   if (!shared && generation !== state.args.generation && generation < state.args.end) {
     for (const center of viewables) {
       if (!center) continue;
@@ -3595,6 +3602,17 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
         ? Math.min(local.perTick, local.targets.length)
         : getPrecipitation(world, state.args, center[POSITION]);
 
+      if (rain && !local && world.metadata.headless) {
+        if (precipitation > 0) {
+          const cell = center.POSITION.x * size + center.POSITION.y;
+          const batch: RainBatch =
+            [state.elapsed, cell, precipitation, random(0, 0xffffffff)];
+          state.args.batches!.push(batch);
+          state.args.drops.push(...rainDrops(size, batch, owner));
+          updated = true;
+        }
+        continue;
+      }
       for (let index = 0; index < precipitation; index += 1) {
         const localTarget = local?.targets.pop();
         const offset = localTarget
@@ -3640,7 +3658,6 @@ export const weatherStorm: Sequence<WeatherSequence, "POSITION"> = (
 
   // convert drops to bubbles
   const remainingDrops = [];
-  const rain = state.args.type === "rain" && state.args.intensity !== 0;
   for (const drop of state.args.drops) {
     const age = state.elapsed - drop.timestamp;
     const duration =

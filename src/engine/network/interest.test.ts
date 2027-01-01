@@ -568,6 +568,7 @@ it("shares only the active rain in each view of a common storm", () => {
   }));
   createSequence<"weather", WeatherSequence>(world, anchor, "weather", "weatherStorm", {
     position: first.POSITION, generation: 0, intensity: 30, drops, type: "rain", start: 0, end: Infinity,
+    batches: drops.map(({ position }) => [0, position.x * 128 + position.y, 1, 42]),
   });
   world.cleanup();
   const capture = createSnapshotCapture(world);
@@ -578,7 +579,7 @@ it("shares only the active rain in each view of a common storm", () => {
     const states = (row[1].SEQUENCABLE as Sequencable).states;
     expect(states.weather?.args.drops).toEqual([]);
     const { x, y } = drops[index].position;
-    expect(states.weather?.args.batches).toEqual([[0, (x * 128 + y) * 2]]);
+    expect(states.weather?.args.batches).toEqual([[0, x * 128 + y, 1, 42]]);
   }
   expect(getSequence(world, anchor, "weather")?.args.drops).toHaveLength(2);
 });

@@ -420,6 +420,10 @@ it("keeps precipitation landings for connected teammates without animating drops
   }
   first[PLAYER].connected = false;
   advance(world, 1600);
+  // Old splashes still belong to the first player until their batches expire.
+  expect(weather.args.drops.filter(drop => !drop.landed).every(drop =>
+    drop.owner === world.getEntityId(second))).toBe(true);
+  advance(world, 800);
   expect(
     weather.args.drops.every(drop => drop.owner === world.getEntityId(second))
   ).toBe(true);

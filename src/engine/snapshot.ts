@@ -266,7 +266,7 @@ const projectPresentation = (
     ...(state.name === "trapAura" && { armed: !!spell.areas.length, memory: spell.memory }),
     ...(tornado && { radius: tornado.radius, amount: tornado.amount, inward: tornado.inward }),
     ...(weather && { position: weather.position, end: weather.end }),
-    ...(weather && weather.type !== "rain" && sharesWeatherDrops(weather) && { drops: weather.drops }),
+    ...(weather && weather.local && { drops: weather.drops }),
     ...(state.name === "dialogText" && { text: (state.args as DialogSequence).text }),
     ...(state.name === "discoveryIdle" ? { force: (state.args as DiscoverySequence).force } : {}),
     ...(state.name === "popupInteract" ? { active: (state.args as InteractSequence).active } : {}),
@@ -544,16 +544,20 @@ export const createSnapshot = (
     // Ambient rain has one shared anchor even for players on opposite sides of the island.
     const weather = sequences?.states.weather;
     const cells = view?.cells;
-    if (view && sequences && weather?.args.type === "rain" && sharesWeatherDrops(weather.args)) {
+    if (view && sequences && weather?.args.type === "rain" && !weather.args.local && sharesWeatherDrops(weather.args)) {
+      const { batches: active = [], drops } = data.SEQUENCABLE!.states.weather!.args;
       const size = world.metadata.gameEntity[LEVEL].size;
-      const batches: number[][] = [];
-      let batch: number[] | undefined;
-      for (const { position, timestamp, fast } of data.SEQUENCABLE!.states.weather!.args.drops) {
-        const cell = position.x * size + position.y;
-        if (cells && !weather.args.local && !cells.has(cell)) continue;
-        if (!batch || batch[0] !== timestamp) batches.push(batch = [timestamp]);
-        batch.push(cell * 2 + Number(fast));
-      }
+      let offset = 0;
+      const batches = cells ? active.filter(([, , count]) => {
+        // Launches and their landings expire together in the same order.
+        const start = offset;
+        offset += count;
+        for (let i = start; i < offset; i++) {
+          const { x, y } = drops[i].position;
+          if (cells.has(x * size + y)) return true;
+        }
+        return false;
+      }) : active;
       const storm = { ...weather, args: { ...weather.args, batches } };
       sequences = { states: { ...sequences.states, weather: storm } };
       components = { ...components, [SEQUENCABLE]: sequences };

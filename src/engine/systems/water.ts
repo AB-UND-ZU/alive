@@ -16,6 +16,7 @@ import {
   beach,
   soilWet,
 } from "../../game/assets/sprites";
+import { createRng } from "../../game/math/rng";
 import { add, combine, copy, getDistance, lerp, random, sigmoid } from "../../game/math/std";
 import { getOverlappingCell } from "../../game/math/matrix";
 import { play } from "../../game/sound";
@@ -23,7 +24,7 @@ import { LEVEL } from "../components/level";
 import { getImmersible, hasWater, isImmersible } from "./immersion";
 import { getEnterable } from "./enter";
 import { rerenderEntity } from "./renderer";
-import { WeatherSequence, SEQUENCABLE } from "../components/sequencable";
+import { RainBatch, WeatherSequence, SEQUENCABLE } from "../components/sequencable";
 import { noteEffect } from "../effectEvents";
 import { IMMERSIBLE } from "../components/immersible";
 import { createCell } from "../../bindings/creation";
@@ -73,6 +74,22 @@ export const calculateWeatherIntensity = (
 export const weatherIntensity: Record<Weather, number> = {
   rain: 10,
   snow: 2,
+};
+
+export const weatherArea = { x: 36, y: 16 };
+
+// Both peers expand the same launch. No simulation RNG runs on the client.
+export const rainDrops = (size: number, [timestamp, cell, count, seed]: RainBatch, owner?: number) => {
+  const center = { x: Math.floor(cell / size), y: cell % size };
+  const rng = createRng(seed);
+  const offset = (span: number) => Math.floor(rng() * (span + 1)) - span / 2;
+  return Array.from({ length: count }, (_, index) => {
+    const x = offset(weatherArea.x), y = offset(weatherArea.y);
+    return {
+      owner, position: combine(size, center, { x, y }), fast: y > 0, timestamp,
+      particle: `rain-${timestamp}-${cell}-${seed}-${index}`,
+    };
+  });
 };
 
 export const getPrecipitation = (world: World, weather: WeatherSequence, position: Position) => {

@@ -23,6 +23,7 @@ export type DropSequence = {
   fast: boolean;
   type: Exclude<Liquid["type"], "bubble">;
 };
+export type RainBatch = [timestamp: number, center: number, count: number, seed: number];
 export type WeatherSequence = {
   position: Position;
   start: number;
@@ -31,9 +32,7 @@ export type WeatherSequence = {
   ratio?: number;
   local?: { targets: Position[]; perTick: number };
   generation: number;
-  // Each rain batch starts with the storm time. The low bit of each
-  // following cell index selects the shorter fall.
-  batches?: number[][];
+  batches?: RainBatch[];
   drops: {
     landed?: boolean;
     owner?: number;

@@ -699,6 +699,8 @@ it("follows a moving storm when the island script turns rain on after creation",
   expect(getParticles(replica.world, local)).toHaveLength(0);
   weather.args.end = Infinity;
   weather.args.position = { x: 1, y: 1 };
+  // A stalled paint must not put subsequent launches on the splash frame.
+  replica.render(8000);
   for (let frame = 0; frame < 12; frame++) render();
   expect(getSequence(replica.world, local, "weather")?.args.position).toEqual(weather.args.position);
   const falling = getSequence(replica.world, local, "weather")!;

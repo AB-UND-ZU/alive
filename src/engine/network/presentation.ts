@@ -21,6 +21,7 @@ import {
   presentations,
   notifyPresentations,
 } from "../presentation";
+import { rainDrops } from "../systems/water";
 import { displayXp } from "./xp";
 import { updateParticleMotions } from "../motion";
 import { disposeParticles } from "../systems/map";
@@ -168,15 +169,7 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
             if (state.args.batches !== weather.batches) {
               state.args.batches = weather.batches;
               const size = world.metadata.gameEntity.LEVEL.size;
-              state.args.drops = weather.batches.flatMap(([timestamp, ...cells]) =>
-                cells.map((value, index) => {
-                  const cell = Math.floor(value / 2);
-                  return {
-                    timestamp, fast: !!(value % 2), particle: `drop-${timestamp}-${value}-${index}`,
-                    position: { x: Math.floor(cell / size), y: cell % size },
-                  };
-                })
-              );
+              state.args.drops = weather.batches.flatMap(batch => rainDrops(size, batch));
             }
           } else if (sharesWeatherDrops(weather)) state.args.drops = weather.drops;
         }
@@ -219,8 +212,13 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
             ? Math.min(timing ? timing.arrival - time : roundTrip, world.metadata.gameEntity.REFERENCE.tick) : 0;
           state.elapsed = time - playing.started + lead;
         } else if (state.name === "weatherStorm" && state.args.batches) {
-          // Finish both phases even if the next publication is delayed.
-          state.elapsed = Math.max(state.elapsed + delta, through - playing.started);
+          // Anchor each publication to server time. Between packets the last
+          // drops can finish even after movement prediction has stopped.
+          if (timing) state.elapsed = Math.max(state.elapsed, through - playing.started);
+          else if (state.args.received !== world.metadata.elapsed || delta >= sequences.rainLifetime)
+            state.elapsed = Math.max(0, world.metadata.elapsed - playing.started);
+          else state.elapsed += delta;
+          state.args.received = world.metadata.elapsed;
         } else if (state.name === "flaskConsume") {
           // Follow the confirmed dose between packets without leading it by an input frame.
           state.elapsed = Math.max(
