@@ -197,7 +197,8 @@ it.each([true, false])("resumes the saved dialog on a fresh local clock (legacy 
   try {
     client.render(systemsFrame);
     const dialog = presentations.get(client.world)?.get(id)?.popup;
-    expect(dialog?.elapsed).toBeGreaterThanOrEqual(sequence.elapsed);
+    // Subtracting two clocks can round a few trillionths of a millisecond.
+    expect(dialog!.elapsed - sequence.elapsed).toBeGreaterThanOrEqual(-1e-9);
     expect(Object.keys(dialog!.particles).length).toBeGreaterThan(0);
   } finally { client.close(); }
 });

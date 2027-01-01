@@ -1,3 +1,4 @@
+import { setGenerationTestMode } from "../../engine/utils";
 import { saveAndLoad } from "../../testing/saves";
 import { submitChat } from "../../engine/systems/popup";
 import { getDistance } from "../../game/math/std";
@@ -35,10 +36,8 @@ import {
 } from "../../testing/harness";
 import { advanceTicks, createCreatureWorld, getCreature } from "./helpers";
 
-jest.mock("../../engine/utils", () => ({
-  ...jest.requireActual("../../engine/utils"),
-  TEST_MODE: true,
-}));
+beforeAll(() => setGenerationTestMode(true));
+afterAll(() => setGenerationTestMode(false));
 
 const setup = (area: string, skills: PetSkill[]) => {
   const { world, hero } = createCreatureWorld(area, {
