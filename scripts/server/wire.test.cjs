@@ -292,7 +292,10 @@ test("observers agree on targeted rain and wet soil through repair", async () =>
     const wet = (body) => body.snapshot.entities.find(([id]) => id === soilId)?.[1].FARMABLE?.watered;
     assert.equal(wet(wetA), true);
     assert.equal(wet(wetB), true);
-    assert.deepEqual(impact(wetA), { kind: "effect", id: impact(wetA)?.id, tick: committedTick,
+    const cue = impact(wetA).cue;
+    assert.equal(cue.action.actor[2], source);
+    assert.deepEqual(cue, { action: cue.action, commit: committedTick, phase: "terrain", occurrence: 0 });
+    assert.deepEqual(impact(wetA), { cue, kind: "effect", id: impact(wetA)?.id, tick: committedTick,
       effect: "terrain", source, targets: [soilId], cells: [cell] });
     assert.deepEqual(impact(wetB), impact(wetA));
     // The same drop carries the splash. No impact entity is sent.

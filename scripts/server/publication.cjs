@@ -23,6 +23,9 @@ exports.createPublisher = ({ engine, ingress, simulation, clock, manual, observe
     queued = undefined;
     send({ data, parent: since, at: clock(), interval: active.interval });
     active.seal = performance.now() - started;
+    // A worker can get stuck without raising an error. Rebuild only if
+    // neither page traversal nor a completed publication makes progress.
+    if (!manual) active.timeout = setTimeout(() => worker.terminate(), 15000);
   };
   const request = interval => {
     if (stopped || !connections.size) return;
@@ -46,6 +49,7 @@ exports.createPublisher = ({ engine, ingress, simulation, clock, manual, observe
         return;
       }
       if (!active) return;
+      active.timeout?.refresh();
       if (packet.pull) {
         const start = performance.now();
         const page = active.cuts[packet.pull.realm].read(packet.pull);
@@ -61,6 +65,7 @@ exports.createPublisher = ({ engine, ingress, simulation, clock, manual, observe
         return;
       }
       if (packet.done) {
+        clearTimeout(active.timeout);
         release();
         since = active.tick;
         stats.completed++;
@@ -76,6 +81,7 @@ exports.createPublisher = ({ engine, ingress, simulation, clock, manual, observe
     thread.on("error", error => console.error("Publication worker failed", error));
     thread.on("exit", () => {
       if (worker !== thread || stopped) return;
+      clearTimeout(active?.timeout);
       release();
       active = undefined;
       since = -1;
@@ -117,6 +123,7 @@ exports.createPublisher = ({ engine, ingress, simulation, clock, manual, observe
     restart() { return worker.terminate(); },
     async close() {
       stopped = true;
+      clearTimeout(active?.timeout);
       release();
       await worker.terminate();
     },

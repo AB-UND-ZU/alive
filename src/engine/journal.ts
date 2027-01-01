@@ -107,6 +107,7 @@ export function createJournal(world: World, publication = false) {
       if (role) roles.set(value, role);
       return { ref };
     };
+    let weight = 0;
     function record(id: number, source: object): SaveRow {
       const frozen = copies.get(source);
       if (frozen) dirty.add(source);
@@ -124,7 +125,11 @@ export function createJournal(world: World, publication = false) {
             continue;
           }
         }
-        row[key] = encode(data[key], id < 0 ? key : undefined);
+        const value = data[key];
+        // Limit clone work for dense arrays and text as well as row count.
+        // The last record is indivisible, including an oversized dialog.
+        if (publication) weight += 32 + 2 * key.length + (typeof value === "string" ? 2 * value.length : 0);
+        row[key] = encode(value, id < 0 ? key : undefined);
       }
       return [id, row];
     }
@@ -149,7 +154,8 @@ export function createJournal(world: World, publication = false) {
       const started = performance.now();
       const rows: SaveRow[] = [];
       let rootsDone = !!offset;
-      while (rows.length < 256) {
+      weight = 0;
+      while (rows.length < 256 && weight < 128 * 1024) {
         if (offset) {
           if (offset > limit) break;
           const value = sources[offset - first];

@@ -63,8 +63,13 @@ function pull() {
   const finish = model.beginPublication();
   const compared = new WeakMap();
   const jobs = clients.values();
+  let progress = started;
   function pump() {
     const start = performance.now();
+    if (start - progress > 1000) {
+      parent.postMessage({ progress: true });
+      progress = start;
+    }
     for (;;) {
       const { value, done } = jobs.next();
       if (done) {

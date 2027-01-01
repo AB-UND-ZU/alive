@@ -8,14 +8,39 @@ exports.listen = async (options, connect) => {
   const sockets = new Map();
   const post = packet => thread.postMessage(packet);
   const [ready] = await once(thread, "message");
-  let stopping = false;
+  let stopping = false, updates = 0, pending;
+  // Hints are disposable. Keep a single successor and carry forward every
+  // changed visibility mask before replacing its list of committed actions.
+  const update = packet => {
+    if (updates < 4) {
+      updates++;
+      post(packet);
+      return;
+    }
+    if (pending) {
+      const masks = new Map(pending.signals.masks.map(mask => [mask.scope, mask]));
+      for (const mask of packet.signals.masks) masks.set(mask.scope, mask);
+      packet.signals.masks = [...sockets.values()].flatMap(socket =>
+        masks.has(socket.scope) ? [masks.get(socket.scope)] : []);
+    }
+    pending = packet;
+  };
   thread.on("message", ({ key, event, message, arrival, order, scope, bytes }) => {
+    if (event === "updated") {
+      updates--;
+      if (pending) update(pending);
+      pending = undefined;
+      return;
+    }
     if (event === "open") {
       const socket = new EventEmitter();
       Object.assign(socket, {
         key, readyState: 1, bufferedAmount: 0,
         control: message => post({ key, message }),
-        fence: scope => post({ key, scope }),
+        fence(scope) {
+          socket.scope = scope;
+          post({ key, scope });
+        },
         close(code, reason) {
           socket.readyState = 2;
           post({ key, close: [code, reason] });
@@ -46,7 +71,7 @@ exports.listen = async (options, connect) => {
   });
   return {
     thread, address: ready.address,
-    update(tick, phase, signals, at) { post({ tick, signals, at, phaseAt: phase === undefined ? undefined : performance.now() - phase }); },
+    update(tick, phase, signals, at) { update({ tick, signals, at, phaseAt: phase === undefined ? undefined : performance.now() - phase }); },
     async close() {
       stopping = true;
       if (thread.threadId === -1) return;

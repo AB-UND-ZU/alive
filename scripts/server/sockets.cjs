@@ -122,6 +122,7 @@ parent.on("message", packet => {
       control(client, { type: "hint", view: client.view, scope: client.scope, tick, commit, epoch, time, rows });
       if (workerData.metrics) parent.postMessage({ metrics: { enqueueMs: performance.now() - packet.at } });
     }
+    parent.postMessage({ event: "updated" });
     return;
   }
   const { key, credit, message, close, scope } = packet;
