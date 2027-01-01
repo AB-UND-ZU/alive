@@ -66,6 +66,8 @@ it("renders the native chrome and restores the hero's DOS font character", () =>
 it("maps quick-bar clicks to the number keys on the centered terminal row", () => {
   const { world } = setup();
   const hero = world.getEntities([PLAYER])[0];
+  // Inspect the input before the next simulation deadline consumes it.
+  jest.spyOn(performance, "now").mockReturnValue(0);
   hero[PLAYER].quickItems[0] = { stackable: "apple" };
   render(<BrowserPreview world={world} {...dimensions} paused={false} />);
   const terminal = screen.getByRole("group", { name: "Terminal renderer" });
