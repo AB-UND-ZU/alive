@@ -19,6 +19,7 @@ import { getClosestPlayer, getInteraction } from "../players";
 import { submitChat } from "../systems/popup";
 import { createPopup, openPopup } from "../systems/popup";
 import { POPUP } from "../components/popup";
+import { createTimeline } from "../timeline";
 import { createHost } from "./host";
 import { createReplica } from "./replica";
 import { PLAYER } from "../components/player";
@@ -424,9 +425,9 @@ it.each(["first", "second"])(
   }
 );
 
-it.each(["first", "second"])(
-  "gives the last item of shared stock to %s when received first",
-  (winner) => {
+it.each(["first", "second"].flatMap(winner => [false, true].map(blocked => ({ winner, blocked }))))(
+  "gives the last item of shared stock to $winner when received first (blocked $blocked)",
+  ({ winner, blocked }) => {
     const { host, world, first, second, target } = stageContest();
     const shop = world.getEntities([POPUP, POSITION]).find((stock) =>
       stock[POPUP].tabs.includes("info")
@@ -452,6 +453,9 @@ it.each(["first", "second"])(
       ref.suspended = true;
     }
     const outcomes: [string, string, number][] = [];
+    const origin = host.serverTime;
+    const timeline = createTimeline(0, () => host.nextEvent(host.serverTime - origin),
+      at => host.step(at, origin + at));
     const order = [winner, winner === "first" ? "second" : "first"];
     order.forEach((seat, index) => {
       const session = host.openCommands(seat, index + 1, createCommandLedger(), (message) => {
@@ -460,12 +464,16 @@ it.each(["first", "second"])(
       session.setReady(true);
       const actor = seat === "first" ? first : second;
       const view = world.assertByIdAndComponents(actor.PLAYER!.popup, [POPUP]);
-      expect(session.receive({ type: "cmd", scope: session.scope,
-        seq: 0, verb: { kind: "right", target: popupTarget(world, actor, view) } }, 100 + index)).toBe(true);
+      const target = popupTarget(world, actor, view);
+      timeline.enqueue(100, () => {
+        expect(session.receive({ type: "cmd", scope: session.scope,
+          seq: 0, verb: { kind: "right", target } }, 100)).toBe(true);
+      });
     });
     expect(shop.POPUP.deals[0].stock).toBe(1);
     expect(outcomes).toEqual([]);
-    for (let frame = 0; frame < 20; frame++) host.step(120 + frame * 30);
+    if (!blocked) timeline.drain(100);
+    while (!timeline.drain(1100, () => blocked)) { /* resume between overdue events */ }
     expect(shop.POPUP.deals[0].stock).toBe(0);
     expect(countItems(world, first, item)).toBe(winner === "first" ? 1 : 0);
     expect(countItems(world, second, item)).toBe(winner === "second" ? 1 : 0);
@@ -1084,4 +1092,35 @@ it.each(["first", "second"] as const)("records the contested key and its depende
   }));
   expect(gate.LOCKABLE?.locked).toBe(false);
   expect(trace[trace.length - 1].keys).toBe(0);
+});
+
+it.each(["first", "second"] as const)("preserves %s's loot through a stall, departure and warp", winner => {
+  const run = (blocked: boolean) => {
+    const { host, world, first, second, target } = stageContest();
+    const other = winner === "first" ? "second" : "first";
+    const key = { consume: "key", material: "iron", amount: 1 } as const;
+    placeDrop(world, target, [key]);
+    const origin = host.serverTime;
+    const trace: number[][] = [];
+    const timeline = createTimeline(0, () => host.nextEvent(host.serverTime - origin), at => {
+      host.step(at, origin + at);
+      if (at < 900) trace.push([at, countItems(world, first, key), countItems(world, second, key)]);
+    });
+    for (const name of [winner, other]) {
+      const actor = name === "first" ? first : second;
+      const ref = world.assertByIdAndComponents(actor.MOVABLE.reference, ["REFERENCE"]).REFERENCE;
+      Object.assign(ref, { suspended: true, delta: ref.tick });
+      timeline.enqueue(100, () => sendHostCommand(host, name, [name === "first" ? "right" : "left"], 100));
+    }
+    timeline.enqueue(800, () => host.disconnect(other, 800));
+    timeline.enqueue(900, () => world.metadata.warpPlayer!(host.actorId(winner)!, "LEVEL_TUTORIAL", "rogue", "black", true));
+    if (!blocked) for (const cutoff of [100, 800, 900]) timeline.drain(cutoff);
+    while (!timeline.drain(1100, () => blocked)) { /* yield */ }
+    const destination = host.worldFor(winner)!;
+    expect(destination.metadata.gameEntity.LEVEL.name).toBe("LEVEL_TUTORIAL");
+    expect(countItems(destination, destination.assertByIdAndComponents(host.actorId(winner), ["INVENTORY"]), key)).toBe(1);
+    expect(trace.every(row => row[other === "first" ? 1 : 2] === 0)).toBe(true);
+    return trace;
+  };
+  expect(run(true)).toEqual(run(false));
 });
