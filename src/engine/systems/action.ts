@@ -60,7 +60,7 @@ export const isLocked = (world: World, entity: TypedEntity) =>
   !!entity[LOCKABLE]?.locked;
 
 export const isUnlockable = (world: World, lockable: TypedEntity<"POSITION">) =>
-  isLocked(world, lockable) && !getBlockable(world, lockable[POSITION]);
+  isLocked(world, lockable) && !getSequence(world, lockable, "unlock") && !getBlockable(world, lockable[POSITION]);
 
 export const isUnlocked = (world: World, entity: TypedEntity) =>
   entity[LOCKABLE]?.locked === false;

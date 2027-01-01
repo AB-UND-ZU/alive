@@ -19,6 +19,7 @@ import { submitChat } from "../systems/popup";
 import { createPopup, openPopup } from "../systems/popup";
 import { POPUP } from "../components/popup";
 import { createHost } from "./host";
+import { createReplica } from "./replica";
 import { PLAYER } from "../components/player";
 import { POSITION } from "../components/position";
 import { placeDrop } from "../../features/items/helpers";
@@ -1011,4 +1012,35 @@ it("lets lethal hits bypass the nearby publication interval for observers of the
   expect(host.nearbyActivity("watcher", before, [1], true)).toBe(true);
   expect(host.nearbyActivity("watcher", before, [2], true)).toBe(false);
   expect(host.nearbyActivity("watcher", host.tick, [1], true)).toBe(false);
+});
+
+it("shows the key flight, keyhole and opening on both sides of a hosted unlock", () => {
+  const { host, world, first, target } = stageContest();
+  const gate = createCell(world, target, "iron_door", "visible", false).cell;
+  registerEntity(world, gate);
+  giveItems(world, first, [{ consume: "key", material: "iron", amount: 1 }]);
+  const id = world.getEntityId(gate);
+  const viewers = ["first", "second"].map(seat => {
+    const replica = createReplica();
+    replica.world.metadata.localPlayerId = host.actorId(seat);
+    return { seat, replica, phases: new Set<string>() };
+  });
+  let sent = false;
+  for (let frame = 0; frame < 60; frame++) {
+    if (frame === 12) sent = !!sendHostCommand(host, "first", { kind: "interact", focus: id });
+    host.step();
+    for (const { seat, replica, phases } of viewers) {
+      if (frame % 10 === 0 || host.nearbyActivity(seat, replica.sequence,
+        [target.x * world.metadata.gameEntity.LEVEL.size + target.y], true))
+        replica.receive(host.frame(seat));
+      replica.render(1000 / 30);
+      const door = replica.world.assertByIdAndComponents(id, ["LOCKABLE"]);
+      const sequence = getSequence(replica.world, door, "unlock");
+      if (sequence?.particles.key) phases.add("key");
+      if (sequence?.particles.hole) phases.add("hole");
+      if (!door.LOCKABLE.locked && !sequence) phases.add("open");
+    }
+  }
+  expect(sent).toBe(true);
+  for (const { phases } of viewers) expect([...phases]).toEqual(["key", "hole", "open"]);
 });

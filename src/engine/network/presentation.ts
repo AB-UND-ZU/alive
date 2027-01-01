@@ -192,7 +192,7 @@ export const renderPresentations = (world: World, limit: number, delta: number, 
           state.args.force = (playing.args as DiscoverySequence).force;
         // A preview starts on the input frame. Keep its unfolding and typing
         // clock through confirmation, tab changes and irregular snapshots.
-        const localClock = previewSequences.has(state) || state.name === "popupInteract" ||
+        const localClock = previewSequences.has(state) || state.name === "popupInteract" || state.name === "doorUnlock" ||
           // A confirmed pickup starts at the shared stack on both screens.
           // Advancing by the network delay can skip the entire flight.
           (state.name === "itemCollect" && entity.PLAYER && !state.args.drop) ||

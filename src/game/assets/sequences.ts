@@ -8634,7 +8634,7 @@ export const itemCollect: Sequence<CollectSequence & { destination?: Position },
   // onto the stack. Interpolate from the ground to the moving player, not
   // to the target cell of the player's spring.
   if (world.metadata.presentation && !state.args.drop && entity.PLAYER &&
-      !previewSequences.has(state) && state.particles.loot) {
+      (!previewSequences.has(state) || state.started !== undefined) && state.particles.loot) {
     const motion = getMotion(world.assertById(state.particles.loot));
     const walk = getMotion(entity);
     if (motion) {

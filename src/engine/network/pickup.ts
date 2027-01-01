@@ -44,11 +44,11 @@ export const previewPickup = (
   const contested = !hero.TAMEABLE && !target.LOOTABLE.personal &&
     getClosestPlayer(world, position, ["COLLECTABLE"], (cell, player) =>
       player !== hero && getDistance(position, cell, size, 1) <= maxPendingAxes + 1);
-  const collect = !contested && start(hero, "collect", "itemCollect", { origin: position, itemId, amount, drop: false }, elapsed);
+  const collect = start(hero, "collect", "itemCollect", { origin: position, itemId, amount, drop: false }, elapsed);
   const line = !hero.TAMEABLE && !contested && pickupMessage(world, hero, item.ITEM, amount);
   if (line) line.delay -= elapsed;
   const finishMessage = line && announce(hero, line);
-  pendingPickups.set(target, contested ? undefined : itemId);
+  pendingPickups.set(target, itemId);
   refresh(target);
 
   return {
@@ -67,7 +67,7 @@ export const previewPickup = (
       refresh(target);
       if (bump) bump(!accepted);
       if (presentations.get(world) !== local) return;
-      if (collect) settle(accepted)(hero, "collect", collect, current);
+      settle(accepted)(hero, "collect", collect, current);
       if (finishMessage) finishMessage(accepted);
     },
   };

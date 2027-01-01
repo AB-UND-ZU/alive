@@ -77,8 +77,7 @@ export const toolSwings = new WeakMap<object, {
 }>();
 export const xpRecipients = new WeakMap<SequenceState<XpSequence>, TypedEntity>();
 export const pendingXp = new WeakMap<TypedEntity, number>();
-// A contested pickup reserves the attempt without hiding a ground item.
-export const pendingPickups = new WeakMap<TypedEntity, number | undefined>();
+export const pendingPickups = new WeakMap<TypedEntity, number>();
 export const predictedBarOffset = new WeakMap<TypedEntity, number>();
 export const predictedHealth = new WeakMap<TypedEntity, number>();
 export const pendingStrikes = new WeakMap<TypedEntity, number>();

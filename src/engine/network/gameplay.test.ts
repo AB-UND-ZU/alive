@@ -158,16 +158,18 @@ it.each([true, false])("waits for ownership before announcing a contested pickup
   replica.render(34);
   replica.prediction.move([]);
   expect(getBumpMotion(actor)).toBeDefined();
-  replica.render(200);
+  replica.render(16);
   const ground = view.assertById(host.getEntityId(stack));
-  expect(getRenderedLoot(view, ground)).toEqual(stack.INVENTORY.items);
-  expect(getSequence(view, actor, "collect")).toBeUndefined();
+  expect(getRenderedLoot(view, ground)).toEqual([]);
+  const preview = getSequence(view, actor, "collect")!;
+  expect(preview.particles.loot).toBeDefined();
   expect(getSequence(view, actor, "message")).toBeUndefined();
 
   expect(collectItem(host, wins ? hero : other, stack, wins ? "right" : "left")).toBe(true);
   step(host);
   replica.prediction.applied(1, 2);
   publish(2);
+  expect(getSequence(view, actor, "collect") === preview).toBe(wins);
   // Both perspectives should see the winner's flight even when the
   // server clock is already a full pickup ahead of the packet.
   const winner = view.assertByIdAndComponents(host.getEntityId(wins ? hero : other), [POSITION]);

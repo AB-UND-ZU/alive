@@ -306,12 +306,14 @@ export const unlockDoor = (world: World, entity: TypedEntity<"POSITION">, lockab
     }
   );
 
+  noteEffect(world, "presentation", world.getEntityId(lockable), lockable.POSITION);
   rerenderEntity(world, lockable);
 };
 
 export const openDoor = (world: World, entity: TypedEntity) => {
   const lock = requireComponent(entity, LOCKABLE);
   lock.locked = false;
+  if (entity.POSITION) noteEffect(world, "presentation", world.getEntityId(entity), entity.POSITION);
   if (entity[IDENTIFIABLE]?.name === "glacier_port") {
     if (world.metadata.warpPlayer) {
       for (const player of world.getEntities([PLAYER]))
