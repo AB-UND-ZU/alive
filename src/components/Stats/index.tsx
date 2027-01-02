@@ -116,6 +116,14 @@ function StatsInner({
     };
   }, []);
 
+  const network = ecs?.metadata.controller?.stats;
+  const counter = (value?: number) =>
+    value === undefined
+      ? repeat(none, useWidth)
+      : createText(String(value).padStart(useWidth).slice(-useWidth), colors.silver);
+  const ping = counter(network?.ping);
+  const rollbacks = counter(network?.rollbacks);
+  const mpProgress = createProgress(stats, "mp", progressWidth);
   const pauseButton = createSpriteButton(
     [paused ? pauseInvertPressed : pauseInvert],
     menuWidth,
@@ -164,28 +172,16 @@ function StatsInner({
             className="StatHP"
             cells={
               flipped
-                ? [...repeat(none, 5), ...hpProgress, ...repeat(none, 3)]
-                : [...repeat(none, 3), ...hpProgress, ...repeat(none, 5)]
+                ? [...ping, ...hpProgress, ...repeat(none, menuWidth)]
+                : [...repeat(none, menuWidth), ...hpProgress, ...ping]
             }
           />
           <Row
             className="StatMP"
             cells={
               flipped
-                ? [
-                    ...repeat(none, 4),
-                    none,
-                    ...createProgress(stats, "mp", progressWidth),
-                    none,
-                    ...repeat(none, 2),
-                  ]
-                : [
-                    ...repeat(none, 2),
-                    none,
-                    ...createProgress(stats, "mp", progressWidth),
-                    none,
-                    ...repeat(none, 4),
-                  ]
+                ? [...rollbacks, ...mpProgress, ...repeat(none, menuWidth)]
+                : [...repeat(none, menuWidth), ...mpProgress, ...rollbacks]
             }
           />
           <div className="Row StatXP">

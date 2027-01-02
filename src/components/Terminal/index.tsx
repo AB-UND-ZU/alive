@@ -92,7 +92,7 @@ export default function Terminal({
           rows={dimensions.renderedRows}
           cellWidth={dimensions.cellWidth}
           cellHeight={dimensions.cellHeight}
-          paused={paused || suspended}
+          paused={suspended || (paused && !ecs.metadata.multiplayer)}
           shadows={shadows}
           onReady={preparingMap ? onReady : undefined}
         />

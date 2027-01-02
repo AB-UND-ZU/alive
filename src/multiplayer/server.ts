@@ -144,6 +144,6 @@ server.on("connection", (socket) => {
 server.on("listening", () => {
   const address = server.address();
   if (typeof address === "string") return;
-  console.log("Room ready on ws://" + host + ":" + address.port);
+  console.log("Room ready on " + host + ":" + address.port);
   console.log("Open " + client + " and enter the address above in Servers.");
 });

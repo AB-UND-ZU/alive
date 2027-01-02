@@ -6,7 +6,7 @@ import { normalize, signedDistance } from "../game/math/std";
 import { createMatrix } from "../game/math/matrix";
 import { isPathable } from "../engine/systems/movement";
 import { moveMotion, updateCameraMotion } from "../engine/motion";
-import { registerEntity } from "../engine/systems/map";
+import { invalidateOcclusion, registerEntity, unregisterEntity, updateWalkable } from "../engine/systems/map";
 import { size } from "./room";
 import { orientations } from "../engine/components/orientable";
 import { emptyReceivedStats } from "../engine/components/player";
@@ -244,12 +244,22 @@ function unpack(name: keyof Entity, value: string) {
   return output;
 }
 
-function encode(entity: TypedEntity) {
+function encode(entity: TypedEntity, local?: Entity["SEQUENCABLE"]["states"]) {
+  if (local && entity.SEQUENCABLE) {
+    const states = { ...entity.SEQUENCABLE.states };
+    for (const key of Object.keys(local) as (keyof typeof states)[]) delete states[key];
+    entity = { ...entity, SEQUENCABLE: { states } };
+  }
   const values = new Map<number, string>();
   for (const name of Object.keys(entity) as (keyof Entity)[]) {
     const code = codes.get(name);
-    if (code !== undefined && entity[name] !== undefined)
-      values.set(code, pack(name, entity[name]));
+    if (code === undefined || entity[name] === undefined) continue;
+    if (name === "SEQUENCABLE_ACTIVE" && !Object.keys(entity.SEQUENCABLE?.states ?? {}).length)
+      continue;
+    if (name === "TOOLTIP" && entity.TOOLTIP) {
+      const { changed, lastTooltip, ...tooltip } = entity.TOOLTIP;
+      values.set(code, pack(name, tooltip));
+    } else values.set(code, pack(name, entity[name]));
   }
   return values;
 }
@@ -298,11 +308,6 @@ function visibleEntity(world: World, entity: TypedEntity, player: number) {
       VIEWABLE: { ...entity.VIEWABLE, active: world.assertById(player).LAYER?.structure === id },
     };
   const states = entity.SEQUENCABLE?.states;
-  if (states?.interact?.args.reader && states.interact.args.reader !== player) {
-    const visible = { ...states };
-    delete visible.interact;
-    return { ...entity, SEQUENCABLE: { states: visible } };
-  }
   if (states?.popup) {
     // A dialog can contain hundreds of glyphs. Transmit its selection and
     // phase, then let displayPopup compose the glyphs at the local size.
@@ -495,13 +500,37 @@ export function applyUpdate(update: Update, base?: Frame): Frame {
   return { t: update.t, next: update.next, rows, region, player };
 }
 
+// Reader-specific effects are never part of a simulation snapshot.
+function presentation(world: World, frame?: Frame) {
+  const localParticles = new Set<number>();
+  const local = new Map<number, Entity["SEQUENCABLE"]["states"]>();
+  for (const entity of world.getEntities(["SEQUENCABLE_ACTIVE", "SEQUENCABLE"])) {
+    const id = world.getEntityId(entity);
+    if (frame && !frame.rows.get(id)?.has(codes.get("SEQUENCABLE")!)) continue;
+    const { dialog, interact, message } = entity.SEQUENCABLE.states;
+    const states: Entity["SEQUENCABLE"]["states"] = {};
+    if (dialog) states.dialog = dialog;
+    if (interact) states.interact = interact;
+    if (message && id === world.metadata.controlled) states.message = message;
+    for (const state of Object.values(states)) {
+      if (frame) state.elapsed += Math.max(0, frame.t - world.metadata.elapsed);
+      local.set(id, states);
+      localParticles.add(state.reference);
+      for (const particle of Object.values(state.particles)) localParticles.add(particle);
+    }
+  }
+  return { local, localParticles };
+}
+
 export function checkpoint(world: World, previous: Frame): Frame {
+  const { local, localParticles } = presentation(world);
   const region = previous.region;
   const rows: Records = new Map();
   for (const e of world.metadata.ecs.entities) {
     const id = world.getEntityId(e);
+    if (localParticles.has(id)) continue;
     const old = previous.rows.get(id);
-    const row = encode(e);
+    const row = encode(e, local.get(id));
     const same =
       old &&
       old.size === row.size &&
@@ -517,23 +546,38 @@ export function checkpoint(world: World, previous: Frame): Frame {
   };
 }
 
-// Preserve the world and entity objects held by React. Replace changed component
-// values, then rebuild the derived spatial index before any system can run.
-export function restore(world: World, frame: Frame) {
-  world.metadata.elapsed = world.metadata.renderTime = world.metadata.playtime = frame.t;
+const coverage = new WeakMap<World, Rectangle>();
+
+// Movement already maintains the spatial index. Only entering and leaving
+// strips change the passability of empty cells.
+function updateCoverage(world: World, region: Rectangle) {
   const level = world.metadata.gameEntity.LEVEL;
-  level.map = {};
-  level.walkable = [];
-  const [x, y, w, h] = frame.region;
-  for (const column of level.initialized) column.fill(false);
-  for (let dx = 0; dx < w; dx++)
-    for (let dy = 0; dy < h; dy++) level.initialized[(x + dx) % size][(y + dy) % size] = true;
-  const localParticles = new Set<number>();
-  const message = world.getEntityById(frame.player)?.SEQUENCABLE?.states.message;
-  if (message) {
-    localParticles.add(message.reference);
-    for (const id of Object.values(message.particles)) localParticles.add(id);
+  const previous = coverage.get(world);
+  const apply = ([x, y, w, h]: Rectangle, visible: boolean) => {
+    for (let i = x; i < x + w; i++) {
+      for (let j = y; j < y + h; j++) {
+        const a = i % size, b = j % size;
+        level.initialized[a][b] = visible;
+        const open = visible && isPathable(world, { x: a, y: b }) ? 1 : 0;
+        level.walkable[a][b] = level.walkable[a + size][b] =
+          level.walkable[a][b + size] = level.walkable[a + size][b + size] = open;
+      }
+    }
+  };
+  if (previous) {
+    for (const strip of strips(previous, region)) apply(strip, false);
+    for (const strip of strips(region, previous)) apply(strip, true);
+  } else {
+    level.walkable = createMatrix<0 | 1>(size * 2, size * 2, 0);
+    apply(region, true);
   }
+  coverage.set(world, region);
+}
+
+// Keep the live entity objects and the local reader's animations across corrections.
+export function restore(world: World, frame: Frame) {
+  const { local, localParticles } = presentation(world, frame);
+  world.metadata.elapsed = world.metadata.renderTime = world.metadata.playtime = frame.t;
   for (const entity of world.getEntities(["POPUP", "SEQUENCABLE"])) {
     const current = entity.SEQUENCABLE.states.popup;
     const incoming = frame.rows
@@ -547,7 +591,10 @@ export function restore(world: World, frame: Frame) {
   }
   for (const entity of world.metadata.ecs.entities.slice()) {
     if (localParticles.has(world.getEntityId(entity))) continue;
-    if (!frame.rows.has(world.getEntityId(entity))) world.removeEntity(entity, false);
+    if (!frame.rows.has(world.getEntityId(entity))) {
+      if (entity.POSITION) unregisterEntity(world, entity);
+      world.removeEntity(entity, false);
+    }
   }
   for (const [id, row] of frame.rows) {
     let entity = world.getEntityById(id);
@@ -555,7 +602,12 @@ export function restore(world: World, frame: Frame) {
       entity = world.restoreEntity(id);
       world.addComponentToEntity(entity, "LEVEL_TUTORIAL", {});
     }
-    const current = encode(entity);
+    const states = local.get(id);
+    const current = encode(entity, states);
+    const changed = (name: keyof Entity) => current.get(codes.get(name)!) !== row.get(codes.get(name)!);
+    const moved = changed("POSITION");
+    if (moved && entity.POSITION) unregisterEntity(world, entity);
+    if (states) current.delete(codes.get("SEQUENCABLE_ACTIVE")!);
     for (const code of current.keys())
       if (!row.has(code))
         world.removeComponentFromEntity(
@@ -567,6 +619,11 @@ export function restore(world: World, frame: Frame) {
       if (current.get(code) === value) continue;
       const name = components[code];
       const data = unpack(name, value) as Entity[typeof name];
+      if (name === "TOOLTIP" && entity.TOOLTIP) {
+        const tooltip = data as Entity["TOOLTIP"];
+        tooltip.lastTooltip = entity.TOOLTIP.lastTooltip;
+        tooltip.changed = true;
+      }
       if (name === "SEQUENCABLE") {
         const popup = (data as Entity["SEQUENCABLE"]).states.popup;
         if (popup && !Object.keys(popup.particles).length) {
@@ -585,31 +642,21 @@ export function restore(world: World, frame: Frame) {
       if (entity[name]) Object.assign(entity, { [name]: data });
       else world.addComponentToEntity(entity, name, data);
     }
-    if (id === frame.player && message && entity.SEQUENCABLE)
-      entity.SEQUENCABLE.states.message = message;
-    if (entity.POSITION) registerEntity(world, entity);
+    if (states && entity.SEQUENCABLE) Object.assign(entity.SEQUENCABLE.states, states);
+    if (moved && entity.POSITION) registerEntity(world, entity);
+    else if (entity.POSITION) {
+      if (changed("LIGHT")) invalidateOcclusion(world);
+      if (changed("LOCKABLE") || changed("COLLIDABLE") || changed("ATTACKABLE") ||
+          changed("LOOTABLE") || changed("INVENTORY") || changed("CLICKABLE") ||
+          changed("IMMERSIBLE") || changed("LIQUID") || changed("SEQUENCABLE"))
+        updateWalkable(world, entity.POSITION);
+    }
   }
   // React may retain a predicted particle until the next paint. Never reuse
   // that object for an unrelated server creation, even across a rollback.
   world.metadata.ecs.nextId = Math.max(1_000_000_000, world.metadata.ecs.nextId, frame.next);
   world.cleanup();
-  // The pathfinder uses a duplicated matrix for wrapped paths. Only the
-  // covered rectangle can be traversed, including its known empty cells.
-  level.walkable = createMatrix<0 | 1>(size * 2, size * 2, 0);
-  for (let i = x; i < x + w; i++)
-    for (let j = y; j < y + h; j++) {
-      const a = i % size,
-        b = j % size;
-      if (isPathable(world, { x: a, y: b })) {
-        level.walkable[a][b] =
-          level.walkable[a + size][b] =
-          level.walkable[a][b + size] =
-          level.walkable[a + size][b + size] =
-            1;
-      }
-    }
-  const interaction = world.assertById(frame.player).PLAYER?.interaction;
-  if (interaction) world.metadata.interact = interaction;
+  updateCoverage(world, frame.region);
   const turns: Record<string, number> = {};
   for (const actor of world.getEntities(["MOVABLE"])) {
     turns[world.getEntityId(actor)] = world.assertByIdAndComponents(actor.MOVABLE.reference, [

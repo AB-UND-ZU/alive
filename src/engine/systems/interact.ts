@@ -7,7 +7,7 @@ import {
   getDistance,
   signedDistance,
 } from "../../game/math/std";
-import { PLAYER } from "../components/player";
+import { localPlayer } from "../components/player";
 import { REFERENCE } from "../components/reference";
 import { createSequence, getSequence } from "./sequence";
 import { POPUP } from "../components/popup";
@@ -186,7 +186,6 @@ export default function setupInteract(world: World) {
             "interact",
             "popupInteract",
             {
-              reader: world.metadata.multiplayer ? reader : undefined,
               active: true,
               orientation,
               generation: 0,
@@ -217,7 +216,7 @@ export default function setupInteract(world: World) {
           world.metadata.interact.position = targetPosition;
           rerenderEntity(world, heroEntity);
         }
-      } else if (!isAdjacent && interactSequence?.args.active && (!world.metadata.multiplayer || interactSequence.args.reader === reader)) {
+      } else if (!isAdjacent && interactSequence?.args.active) {
         // abort sequence
         interactSequence.args.active = false;
         if (!activated) {
@@ -228,6 +227,7 @@ export default function setupInteract(world: World) {
   };
 
   const onUpdate = () => {
+    if (world.metadata.multiplayer && (!world.metadata.controller || world.metadata.controller.replaying)) return;
     const generation = world
       .getEntities([RENDERABLE, REFERENCE])
       .reduce((total, entity) => entity[RENDERABLE].generation + total, 0);
@@ -236,13 +236,8 @@ export default function setupInteract(world: World) {
 
     referenceGenerations = generation;
 
-    if (!world.metadata.multiplayer) return updatePlayer(world.getEntity([PLAYER, POSITION, RENDERABLE, SEQUENCABLE]));
-    for (const hero of world.getEntities([PLAYER, POSITION, RENDERABLE, SEQUENCABLE])) {
-      if (!hero.PLAYER.interaction) continue;
-      world.metadata.interact = hero.PLAYER.interaction;
-      updatePlayer(hero);
-      hero.PLAYER.interaction = world.metadata.interact;
-    }
+    const hero = localPlayer(world);
+    updatePlayer(hero && world.getEntityComponents(hero, [RENDERABLE, SEQUENCABLE]));
   };
   return { onUpdate };
 }

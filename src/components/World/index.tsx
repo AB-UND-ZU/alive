@@ -28,7 +28,7 @@ import { heroBaseHaste } from "../../engine/components/stats";
 import { classDefinitions } from "../../game/balancing/classes";
 import { getHasteInterval } from "../../engine/systems/movement";
 import { frameHeight, popupDelay } from "../../game/assets/utils";
-import { ensureAudio, suspendAudio } from "../../game/sound/resumable";
+import { ensureAudio, setAudioActive, suspendAudio } from "../../game/sound/resumable";
 import { createLevel, createSystems, preloadLevel } from "../../engine/ecs";
 import { LevelName } from "../../engine/components/level";
 import { levelConfig } from "../../game/levels";
@@ -317,6 +317,7 @@ export default function World({
   useEffect(
     () => () => {
       leaveRoom.current?.();
+      if (activeWorld.current?.metadata.multiplayer) setAudioActive(true);
       stopMusic();
       activeWorld.current = undefined;
       generation.current?.abort();
@@ -364,11 +365,13 @@ export default function World({
 
       // toggle sound and save when pausing
       if (newPause) {
-        ecs.metadata.controller?.move([]);
-        suspendAudio();
+        ecs.metadata.controller?.stop();
+        if (ecs.metadata.multiplayer) setAudioActive(false);
+        else suspendAudio();
         if (!pauseRef.current || (background && pendingSave.current)) saveGame(!background, pauseSaveDelay);
       } else {
         pendingSave.current?.();
+        if (ecs.metadata.multiplayer) setAudioActive(true);
         ensureAudio();
       }
 

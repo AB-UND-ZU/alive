@@ -255,7 +255,7 @@ export const moveMotion = (
     motion,
     motion.x + signedDistance(from.x, x, size),
     motion.y + signedDistance(from.y, y, size),
-    world.metadata.elapsed,
+    Math.max(world.metadata.elapsed, world.metadata.renderTime),
     config
   );
 };
@@ -352,7 +352,7 @@ export const updateCameraMotion = (world: World, initialize = false) => {
       motion,
       motion.x + signedDistance(motion.x, x, level.size),
       motion.y + signedDistance(motion.y, y, level.size),
-      world.metadata.elapsed,
+      Math.max(world.metadata.elapsed, world.metadata.renderTime),
       config
     );
   }

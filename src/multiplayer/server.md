@@ -12,8 +12,9 @@ PORT=3100 npm start
 
 Open `http://localhost:3100/` in two independent tabs. Walk down to **Servers** between **New Game** and **Continue**, then move right to the portal. Open **LIST** and choose **ADD**. Type or paste `127.0.0.1:3101` in **URL** and choose **NEXT**. In **NAME**, enter a different name for each player and choose **ENTER**.
 
-- The server listens on loopback by default. A bare host uses `ws://`. Use `wss://` for a secure connection. The touch keyboard has numbers and punctuation on its second layout.
-- Use **CLEAR** to empty a field and **BACK** to return to the previous screen. Use **MENU** from pause to leave.
+- The server listens on loopback by default. Enter a hostname or IP address with an optional port. The page selects `ws://` on HTTP and `wss://` on HTTPS. The touch keyboard has numbers and punctuation on its second layout.
+- Use **CLEAR** to empty a field and **BACK** to return to the previous screen. Escape opens the pause menu. The room keeps running with audio muted. Use **MENU** to leave.
+- Above **USE**, the top number shows round-trip time in milliseconds. The lower number counts corrections to predicted actions, player position or room since joining.
 - Select a saved address with **ENTER** to rejoin. The character belongs to the current tab while the server runs. Duplicating a tab can copy its session key. **ERASE** forgets the address and the current tab’s key.
 - The room stops advancing while both clients are away. Restart the game server to reset both slots, stock and terrain. Room play never writes a saved game. Characters respawn with their inventory. Accounts, world transfers and durable multiplayer saves are outside this prototype.
 
@@ -36,6 +37,6 @@ The first player starts at (36, 36), the second at (37, 36). Use the arrow keys 
 
 Each browser runs the same ordered systems in a 41 by 27 region of the 72 by 72 room. `protocol.ts` sends compact component rows, field replacements and entering and leaving strips over one WebSocket. An absent cell outside coverage differs from a known empty one. Other players expose their equipped gear without their bag or menu selections.
 
-`client.ts` keeps the confirmed region and snapshots before up to six outstanding actions. Each result corrects the confirmed region before replay. Several updates can share a single replay. The renderer sees the final position. Audio stays silent during replay, and a private pickup message waits for both confirmation and arrival. Disconnect rolls back unresolved work. Rejoining starts a new view with no queued commands.
+`client.ts` keeps the confirmed region and snapshots before up to six outstanding actions. Each result corrects the confirmed region before replay. Several updates can share a single replay. The renderer sees only the final position. The camera, nearby prompts and tooltips keep their local animation state across updates. Audio stays silent during replay, and a private pickup message waits for both confirmation and arrival. Disconnect rolls back unresolved work. Rejoining starts a new view with no queued commands.
 
 Run `npm test -- --watchAll=false --runInBand --runTestsByPath src/multiplayer/simulation.test.ts` to force the coin and key races, a missed lethal hit, delayed receipts, interrupted input and region changes at exact game times.

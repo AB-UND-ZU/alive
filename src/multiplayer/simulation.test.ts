@@ -1,5 +1,6 @@
 import createWorld, { World } from "../engine/ecs";
-import { moveEntity } from "../engine/systems/map";
+import { getCameraMotion, updateCameraMotion } from "../engine/motion";
+import { getCell, moveEntity } from "../engine/systems/map";
 import { isPassable } from "../engine/systems/movement";
 import { selectTarget } from "../engine/systems/target";
 import { countItems, findEntityAt, getMessages } from "../testing/harness";
@@ -10,12 +11,13 @@ import { applyUpdate, checkpoint, difference, project, restore, Update } from ".
 import { createRoom, joinRoom, prepareRoom } from "./room";
 import { Action, advanceTo, choiceOf, Command, perform, readyIn, targetOf } from "./simulation";
 
-it("normalizes server addresses without losing the WebSocket path", () => {
-  expect(serverUrl("localhost:3101")).toBe("ws://localhost:3101/");
-  expect(serverUrl("https://example.com/game")).toBe("wss://example.com/game");
-  expect(serverUrl("wss://EXAMPLE.COM:443/game")).toBe("wss://example.com/game");
-  for (const url of ["ftp://example.com", "ws://", "ws://user@host", "host?token=1"])
-    expect(() => serverUrl(url)).toThrow();
+it("infers the WebSocket protocol for a host or IP with an optional port", () => {
+  expect(serverUrl("localhost:3101", false)).toBe("ws://localhost:3101/");
+  expect(serverUrl("EXAMPLE.COM", true)).toBe("wss://example.com/");
+  expect(serverUrl("127.0.0.1", false)).toBe("ws://127.0.0.1/");
+  expect(serverUrl("[::1]:8443", true)).toBe("wss://[::1]:8443/");
+  for (const host of ["", "ws://host", "user@host", "host?x", "host/path", "host:65536", "host:0"])
+    expect(() => serverUrl(host, false)).toThrow();
 });
 
 function pair() {
@@ -109,6 +111,7 @@ it.each([false, true])(
     elapse(30);
     expect(perform(w, loser, sent[0])).toBe(false);
     publish({ reject: [1] });
+    expect(local.controller.stats?.rollbacks).toBe(1);
     expect(coins(c, loser)).toBe(100);
     expect(c.assertById(loser).POSITION).toEqual({ x: 35, y: 35 });
     expect(local.pending()).toHaveLength(1);
@@ -116,6 +119,7 @@ it.each([false, true])(
     expect(perform(w, loser, sent[1])).toBe(true);
     publish({ ok: [2] });
     expect(local.pending()).toHaveLength(0);
+    expect(local.controller.stats?.rollbacks).toBe(1);
     expect(coins(w, winner)).toBe(101);
     expect(coins(w, loser)).toBe(100);
     expect(c.assertById(loser).POSITION).toEqual(w.assertById(loser).POSITION);
@@ -158,6 +162,126 @@ it("keeps an authoritative base, private bags and a moving strip across the seam
     expect(c.getEntityById(b) !== undefined).toBe(x === 55 || x === 54 || x === 36);
   }
   expect(seam).toEqual([1, 27]);
+});
+
+it("keeps the landing and camera when a doorway entry arrives after the automatic turn", () => {
+  const { w, a, move, action, elapse } = pair();
+  move(a, 36, 32);
+  action(a, "interact");
+  elapse(700);
+  const { c, local, clock, sent, publish } = client(w, a);
+  const camera = updateCameraMotion(c, true);
+  const player = c.assertById(a);
+  const level = c.metadata.gameEntity.LEVEL;
+  const cell = getCell(c, { x: 35, y: 30 });
+  const walkable = level.walkable;
+  const listener = jest.fn();
+  c.metadata.listeners[0] = listener;
+  for (const [move, landing] of [["up", 30], ["down", 32]] as const) {
+    const count = sent.length;
+    local.controller.move([move]);
+    expect(player.POSITION?.y).toBe(31);
+    elapse(180);
+    expect(perform(w, a, sent[count])).toBe(true);
+    clock.now += 340;
+    local.controller.advance();
+    local.controller.move([]);
+    expect(sent).toHaveLength(count + 1);
+    expect(player.POSITION?.y).toBe(landing);
+    const { renderTime } = c.metadata;
+    const target = camera!.y;
+    listener.mockClear();
+    publish({ ok: [sent[count].seq] });
+    expect(listener).not.toHaveBeenCalledWith(true);
+    expect(c.assertById(a)).toBe(player);
+    expect(player.POSITION?.y).toBe(landing);
+    expect(c.metadata.renderTime).toBe(renderTime);
+    expect(getCameraMotion(c)).toBe(camera);
+    expect(camera!.y).toBe(target);
+    expect(level.walkable).toBe(walkable);
+    expect(getCell(c, { x: 35, y: 30 })).toBe(cell);
+    elapse(700);
+    publish();
+    clock.now = w.metadata.elapsed;
+    expect(player.POSITION).toEqual(w.assertById(a).POSITION);
+    expect(player.LAYER?.structure).toBe(w.assertById(a).LAYER?.structure);
+    expect(local.controller.stats?.rollbacks).toBe(0);
+  }
+});
+
+it("tracks the hero through the fenced room after collecting the item behind the door", () => {
+  const { w, a, move, action, elapse } = pair();
+  move(a, 45, 38);
+  elapse(1400);
+  perform(w, a, { move: "left" });
+  action(a, "interact");
+  elapse(700);
+  const { c, local, clock, sent, publish } = client(w, a);
+  const camera = updateCameraMotion(c, true)!;
+  const player = c.assertById(a);
+  for (const [direction, y] of [
+    ["up", 37], ["up", 37], ["up", 36], ["down", 38], ["up", 36],
+  ] as const) {
+    local.controller.move([direction]);
+    local.controller.move([]);
+    const command = sent.at(-1)!;
+    elapse(180);
+    expect(perform(w, a, command)).toBe(true);
+    clock.now += 340;
+    local.controller.advance();
+    expect(camera.y).toBe(y);
+    const start = camera.startedAt;
+    publish({ ok: [command.seq] });
+    expect(camera.startedAt).toBe(start);
+    expect(camera.y).toBe(y);
+    expect(player.POSITION?.y).toBe(y);
+    elapse(700);
+    publish();
+    clock.now = w.metadata.elapsed;
+    expect(player.POSITION).toEqual(w.assertById(a).POSITION);
+  }
+  expect(sent).toHaveLength(5);
+  expect(local.controller.stats?.rollbacks).toBe(0);
+});
+
+it("keeps a single prompt through confirmation even for the second player", () => {
+  const { w, b, move, elapse } = pair();
+  move(b, 36, 33);
+  elapse();
+  const { c, local, clock, sent, publish } = client(w, b);
+  local.controller.act({ move: "up" });
+  const door = c.assertById(c.metadata.interact.active);
+  const prompt = door.SEQUENCABLE!.states.interact!;
+  const icon = c.assertById(prompt.particles.discovery);
+  clock.now += 165;
+  local.controller.advance();
+  expect(perform(w, b, sent[0])).toBe(true);
+  publish({ ok: [1] });
+  expect(door.SEQUENCABLE!.states.interact).toBe(prompt);
+  expect(c.assertById(prompt.particles.discovery)).toBe(icon);
+  expect(prompt.args.generation).toBeGreaterThan(0);
+  expect(playedSounds.filter((sound) => sound === "prompt")).toHaveLength(1);
+});
+
+it("reveals a nearby name on the local clock and keeps it across updates", () => {
+  const { w, a, b, move, elapse } = pair();
+  w.assertById(a).PLAYER!.username = "Alice";
+  move(b, 38, 36);
+  elapse();
+  const { c, local, clock, sent, publish } = client(w, b);
+  local.controller.act({ move: "left" });
+  const other = c.assertById(a);
+  const dialog = other.SEQUENCABLE!.states.dialog!;
+  const first = c.assertById(dialog.particles["char-0"]);
+  const blank = first.SPRITE!.id;
+  clock.now += 90;
+  local.controller.advance();
+  expect(first.SPRITE!.id).not.toBe(blank);
+  expect(perform(w, b, sent[0])).toBe(true);
+  publish({ ok: [1] });
+  expect(other.SEQUENCABLE!.states.dialog).toBe(dialog);
+  expect(c.assertById(dialog.particles["char-0"])).toBe(first);
+  expect(first.SPRITE!.id).not.toBe(blank);
 });
 
 it("keeps two independent selections and settles the last offer once", () => {

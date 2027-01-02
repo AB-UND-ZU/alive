@@ -1074,7 +1074,6 @@ export default function setupTrigger(world: World) {
         continue;
 
       if (world.metadata.multiplayer) world.metadata.reader = entity[PLAYER] ? entityId : undefined;
-      if (entity.PLAYER?.interaction) world.metadata.interact = entity.PLAYER.interaction;
       // mark as interacted and update orientation, except certain content clicks
       if (
         !entity[PLAYER]?.actionTriggered ||

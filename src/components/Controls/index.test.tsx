@@ -272,9 +272,9 @@ describe("keyboard movement", () => {
     for (const key of "ftp://invalid") press(key);
     confirm();
     expect(world.metadata.serverError).toBe("Invalid URL!");
-    for (const key of "ws://") press(key);
+    for (const key of "local") press(key);
     press("v", { ctrlKey: true });
-    fireEvent.paste(document.body, { clipboardData: { getData: () => "localhost:3101" } });
+    fireEvent.paste(document.body, { clipboardData: { getData: () => "host:3101" } });
     confirm();
     expect(getPopupTitle(world, popup)).toBe("NAME");
     for (const key of "Bad Name") press(key);

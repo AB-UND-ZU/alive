@@ -63,7 +63,10 @@ function InvertedRingGeometry({
   return <primitive object={geometry} />;
 }
 
-export default function CoveredLight({ brightness }: { brightness: number }) {
+export default function CoveredLight({
+  brightness,
+  active = true,
+}: { brightness: number; active?: boolean }) {
   const adjustedBrightness = Math.max(0, brightness - 0.25);
 
   return (
@@ -71,7 +74,7 @@ export default function CoveredLight({ brightness }: { brightness: number }) {
       <pointLight
         position={[0, 0, lightHeight]}
         decay={0}
-        intensity={Math.PI * (1 - shadowFactor)}
+        intensity={active ? Math.PI * (1 - shadowFactor) : 0}
         castShadow
         shadow-mapSize-width={256}
         shadow-mapSize-height={256}
@@ -84,7 +87,7 @@ export default function CoveredLight({ brightness }: { brightness: number }) {
           self.shadow.camera.updateProjectionMatrix();
         }}
       />
-      <mesh position={[0, 0, shadowHeight]}>
+      <mesh visible={active} position={[0, 0, shadowHeight]}>
         <InvertedRingGeometry
           width={ringCover}
           height={ringCover}

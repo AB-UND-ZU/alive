@@ -5,7 +5,7 @@ import { Position, POSITION } from "../components/position";
 import { LEVEL } from "../components/level";
 import { RENDERABLE } from "../components/renderable";
 import { add, getDistance, signedDistance } from "../../game/math/std";
-import { PLAYER } from "../components/player";
+import { localPlayer } from "../components/player";
 import { REFERENCE } from "../components/reference";
 import { getCellEntities } from "./map";
 import { rerenderEntity } from "./renderer";
@@ -36,7 +36,9 @@ export default function setupText(world: World) {
   let referencesGeneration = -1;
 
   const onUpdate = (delta: number) => {
-    const hero = world.getEntity([PLAYER, POSITION, LIGHT, SPAWNABLE]);
+    if (world.metadata.multiplayer && (!world.metadata.controller || world.metadata.controller.replaying)) return;
+    const player = localPlayer(world);
+    const hero = player && world.getEntityComponents(player, [LIGHT, SPAWNABLE]);
     const size = world.metadata.gameEntity[LEVEL].size;
     const worldGeneration = world.metadata.gameEntity[RENDERABLE].generation;
 

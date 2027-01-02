@@ -43,6 +43,8 @@ export type Controller = {
   act: (input: Input) => void;
   advance: (delta?: number, paused?: boolean) => number;
   replaying: boolean;
+  stop: () => void;
+  stats?: { ping: number; rollbacks: number };
 };
 
 export function validInput(input: Command) {
@@ -141,6 +143,22 @@ export function targetOf(world: World, id: number, action: Action) {
   return hero.PLAYER.popup ?? (action === "interact" ? a.unlock ?? a.popup ?? a.plant : undefined);
 }
 
+// If a delayed entry agrees with a landing already shown, replay that
+// automatic turn now. Movement still checks the destination for obstructions.
+export function replayLanding(world: World, id: number, shown: { x: number; y: number }) {
+  const hero = actor(world, id);
+  const direction = hero?.MOVABLE.momentum;
+  if (!hero || !direction) return;
+  const next = combine(world.metadata.gameEntity.LEVEL.size, hero.POSITION, orientationPoints[direction]);
+  if (shown.x !== next.x || shown.y !== next.y) return;
+  const frame = world.assertByIdAndComponents(hero.MOVABLE.reference, ["REFERENCE"]).REFERENCE;
+  const remaining = frame.tick - frame.delta;
+  frame.delta = frame.tick;
+  tick(world, 0);
+  // The next input must still wait for the server's turn.
+  frame.delta -= remaining;
+}
+
 function tick(world: World, delta: number) {
   const random = Math.random;
   Math.random = createRng(world.metadata.elapsed + delta);
@@ -163,6 +181,10 @@ export function nextDeadline(world: World) {
   // recovery. Keep gameplay deadlines such as spell impact and loot arrival.
   const replaying = world.metadata.controller?.replaying;
   for (const e of world.getEntities(["SEQUENCABLE_ACTIVE", "SEQUENCABLE"])) {
+    const { dialog } = e.SEQUENCABLE.states;
+    if (!replaying && dialog && !dialog.args.isIdle) {
+      wait = Math.min(wait, 33 - (world.metadata.elapsed % 33));
+    }
     if (
       Object.keys(e.SEQUENCABLE.states).some(
         (key) =>
@@ -171,7 +193,6 @@ export function nextDeadline(world: World) {
       )
     ) {
       wait = Math.min(wait, 50 - (world.metadata.elapsed % 50));
-      break;
     }
   }
   return wait;

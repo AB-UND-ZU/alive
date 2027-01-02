@@ -166,7 +166,6 @@ export function joinRoom({ world, stations }: Room, slot: number) {
     "SPAWNABLE",
   ]);
   const id = world.getEntityId(hero);
-  hero.PLAYER.interaction = { ...world.metadata.interact, active: undefined, last: undefined };
   if (slot) {
     hero.SPAWNABLE.hairColor = colors.aqua;
     hero.SPRITE = spriteRef(getClassData("scout", colors.aqua).sprite);

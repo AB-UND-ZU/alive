@@ -16,6 +16,7 @@ import {
   perform,
   pickupAt,
   readyIn,
+  replayLanding,
   targetOf,
 } from "./simulation";
 import { Orientation } from "../engine/components/orientable";
@@ -34,7 +35,8 @@ function controls(
   let queued: Input | undefined;
   let local = world.metadata.elapsed;
 
-  const now = () => Math.max(world.metadata.elapsed, Math.floor(networkTime?.() ?? local));
+  const now = () =>
+    Math.max(world.metadata.renderTime, world.metadata.elapsed, Math.floor(networkTime?.() ?? local));
   function advance(delta = 0, paused = false) {
     if (!paused) local += delta;
     const time = now();
@@ -42,8 +44,11 @@ function controls(
     const due = world.metadata.elapsed + readyIn(world, player);
     if (input && due <= time) {
       advanceTo(world, queued ? time : due);
-      act(input);
-      queued = undefined;
+      // A doorway or ice can spend this turn automatically.
+      if (!readyIn(world, player)) {
+        act(input);
+        queued = undefined;
+      }
     }
     while (world.metadata.elapsed + nextDeadline(world) <= time) {
       advanceTo(world, world.metadata.elapsed + nextDeadline(world));
@@ -54,6 +59,11 @@ function controls(
 
   const controller: Controller = {
     replaying: false,
+    stats: networkTime ? { ping: 0, rollbacks: 0 } : undefined,
+    stop() {
+      held = [];
+      queued = undefined;
+    },
     move(directions) {
       held = directions;
       if (directions.length && (!queued || "move" in queued)) queued = { move: directions[0] };
@@ -129,7 +139,14 @@ export function simulate(
     const positions = world
       .getEntities(["MOVABLE", "POSITION"])
       .map((entity) => ({ entity, from: { ...entity.POSITION } }));
+    const renderTime = world.metadata.renderTime;
     const time = Math.max(confirmed.t, world.metadata.elapsed);
+    const hero = world.assertById(player);
+    const structure = hero.LAYER?.structure;
+    const shown = hero.POSITION && { ...hero.POSITION };
+    let corrected = pending.some(({ command, accepted }) =>
+      accepted ? rejected.has(command.seq) : resolved.has(command.seq) && !rejected.has(command.seq)
+    );
     controller.replaying = true;
     try {
       // A server result includes the complete corrected region at its time.
@@ -141,27 +158,35 @@ export function simulate(
         const at = Math.max(before.t, world.metadata.elapsed + readyIn(world, player));
         if (!Number.isFinite(at)) break;
         advanceTo(world, at);
+        // A correction can put an automatic step before this queued command.
+        while (readyIn(world, player) && world.metadata.elapsed < confirmed.t + 1400)
+          advanceTo(world, world.metadata.elapsed + readyIn(world, player));
         execute(command);
       }
       advanceTo(world, time);
+      if (shown) replayLanding(world, player, shown);
     } finally {
       controller.replaying = false;
     }
+    world.metadata.renderTime = Math.max(renderTime, world.metadata.elapsed);
     // Do not retarget a spring at every intermediate position of a replay.
     const size = world.metadata.gameEntity.LEVEL.size;
     for (const { entity, from } of positions) {
       const to = entity.POSITION;
-      if (to && (from.x !== to.x || from.y !== to.y))
+      if (to && (from.x !== to.x || from.y !== to.y)) {
+        if (entity === hero) corrected = true;
         moveMotion(
           world,
           entity,
           to.x,
           to.y,
           size,
-          getDistance(from, to, size, 1, false) <= 1,
+          getDistance(from, to, size, 1, false) <= 2,
           from
         );
+      }
     }
+    if (corrected || hero.LAYER?.structure !== structure) controller.stats!.rollbacks++;
     // These are private notifications. A late confirmation still gets its
     // full display time, and an early one waits for the local flight to land.
     for (const { at, message } of updates.flatMap((update) => update.events ?? [])) {
@@ -173,7 +198,7 @@ export function simulate(
       );
     }
     updateCameraMotion(world);
-    for (const listener of Object.values(world.metadata.listeners)) listener(true);
+    for (const listener of Object.values(world.metadata.listeners)) listener();
   }
   function disconnect() {
     // No result arrived. Rewind to the first unresolved action and never
@@ -233,6 +258,8 @@ export function startRoom(
         if (update.pong !== undefined) {
           // Predict at the estimated arrival of the next intent. Otherwise
           // every accepted turn adds one uplink delay to held movement.
+          if (simulation?.controller.stats)
+            simulation.controller.stats.ping = Math.round(performance.now() - update.pong);
           origin = update.pong - update.t;
           return;
         }

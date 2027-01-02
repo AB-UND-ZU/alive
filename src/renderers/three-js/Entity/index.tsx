@@ -86,7 +86,9 @@ function Entity({
   const isOpaque = !!entity[LIGHT] && entity[LIGHT].darkness > 0;
   const opaqueOrientation =
     isOpaque && ecs ? getOpaqueOrientation(ecs, entity) : undefined;
-  const isBright = !!entity[LIGHT] && entity[LIGHT].brightness > 0 && !inside;
+  // Keeping the player's light mounted avoids recompiling the scene's
+  // shaders and reallocating the shadow map at every doorway.
+  const isBright = !!entity[LIGHT] && entity[LIGHT].brightness > 0;
   const isSwimming = !!entity[SWIMMABLE]?.swimming;
   const isLiquid = !!entity[LIQUID];
   const isFlying = !!entity[MOVABLE]?.flying;
@@ -238,8 +240,8 @@ function Entity({
         <Stack segments={particleSegments} layerCount={lootLayers} />
       )}
 
-      {shadows && isBright && (
-        <CoveredLight brightness={entity[LIGHT]!.brightness} />
+      {shadows && isBright && (!inside || (ecs.metadata.controlled && entity.PLAYER)) && (
+        <CoveredLight brightness={entity[LIGHT]!.brightness} active={!inside} />
       )}
 
       {!!entity[SWIMMABLE] && !isFlying && (

@@ -8,7 +8,6 @@ import { Item } from "./item";
 export type Player = {
   username?: string;
   ghost: boolean;
-  interaction?: World["metadata"]["interact"];
   receivedStats: Record<
     keyof (Pick<Countable, "hp" | "maxHp" | "mp" | "maxMp" | "xp"> &
       Pick<Castable, "melee" | "magic" | "true" | "heal">),
