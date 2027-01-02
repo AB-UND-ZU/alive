@@ -70,6 +70,11 @@ export type Behaviour = {
   pendingTarget?: number;
   switchAt?: number;
   patterns: Pattern[];
+  biomeDirections?: import("./orientable").Orientation[];
+  birth?: import("../simulation").Spawn;
+  challenger?: { id: number; generation: number };
+  // A null identity is outside this viewer's sight.
+  targeting?: { active: number | null; pending?: number | null; effective?: number };
 };
 
 export const BEHAVIOUR = "BEHAVIOUR";

@@ -1,4 +1,5 @@
 import type { TypedEntity } from "../entities";
+import type { UnitKey } from "../../game/balancing/units";
 import { World } from "../ecs";
 import { Matrix } from "../../game/math/matrix";
 import { Position } from "./position";
@@ -13,6 +14,8 @@ export type BiomeName = "jungle" | "desert" | "ocean" | "glacier";
 
 export type Level = {
   name: LevelName;
+  aiGeneration?: number;
+  movementSeed?: number;
   departure?: {
     sequence: number;
     render: number;
@@ -21,6 +24,13 @@ export type Level = {
     focus?: Focusable;
     spawn: Position;
   };
+  serverPlayers?: {
+    id: string;
+    username?: string;
+    status: "online" | "offline" | "banned";
+    admin: boolean;
+  }[];
+  defeatedBosses?: Partial<Record<UnitKey, true>>;
   // map[x][y][entityId] = entity
   map: Record<number, Record<number, Record<string, TypedEntity<"POSITION">>>>;
   walkable: Matrix<0 | 1>;

@@ -3,6 +3,7 @@ import { World } from "../ecs";
 
 export type Fishable = {
   population: number;
+  recoverAt?: number;
 };
 
 export const FISHABLE = "FISHABLE";

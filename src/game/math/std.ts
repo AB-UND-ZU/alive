@@ -111,15 +111,17 @@ export function chunked<T>(array: T[], size: number) {
   return chunks;
 }
 
-export const random = (minimum: number, maximumInclusive: number) =>
+export const random = (minimum: number, maximumInclusive: number, rng = Math.random) =>
   Math.min(
-    Math.floor(Math.random() * (maximumInclusive - minimum + 1)) + minimum,
+    Math.floor(rng() * (maximumInclusive - minimum + 1)) + minimum,
     maximumInclusive
   );
 
-export const distribution = (...counts: number[]) => {
+export const distribution = (...counts: number[]) => weightedIndex(counts, Math.random);
+
+export const weightedIndex = (counts: number[], rng: () => number) => {
   const total = sum(counts);
-  const selection = random(1, total);
+  const selection = random(1, total, rng);
 
   let index = 0;
   let accumulated = 0;
@@ -144,9 +146,9 @@ export const sorted = <T>(unsorted: T[]) => {
   return copy;
 };
 
-export const shuffle = <T>(unshuffled: T[]) =>
+export const shuffle = <T>(unshuffled: T[], rng = Math.random) =>
   unshuffled
-    .map((value) => ({ value, sort: Math.random() }))
+    .map((value) => ({ value, sort: rng() }))
     .sort((a, b) => a.sort - b.sort)
     .map(({ value }) => value);
 

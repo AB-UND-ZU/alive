@@ -4,7 +4,9 @@ import type { XpSequence } from "./sequencable";
 
 export type Lootable = {
   disposable: boolean;
+  personal?: boolean;
   crack?: number;
+  hatch?: { item: number; generation: number };
   droppedBy?: number;
   offering?: XpSequence["offering"];
 };

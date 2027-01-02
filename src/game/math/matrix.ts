@@ -36,12 +36,12 @@ export const iterateMatrixFromCenter = <T>(
   center: Point,
   callback: (x: number, y: number, value: T) => void | boolean,
   maxRadius?: number,
-  shuffled = false
+  shuffled: boolean | (() => number) = false
 ) => {
   const size = matrix.length;
   const radius = maxRadius ?? Math.floor(size / 2);
   const turnedIterations = shuffled
-    ? rotate(iterations, random(0, 3))
+    ? rotate(iterations, shuffled === true ? random(0, 3) : Math.floor(shuffled() * 4))
     : iterations;
 
   // start with center

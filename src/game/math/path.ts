@@ -131,9 +131,9 @@ export const findPath = (
   quadrant?: Position,
   cost?: (x: number, y: number, terrain: number) => number
 ) => {
-  const width = matrix.length / 2;
-  const height = matrix[0].length / 2;
   const graph = new SparseGraph(matrix, cost);
+  const width = graph.width / 2;
+  const height = graph.height(0) / 2;
   const normalizedOrigin = {
     x: normalize(origin.x, width),
     y: normalize(origin.y, height),
