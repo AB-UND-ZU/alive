@@ -10,12 +10,12 @@ PORT=3101 CLIENT_PORT=3100 npm run server
 PORT=3100 npm start
 ```
 
-Open `http://localhost:3100/?room=3101&rtt=125` in two independent tabs. Type the URL in each tab. Duplicating a tab can copy its session key and reconnect the same character. The game server listens on loopback by default. The browser uses its own host and the port given by `room`.
+Open `http://localhost:3100/` in two independent tabs. In each game, walk down to **Servers** below **Continue** and move right to the portal. Press Enter or tap **JOIN**. Type or paste `127.0.0.1:3101` and confirm with **JOIN**. The touch keyboard has numbers and punctuation on its second layout.
 
-- Use `?room=solo` for a direct simulation with no socket, network snapshots or replay.
-- Use `?room=3101` for the local connection. The optional `rtt` value adds milliseconds of round-trip delay, split evenly between directions.
-- Reload a tab to reconnect its character. The room stops advancing while both clients are away. Restart the game server to reset both slots, stock and terrain.
-- Open the normal game without `room`. Room play never writes a saved game. The room uses immediate respawn with the same inventory. Accounts, world transfers and durable multiplayer saves are outside this prototype.
+- The server listens on loopback by default. Enter a full `ws://` or `wss://` address for a custom endpoint. A bare host uses the page's security setting.
+- Choose **SOLO** with the field empty to play the same room locally without a connection or replay.
+- Use **BACK** to cancel a connection or correct an address. Use **MENU** from pause to leave. Joining the same server again in the same tab resumes the character. Duplicating a tab can copy its session key.
+- The room stops advancing while both clients are away. Restart the game server to reset both slots, stock and terrain. Room play never writes a saved game. Characters respawn with their inventory. Accounts, world transfers and durable multiplayer saves are outside this prototype.
 
 ## Routes from spawn
 
@@ -23,7 +23,7 @@ The first player starts at (36, 36), the second at (37, 36). Use the arrow keys 
 
 | Destination | Interaction |
 | --- | --- |
-| Coin | Approach (36, 34) from below and from the right. Use 400 ms on one connection and 0 on the other. Step into the coin together, then change direction. Check that just one bag gains a coin. |
+| Coin | Approach (36, 34) from below and from the right. Step into the coin together, then change direction. Check that just one bag gains a coin. |
 | Workshop | Open the door at (36, 31). The bench is to the left, the trader to the right. Make a stick from three leaves or try buying the last berry together. |
 | Grove | Travel west. Press Shift to ready the axe and hold a direction against a tree. Use Q and Enter to switch tools. Mine the mountain southwest of spawn or dig on empty ground. Look for the plant mobs farther west. |
 | Enclosure | Go east through the gate at (41, 36). The iron key at (44, 38) opens the door at (45, 37). |

@@ -4,10 +4,18 @@ import { isPassable } from "../engine/systems/movement";
 import { selectTarget } from "../engine/systems/target";
 import { countItems, findEntityAt, getMessages } from "../testing/harness";
 import { playedSounds } from "../testing/env";
-import { simulate, solo } from "./client";
+import { serverUrl, simulate, solo } from "./client";
 import { applyUpdate, checkpoint, difference, project, restore, Update } from "./protocol";
 import { createRoom, joinRoom, prepareRoom } from "./room";
 import { Action, advanceTo, choiceOf, Command, perform, readyIn, targetOf } from "./simulation";
+
+it("normalizes server addresses without losing the WebSocket path", () => {
+  expect(serverUrl("localhost:3101", false)).toBe("ws://localhost:3101/");
+  expect(serverUrl("example.com/game", true)).toBe("wss://example.com/game");
+  expect(serverUrl("wss://EXAMPLE.COM:443/game", false)).toBe("wss://example.com/game");
+  expect(() => serverUrl("https://example.com", false)).toThrow();
+  expect(() => serverUrl("ws://", false)).toThrow();
+});
 
 function pair() {
   const room = createRoom();

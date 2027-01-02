@@ -165,17 +165,17 @@ describe("main menu", () => {
       POSITION,
       POPUP,
     ]);
-    expect(sign[POSITION]).toEqual({ x: 8, y: 20 });
+    expect(sign[POSITION]).toEqual({ x: 8, y: 23 });
     expect(
       world
         .getEntities([POPUP, POSITION])
         .some(
           (entity) =>
-            entity[POPUP].tabs.includes("credits") && entity[POSITION].y === 23
+            entity[POPUP].tabs.includes("credits") && entity[POSITION].y === 26
         )
     ).toBe(true);
 
-    walk(world, "down", 19);
+    walk(world, "down", 22);
     walk(world, "right", 8);
     step(world, 10);
     expect(getStep(world, menu)).toBe("updates");

@@ -60,7 +60,8 @@ import {
 export * from "../../game/assets/keyboard";
 
 export default function Keyboard() {
-  const { ecs, paused } = useWorld();
+  const { ecs, paused, suspended } = useWorld();
+  const inactive = paused || suspended;
   const dimensions = useDimensions();
   const [shift, setShift] = useState(false);
   const [modifier, setModifier] = useState(false);
@@ -87,7 +88,7 @@ export default function Keyboard() {
         ("touches" in event && event.touches.length > 1) ||
         !hero ||
         !ecs ||
-        paused ||
+        inactive ||
         !hero[MOVABLE]
       )
         return;
@@ -153,7 +154,7 @@ export default function Keyboard() {
           : pageIndex * keyboardSize + rowIndex * keyboardColumns + columnIndex
       );
     },
-    [ecs, paused, setShift, setModifier, pageIndex]
+    [ecs, inactive, setShift, setModifier, pageIndex]
   );
 
   const keyboardSprites = [
@@ -226,7 +227,7 @@ export default function Keyboard() {
   ];
 
   const pressedRow =
-    pressedKey === undefined || paused
+    pressedKey === undefined || inactive
       ? undefined
       : Math.floor(pressedKey / keyboardColumns) * 2;
   const pressedColumn = ((pressedKey || 0) % keyboardColumns) * 2 + 1;
@@ -265,7 +266,7 @@ export default function Keyboard() {
   const overlayWidth = dimensions.renderedColumns;
   const { color, char } = backdrop.layers[0];
   const shade = (row: Sprite[]) =>
-    paused ? addForeground(row, color, char) : row;
+    inactive ? addForeground(row, color, char) : row;
 
   return (
     <aside

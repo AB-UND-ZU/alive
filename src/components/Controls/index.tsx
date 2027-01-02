@@ -40,6 +40,8 @@ import {
   getTab,
   getTabSelections,
   typeChat,
+  typeText,
+  isTextInput,
   completeChat,
   navigateChat,
   getActivePopup,
@@ -63,11 +65,7 @@ import { menuName } from "../../game/levels/menu";
 import { IDENTIFIABLE } from "../../engine/components/identifiable";
 import { SEQUENCABLE } from "../../engine/components/sequencable";
 import { getSequence } from "../../engine/systems/sequence";
-import Keyboard, {
-  getIndexFromKey,
-  keyboardColumns,
-  keyboardSize,
-} from "../Keyboard";
+import Keyboard, { getIndexFromKey } from "../Keyboard";
 import { TEST_MODE } from "../../engine/utils";
 import {
   createText,
@@ -177,7 +175,7 @@ export default function Controls({
   children,
 }: React.PropsWithChildren<{ compact?: boolean }>) {
   const dimensions = useDimensions();
-  const { ecs, setPaused, paused, suspended, initial, flipped } = useWorld();
+  const { ecs, setPaused, paused, suspended, initial, flipped, cancelConnection } = useWorld();
   const level = ecs?.metadata.gameEntity[LEVEL].name;
   const size = ecs?.metadata.gameEntity[LEVEL].size || 0;
   const interactable = ecs?.metadata.interact.active && ecs.metadata.interact;
@@ -558,42 +556,25 @@ export default function Controls({
   );
 
   const handleType = useCallback(
-    (
-      event:
-        | KeyboardEvent
-        | TouchEvent
-        | React.MouseEvent<HTMLDivElement, MouseEvent>,
-      key: string
-    ) => {
+    (event: KeyboardEvent, key: string) => {
       const hero = heroRef.current;
       event.preventDefault();
-      if (
-        inMenu ||
-        !ecs ||
-        !hero ||
-        pausedRef.current ||
-        !isActionable(ecs, hero)
-      )
-        return;
-
-      if (backspaceKeys.includes(key)) {
-        typeChat(ecs, hero);
-        return;
-      }
-
-      const keyMap = getIndexFromKey(key);
-      if (!keyMap) return;
-
-      typeChat(
-        ecs,
-        hero,
-        keyMap.tab * keyboardSize +
-          keyMap.offset * keyboardColumns +
-          keyMap.content
-      );
+      if (!ecs || !hero || pausedRef.current || !isActionable(ecs, hero)) return;
+      if (backspaceKeys.includes(key)) typeChat(ecs, hero);
+      else if (key.length === 1) typeText(ecs, hero, key);
     },
-    [inMenu, ecs]
+    [ecs]
   );
+
+  useEffect(() => {
+    if (!ecs || !hero || popupTab !== "server" || paused || suspended) return;
+    const paste = (event: ClipboardEvent) => {
+      event.preventDefault();
+      typeText(ecs, hero, event.clipboardData?.getData("text/plain").trim() || "");
+    };
+    document.body.addEventListener("paste", paste);
+    return () => document.body.removeEventListener("paste", paste);
+  }, [ecs, hero, popupTab, paused, suspended]);
 
   const handleMap = useCallback(
     (
@@ -782,7 +763,9 @@ export default function Controls({
       const paused = pausedRef.current;
       const popup = ecs && hero && getActivePopup(ecs, hero);
       const popupTab = ecs && popup && getTab(ecs, popup);
+      const typing = popupTab === "server" || (TEST_MODE && popupTab === "chat");
       if (event.type === "keydown" && closeKeys.includes(event.key)) {
+        if (cancelConnection) return cancelConnection();
         if (!(popup && !paused) && !initial) {
           // handle pause and resume
           setPaused((prevPaused) => !prevPaused);
@@ -803,19 +786,18 @@ export default function Controls({
       if (
         event.type === "keydown" &&
         (event.altKey ||
+          (event.ctrlKey && typing) ||
           event.metaKey ||
           (event.repeat &&
             !(
-              TEST_MODE &&
-              popupTab === "chat" &&
+              typing &&
               (getIndexFromKey(event.key) || backspaceKeys.includes(event.key))
             )))
       )
         return;
 
       if (
-        TEST_MODE &&
-        popupTab === "chat" &&
+        typing &&
         !interactKeys.includes(event.key) &&
         !closeKeys.includes(event.key) &&
         event.type === "keydown"
@@ -828,7 +810,6 @@ export default function Controls({
           if (!paused && ecs && hero)
             navigateChat(ecs, hero, event.key === "ArrowUp" ? -1 : 1);
         } else {
-          // allow typing in chat
           handleType(event, event.key);
         }
         return;
@@ -897,7 +878,7 @@ export default function Controls({
         return;
       } else if (closeKeys.includes(event.key) && event.type === "keydown") {
         if (ecs && popup) {
-          const useLeftButton = popupTab === "chat"
+          const useLeftButton = isTextInput(popupTab)
             ? getTabSelections(ecs, popup).length > 0
             : getSequence(ecs, popup, "popup")?.args.backButton;
           if (useLeftButton) handleLeft(event);
@@ -926,6 +907,7 @@ export default function Controls({
       initial,
       interactable,
       setPaused,
+      cancelConnection,
       handleMove,
       handleSpell,
       handleSkill,
@@ -1414,7 +1396,7 @@ export default function Controls({
             data-rows={(popupSequence?.args.windowHeight || frameHeight) - 2}
             onClick={handleContent}
           />
-          {popupTab === "chat" && <Keyboard />}
+          {isTextInput(popupTab) && <Keyboard />}
         </>
       )}
       {children}

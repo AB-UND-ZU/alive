@@ -101,6 +101,7 @@ export default function World({
       };
       world.metadata.setFlipped = setFlipped;
       world.metadata.loadGame = loadGame;
+      world.metadata.joinServer = joinServer;
       world.metadata.readOnlySaves = !persistent;
       world.metadata.eraseGame = (saveId) => {
         if (!persistent) return;
@@ -229,7 +230,24 @@ export default function World({
       pauseRef.current = false;
     };
 
-    return { connectWorld, createMenu, openMenu, generate, enterRoom };
+    const joinServer = async (address?: string) => {
+      if (leaveRoom.current) return;
+      const status = (text: string) => {
+        setLoading(createDialog(text));
+        setSuspended(true);
+      };
+      let cancelled = false;
+      leaveRoom.current = () => { cancelled = true; };
+      status("Connecting...");
+      try {
+        const { startRoom } = await import("../../multiplayer/client");
+        if (!cancelled) leaveRoom.current = startRoom(address, enterRoom, status);
+      } catch {
+        if (!cancelled) status("Invalid server");
+      }
+    };
+
+    return { connectWorld, createMenu, openMenu, generate };
   });
 
   const [current, setCurrent] = useState(() => {
@@ -261,18 +279,6 @@ export default function World({
           }
         );
         if (cancelled) return;
-        const query = new URLSearchParams(window.location.search);
-        if (query.has("room") && !current.preset) {
-          const { startRoom } = await import("../../multiplayer/client");
-          if (cancelled) return;
-          const status = (text: string) => {
-            setLoading(createDialog(text));
-            setSuspended(true);
-          };
-          status("Connecting...");
-          leaveRoom.current = startRoom(query, actions.enterRoom, status);
-          return;
-        }
         const start = current.preset?.level ?? initialLevel;
         setLoading(worldLoading(levelConfig[start].name));
         timer = setTimeout(() => {
@@ -355,12 +361,15 @@ export default function World({
     saveGame(false);
     if (leaveRoom.current) {
       leaveRoom.current();
-      window.location.assign(window.location.pathname);
-      return;
+      leaveRoom.current = undefined;
+      if (!ecs.metadata.multiplayer) {
+        setSuspended(false);
+        return;
+      }
     }
     actions.openMenu();
     handlePause(false);
-  }, [saveGame, actions, handlePause]);
+  }, [saveGame, actions, handlePause, ecs]);
 
   const context = useMemo(
     () => ({
@@ -376,6 +385,7 @@ export default function World({
       saveStatus,
       saveGame,
       openMenu,
+      cancelConnection: suspended && leaveRoom.current ? openMenu : undefined,
     }),
     [
       ecs,

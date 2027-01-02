@@ -268,6 +268,7 @@ export default function createWorld() {
       saveId: undefined as string | undefined,
       readOnlySaves: false,
       loadGame: (saveId: string) => {},
+      joinServer: (address?: string) => {},
       eraseGame: (saveId: string) => {},
       generateLevel: (destination: LevelDestination) => {},
       setLoading: undefined as ((line: Sprite[]) => void) | undefined,

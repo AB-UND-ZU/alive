@@ -37,6 +37,7 @@ export type WorldContext = {
   saveStatus?: SaveStatus;
   saveGame: () => void;
   openMenu: () => void;
+  cancelConnection?: () => void;
 };
 
 const initialContext: WorldContext = {

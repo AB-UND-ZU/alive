@@ -66,6 +66,7 @@ const popups = [
   "style",
   "warp",
   "chat",
+  "server",
   "plant",
   "build",
   "credits",

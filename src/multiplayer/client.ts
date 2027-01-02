@@ -184,32 +184,35 @@ export function simulate(
   return { controller, receive, disconnect, pending: () => pending };
 }
 
+export function serverUrl(address: string, secure: boolean) {
+  const prefix = secure ? "wss://" : "ws://";
+  const url = new URL(address.includes("://") ? address : prefix + address);
+  if (!["ws:", "wss:"].includes(url.protocol) || url.hash || url.username || url.password)
+    throw new Error("Invalid server");
+  return url.href;
+}
+
 export function startRoom(
-  query: URLSearchParams,
+  address: string | undefined,
   show: (world: World) => void,
   status: (text: string) => void
 ) {
-  const port = query.get("room");
-  if (port === "solo") {
+  if (address === undefined) {
     const room = createRoom();
     solo(room.world, joinRoom(room, 0));
     show(room.world);
     return () => {};
   }
-  if (!port || !/^\d+$/.test(port) || Number(port) > 65535) {
-    status("Invalid port");
-    return () => {};
-  }
+  const url = serverUrl(address, window.location.protocol === "https:");
+  let joined = false;
   let closed = false;
   let socket: WebSocket;
   let reconnect: ReturnType<typeof setTimeout>;
-  const sessionKey = "room-" + port;
+  const sessionKey = "server-" + url;
   let resume = sessionStorage.getItem(sessionKey) ?? undefined;
-  const latency = Math.max(0, Math.min(Number(query.get("rtt")) || 0, 1500)) / 2;
 
   function connect() {
-    const host = window.location.hostname;
-    const ws = new WebSocket("ws://" + (host === "localhost" ? "127.0.0.1" : host) + ":" + port);
+    const ws = new WebSocket(url);
     socket = ws;
     let simulation: ReturnType<typeof simulate> | undefined;
     let origin = 0;
@@ -227,59 +230,51 @@ export function startRoom(
       }
     }
     const send = (message: unknown) => {
-      const data = JSON.stringify(message);
-      const transmit = () => {
-        if (ws.readyState === WebSocket.OPEN) ws.send(data);
-      };
-      if (latency) setTimeout(transmit, latency);
-      else transmit();
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
     };
     const ping = setInterval(() => send({ ping: performance.now() }), 3000);
     ws.onopen = () => send({ join: buildVersion, resume });
     ws.onmessage = (event) => {
-      const process = () => {
-        if (ws !== socket || closed || ws.readyState !== WebSocket.OPEN) return;
-        try {
-          const update = JSON.parse(event.data);
-          if (update.resume) {
-            resume = update.resume;
-            sessionStorage.setItem(sessionKey, update.resume);
-            return;
-          }
-          if (update.pong !== undefined) {
-            // Predict at the estimated arrival of the next intent. Otherwise
-            // every accepted turn adds one uplink delay to held movement.
-            origin = update.pong - update.t;
-            return;
-          }
-          if (update.reset) {
-            origin = performance.now() - update.t - latency * 2;
-            const world = createWorld();
-            world.metadata.controlled = update.reset.player;
-            prepareRoom(world, false);
-            simulation = simulate(
-              world,
-              applyUpdate(update),
-              update.reset.view,
-              send,
-              () => performance.now() - origin
-            );
-            show(world);
-            send({ ping: performance.now() });
-          } else {
-            inbox.push(update);
-            if (inbox.length >= 16) {
-              cancelAnimationFrame(paint);
-              flush();
-            } else if (!paint) paint = requestAnimationFrame(flush);
-          }
-        } catch (error) {
-          console.error("Installing room state failed", error);
-          ws.close();
+      if (ws !== socket || closed || ws.readyState !== WebSocket.OPEN) return;
+      try {
+        const update = JSON.parse(event.data);
+        if (update.resume) {
+          resume = update.resume;
+          sessionStorage.setItem(sessionKey, update.resume);
+          return;
         }
-      };
-      if (latency) setTimeout(process, latency);
-      else process();
+        if (update.pong !== undefined) {
+          // Predict at the estimated arrival of the next intent. Otherwise
+          // every accepted turn adds one uplink delay to held movement.
+          origin = update.pong - update.t;
+          return;
+        }
+        if (update.reset) {
+          origin = performance.now() - update.t;
+          const world = createWorld();
+          world.metadata.controlled = update.reset.player;
+          prepareRoom(world, false);
+          simulation = simulate(
+            world,
+            applyUpdate(update),
+            update.reset.view,
+            send,
+            () => performance.now() - origin
+          );
+          joined = true;
+          show(world);
+          send({ ping: performance.now() });
+        } else {
+          inbox.push(update);
+          if (inbox.length >= 16) {
+            cancelAnimationFrame(paint);
+            flush();
+          } else if (!paint) paint = requestAnimationFrame(flush);
+        }
+      } catch (error) {
+        console.error("Installing room state failed", error);
+        ws.close();
+      }
     };
     ws.onclose = (event) => {
       clearInterval(ping);
@@ -287,6 +282,7 @@ export function startRoom(
       if (closed) return;
       simulation?.disconnect();
       if ([4001, 4002, 4003].includes(event.code)) return status(event.reason || "Room closed");
+      if (!joined) return status("Cannot connect");
       status("Reconnecting...");
       reconnect = setTimeout(connect, 500);
     };

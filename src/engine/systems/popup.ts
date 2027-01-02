@@ -212,6 +212,8 @@ export const clearChat = (world: World, popupEntity: TypedEntity<"POPUP">) => {
   setVerticalIndex(world, popupEntity, 0);
 };
 
+export const isTextInput = (tab: unknown) => tab === "chat" || tab === "server";
+
 export const typeChat = (
   world: World,
   heroEntity: TypedEntity,
@@ -220,7 +222,7 @@ export const typeChat = (
   const popup = world.getEntityByIdAndComponents(heroEntity[PLAYER]?.popup, [
     POPUP,
   ]);
-  if (!popup || getTab(world, popup) !== "chat") return;
+  if (!popup || !isTextInput(getTab(world, popup))) return;
 
   popup[POPUP].chatSuggestion = 0;
   setVerticalIndex(world, popup, 0);
@@ -276,16 +278,8 @@ export const navigateChat = (
     play(world, undefined, "select", { variant: direction === -1 ? 2 : 1 });
 };
 
-export const completeChat = (world: World, heroEntity: TypedEntity) => {
-  if (!TEST_MODE) return;
-  const popup = world.getEntityByIdAndComponents(heroEntity[PLAYER]?.popup, [
-    POPUP,
-  ]);
-  if (!popup || getTab(world, popup) !== "chat") return;
-  const input = getTabSelections(world, popup).map(getKeyFromIndex).join("");
-  const completion = getCheatCommands()?.completeCommand(world, input, popup[POPUP].chatSuggestion);
-  if (!completion) return;
-  const indices = [...completion].flatMap((key) => {
+const keyIndices = (keys: string[]) =>
+  keys.flatMap((key) => {
     const index = getIndexFromKey(key);
     return index
       ? [
@@ -295,8 +289,23 @@ export const completeChat = (world: World, heroEntity: TypedEntity) => {
         ]
       : [];
   });
-  if (indices.length !== [...completion].length) return;
-  typeChat(world, heroEntity, indices);
+
+export const typeText = (world: World, hero: TypedEntity, text: string) => {
+  const keys = [...text];
+  const indices = keyIndices(keys);
+  if (indices.length && indices.length === keys.length) typeChat(world, hero, indices);
+};
+
+export const completeChat = (world: World, heroEntity: TypedEntity) => {
+  if (!TEST_MODE) return;
+  const popup = world.getEntityByIdAndComponents(heroEntity[PLAYER]?.popup, [
+    POPUP,
+  ]);
+  if (!popup || getTab(world, popup) !== "chat") return;
+  const input = getTabSelections(world, popup).map(getKeyFromIndex).join("");
+  const completion = getCheatCommands()?.completeCommand(world, input, popup[POPUP].chatSuggestion);
+  if (!completion) return;
+  typeText(world, heroEntity, completion);
 };
 
 export const submitChat = (
@@ -323,16 +332,7 @@ export const submitChat = (
     return;
   }
 
-  const selections = keys.flatMap((key) => {
-    const index = getIndexFromKey(key);
-    return index
-      ? [
-          index.tab * keyboardSize +
-            index.offset * keyboardColumns +
-            index.content,
-        ]
-      : [];
-  });
+  const selections = keyIndices(keys);
   heroEntity[PLAYER].chatHistory = loadChatHistory(
     heroEntity[PLAYER].chatHistory
   );
@@ -596,6 +596,7 @@ export const popupIdles = {
   use: undefined,
   equip: undefined,
   chat: undefined,
+  server: mapDiscovery,
   build: undefined,
   credits: info,
   dialog: info,
@@ -626,6 +627,7 @@ export const popupActions = {
   class: "CLASS",
   style: "STYLE",
   chat: "CHAT",
+  server: "JOIN",
   credits: "READ",
   dialog: "READ",
   load: "LOAD",
@@ -1281,7 +1283,7 @@ export default function setupPopup(world: World) {
     ) {
       const orientation =
         targetOrientation || heroEntity[PLAYER].actionTriggered;
-      if (transaction === "chat") {
+      if (isTextInput(transaction)) {
         navigateChat(world, heroEntity, orientation === "up" ? -1 : 1);
         heroEntity[PLAYER].actionTriggered = undefined;
         heroEntity[MOVABLE].lastInteraction = referenceGeneration;
@@ -1882,6 +1884,9 @@ export default function setupPopup(world: World) {
             delay: 0,
           });
         }
+      } else if (tab === "server") {
+        const address = selections.map(getKeyFromIndex).join("").trim();
+        if (address) world.metadata.joinServer(address);
       } else if (tab === "chat") {
         if (TEST_MODE) {
           submitChat(world, heroEntity, selections.map(getKeyFromIndex));
@@ -1912,7 +1917,9 @@ export default function setupPopup(world: World) {
         selections.length === 2;
       const forgeCompleted = tab === "forge" && selections.length === 4;
 
-      if (tab === "chat") {
+      if (tab === "server" && !selections.length) {
+        world.metadata.joinServer();
+      } else if (isTextInput(tab)) {
         clearChat(world, popupEntity);
         play(world, undefined, "back");
       } else if (tab === "gear") {

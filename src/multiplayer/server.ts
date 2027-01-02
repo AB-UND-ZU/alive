@@ -136,7 +136,5 @@ server.on("listening", () => {
   const address = server.address();
   if (typeof address === "string") return;
   console.log("Room ready on ws://" + host + ":" + address.port);
-  console.log("Start the browser with npm start. Open twice:");
-  console.log(client + "/?room=" + address.port + "&rtt=125");
-  console.log("Solo reference: " + client + "/?room=solo");
+  console.log("Open " + client + " and enter the address above in Servers.");
 });

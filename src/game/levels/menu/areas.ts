@@ -19,6 +19,9 @@ export const centerArea = `\
 
 
 
+
+
+
  ▓▀▄ ▓   ▓ ▓ ▓ ▄▀▀ 
  ▓▄▓ ▓   ▓ ▓ ▓ ▓▄▄ 
  ▓ ▓ ▀▄▄ ▓ ▓▄▀ ▓▄▄ 
@@ -35,6 +38,9 @@ export const centerArea = `\
                  Π 
                    
                    
+                 ∪\x20
+
+
                  ⅔\x20
 
 

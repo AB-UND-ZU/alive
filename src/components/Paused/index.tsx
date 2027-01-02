@@ -65,6 +65,7 @@ export default function Paused({ preparingMap = false }: { preparingMap?: boolea
     saveStatus,
     saveGame,
     openMenu,
+    cancelConnection,
   } = useWorld();
   const dimensions = useDimensions();
   const inGame = !!ecs && ecs.metadata.gameEntity[LEVEL]?.name !== "LEVEL_MENU";
@@ -113,7 +114,13 @@ export default function Paused({ preparingMap = false }: { preparingMap?: boolea
           <>
             <LoadingRow preparingMap={preparingMap} />
             <Row />
-            <Row />
+            {cancelConnection ? (
+              <PauseButton
+                id="cancel-connection"
+                onClick={cancelConnection}
+                button={createButton("BACK", pauseButtonWidth, false, false, false, "red")}
+              />
+            ) : <Row />}
           </>
         ) : initial ? (
           <>

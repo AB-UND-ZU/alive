@@ -1042,6 +1042,7 @@ export const insertArea = (
       else if (cell === "W") entity = "worm_bait";
       else if (cell === "C") entity = "chest_boss";
       else if (cell === "∩") entity = "portal";
+      else if (cell === "∪") entity = "server_portal";
       else if (cell === "Π") entity = "continue_portal";
       else if (cell === "⌠") entity = "fountain";
       else if (cell === "1") entity = "1";
@@ -4624,7 +4625,7 @@ export const createCell = (
     );
     setIdentifier(world, mobEntity, "chest_mob");
     return { cell: mobEntity, all };
-  } else if (cell === "portal" || cell === "continue_portal") {
+  } else if (cell === "portal" || cell === "continue_portal" || cell === "server_portal") {
     const currentLevel = world.metadata.gameEntity[LEVEL].name;
     const inMenu = currentLevel === "LEVEL_MENU";
     const loading = cell === "continue_portal";
@@ -4663,6 +4664,10 @@ export const createCell = (
         generation: 0,
       }
     );
+    if (cell === "server_portal") {
+      createPopup(world, portalEntity, { tabs: ["server"] });
+      return { cell: portalEntity, all };
+    }
     const mapText = getPortalMapLines();
     createPopup(world, portalEntity, {
       tabs: inMenu ? ["class", "style", "warp"] : ["warp"],
@@ -4930,6 +4935,9 @@ export const createCell = (
       [],
       [],
       [..."Continue  ", ".\x00:", ..."  ", ".\x00:"],
+      [],
+      [],
+      [..."Servers   ", ".\x00:", ..."  ", ".\x00:"],
       [],
       [],
       [..."BG Music  ", ".\x00:", ..."  ", ".\x00:"],

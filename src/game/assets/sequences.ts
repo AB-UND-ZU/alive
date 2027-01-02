@@ -3951,7 +3951,7 @@ export const displayPopup: Sequence<PopupSequence, "POPUP"> = (world, entity, st
     handler = displayPlant;
   } else if (transaction === "build") {
     handler = displayBuild;
-  } else if (transaction === "chat") {
+  } else if (transaction === "chat" || transaction === "server") {
     handler = displayChat;
   } else if (transaction === "dialog") {
     handler = displayDialog;
@@ -7268,7 +7268,8 @@ export const displayChat = displayPopupView((world, entity, state) => {
     })
   );
   const input = selections.map(getKeyFromIndex).join("");
-  const suggestion = TEST_MODE
+  const server = getTab(world, entity) === "server";
+  const suggestion = !server && TEST_MODE
     ? createText(
         getCheatCommands()?.completeCommand(world, input, requireComponent(entity, POPUP).chatSuggestion) ?? "",
         colors.grey
@@ -7282,10 +7283,10 @@ export const displayChat = displayPopupView((world, entity, state) => {
   const windowHeight = 6;
   const firstRow = Math.max(
     0,
-    Math.floor(typed.length / width) - (windowHeight - 2) + 1
+    Math.floor(typed.length / width) - (windowHeight - 2) + Number(server) + 1
   );
   const content: Sprite[][] = [
-    ...repeat([], verticalIndex),
+    ...(server ? [createText("Server address", colors.silver)] : repeat([], verticalIndex)),
     ...chunked(lines, width).slice(firstRow),
   ];
 
@@ -7293,21 +7294,16 @@ export const displayChat = displayPopupView((world, entity, state) => {
     icon: popupIdles[getTab(world, entity)],
     content,
     rightButton: createButton(
-      "SEND",
+      server ? "JOIN" : "SEND",
       6,
       selections.length === 0,
       false,
       false,
       "lime"
     ),
-    leftButton: createButton(
-      "CLEAR",
-      7,
-      selections.length === 0,
-      false,
-      false,
-      "red"
-    ),
+    leftButton: server && !selections.length
+      ? createButton("SOLO", 7)
+      : createButton("CLEAR", 7, selections.length === 0, false, false, "red"),
     windowHeight,
   };
 });

@@ -250,6 +250,33 @@ describe("keyboard movement", () => {
     expect(getTab(world, popup)).toBe("credits");
   });
 
+  it("joins from the Servers portal using typed and pasted text outside test mode", () => {
+    const world = createAreaWorld("| ♀∪ |", { level: "LEVEL_MENU" });
+    const join = jest.fn();
+    world.metadata.joinServer = join;
+    const { tick } = renderHud(world, <Controls />);
+    tick(10);
+    press("Enter");
+    tick(30);
+    const hero = assertHero(world);
+    const popup = world.assertByIdAndComponents(hero[PLAYER].popup, [POPUP]);
+    expect(getTab(world, popup)).toBe("server");
+    for (const key of "ws://") press(key);
+    press("v", { ctrlKey: true });
+    fireEvent.paste(document.body, { clipboardData: { getData: () => "localhost:3101" } });
+    press("Enter");
+    tick(10);
+    expect(join).toHaveBeenCalledTimes(1);
+    expect(join).toHaveBeenCalledWith("ws://localhost:3101");
+    press("Escape");
+    tick(10);
+    expect(getTabSelections(world, popup)).toEqual([]);
+    press("Escape");
+    tick(10);
+    expect(isInPopup(world, hero)).toBeFalsy();
+    expect(join).toHaveBeenCalledTimes(1);
+  });
+
   it("clears a queued interaction without a target so the next action still works", () => {
     const { world, hero, tick } = setup();
     const x = hero[POSITION].x;
