@@ -606,10 +606,7 @@ export const swordAttack: Sequence<MeleeSequence, "EQUIPPABLE" | "MELEE"> = (wor
   const currentFacing = weaponEntity[ORIENTABLE].facing;
   const updated = currentFacing !== facing;
 
-  if (updated) {
-    weaponEntity[ORIENTABLE].facing = facing;
-    rerenderEntity(world, weaponEntity);
-  }
+  if (updated) weaponEntity[ORIENTABLE].facing = facing;
 
   if (finished) {
     entity[MELEE].facing = undefined;
@@ -825,6 +822,31 @@ export const blockCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITI
   return { finished, updated };
 };
 
+const toolPhase = (elapsed: number, tick: number) =>
+  elapsed > tick ? "done" : elapsed > tick / 2 ? "return" : "reach";
+
+export const toolSwing: Sequence<{ facing: Orientation; tick: number }> = (world, entity, state) => {
+  const tool = world.getEntityByIdAndComponents(
+    entity[SEQUENCABLE].states.condition?.particles.tool,
+    [ORIENTABLE, PARTICLE]
+  );
+  if (!tool) return { finished: true, updated: false };
+
+  const phase = toolPhase(state.elapsed, state.args.tick);
+  const finished = phase === "done";
+  const facing = finished ? undefined : state.args.facing;
+  const { x, y } = phase === "reach" ? orientationPoints[state.args.facing] : { x: 0, y: 0 };
+  const updated = tool[ORIENTABLE].facing !== facing ||
+    tool[PARTICLE].offsetX !== x || tool[PARTICLE].offsetY !== y;
+  if (updated) {
+    tool[PARTICLE].offsetX = x;
+    tool[PARTICLE].offsetY = y;
+    tool[ORIENTABLE].facing = facing;
+    rerenderEntity(world, tool);
+  }
+  return { finished, updated };
+};
+
 export const toolCondition: Sequence<ConditionSequence, "CONDITIONABLE" | "EQUIPPABLE" | "POSITION"> = (
   world,
   entity,
@@ -892,24 +914,13 @@ export const toolCondition: Sequence<ConditionSequence, "CONDITIONABLE" | "EQUIP
     const progress = state.elapsed - state.args.modifier;
     let scratching = true;
 
-    if (targetOrientation && !state.args.orientation) {
-      // move tool out
+    if (targetOrientation && (!state.args.orientation || targetModifier !== state.args.modifier)) {
       state.args.modifier = targetModifier;
       state.args.orientation = targetOrientation;
-      const delta = orientationPoints[targetOrientation];
-      toolParticle[PARTICLE].offsetX = delta.x;
-      toolParticle[PARTICLE].offsetY = delta.y;
-      toolParticle[ORIENTABLE].facing = targetOrientation;
-      rerenderEntity(world, toolParticle);
       scratching = false;
       updated = true;
-    } else if (targetOrientation && progress > tick / 2) {
-      // Always return the tool, even if another player just depleted the target.
+    } else if (targetOrientation && toolPhase(progress, tick) !== "reach") {
       condition.orientation = undefined;
-      state.args.orientation = undefined;
-      toolParticle[PARTICLE].offsetX = 0;
-      toolParticle[PARTICLE].offsetY = 0;
-      rerenderEntity(world, toolParticle);
       updated = true;
 
       const targetEntity = toolEntity[ITEM].tool === "hammer"
@@ -968,10 +979,9 @@ export const toolCondition: Sequence<ConditionSequence, "CONDITIONABLE" | "EQUIP
           ] = world.getEntityId(scratchParticle);
         }
       }
-    } else if (!targetOrientation && toolParticle[ORIENTABLE].facing && progress > tick) {
-      // reset tool
+    } else if (!targetOrientation && state.args.orientation && toolPhase(progress, tick) === "done") {
+      state.args.orientation = undefined;
       condition.modifier = 0;
-      toolParticle[ORIENTABLE].facing = undefined;
       state.args.modifier = 0;
       scratching = false;
       updated = true;
@@ -2958,7 +2968,7 @@ export const amountMarker: Sequence<MarkerSequence> = (
   // create scratch
   const orientation = state.args.orientation;
   const rootEntity = getRoot(world, entity);
-  const scratchColor = rootEntity?.[ATTACKABLE]?.scratchColor;
+  const scratchColor = state.args.scratchColor ?? rootEntity?.[ATTACKABLE]?.scratchColor;
 
   if (
     orientation &&

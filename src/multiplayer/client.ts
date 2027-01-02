@@ -1,3 +1,8 @@
+import { entities } from "../engine";
+import { none } from "../game/assets/sprites";
+import { disposeSequence, registerEntity } from "../engine/systems/map";
+import setupSequence, { replaceSequence } from "../engine/systems/sequence";
+import { anchors, createEffects, Effect, timing } from "./effects";
 import { connectionTimeout, serverKey } from "./servers";
 import { moveMotion, updateCameraMotion } from "../engine/motion";
 import { getDistance } from "../game/math/std";
@@ -97,17 +102,66 @@ export function solo(world: World, player: number) {
   return controls(world, player, (input) => perform(world, player, input));
 }
 
+// Commands are resolved in order. A prediction remains identifiable even if
+// its animation has already finished by the time the confirmation arrives.
+function reconcileEffects(world: World, events: Effect[], resolved: Set<number>) {
+  const effects = world.metadata.effects!;
+  const pending = events.filter((event) => {
+    if (event.id <= effects.last) return false;
+    effects.last = event.id;
+    if (!event.command) return true;
+    const predicted = effects.predicted.get(event.command);
+    if (!predicted) return true;
+    const index = predicted.findIndex((p) => p.owner === event.owner && p.slot === event.slot);
+    if (index < 0) return true;
+    predicted.splice(index, 1);
+    return false;
+  });
+  for (const seq of resolved) {
+    for (const { owner, slot, id } of effects.predicted.get(seq) ?? []) {
+      const entity = world.getEntityById(owner);
+      if (entity?.SEQUENCABLE?.states[slot]?.reference === id) disposeSequence(world, entity, slot);
+    }
+    effects.predicted.delete(seq);
+  }
+  return pending;
+}
+
+function playEffect(world: World, effect: Effect, serverTime: number) {
+  const effects = world.metadata.effects!;
+  let entity = world.getEntityById(effect.owner);
+  // A lethal hit can arrive together with the update removing its victim.
+  if (effect.slot === "marker" && effect.position && (!entity || entity.STATS?.hp === 0)) {
+    entity = entities.createAnchor(world, {
+      POSITION: effect.position, RENDERABLE: { generation: 0 }, SEQUENCABLE: { states: {} }, SPRITE: none,
+    });
+    anchors.add(entity);
+    registerEntity(world, entity);
+  }
+  if (!entity?.SEQUENCABLE) return;
+  const offset = timing[effect.slot] === "synchronized" ? effect.at - serverTime : 0;
+  effects.incoming = world.metadata.renderTime + offset;
+  try {
+    replaceSequence(world, entity, effect.slot, effect.name, effect.args);
+  } finally {
+    effects.incoming = undefined;
+  }
+}
+
 export function simulate(
   world: World,
   initial: Frame,
   view: number,
   send: (command: Command) => void,
-  clock: () => number
+  clock: () => number,
+  serverTime = clock
 ) {
   let base = initial;
   let pending: Pending[] = [];
   let seq = 0;
   const player = initial.player;
+  world.metadata.effects = createEffects();
+  const { present } = setupSequence(world);
   restore(world, base);
 
   function execute(command: Command) {
@@ -135,6 +189,7 @@ export function simulate(
     const confirmed = updates.reduce((frame, update) => applyUpdate(update, frame), base);
     const rejected = new Set(updates.flatMap((update) => update.reject ?? []));
     const resolved = new Set([...rejected, ...updates.flatMap((update) => update.ok ?? [])]);
+    const effects = reconcileEffects(world, updates.flatMap((update) => update.effects ?? []), resolved);
     const replay = pending.filter((p) => !resolved.has(p.command.seq));
     const positions = world
       .getEntities(["MOVABLE", "POSITION"])
@@ -187,6 +242,10 @@ export function simulate(
       }
     }
     if (corrected || hero.LAYER?.structure !== structure) controller.stats!.rollbacks++;
+    const now = serverTime();
+    for (const effect of effects) playEffect(world, effect, now);
+    present();
+    world.metadata.reader = undefined;
     // These are private notifications. A late confirmation still gets its
     // full display time, and an early one waits for the local flight to land.
     for (const { at, message } of updates.flatMap((update) => update.events ?? [])) {
@@ -210,6 +269,31 @@ export function simulate(
   return { controller, receive, disconnect, pending: () => pending };
 }
 
+// Predict at server arrival time. Keep the latest RTT for the HUD, but
+// ignore transient spikes when adjusting the simulation clock.
+export function serverClock() {
+  let origin = 0;
+  let latency = 0;
+  const recent: number[] = [];
+  return {
+    reset(time: number) {
+      origin = performance.now() - time;
+      latency = 0;
+      recent.length = 0;
+    },
+    sample(sent: number, time: number, rtt: number) {
+      recent.push(rtt);
+      if (recent.length > 5) recent.shift();
+      if (rtt > Math.min(...recent) * 1.5 + 10) return;
+      const weight = recent.length === 1 ? 1 : 0.25;
+      origin += (sent - time - origin) * weight;
+      latency += (rtt / 2 - latency) * weight;
+    },
+    arrival: () => performance.now() - origin,
+    now: () => performance.now() - origin - latency,
+  };
+}
+
 export function startRoom(
   url: string,
   username: string | undefined,
@@ -228,7 +312,7 @@ export function startRoom(
     const ws = new WebSocket(url);
     let ended = false;
     let simulation: ReturnType<typeof simulate> | undefined;
-    let origin = 0;
+    const clock = serverClock();
     const inbox: Update[] = [];
     let paint = 0;
     function flush() {
@@ -288,15 +372,13 @@ export function startRoom(
           return;
         }
         if (update.pong !== undefined) {
-          // Predict at the estimated arrival of the next intent. Otherwise
-          // every accepted turn adds one uplink delay to held movement.
-          if (simulation?.controller.stats)
-            simulation.controller.stats.ping = Math.round(performance.now() - update.pong);
-          origin = update.pong - update.t;
+          const ping = Math.round(performance.now() - update.pong);
+          if (simulation?.controller.stats) simulation.controller.stats.ping = ping;
+          clock.sample(update.pong, update.t, ping);
           return;
         }
         if (update.reset) {
-          origin = performance.now() - update.t;
+          clock.reset(update.t);
           if (!room) {
             room = createWorld();
             room.metadata.controlled = update.reset.player;
@@ -307,7 +389,8 @@ export function startRoom(
             applyUpdate(update),
             update.reset.view,
             send,
-            () => performance.now() - origin
+            clock.arrival,
+            clock.now
           );
           attempts = 0;
           show(room);

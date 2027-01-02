@@ -20,7 +20,7 @@ import { isControllable, isSnowy } from "./freeze";
 import { Harvestable, HARVESTABLE, Resource } from "../components/harvestable";
 import { addToInventory, getLootable } from "./collect";
 import { Element, Item, ITEM, Stackable, Tool } from "../components/item";
-import { getSequence } from "./sequence";
+import { getSequence, replaceSequence } from "./sequence";
 import { EQUIPPABLE } from "../components/equippable";
 import { CONDITIONABLE } from "../components/conditionable";
 import { isLimbWalkable } from "./movement";
@@ -237,6 +237,9 @@ export const triggerTool = (world: World, entity: TypedEntity<"CONDITIONABLE" | 
   const condition = conditionName && entity[CONDITIONABLE][conditionName];
   if (!harvestable || toolCondition?.name !== "toolCondition" || !condition) return;
 
+  const tick = world.getEntityById(entity[MOVABLE]?.reference)?.[REFERENCE]?.tick;
+  if (!tick) return;
+  replaceSequence(world, entity, "swing", "toolSwing", { facing: orientation, tick });
   condition.modifier = toolCondition.elapsed;
   condition.orientation = orientation;
 };

@@ -36,7 +36,11 @@ The first player starts at (36, 36), the second at (37, 36). Use the arrow keys 
 
 `simulation.ts` gates each action on the actor's movement reference. A 350 ms world tick drives independent decisions. The server wakes on input and simulation deadlines. It owns hidden habitat stock, target commitments, contested pickups and trades.
 
-Each browser runs the same ordered systems in a 41 by 27 region of the 72 by 72 room. `protocol.ts` sends compact component rows, field replacements and entering and leaving strips over one WebSocket. An absent cell outside coverage differs from a known empty one. Other players expose their equipped gear and active attacks without their bag or menu selections. Catch-up skips a peer’s swing and its hit marker so both play from receipt.
+Each browser runs the same ordered systems in a 41 by 27 region of the 72 by 72 room. `protocol.ts` sends compact component rows, field replacements and entering and leaving strips over one WebSocket. An absent cell outside coverage differs from a known empty one. Other players expose their equipped gear and active attacks without their bag or menu selections.
+
+The server includes its simulation time in every update. The client filters ping spikes and estimates both the current server time and the time its next command will arrive. It predicts movement at arrival time.
+
+`effects.ts` defines which sequences play on the presentation clock. The server sends their starts once with the original time and command number when applicable. Sword swings, impacts and tool swings start immediately. Lightning uses its server phase. A future start waits until its scheduled time. Predictions keep playing through confirmation. Rejection cancels any unmatched effect. A lethal impact can finish at the hit cell even after the victim disappears.
 
 `client.ts` keeps the confirmed region and snapshots before up to six outstanding actions. Each result corrects the confirmed region before replay. Several updates can share a single replay. The renderer sees only the final position. The camera, nearby prompts and tooltips keep their local animation state across updates. Audio stays silent during replay, and a private pickup message waits for both confirmation and arrival. Disconnect rolls back unresolved work. Rejoining starts a new view with no queued commands.
 

@@ -10,9 +10,11 @@ import { getParticles } from "../engine/systems/sequence";
 import { sleep1, sleep2 } from "../game/assets/ui";
 import { playedSounds } from "../testing/env";
 import { serverKey, serverUrl } from "./servers";
-import { simulate, solo, startRoom } from "./client";
+import { simulate, solo, startRoom, serverClock } from "./client";
 import { applyUpdate, checkpoint, difference, project, restore, Update } from "./protocol";
 import { createRoom, joinRoom, prepareRoom } from "./room";
+import { anchors } from "./effects";
+import { createSequence } from "../engine/systems/sequence";
 import { Action, advanceTo, choiceOf, Command, nextDeadline, perform, readyIn, targetOf } from "./simulation";
 
 it("infers the WebSocket protocol for a host or IP with an optional port", () => {
@@ -96,7 +98,9 @@ it("plays a peer's full swing and impact without restarting the attacker's hit",
   expect(target.STATS.hp).toBe(0);
   expect(attacker.ACTIONABLE).toBeUndefined();
   expect(attacker.INVENTORY?.items).toEqual([]);
-  const scratch = c.assertById(target.SEQUENCABLE.states.marker!.particles.scratch);
+  const impact = c.getEntities(["SEQUENCABLE", "POSITION"]).find((e) => anchors.has(e))!;
+  expect(impact.POSITION).toEqual(target.POSITION);
+  const scratch = c.assertById(impact.SEQUENCABLE.states.marker!.particles.scratch);
   expect(getMotion(scratch)?.startedAt).toBe(observer.clock.now);
 
   elapse(100);
@@ -107,10 +111,104 @@ it("plays a peer's full swing and impact without restarting the attacker's hit",
   expect(sender.c.assertById(c.getEntityId(target)).SEQUENCABLE?.states.marker).toBeUndefined();
   expect(getBumpMotion(attacker)).toBe(bump);
   expect(weapon.ORIENTABLE.facing).toBe("right");
-  expect(c.assertById(target.SEQUENCABLE.states.marker!.particles.scratch)).toBe(scratch);
+  expect(c.assertById(impact.SEQUENCABLE.states.marker!.particles.scratch)).toBe(scratch);
   advance(100);
-  expect(target.SEQUENCABLE.states.marker).toBeUndefined();
+  expect(c.getEntities(["POSITION"]).some((e) => anchors.has(e))).toBe(false);
   expect(weapon.ORIENTABLE.facing).toBeUndefined();
+});
+
+it("plays a lethal hit once even when its entire lifetime arrives in one batch", () => {
+  const { w, a, b, move, elapse } = pair();
+  elapse(1400);
+  move(a, 50, 31);
+  move(b, 48, 31);
+  const { c, clock, local } = client(w, b);
+  const base = project(w, b);
+  perform(w, a, { move: "right" });
+  const hit = project(w, b);
+  const update = difference(hit, base);
+  expect(update.effects?.map((e) => e.slot)).toEqual(["marker", "melee"]);
+  expect(update.effects?.every((e) => e.at === 1400)).toBe(true);
+  for (const effect of update.effects!) expect(hit.rows.has(effect.id)).toBe(false);
+  elapse();
+  const end = project(w, b);
+  clock.now += 475;
+  local.controller.advance();
+  local.receive(update, difference(end, hit));
+  const actor = c.assertByIdAndComponents(a, ["SEQUENCABLE", "MELEE"]);
+  const swing = actor.SEQUENCABLE.states.melee!;
+  expect(swing.elapsed).toBe(0);
+  expect(actor.MELEE.hits).toBe(1);
+  const impact = c.getEntities(["SEQUENCABLE"]).find((e) => anchors.has(e))!;
+  const scratch = impact.SEQUENCABLE.states.marker!.particles.scratch;
+  expect(c.getEntityById(scratch)).toBeDefined();
+  const snapshot = checkpoint(c, end);
+  for (const id of [swing.reference, scratch, c.getEntityId(impact)])
+    expect(snapshot.rows.has(id)).toBe(false);
+  clock.now += 100;
+  local.controller.advance();
+  local.receive({ t: end.t, next: end.next, effects: update.effects });
+  expect(actor.SEQUENCABLE.states.melee).toBe(swing);
+  expect(swing.elapsed).toBe(100);
+  clock.now += 100;
+  local.controller.advance();
+  expect(actor.SEQUENCABLE.states.melee).toBeUndefined();
+  expect(c.getEntityById(scratch)).toBeUndefined();
+});
+
+it("cancels the predicted swing and impact when the server rejects the command", () => {
+  const { w, a, move, elapse } = pair();
+  elapse(1400);
+  move(a, 50, 31);
+  const { c, local, publish } = client(w, a);
+  const hero = c.assertByIdAndComponents(a, ["SEQUENCABLE", "EQUIPPABLE"]);
+  const eye = findEntityAt(c, { x: 51, y: 31 }, ["NPC", "SEQUENCABLE", "STATS"])!;
+  local.controller.act({ move: "right" });
+  const scratch = eye.SEQUENCABLE.states.marker!.particles.scratch;
+  expect(hero.SEQUENCABLE.states.melee).toBeDefined();
+  publish({ reject: [1] });
+  expect(hero.SEQUENCABLE.states.melee).toBeUndefined();
+  expect(c.assertById(hero.EQUIPPABLE.weapon!).ORIENTABLE?.facing).toBeUndefined();
+  expect(c.getEntityById(scratch)).toBeUndefined();
+  expect(eye.STATS.hp).toBe(1);
+});
+
+it("starts a late flash at server phase and waits for a scheduled flash", () => {
+  const { w, a, b, elapse } = pair();
+  elapse(1400);
+  const { c, clock, local, publish } = client(w, b);
+  const peer = c.assertByIdAndComponents(a, ["SEQUENCABLE"]);
+  createSequence(w, w.assertById(a), "flash", "lightningFlash", { targets: [] });
+  clock.now += 125;
+  local.controller.advance();
+  const update = publish();
+  expect(peer.SEQUENCABLE.states.flash?.elapsed).toBe(125);
+  const flash = update.effects![0];
+  local.receive({ t: update.t, next: update.next, effects: [
+    { ...flash, id: flash.id + 1, at: clock.now + 100 },
+  ] });
+  expect(peer.SEQUENCABLE.states.flash?.particles).toEqual({});
+  clock.now += 150;
+  local.controller.advance();
+  expect(peer.SEQUENCABLE.states.flash?.particles["flash-0"]).toBeDefined();
+});
+
+it("keeps arrival time and server time stable across a ping spike", () => {
+  const now = jest.spyOn(performance, "now").mockReturnValue(1000);
+  try {
+    const clock = serverClock();
+    clock.reset(500);
+    clock.sample(1000, 625, 124);
+    expect(clock.arrival()).toBe(625);
+    expect(clock.now()).toBe(563);
+    clock.sample(3000, 4000, 920);
+    expect(clock.arrival()).toBe(625);
+    expect(clock.now()).toBe(563);
+    clock.sample(5000, 4629, 124);
+    expect(clock.arrival()).toBe(626);
+  } finally {
+    now.mockRestore();
+  }
 });
 
 it("plays a nearby player's axe swing and tree impact without harvesting twice", () => {
@@ -140,6 +238,36 @@ it("plays a nearby player's axe swing and tree impact without harvesting twice",
   elapse(200);
   publish();
   expect(getBumpMotion(tree)).toBe(bump);
+  expect(tree.HARVESTABLE.amount).toBe(4);
+});
+
+it("applies a late harvest immediately while the visible swing still plays", () => {
+  const { w, a, b, move, elapse } = pair();
+  elapse(1400);
+  move(a, 31, 36);
+  move(b, 32, 36);
+  perform(w, a, { action: "skill" });
+  elapse();
+  const { c, clock, local, publish } = client(w, b);
+  const peer = c.assertByIdAndComponents(a, ["SEQUENCABLE"]);
+  const tool = c.assertById(peer.SEQUENCABLE.states.condition!.particles.tool);
+  const tree = findEntityAt(c, { x: 30, y: 36 }, ["HARVESTABLE"])!;
+  perform(w, a, { move: "left" });
+  clock.now += 225;
+  local.controller.advance();
+  publish();
+  expect(tree.HARVESTABLE.amount).toBe(4);
+  expect(tool.PARTICLE?.offsetX).toBe(-1);
+  const start = getMotion(tool)?.startedAt;
+  elapse(200);
+  clock.now += 100;
+  local.controller.advance();
+  publish();
+  expect(getMotion(tool)?.startedAt).toBe(start);
+  expect(tool.PARTICLE?.offsetX).toBe(-1);
+  clock.now += 250;
+  local.controller.advance();
+  expect(tool.PARTICLE?.offsetX).toBe(0);
   expect(tree.HARVESTABLE.amount).toBe(4);
 });
 

@@ -1,3 +1,4 @@
+import { isEffect } from "./effects";
 import type { World } from "../engine/ecs";
 import { combine } from "../game/math/std";
 import { getLootable } from "../engine/systems/collect";
@@ -123,8 +124,15 @@ export function perform(world: World, id: number, input: Input) {
   }
   frame.suspensionCounter = 1;
   frame.suspended = false;
-  tick(world, 0);
-  movable.orientations = [];
+  const effects = world.metadata.effects;
+  if (effects && "seq" in input && typeof input.seq === "number")
+    effects.command = { player: id, seq: input.seq };
+  try {
+    tick(world, 0);
+  } finally {
+    if (effects) effects.command = undefined;
+    movable.orientations = [];
+  }
   return true;
 }
 
@@ -191,7 +199,7 @@ export function nextDeadline(world: World) {
       Object.keys(e.SEQUENCABLE.states).some(
         (key) =>
           !["pointer", "focus", "discovery", "dialog", "splash"].includes(key) &&
-          !(controller?.replaying && ["interact", "message", "marker", "melee", "vision"].includes(key))
+          !(controller?.replaying && (isEffect(key) || ["interact", "message", "vision"].includes(key)))
       )
     ) {
       return Math.min(wait, 50 - (world.metadata.elapsed % 50));

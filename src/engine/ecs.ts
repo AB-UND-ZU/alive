@@ -216,7 +216,9 @@ export default function createWorld() {
   const update = (delta: number) => {
     if (world.ecs.metadata.multiplayer) world.ecs.metadata.firstStepId = world.nextId;
     world.ecs.metadata.elapsed += delta;
-    world.ecs.metadata.renderTime = world.ecs.metadata.elapsed;
+    world.ecs.metadata.renderTime = world.ecs.metadata.controlled
+      ? Math.max(world.ecs.metadata.elapsed, world.ecs.metadata.renderTime)
+      : world.ecs.metadata.elapsed;
     if (world.ecs.metadata.gameEntity[LEVEL]?.name !== "LEVEL_MENU") {
       world.ecs.metadata.playtime += delta;
     }
@@ -254,6 +256,7 @@ export default function createWorld() {
       renderEntity: {} as TypedEntity<"RENDERABLE">,
       initial: true,
       multiplayer: false,
+      effects: undefined as ReturnType<typeof import("../multiplayer/effects").createEffects> | undefined,
       firstStepId: Infinity,
       restoreClocks: [] as ((turns: Record<string, number>) => void)[],
       controller: undefined as import("../multiplayer/simulation").Controller | undefined,

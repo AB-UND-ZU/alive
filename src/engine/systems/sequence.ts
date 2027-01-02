@@ -12,7 +12,8 @@ import { REFERENCE } from "../components/reference";
 import * as sequences from "../../game/assets/sequences";
 import { rerenderEntity } from "./renderer";
 import { hasComponent, requireComponent, TypedEntity } from "../entities";
-import { disposeFrame, disposeParticles, disposeSequence, removeSequenceState } from "./map";
+import { anchors, isEffect, isReaderSequence, recordEffect, starts } from "../../multiplayer/effects";
+import { disposeEntity, disposeFrame, disposeParticles, disposeSequence, removeSequenceState } from "./map";
 import { entities } from "..";
 import { PARTICLE } from "../components/particle";
 import { lootHeight, particleHeight } from "../../renderers/interface/segments";
@@ -116,9 +117,17 @@ export const createSequence = <T extends keyof Sequencable["states"], A>(
   type: T,
   name: SequenceState<A>["name"],
   args: A,
-  sequenceEntity?: ReturnType<typeof entities.createFrame>
+  sequenceEntity?: ReturnType<typeof entities.createFrame>,
+  replace = false
 ) => {
   if (SEQUENCE_DEBUG) console.info(Date.now(), `${name}: created`);
+
+  const { effects, controlled, controller } = world.metadata;
+  // Only the local command and the server can start public effects.
+  if (
+    effects && controlled && isEffect(type) &&
+    (controller?.replaying || (!effects.command && effects.incoming === undefined))
+  ) return;
 
   if (!sequenceEntity) {
     sequenceEntity = entities.createFrame(world, {
@@ -134,10 +143,12 @@ export const createSequence = <T extends keyof Sequencable["states"], A>(
 
   const states = requireComponent(entity, SEQUENCABLE).states;
   if (states[type]) {
-    console.warn(
-      `Aborting previous sequence "${type}" of following entity:`,
-      entity
-    );
+    if (!replace) {
+      console.warn(
+        `Aborting previous sequence "${type}" of following entity:`,
+        entity
+      );
+    }
     disposeSequence(world, entity, type);
   }
 
@@ -148,6 +159,9 @@ export const createSequence = <T extends keyof Sequencable["states"], A>(
     args,
     particles: {},
   };
+  if (effects && isEffect(type)) recordEffect(world, entity, type, states[type]!);
+  else if (controlled && isReaderSequence(type, world.getEntityId(entity), controlled))
+    starts.set(states[type]!, world.metadata.renderTime);
   if (!entity[SEQUENCABLE_ACTIVE]) world.addComponentToEntity(entity, SEQUENCABLE_ACTIVE, true);
 };
 
@@ -159,12 +173,11 @@ export const replaceSequence: typeof createSequence = (
   args,
   sequenceEntity
 ) => {
-  if (getSequence(world, entity, type)) disposeSequence(world, entity, type);
-  createSequence(world, entity, type, name, args, sequenceEntity);
+  createSequence(world, entity, type, name, args, sequenceEntity, true);
 };
 
 export default function setupSequence(world: World) {
-  const onUpdate = (delta: number) => {
+  const onUpdate = (delta: number, effectsOnly = false) => {
     // frames created during this update have higher IDs and are kept
     const firstNewId = world.metadata.ecs.nextId;
 
@@ -178,30 +191,25 @@ export default function setupSequence(world: World) {
 
       for (const sequenceName in states) {
         const sequenceType = sequenceName as keyof Sequencable["states"];
-        const local =
-          sequenceType === "dialog" ||
-          sequenceType === "interact" ||
-          (sequenceType === "message" && world.getEntityId(entity) === world.metadata.controlled);
         const sequenceState = states[sequenceType]!;
-        // A peer's strike first becomes visible on receipt. Catching up the
-        // world must not consume the swing or the target's impact animation.
-        if (world.metadata.controller?.replaying) {
-          const player = sequenceType === "marker"
-            ? states.marker?.args.player
-            : entity.PLAYER && (sequenceType === "melee" || sequenceState.name === "toolCondition")
-            ? world.getEntityId(entity)
-            : undefined;
-          if (local || (player && player !== world.metadata.controlled)) continue;
-        }
+        const start = world.metadata.controlled ? starts.get(sequenceState) : undefined;
+        if (effectsOnly && (start === undefined || !isEffect(sequenceType))) continue;
+        if (world.metadata.controller?.replaying && start !== undefined) continue;
+        if (start !== undefined && start > world.metadata.renderTime) continue;
         const sequenceEntity = world.assertByIdAndComponents(
           sequenceState.reference,
           [RENDERABLE]
         );
         // A network step may span an entire turn before this effect was born.
-        if (sequenceState.reference < world.metadata.firstStepId) sequenceState.elapsed += delta;
+        if (start !== undefined) sequenceState.elapsed = world.metadata.renderTime - start;
+        else if (sequenceState.reference < world.metadata.firstStepId) sequenceState.elapsed += delta;
         const sequence = sequences[sequenceState.name] as Sequence<unknown>;
-        if (world.metadata.multiplayer)
-          world.metadata.reader = local ? world.metadata.controlled : entity.POPUP?.owner ?? entity.IDENTIFIABLE?.owner;
+        if (world.metadata.multiplayer) {
+          const { controlled } = world.metadata;
+          world.metadata.reader = isReaderSequence(sequenceType, world.getEntityId(entity), controlled)
+            ? controlled
+            : entity.POPUP?.owner ?? entity.IDENTIFIABLE?.owner;
+        }
         const result = sequence(world, entity, sequenceState);
 
         // ignore newly added sequence frames
@@ -232,6 +240,7 @@ export default function setupSequence(world: World) {
           disposeParticles(world, sequenceState);
 
           removeSequenceState(world, entity, sequenceType);
+          if (anchors.has(entity)) disposeEntity(world, entity);
           entity[RENDERABLE].generation +=
             sequenceEntity[RENDERABLE].generation;
         }
@@ -250,5 +259,5 @@ export default function setupSequence(world: World) {
     }
   };
 
-  return { onUpdate };
+  return { onUpdate: (delta: number) => onUpdate(delta), present: () => onUpdate(0, true) };
 }

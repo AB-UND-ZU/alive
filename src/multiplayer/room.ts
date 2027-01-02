@@ -17,6 +17,7 @@ import { moveEntity, registerEntity } from "../engine/systems/map";
 import { colors } from "../game/assets/colors";
 import { getClassData } from "../game/balancing/classes";
 import { spriteRef } from "../game/assets/spriteIds";
+import { createEffects } from "./effects";
 import { none } from "../game/assets/sprites";
 
 export const roomLevel = "LEVEL_ISLAND";
@@ -26,6 +27,7 @@ export const spawn = { x: 36, y: 36 };
 export function prepareRoom(world: World, known: boolean) {
   world.metadata.initial = false;
   world.metadata.multiplayer = true;
+  world.metadata.effects = createEffects();
   createLevel(world, roomLevel, size);
   const level = world.metadata.gameEntity.LEVEL;
   level.cells = createMatrix<CellType>(size, size, "air");

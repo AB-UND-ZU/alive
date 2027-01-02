@@ -67,7 +67,8 @@ function run() {
     const accepted = perform(world, peer.player, command);
     results.set(peer, accepted ? { ok: [command.seq] } : { reject: [command.seq] });
   }
-  if (results.size || generation !== world.metadata.gameEntity.RENDERABLE.generation) {
+  if (results.size || generation !== world.metadata.gameEntity.RENDERABLE.generation ||
+      Array.from(connected).some((peer) => world.metadata.effects?.readers.get(peer.player)?.length)) {
     for (const peer of connected) publish(peer, results.get(peer));
   }
   let wait = nextDeadline(world);
@@ -78,6 +79,7 @@ function run() {
 
 function leave(peer: Peer) {
   if (!connected.delete(peer)) return;
+  world.metadata.effects?.readers.delete(peer.player);
   console.log(peer.uuid, peer.username, "left");
   const hero = world.assertByIdAndComponents(peer.player, ["PLAYER", roomLevel]);
   const popup = world.getEntityById(hero.PLAYER.popup);

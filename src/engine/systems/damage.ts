@@ -817,8 +817,7 @@ export const createAmountMarker = (
   amount: number,
   orientation: Orientation,
   type: MarkerType,
-  delay = 0,
-  player?: number
+  delay = 0
 ) => {
   if (!hasComponent(entity, SEQUENCABLE)) {
     const rootEntity = getRoot(world, entity);
@@ -838,7 +837,7 @@ export const createAmountMarker = (
       "marker",
       "amountMarker",
       {
-        player,
+        scratchColor: getRoot(world, entity)?.[ATTACKABLE]?.scratchColor,
         amount,
         type,
         orientation,
@@ -1064,9 +1063,7 @@ export default function setupDamage(world: World) {
               ? "true"
               : weaponStats.magic > 0
               ? "magic"
-              : "melee",
-            0,
-            entity[PLAYER] ? world.getEntityId(entity) : undefined
+              : "melee"
           );
         }
         rerenderEntity(world, targetEntity);

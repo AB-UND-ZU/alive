@@ -8,6 +8,7 @@ import { isPathable } from "../engine/systems/movement";
 import { bumpEntity, moveMotion, updateCameraMotion, updateParticleMotion } from "../engine/motion";
 import { invalidateOcclusion, registerEntity, unregisterEntity, updateWalkable } from "../engine/systems/map";
 import { getSightCells } from "../engine/systems/visibility";
+import { anchors, Effect, isEffect, starts } from "./effects";
 import { roomLevel, size } from "./room";
 import { orientations } from "../engine/components/orientable";
 import { emptyReceivedStats } from "../engine/components/player";
@@ -167,6 +168,7 @@ export type Update = {
   patch?: [number, number, number, unknown][];
   remove?: Pair[];
   leave?: number[];
+  effects?: Effect[];
   events?: { at: number; message: Message }[];
   ok?: number[];
   reject?: number[];
@@ -176,6 +178,7 @@ export type Update = {
 // rows, including nested sequences and inventory arrays.
 type Records = Map<number, Map<number, string>>;
 export type Frame = {
+  effects?: Effect[];
   messages?: Map<Message, { at: number; message: Message }>;
   player: number;
   t: number;
@@ -245,7 +248,13 @@ function unpack(name: keyof Entity, value: string) {
   return output;
 }
 
-function encode(entity: TypedEntity, local?: Entity["SEQUENCABLE"]["states"]) {
+// The current swing owns its pose. Store the resting equipment in snapshots.
+function encode(entity: TypedEntity, local?: Entity["SEQUENCABLE"]["states"], resting = false) {
+  if (resting && entity.ORIENTABLE) {
+    entity = { ...entity, ORIENTABLE: {} };
+    if (entity.PARTICLE)
+      entity.PARTICLE = { ...entity.PARTICLE, offsetX: 0, offsetY: 0 };
+  }
   if (local && entity.SEQUENCABLE) {
     const states = { ...entity.SEQUENCABLE.states };
     for (const key of Object.keys(local) as (keyof typeof states)[]) delete states[key];
@@ -275,10 +284,8 @@ function visibleEntity(world: World, entity: TypedEntity, player: number) {
   if (entity.PLAYER && id !== player) {
     // Nearby players can be hit and drawn, but their controls, bag and menus are private.
     const { weapon, tool, spell } = entity.EQUIPPABLE ?? {};
-    const { melee, marker, condition } = entity.SEQUENCABLE?.states ?? {};
+    const { condition } = entity.SEQUENCABLE?.states ?? {};
     const states: Entity["SEQUENCABLE"]["states"] = {};
-    if (melee) states.melee = melee;
-    if (marker) states.marker = marker;
     if (condition?.name === "toolCondition") states.condition = condition;
     return {
       ...entity,
@@ -330,6 +337,7 @@ export function project(world: World, player: number): Frame {
   const region = regionAt(hero.POSITION);
   // Server visibility combines all players. Each client sees through its own eyes.
   const sight = new Set(getSightCells(hero).map(({ x, y }) => x * size + y));
+  const tools = new Set<number>();
   const rows: Records = new Map();
   const selected = new Set<number>([
     world.getEntityId(world.metadata.gameEntity),
@@ -361,7 +369,14 @@ export function project(world: World, player: number): Frame {
     ) {
       entity = { ...entity, FOG: { ...entity.FOG, visibility: "fog" } };
     }
-    rows.set(id, encode(entity));
+    const states = entity.SEQUENCABLE?.states;
+    if (states?.condition?.particles.tool) tools.add(states.condition.particles.tool);
+    if (states && Object.keys(states).some(isEffect)) {
+      const shared = { ...states };
+      for (const slot of Object.keys(shared)) if (isEffect(slot)) delete shared[slot];
+      entity = { ...entity, SEQUENCABLE: { states: shared } };
+    }
+    rows.set(id, encode(entity, undefined, tools.has(id) || !!entity.ITEM?.weapon));
     const include = (id?: number) => {
       if (id) selected.add(id);
     };
@@ -389,6 +404,11 @@ export function project(world: World, player: number): Frame {
         include(state.args.itemId);
     }
   }
+  const readers = world.metadata.effects?.readers;
+  const effects = readers?.get(player)?.filter(({ owner, position }) =>
+    rows.has(owner) || (position && includes(region, position))
+  );
+  readers?.set(player, []);
   const state = hero.SEQUENCABLE?.states.message;
   const messages: Frame["messages"] = new Map();
   // Server message objects remain stable as their display phase changes.
@@ -404,11 +424,13 @@ export function project(world: World, player: number): Frame {
     rows,
     player,
     messages,
+    effects,
   };
 }
 
 export function difference(frame: Frame, previous?: Frame): Update {
   const update: Update = { t: frame.t, next: frame.next };
+  if (previous && frame.effects?.length) update.effects = frame.effects;
   if (previous)
     for (const [key, event] of frame.messages ?? []) {
       if (!previous.messages?.has(key)) (update.events ??= []).push(event);
@@ -518,34 +540,37 @@ export function applyUpdate(update: Update, base?: Frame): Frame {
 // Reader-specific effects are never part of a simulation snapshot.
 function presentation(world: World, frame?: Frame) {
   const localParticles = new Set<number>();
+  const poses = new Set<number>();
   const local = new Map<number, Entity["SEQUENCABLE"]["states"]>();
+  if (frame && !world.metadata.controller?.replaying) return { local, localParticles, poses };
   for (const entity of world.getEntities(["SEQUENCABLE_ACTIVE", "SEQUENCABLE"])) {
     const id = world.getEntityId(entity);
-    if (frame && !frame.rows.get(id)?.has(codes.get("SEQUENCABLE")!)) continue;
-    const { dialog, interact, message } = entity.SEQUENCABLE.states;
+    if (anchors.has(entity)) localParticles.add(id);
+    else if (frame && !frame.rows.get(id)?.has(codes.get("SEQUENCABLE")!)) continue;
+    const current = entity.SEQUENCABLE.states;
     const states: Entity["SEQUENCABLE"]["states"] = {};
-    if (dialog) states.dialog = dialog;
-    if (interact) states.interact = interact;
-    if (message && id === world.metadata.controlled) states.message = message;
-    for (const state of Object.values(states)) {
-      if (frame) state.elapsed += Math.max(0, frame.t - world.metadata.elapsed);
+    for (const [key, state] of Object.entries(current)) {
+      if (!starts.has(state)) continue;
+      Object.assign(states, { [key]: state });
       local.set(id, states);
       localParticles.add(state.reference);
       for (const particle of Object.values(state.particles)) localParticles.add(particle);
     }
+    if (states.melee && entity.EQUIPPABLE?.weapon) poses.add(entity.EQUIPPABLE.weapon);
+    if (states.swing && current.condition?.particles.tool) poses.add(current.condition.particles.tool);
   }
-  return { local, localParticles };
+  return { local, localParticles, poses };
 }
 
 export function checkpoint(world: World, previous: Frame): Frame {
-  const { local, localParticles } = presentation(world);
+  const { local, localParticles, poses } = presentation(world);
   const region = previous.region;
   const rows: Records = new Map();
   for (const e of world.metadata.ecs.entities) {
     const id = world.getEntityId(e);
     if (localParticles.has(id)) continue;
     const old = previous.rows.get(id);
-    const row = encode(e, local.get(id));
+    const row = encode(e, local.get(id), poses.has(id));
     const same =
       old &&
       old.size === row.size &&
@@ -591,7 +616,7 @@ function updateCoverage(world: World, region: Rectangle) {
 
 // Keep the live entity objects and the local reader's animations across corrections.
 export function restore(world: World, frame: Frame) {
-  const { local, localParticles } = presentation(world, frame);
+  const { local, localParticles, poses } = presentation(world, frame);
   world.metadata.elapsed = world.metadata.playtime = frame.t;
   world.metadata.renderTime = world.metadata.controller?.replaying
     ? Math.max(world.metadata.renderTime, frame.t)
@@ -621,7 +646,7 @@ export function restore(world: World, frame: Frame) {
       world.addComponentToEntity(entity, roomLevel, {});
     }
     const states = local.get(id);
-    const current = encode(entity, states);
+    const current = encode(entity, states, poses.has(id));
     const changed = (name: keyof Entity) => current.get(codes.get(name)!) !== row.get(codes.get(name)!);
     const moved = changed("POSITION");
     const bumped = entity.BUMPABLE && changed("BUMPABLE");

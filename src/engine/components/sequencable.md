@@ -85,7 +85,7 @@ export type PointerSequence = {
 
 ```ts src/engine/components/sequencable.ts
 export type MarkerSequence = {
-  player?: number;
+  scratchColor?: string;
   amount: number;
   type: MarkerType;
   orientation?: Orientation;
@@ -516,6 +516,7 @@ export type Sequencable = {
     unlock?: SequenceState<UnlockSequence>;
     focus?: SequenceState<FocusSequence>;
     melee?: SequenceState<MeleeSequence>;
+    swing?: SequenceState<{ facing: Orientation; tick: number }>;
     condition?: SequenceState<ConditionSequence>;
     arrow?: SequenceState<ArrowSequence>;
     slash?: SequenceState<SlashSequence>;
