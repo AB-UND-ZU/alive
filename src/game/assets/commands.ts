@@ -1,10 +1,12 @@
 import { writing } from "../../engine/changes";
+import { completeOption, completeServerCommand } from "./cheatCommands";
 import { bringPetsToHero } from "../levels/tutorial/barrier";
 import { hasTrap } from "../../engine/systems/magic";
 import { getEntityEquipmentStats } from "../../engine/systems/damage";
 import { commandItems, extraElementOptions, itemArgumentCount, parseGiveItem } from "./commandItems";
 import { executeKit, completeKit, kitUsage } from "./kitCommand";
 import { spriteRef } from "./spriteIds";
+import { isMultiplayer, isTestMode } from "../../engine/mode";
 import { entities, World } from "../../engine";
 import {
   Element,
@@ -69,6 +71,7 @@ import { MOVABLE } from "../../engine/components/movable";
 import { IDENTIFIABLE } from "../../engine/components/identifiable";
 import { NpcType, npcTypes } from "../../engine/components/npc";
 import { refreshOwnedPetStats } from "../../engine/systems/petCare";
+import { getLocalPlayer } from "../../engine/players";
 import { PLAYER } from "../../engine/components/player";
 import { BELONGABLE } from "../../engine/components/belongable";
 import { SPAWNABLE } from "../../engine/components/spawnable";
@@ -204,6 +207,7 @@ const executeStat = (
       const next = classes.find((key) => key === input);
       if (!next) return `No class "${input}"!`;
       if (next === appearance.classKey) return;
+      writing(entity);
       entity[STATS] = getChangedClassStats(
         requireComponent(entity, STATS), appearance.classKey, next, getEntityEquipmentStats(world, entity)
       );
@@ -221,8 +225,9 @@ const executeStat = (
     const { sprite, swimming } = getClassData(
       appearance.classKey, appearance.hairColor
     );
+    writing(entity);
     entity[SPRITE] = spriteRef(sprite);
-    requireComponent(entity, SWIMMABLE).sprite = swimming;
+    writing(requireComponent(entity, SWIMMABLE)).sprite = swimming;
     rerenderEntity(world, entity);
     return;
   }
@@ -246,19 +251,19 @@ const executeStat = (
     if (isReading) {
       value = requireComponent(entity, STATS)[stat as UnitStat];
     } else {
-      requireComponent(entity, STATS)[stat as UnitStat] = amount;
+      writing(requireComponent(entity, STATS))[stat as UnitStat] = amount;
     }
   } else if (isUnit) {
     if (isReading) {
       value = requireComponent(entity, PLAYER).defeatedUnits[stat as NpcType] || 0;
     } else {
-      requireComponent(entity, PLAYER).defeatedUnits[stat as NpcType] = amount;
+      writing(requireComponent(entity, PLAYER).defeatedUnits)[stat as NpcType] = amount;
     }
   } else if (stat === "view") {
     if (isReading) {
       value = requireComponent(entity, VIEWABLE).priority;
     } else {
-      requireComponent(entity, VIEWABLE).priority = amount;
+      writing(requireComponent(entity, VIEWABLE)).priority = amount;
     }
   }
 
@@ -335,20 +340,23 @@ export const commandMods = [
 const executeMod = (world: World, entity: TypedEntity, mod: string) => {
   if (mod === "walk") {
     const movement = requireComponent(entity, MOVABLE);
+    writing(movement);
     movement.swimming = false;
     movement.flying = false;
   } else if (mod === "fly") {
     const movement = requireComponent(entity, MOVABLE);
+    writing(movement);
     movement.swimming = false;
     movement.flying = true;
   } else if (mod === "swim") {
     const movement = requireComponent(entity, MOVABLE);
+    writing(movement);
     movement.swimming = true;
     movement.flying = false;
   } else if (mod === "pvp") {
-    requireComponent(entity, BELONGABLE).faction = "hostile";
+    writing(requireComponent(entity, BELONGABLE)).faction = "hostile";
   } else if (mod === "pve") {
-    requireComponent(entity, BELONGABLE).faction = "settler";
+    writing(requireComponent(entity, BELONGABLE)).faction = "settler";
   } else if (mod === "god") {
     const entityStats = requireComponent(entity, STATS);
     writing(entityStats).maxHp = 99;
@@ -362,7 +370,7 @@ const executeMod = (world: World, entity: TypedEntity, mod: string) => {
     writing(entityStats).wisdom = 99;
     writing(entityStats).resist = 99;
   } else if (mod === "lock" || mod === "unlock") {
-    setUnlocks(mod === "unlock");
+    setUnlocks(mod === "unlock", entity);
     rerenderEntity(world, entity);
   } else if (mod === "reset") {
     const entityStats = requireComponent(entity, STATS);
@@ -671,6 +679,16 @@ writing(commandSignatures).pin = {
   usage: "/pin <name> [x,y]",
 };
 
+writing(commandSignatures).server = {
+  short: "server",
+  executor: (world, entity, ...args) =>
+    world.metadata.serverCommand?.(entity[PLAYER]!.accountId!, args) ||
+    (world.metadata.warpPlayer ? undefined : "Not on a server!"),
+  minArgs: 0,
+  maxArgs: 3,
+  usage: "/server <action> [name|filter] [on|off]",
+};
+
 export const completeCommand = (
   world: World,
   input: string,
@@ -684,9 +702,11 @@ export const completeCommand = (
 
   if (words.length === 1) {
     values = Object.keys(commandSignatures).map((name) => `/${name}`);
+  } else if (words[0] === "/server") {
+    return completeServerCommand(world, input, selection);
   } else if (expandCommand(words[0].slice(1)) === "kit") {
     values = completeKit(words.slice(1), stat => {
-      const actor = world.getEntity([PLAYER, STATS, SPAWNABLE]);
+      const actor = getLocalPlayer(world, [STATS, SPAWNABLE]);
       return actor && classStat(actor, stat);
     });
   } else {
@@ -697,7 +717,7 @@ export const completeCommand = (
         .map((entity) => entity[IDENTIFIABLE].name);
     const item = commandItems[words[1]];
     const actor = command === "give" && words.length === 3 && item?.stat &&
-      world.getEntity([PLAYER, STATS, SPAWNABLE]);
+      getLocalPlayer(world, [STATS, SPAWNABLE]);
     const defaultStat = actor && item.stat ? String(classStat(actor, item.stat)) : undefined;
     const hasSprite = (variant: Omit<Item, "amount" | "carrier" | "bound">) =>
       getItemSprite(variant).id !== missing.id;
@@ -776,11 +796,7 @@ export const completeCommand = (
     values = argumentsByCommand[command || ""]?.[words.length - 2] || [];
   }
 
-  const matches = sorted([...new Set(values)]).filter((value) =>
-    value.startsWith(last)
-  );
-  if (!matches.length) return "";
-  return matches[normalize(selection, matches.length)].slice(last.length) + " ";
+  return completeOption(values, last, selection);
 };
 
 export const parseCommand = (prompt: string): CommandCall | undefined => {
@@ -804,6 +820,11 @@ export const executeCommand = (
   entity: TypedEntity,
   command: CommandCall
 ) => {
+  if (
+    isMultiplayer(world) &&
+    !isTestMode(world, entity)
+  )
+    return "Commands disabled!";
   const signature = commandSignatures[command.handler];
   if (
     command.args.length < signature.minArgs ||

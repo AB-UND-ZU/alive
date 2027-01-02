@@ -1,4 +1,6 @@
+import { createHero } from "../../engine/systems/fate";
 import { resolveSprite } from "../../game/assets/spriteIds";
+import { completeServerCommand } from "../../game/assets/cheatCommands";
 import { completeCommand } from "../../game/assets/commands";
 import {
   completeChat,
@@ -67,6 +69,15 @@ it("suggests the current class and level values for /give", () => {
   const next = completeCommand(world, "/give hp ");
   expect(Number(next)).toBeGreaterThan(25);
   expect(completeCommand(world, "/stat hp ")).toBe("");
+});
+
+it("uses the local player's level when completing stat amounts", () => {
+  const { world, hero } = setup();
+  const local = createHero(world, hero);
+  world.metadata.localPlayerId = world.getEntityId(local);
+  hero.STATS.level = 1;
+  local.STATS.level = 5;
+  expect(completeCommand(world, "/give level ")).toBe("5 ");
 });
 
 it("cycles only through visible item variants and supported potion stats", () => {
@@ -194,4 +205,21 @@ it("ignores identifiers that cannot be entered with the game keyboard", () => {
   type(world, "/tp caf");
   expect(() => completeChat(world, hero)).not.toThrow();
   expect(getPrompt(world)).toBe("/tp caf");
+});
+
+it("completes server actions, player names and admin modes", () => {
+  const { world } = setup();
+  world.metadata.gameEntity.LEVEL.serverPlayers = [
+    { id: "a", username: "Alice", status: "online", admin: true },
+    { id: "b", username: "Bob", status: "offline", admin: false },
+  ];
+  expect(completeServerCommand(world, "/se")).toBe("rver ");
+  expect(completeServerCommand(world, "/server admin al")).toBe("ice ");
+  expect(completeServerCommand(world, "/give ")).toBe("");
+  expect(completeCommand(world, "/server pl")).toBe("ayers ");
+  expect(completeCommand(world, "/server players of")).toBe("fline ");
+  expect(completeCommand(world, "/server kick al")).toBe("ice ");
+  expect(completeCommand(world, "/server ban B")).toBe("ob ");
+  expect(completeCommand(world, "/server admin Alice o", 0)).toBe("ff ");
+  expect(completeCommand(world, "/server admin Alice o", 1)).toBe("n ");
 });

@@ -1,5 +1,6 @@
 import { writing } from "../../engine/changes";
 import { requireComponent, TypedEntity } from "../../engine/entities";
+import { getPopupPlayer } from "../../engine/players";
 import { World } from "../../engine";
 import { Inventory, INVENTORY } from "../../engine/components/inventory";
 import {
@@ -310,6 +311,11 @@ export const hittingOffset = 2;
 export const hittingWidth = 15;
 export const hittingArea = 6;
 
+export const forgeHitIndex = (elapsed: number, tick: number) => {
+  const phase = elapsed / (tick * forgeTicks);
+  return Math.round(Math.abs((phase % 2) - 1) * (hittingWidth - 1));
+};
+
 const stepWidths: Record<Element | Material, number> = {
   wood: 5,
   iron: 4,
@@ -368,7 +374,7 @@ export const performForgeHit = (world: World, entity: TypedEntity<"FORGABLE">) =
   const popupSequence = getSequence(world, entity, "popup");
   const forge = entity[FORGABLE];
   const step = forge.steps[forge.progress];
-  const heroEntity = world.getEntity([PLAYER, STATS]);
+  const heroEntity = getPopupPlayer(world, entity, [PLAYER, STATS]);
   const hitIndex = forge.hitIndex;
 
   if (
@@ -382,6 +388,7 @@ export const performForgeHit = (world: World, entity: TypedEntity<"FORGABLE">) =
 
   if (hitIndex < hittingOffset || hitIndex >= hittingArea + hittingOffset) {
     // outside of anvil, hit self
+    writing(forge);
     forge.lastAction = "ouch";
 
     const { damage, hp } = calculateDamage(world, { true: 1 }, {}, heroEntity);
@@ -396,16 +403,19 @@ export const performForgeHit = (world: World, entity: TypedEntity<"FORGABLE">) =
     hitIndex >= hittingOffset + step.offset + step.width
   ) {
     // miss
+    writing(forge);
     forge.lastAction = "miss";
     play(world, undefined, "anvil");
     play(world, undefined, "cling");
   } else {
+    writing(forge);
     forge.lastAction = "hit";
     play(world, undefined, "anvil");
   }
 
   const perfect = hitIndex === hittingOffset + (forge.target ?? step.offset);
   if (forge.lastAction === "hit") {
+    writing(step);
     step.result = perfect ? "ace" : "hit";
     if (perfect) play(world, undefined, "ace", { delay: 90 });
   } else {
@@ -413,9 +423,11 @@ export const performForgeHit = (world: World, entity: TypedEntity<"FORGABLE">) =
       (slots, step) => slots + 1 + (step.misses?.length ?? 0),
       0
     );
+    writing(step);
     if (occupied >= forgeSlots) step.result = "failed";
-    else (step.misses ??= []).push(forge.lastAction);
+    else writing((step.misses ??= [])).push(forge.lastAction);
   }
+  writing(forge);
   if (!perfect) forge.imperfect = true;
   forge.xp = Math.max(
     0,
