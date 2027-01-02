@@ -322,7 +322,7 @@ const executeTp = (world: World, entity: TypedEntity, idOrLoc?: string) => {
   }
 
   moveEntity(world, entity, position, false);
-  bringPetsToHero(world, position);
+  bringPetsToHero(world, position, undefined, world.getEntityId(entity));
   world.metadata.cameraTeleport = entity;
 };
 
@@ -505,13 +505,13 @@ const executeList = (world: World, entity: TypedEntity, list: string) => {
 
 const executeFocus = (world: World, entity: TypedEntity, id: string) => {
   if (!id) {
-    setHighlight(world);
+    setHighlight(world, undefined, undefined, undefined, entity);
     return;
   }
 
   const target = getIdentifierAndComponents(world, id, [POSITION]);
   if (target) {
-    setHighlight(world, "quest", target);
+    setHighlight(world, "quest", target, undefined, entity);
     return;
   }
 

@@ -1,3 +1,4 @@
+import ReactThreeTestRenderer from "@react-three/test-renderer";
 import Systems from ".";
 import Camera from "../Camera";
 import {
@@ -24,7 +25,6 @@ import { POSITION } from "../../../engine/components/position";
 import { CASTABLE } from "../../../engine/components/castable";
 import { normalize } from "../../../game/math/std";
 import { entities } from "../../../engine";
-import { createRoom, joinRoom } from "../../../multiplayer/room";
 import { createSequence } from "../../../engine/systems/sequence";
 import { WeatherSequence } from "../../../engine/components/sequencable";
 import { none } from "../../../game/assets/sprites";
@@ -122,31 +122,6 @@ describe("Systems", () => {
       await renderer.unmount();
     }
   );
-
-  it("only shakes for new damage to the controlled player after rejoining", async () => {
-    const room = createRoom();
-    const { world } = room;
-    const first = joinRoom(room, 0);
-    const second = joinRoom(room, 1);
-    world.metadata.controlled = second;
-    const hero = world.assertByIdAndComponents(second, ["PLAYER", "RENDERABLE"]);
-    hero.PLAYER.receivedStats.melee = 3;
-    const { renderer, advanceFrames } = await renderScene(world, <Systems />);
-    try {
-      await advanceFrames(4);
-      const other = world.assertByIdAndComponents(first, ["PLAYER", "RENDERABLE"]);
-      other.PLAYER.receivedStats.melee++;
-      other.RENDERABLE.generation++;
-      await advanceFrames(4);
-      expect(mockShake).not.toHaveBeenCalled();
-      hero.PLAYER.receivedStats.melee++;
-      hero.RENDERABLE.generation++;
-      await advanceFrames(12);
-      expect(mockShake).toHaveBeenCalledTimes(1);
-    } finally {
-      await renderer.unmount();
-    }
-  });
 
   it("releases the portal camera on the frame that starts the next world", async () => {
     const world = createTestWorld();
@@ -288,9 +263,9 @@ describe("Systems", () => {
     const { renderer, advanceFrames } = await renderScene(world, <Systems />);
     await advanceFrames(2);
 
-    holdMove(world, ["right"]);
+    await ReactThreeTestRenderer.act(async () => { holdMove(world, ["right"]); });
     await advanceFrames(10);
-    holdMove(world, []);
+    await ReactThreeTestRenderer.act(async () => { holdMove(world, []); });
 
     const moved = { x: spawn.x + 1, y: spawn.y };
     expect(hero[POSITION]).toEqual(moved);
@@ -298,6 +273,7 @@ describe("Systems", () => {
       entity: hero,
       ...moved,
     });
+    await renderer.unmount();
   });
 
   it("does not advance the world while paused", async () => {
@@ -314,4 +290,13 @@ describe("Systems", () => {
     expect(world.metadata.gameEntity.RENDERABLE.generation).toBe(generation);
     expect(snapshot(world)).toBe(before);
   });
+});
+
+it("tolerates an old selected camera losing its component during a world transition", async () => {
+  const world = createAreaWorld(area, { size: 48 });
+  const viewpoint = getActiveViewable(world.getEntities([VIEWABLE, POSITION]));
+  const { renderer, advanceFrames } = await renderScene(world, <Systems />);
+  world.removeComponentFromEntity(viewpoint, VIEWABLE, false);
+  await advanceFrames(2);
+  await renderer.unmount();
 });

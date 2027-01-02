@@ -1,5 +1,5 @@
-import { writing } from "../changes";
 import { trackTurns } from "./tick";
+import { writing } from "../changes";
 import { recordPetOpponent } from "./petSkills";
 import { bumpEntity } from "../motion";
 import { requireComponent, hasComponent, TypedEntity } from "../entities";
@@ -16,6 +16,7 @@ import {
   createAmountMarker,
   getEntityStats,
   getLimbs,
+  getContactTarget,
   getRoot,
   isCooperating,
   isFightable,
@@ -31,6 +32,7 @@ import { play } from "../../game/sound";
 import { attemptBubbleAbsorb } from "./magic";
 import { STRUCTURABLE } from "../components/structurable";
 import { BUMPABLE } from "../components/bumpable";
+import { PLAYER } from "../components/player";
 import { getBlockable } from "./action";
 
 export const isSpikable = (world: World, entity: TypedEntity) => {
@@ -71,13 +73,13 @@ export const stingEntity = (world: World, entity: TypedEntity<"POSITION">, targe
       target
     );
 
-    requireComponent(target, STATS).hp = hp;
+    writing(requireComponent(target, STATS)).hp = hp;
 
     // propagate damage
     const rootEntity = getRoot(world, target);
     if (target !== rootEntity) {
       const { hp } = calculateDamage(world, { true: damage }, {}, rootEntity);
-      requireComponent(rootEntity, STATS).hp = hp;
+      writing(requireComponent(rootEntity, STATS)).hp = hp;
       rerenderEntity(world, rootEntity);
     }
 
@@ -85,11 +87,8 @@ export const stingEntity = (world: World, entity: TypedEntity<"POSITION">, targe
     displayedDamage = damage;
   }
 
-  const orientation = relativeOrientations(
-    world,
-    entity[POSITION],
-    requireComponent(target, POSITION)
-  )[0];
+  const position = requireComponent(target, POSITION);
+  const orientation = relativeOrientations(world, entity[POSITION], position)[0];
   // animate sting hit
   createAmountMarker(world, target, -displayedDamage, orientation, "magic");
 
@@ -149,6 +148,9 @@ export default function setupSpike(world: World) {
         const targetEntity = getSpikable(world, targetPosition);
 
         if (!targetEntity || !isStingable(world, limb)) continue;
+
+        if (entity[PLAYER] && targetEntity[PLAYER] &&
+            getContactTarget(world, entity, targetPosition) !== targetEntity) continue;
 
         stingEntity(world, targetEntity, limb);
 

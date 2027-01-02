@@ -1,4 +1,4 @@
-import { localPlayer } from "../../engine/components/player";
+import { getLocalPlayer } from "../../engine/players";
 import type { World } from "../../engine";
 import { slots } from "../../engine/components/equippable";
 import type { Item, Stackable } from "../../engine/components/item";
@@ -184,7 +184,7 @@ export function sceneMusic(world: World): MusicMix {
     return mix;
   }
 
-  const hero = localPlayer(world);
+  const hero = getLocalPlayer(world, ["POSITION"]);
   const structure = hero?.LAYER?.structure;
   if (structure) mix.indoors = true;
   let pianoOverride: (typeof buildingLayers)[number] | undefined;
@@ -221,7 +221,7 @@ export function sceneMusic(world: World): MusicMix {
     }
   }
   if (pianoOverride) mix[pianoOverride] = 1;
-  const view = getActiveViewable(world.getEntities(["VIEWABLE", "POSITION"]));
+  const view = getActiveViewable(world.getEntities(["VIEWABLE", "POSITION"]), world);
   if (!hero || !view) return mix;
   const cells = {
     water: 0,
@@ -294,9 +294,11 @@ export function sceneMusic(world: World): MusicMix {
             seenBuildings.add(id);
             const center = world.getEntityByIdAndComponents(id, ["POSITION"])
               ?.POSITION;
-            const style = center
-              ? level.cells[normalize(center.x, level.size)][normalize(center.y, level.size)]
-              : cell;
+            const style =
+              (center &&
+                level.cells[normalize(center.x, level.size)]?.[
+                  normalize(center.y, level.size)
+                ]) ?? cell;
             if (style?.startsWith("fortress_")) buildingCounts.buildings++;
             else if (style === "igloo" || style?.startsWith("igloo_"))
               buildingCounts.igloos++;

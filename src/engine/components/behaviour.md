@@ -1,6 +1,8 @@
 # Behaviour
 
-Stores queued AI behavior patterns.
+Stores queued AI behavior patterns. The network view gives prisms and tumbleweeds the directions allowed by their biome for the next step. The biome grid stays on the host.
+
+A hostile mob keeps its current target on a tie. After two consecutive decisions favor another player, the mob announces the switch two world ticks ahead. Losing the current target stops pursuit. A valid pending change keeps its deadline. Only the server tracks an unconfirmed challenger. A hidden target appears as `null` in another player's view.
 
 [AI](../systems/ai.md) dispatches each pattern by name. Its `memory` belongs to that pattern; it is not shared between all units.
 <!-- source-types -->
@@ -78,5 +80,10 @@ export type Pattern = {
 ```ts src/engine/components/behaviour.ts
 export type Behaviour = {
   patterns: Pattern[];
+  biomeDirections?: import("./orientable").Orientation[];
+  birth?: import("../simulation").Spawn;
+  challenger?: { id: number; generation: number };
+  // A null identity is outside this viewer's sight.
+  targeting?: { active: number | null; pending?: number | null; effective?: number };
 };
 ```

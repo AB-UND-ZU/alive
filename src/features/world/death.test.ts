@@ -1,3 +1,6 @@
+import { getInteraction, selectViewable } from "../../engine/players";
+import { VIEWABLE } from "../../engine/components/viewable";
+import { ensurePlayerInterface } from "../../bindings/interface";
 import {
   advanceUntil,
   createAreaWorld,
@@ -87,7 +90,11 @@ const die = (world: World) => {
 
 const respawn = (world: World) => {
   advanceUntil(world, () => isTombstoneReady(world));
-  advanceUntil(world, () => !!world.metadata.interact.active, 1000);
+  advanceUntil(
+    world,
+    () => !!getInteraction(world, assertPlayer(world)).active,
+    1000
+  );
   interactAsPlayer(world);
   advanceUntil(world, () => !!getHero(world));
   return assertUnit(world);
@@ -159,6 +166,34 @@ describe("death and respawn", () => {
     expect(isGhost(world, revived)).toBe(false);
     expect(world.getEntities([PLAYER])).toEqual([revived]);
     expect(getTombstone(world)?.[REVIVABLE].available).toBe(false);
+  });
+
+  it("preserves server identity and admin permission through death and respawn", () => {
+    const world = createAreaWorld(area);
+    const hero = assertUnit(world);
+    hero[PLAYER].accountId = "owned-player";
+    hero[PLAYER].username = "Alice";
+    hero[PLAYER].admin = true;
+    hero[VIEWABLE]!.owner = world.getEntityId(hero);
+    const interfaceIds = ensurePlayerInterface(world, hero);
+    die(world);
+    advanceUntil(world, () => !!getTombstone(world));
+    expect(assertPlayer(world)[PLAYER]).toMatchObject({
+      accountId: "owned-player",
+      username: "Alice",
+      admin: true,
+    });
+    const revived = respawn(world);
+    expect(revived[PLAYER]).toMatchObject({
+      accountId: "owned-player",
+      username: "Alice",
+      admin: true,
+    });
+    expect(revived[PLAYER].interface).toBe(interfaceIds);
+    world.metadata.localPlayerId = world.getEntityId(revived);
+    expect(selectViewable(world.getEntities([VIEWABLE, POSITION]), world)).toBe(
+      revived
+    );
   });
 
   it("revives the same pet at full health when its owner respawns", () => {

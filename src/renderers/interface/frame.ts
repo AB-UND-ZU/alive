@@ -1,5 +1,6 @@
 import { getUnitShadow } from "../../engine/components/shadowable";
 import { customSprite, resolveSprite } from "../../game/assets/spriteIds";
+import { getLocalPlayer, selectViewable } from "../../engine/players";
 import { collectScene as collectEntities, hasHealthBar } from "./scene";
 import { TypedEntity } from "../../engine/entities";
 import { World } from "../../engine";
@@ -7,13 +8,12 @@ import { Layer, Sprite, SPRITE } from "../../engine/components/sprite";
 import { Position, POSITION } from "../../engine/components/position";
 import { FOG } from "../../engine/components/fog";
 import { LEVEL } from "../../engine/components/level";
-import { localPlayer } from "../../engine/components/player";
 import { VIEWABLE } from "../../engine/components/viewable";
 import { LAYER } from "../../engine/components/layer";
+import { getBrightness } from "../../engine/presentation";
 import { LIGHT } from "../../engine/components/light";
 import { LIQUID } from "../../engine/components/liquid";
 import { PROJECTILE } from "../../engine/components/projectile";
-import { INVENTORY } from "../../engine/components/inventory";
 import { ITEM } from "../../engine/components/item";
 import { Orientation, ORIENTABLE } from "../../engine/components/orientable";
 import { HOMING } from "../../engine/components/homing";
@@ -44,6 +44,8 @@ import { getDistance, normalize, signedDistance } from "../../game/math/std";
 import { discovery, getFacingLayers } from "../../game/assets/ui";
 import { colors } from "../../game/assets/colors";
 import {
+  getRenderedWater,
+  getRenderedLoot,
   getSegments,
   getFogOverlay,
   dotsHeight,
@@ -102,35 +104,32 @@ export const getSceneFrame = (
   }: { includeHidden?: boolean; instant?: boolean; fogCells?: boolean } = {}
 ): SceneSprite[] => {
   const size = world.metadata.gameEntity[LEVEL].size;
-  const hero = localPlayer(world);
-  const heroCell = hero && {
-    x: normalize(hero[POSITION].x, size),
-    y: normalize(hero[POSITION].y, size),
-  };
-  const viewable = world
-    .getEntities([VIEWABLE, POSITION])
-    .filter((entity) => entity[VIEWABLE].active)
-    .sort(
-      (left, right) => right[VIEWABLE].priority - left[VIEWABLE].priority
-    )[0];
+  const hero = getLocalPlayer(world, [POSITION]);
+  const radius = getBrightness(world, hero) || Infinity;
+  const heroCell = hero && { x: normalize(hero[POSITION].x, size), y: normalize(hero[POSITION].y, size) };
+  const viewable = selectViewable(
+    world.getEntities([VIEWABLE, POSITION]),
+    world
+  );
+  const viewPosition = viewable
+    ? viewable.POSITION
+    : { x: 0, y: 0 };
   const cameraMotion = getCameraMotion(world);
   const sampledCamera = cameraMotion
     ? sampleMotion(cameraMotion, world.metadata.renderTime)
-    : viewable?.[POSITION] || { x: 0, y: 0 };
+    : viewPosition;
   const targetCamera = {
     x:
-      (viewable?.[POSITION].x || 0) +
-      Math.round((sampledCamera.x - (viewable?.[POSITION].x || 0)) / size) *
-        size +
+      viewPosition.x +
+      Math.round((sampledCamera.x - viewPosition.x) / size) * size +
       (viewable?.[VIEWABLE].fraction?.x || 0),
     y:
-      (viewable?.[POSITION].y || 0) +
-      Math.round((sampledCamera.y - (viewable?.[POSITION].y || 0)) / size) *
-        size +
+      viewPosition.y +
+      Math.round((sampledCamera.y - viewPosition.y) / size) * size +
       (viewable?.[VIEWABLE].fraction?.y || 0),
   };
   const camera = !instant && cameraMotion ? sampledCamera : targetCamera;
-  const structure = hero?.[LAYER]?.structure;
+  const structure = hero?.LAYER?.structure;
   const scene: SceneSprite[] = [];
   if (fogCells) {
     const snap = instant ? Math.floor : Math.round;
@@ -153,12 +152,8 @@ export const getSceneFrame = (
       }
   }
   const position = {
-    x: Math.round(
-      camera.x + signedDistance(camera.x, viewable?.[POSITION].x || 0, size)
-    ),
-    y: Math.round(
-      camera.y + signedDistance(camera.y, viewable?.[POSITION].y || 0, size)
-    ),
+    x: Math.round(camera.x + signedDistance(camera.x, viewPosition.x, size)),
+    y: Math.round(camera.y + signedDistance(camera.y, viewPosition.y, size)),
   };
   const entities = collectEntities(
     world,
@@ -191,8 +186,7 @@ export const getSceneFrame = (
     const outside = !inside && isOutside(world, entity, structure);
     const opaque = (entity[LIGHT]?.darkness || 0) > 0;
     const inRadius =
-      getDistance(hero?.[POSITION] || camera, entity[POSITION], size) <
-      (hero?.[LIGHT]?.brightness || Infinity);
+      getDistance(hero?.[POSITION] || camera, entity[POSITION], size) < radius;
     const hidden =
       (visibility === "hidden" && !air) ||
       (visibility !== "hidden" && air) ||
@@ -207,8 +201,9 @@ export const getSceneFrame = (
     let movingFacing: Orientation | undefined;
     if (motion) {
       const point = sampleMotion(motion, world.metadata.renderTime);
-      px += point.x - motion.x;
-      py += point.y - motion.y;
+      // A contested step moves the spring partway while the player keeps the same tile.
+      px += point.x - (entity.PLAYER ? Math.round(motion.x) : motion.x);
+      py += point.y - (entity.PLAYER ? Math.round(motion.y) : motion.y);
       if (entity[HOMING]) {
         const dx = motion.x - point.x;
         const dy = motion.y - point.y;
@@ -263,16 +258,17 @@ export const getSceneFrame = (
     };
     if ((visible || includeHidden || health) && hasHealthBar(entity)) {
       const stats = entity[STATS];
+      const hp = stats.hp;
       const neutral = entity[BUILDABLE] || isNeutral(world, entity);
       if (
         stats.scale !== 0 &&
         stats.maxHp > 0 &&
-        (!neutral || entity[TAMEABLE] || stats.hp < stats.maxHp)
+        (!neutral || entity[TAMEABLE] || hp < stats.maxHp)
       ) {
         const entry = add(healthSprite, "hp", particleHeight + 0.01);
         entry.hidden = !visible && !health;
         entry.hp = {
-          value: Math.max(0, Math.floor(stats.hp)),
+          value: Math.max(0, Math.floor(hp)),
           maximum: stats.maxHp,
           color: neutral
             ? colors.silver
@@ -281,17 +277,19 @@ export const getSceneFrame = (
             : colors.lime,
           scale: stats.scale ?? 1,
           x: stats.offsetX || 0,
-          y: stats.offsetY || 0,
+          y: stats.offsetY ?? 0,
         };
       }
     }
     if (health === "only") continue;
+    const inWater = getRenderedWater(world, entity);
     if (!hidden || includeHidden) {
       const segments = getSegments(
         world,
         entity,
         { isTransparent: false, receiveShadow: false },
-        inside
+        inside,
+        inWater
       );
       // Compose silhouettes with the next layer so their pixel edges stay aligned.
       let footprint: Sprite | undefined;
@@ -308,7 +306,7 @@ export const getSceneFrame = (
           segment.offsetX,
           segment.offsetY,
           segment.amount,
-          segment.sprite.id === entity[SPRITE]?.id
+          segment.id === id
             ? movingFacing || segment.facing
             : segment.facing
         );
@@ -324,17 +322,17 @@ export const getSceneFrame = (
     if (
       entity[SWIMMABLE] &&
       !entity[MOVABLE]?.flying &&
-      (entity[SWIMMABLE].swimming || includeHidden)
+      (inWater || includeHidden)
     ) {
       const entry = add(swimmingSprite, "swimming", immersibleHeight);
       entry.swimming = true;
-      entry.hidden = hidden || !entity[SWIMMABLE].swimming;
+      entry.hidden = hidden || !inWater;
     }
     const hasLoot = isLootable(world, entity) || isCollecting(world, entity);
     const lootVisible =
       hasLoot && !hidden && (opaque ? inRadius : visible) && !outside;
     if (hasLoot && (lootVisible || includeHidden)) {
-      const items = (entity[INVENTORY]?.items || [])
+      const items = getRenderedLoot(world, entity)
         .map((itemId: number) =>
           world.getEntityByIdAndComponents(itemId, [ITEM, SPRITE])
         )

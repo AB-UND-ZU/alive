@@ -1,4 +1,10 @@
+import { actorRandom, waitTurns } from "../decisions";
 import { writing } from "../changes";
+import { createRng } from "../../game/math/rng";
+import { getClosestPlayer, getScriptPlayer } from "../players";
+import { PLAYER } from "../components/player";
+import { unitDefinitions } from "../../game/balancing/units";
+import { recordDefeat } from "./cooperation";
 import { RENDERABLE } from "../components/renderable";
 import { World } from "../ecs";
 import { rewardPetKill } from "./petSkills";
@@ -54,13 +60,12 @@ import {
   Orientation,
   orientationPoints,
 } from "../components/orientable";
-import { decayTime, getItemBaseSprite, lootSpeed } from "../../game/assets/utils";
+import { deathDropDelay, decayTime, getItemBaseSprite, lootSpeed } from "../../game/assets/utils";
 import { LAYER } from "../components/layer";
 import { RECHARGABLE } from "../components/rechargable";
 import { IDENTIFIABLE } from "../components/identifiable";
 import { setIdentifier } from "../utils";
 import { getBurning } from "./burn";
-import { PLAYER } from "../components/player";
 import { NPC } from "../components/npc";
 import { play } from "../../game/sound";
 import { STATS } from "../components/stats";
@@ -148,7 +153,8 @@ export const placeRemains = (
   const remains = entity[REMAINABLE]?.cell;
 
   if (remains && !isImmersible(world, position)) {
-    createCell(world, position, remains, "hidden");
+    // Replacing an object does not create a new unexplored cell.
+    createCell(world, position, remains, entity[FOG]?.visibility ?? "hidden", false);
   }
 };
 
@@ -156,12 +162,16 @@ export const MAX_DROP_RADIUS = 5;
 
 const dropSteps = Object.values(orientationPoints);
 
-function createDropSearch(world: World, center: Position, radius: number) {
+function createDropSearch(
+  world: World, center: Position, radius: number, rng = Math.random
+) {
   const level = world.metadata.gameEntity[LEVEL];
   const size = level.size;
   const key = ({ x, y }: Position) => x * size + y;
   let hero: TypedEntity<"PLAYER" | "POSITION"> | undefined;
   let source: Position | undefined;
+  const reserved = new Set<number>();
+  const available = (point: Position) => !reserved.has(key(point)) && isDroppable(world, point);
   let checkedSource = false;
   let flood: { queue: Position[]; head: number; visited: Map<number, boolean> } | undefined;
 
@@ -215,30 +225,32 @@ function createDropSearch(world: World, center: Position, radius: number) {
 
   const search = (origin: Position, limit: number, reaches: typeof hasShortPath) =>
     iterateMatrixFromCenter(
-      level.cells,
+      level.initialized,
       center,
       (x, y) => {
         if (x === center.x && y === center.y) return false;
         const position = { x, y };
-        return isDroppable(world, position) && reaches(position, origin);
+        return available(position) && reaches(position, origin);
       },
       limit,
-      true
+      rng
     );
 
-  return (overrideCenterWalkable?: boolean) => {
+  const find = (overrideCenterWalkable?: boolean) => {
     // Generation supplies the drop position before walkability exists.
     if (level.walkable.length === 0 || radius < 1) return center;
-    if (overrideCenterWalkable && !getLootable(world, center) && !getCollecting(world, center))
+    if (overrideCenterWalkable && !reserved.has(key(center)) && !getLootable(world, center) && !getCollecting(world, center))
       return center;
 
-    if (overrideCenterWalkable !== false && isDroppable(world, center) &&
+    if (overrideCenterWalkable !== false && available(center) &&
         !getCellEntities(world, center).some(entity => entity.LIGHT?.darkness))
       return center;
 
     if (!checkedSource) {
       checkedSource = true;
-      hero = world.getEntity([PLAYER, POSITION]);
+      hero = world.metadata.warpPlayer || world.metadata.localPlayerId !== undefined
+        ? getClosestPlayer(world, center, [])
+        : world.getEntity([PLAYER, POSITION]);
       if (canCross(center)) source = center;
       // A hero beside a hard blocker establishes which side the drop can reach.
       else if (hero && getDistance(center, hero.POSITION, size, 1) === 1 &&
@@ -248,7 +260,29 @@ function createDropSearch(world: World, center: Position, radius: number) {
     if (!source) return center;
     return search(source, 1, hasShortPath) ?? search(source, radius, canReach) ?? center;
   };
+  return (override?: boolean) => {
+    const position = find(override);
+    reserved.add(key(position));
+    return position;
+  };
 }
+
+// A replica knows the inventory IDs and collision grid before the killing blow.
+// Keep placement independent of cosmetic randomness and of other players' turns.
+export const planDrops = (
+  world: World, origin: Position, items: number[], overrideCenterWalkable?: boolean,
+  radius = MAX_DROP_RADIUS, orientation?: Orientation, rng?: () => number
+) => {
+  const size = world.metadata.gameEntity.LEVEL.size;
+  const random = rng ?? createRng(items[0] ^ (origin.x * size + origin.y));
+  const find = createDropSearch(world, origin, radius, random);
+  return shuffle(items, random).map((itemId, index) => ({
+    itemId,
+    position: orientation
+      ? combine(size, origin, orientationPoints[orientation])
+      : find(overrideCenterWalkable && index > 0 ? undefined : overrideCenterWalkable),
+  }));
+};
 
 export const findAdjacentDroppable = (
   world: World,
@@ -413,7 +447,6 @@ export const dropEntity = (
   orientation?: Orientation,
   delay?: number
 ) => {
-  const size = world.metadata.gameEntity[LEVEL].size;
   const inventory = entity[INVENTORY]?.items || [];
 
   placeRemains(world, entity, position);
@@ -444,7 +477,7 @@ export const dropEntity = (
       [RENDERABLE]: { generation: 0 },
       [SPRITE]: getItemBaseSprite({ stackable: "stick" }),
     });
-    requireComponent(entity, INVENTORY).items.push(world.getEntityId(stickEntity));
+    writing(requireComponent(entity, INVENTORY).items).push(world.getEntityId(stickEntity));
   }
 
   const recoverAmmo = entity[DROPPABLE]?.recoverAmmo !== false;
@@ -490,11 +523,11 @@ export const dropEntity = (
   ];
 
   if (!items.length) return [];
-  const findDrop = createDropSearch(world, position, maxRadius);
-  return shuffle(items).map((itemId, index) => {
-    const dropPosition = orientation
-      ? combine(size, position, orientationPoints[orientation])
-      : findDrop(overrideCenterWalkable && index > 0 ? undefined : overrideCenterWalkable);
+  const drops = planDrops(
+    world, position, items, overrideCenterWalkable, maxRadius, orientation,
+    entity[DROPPABLE] && isDead(world, entity) ? undefined : Math.random
+  );
+  return drops.map(({ itemId, position: dropPosition }) => {
     const isCentered =
       dropPosition.x === position.x &&
       dropPosition.y === position.y &&
@@ -518,6 +551,19 @@ export const dropEntity = (
       isCentered,
       isCentered ? [itemId] : [], isCentered
     );
+
+    // Only original, finite quest sources are personal. Dropping or losing
+    // an item already in a bag must never make another copy of it.
+    const { stackable } = itemEntity.ITEM;
+    if (world.metadata.warpPlayer && (
+      (stackable === "book" && entity.SPRITE?.id === unitDefinitions.goldChest.sprite.id) ||
+      (stackable === "golem" && (entity.NPC?.type === "golem" || entity.NPC?.type === "goldGolem")) ||
+      (stackable === "schema" && identifier === "nomadChest") ||
+      (world.metadata.gameEntity.LEVEL.name === "LEVEL_TUTORIAL" && identifier === "dummy" && stackable === "coin")
+    )) {
+      writing(containerEntity.LOOTABLE).personal = true;
+      world.removeComponentFromEntity(containerEntity, HOOKABLE);
+    }
 
     if (itemEntity[POPUP]) {
       const { viewpoint, ...popup } = itemEntity[POPUP];
@@ -549,15 +595,31 @@ export const dropEntity = (
 
 export function hatchEgg(world: World, drop: TypedEntity<"LOOTABLE" | "POSITION">, start = false) {
   const item = world.getEntityByIdAndComponents(drop[INVENTORY]?.items[0], [ITEM, SPRITE]);
-  if (item?.[ITEM].stackable !== "egg" || !Number.isFinite(item[ITEM].amount)) return;
+  const loot = drop[LOOTABLE];
+  const id = item && world.getEntityId(item);
+  if (!item || !id || item[ITEM].stackable !== "egg" || !Number.isFinite(item[ITEM].amount)) {
+    if (loot.hatch) delete writing(loot).hatch;
+    return;
+  }
 
-  const stage = drop[LOOTABLE].crack || 0;
-  if (!stage && !start && Math.random() >= 0.001) return;
+  const stage = loot.crack || 0;
+  if (!stage && !start) {
+    const now = world.metadata.gameEntity[RENDERABLE].generation;
+    if (loot.hatch?.item !== id) {
+      const turns = waitTurns(0.001, actorRandom(world, drop, "hatch")());
+      writing(loot);
+      loot.hatch = { item: id, generation: now + turns - 1 };
+    }
+    if (now < loot.hatch.generation) return;
+  }
+  if (loot.hatch) delete writing(loot).hatch;
   if (stage < 3) {
     writing(drop[LOOTABLE]).crack = stage + 1;
+    writing(item);
     item[SPRITE] = { id: eggCrack.id, amount: stage + 1 };
   } else {
     delete writing(drop[LOOTABLE]).crack;
+    writing(item);
     item[SPRITE] = spriteRef(egg);
     spendItem(world, drop, { ...item[ITEM], amount: 1 }, item);
     const chick = createCell(world, drop[POSITION], "chick", drop[FOG]?.visibility || "fog", false).cell;
@@ -567,15 +629,23 @@ export function hatchEgg(world: World, drop: TypedEntity<"LOOTABLE" | "POSITION"
   rerenderEntity(world, drop);
 }
 
+export function playDeath(world: World, entity: TypedEntity) {
+  play(world, entity, "die", {
+    variant: entity[NPC] ? 1 : 2,
+    intensity: entity[STATS]?.maxHp,
+  });
+}
+
 export default function setupDrop(world: World) {
   let worldGeneration = world.metadata.gameEntity[RENDERABLE]?.generation;
+  if (world.metadata.regional) world.metadata.restoreClocks.push(() => { worldGeneration = world.metadata.gameEntity.RENDERABLE.generation; });
   let referencesGeneration = -1;
+  if (world.metadata.regional) world.metadata.restoreClocks.push(() => { referencesGeneration = -1; });
 
   const onUpdate = (delta: number) => {
     const generation = world
       .getEntities([RENDERABLE, REFERENCE])
       .reduce((total, entity) => entity[RENDERABLE].generation + total, 0);
-    const heroEntity = world.getEntity([PLAYER]);
 
     if (referencesGeneration === generation) return;
 
@@ -595,16 +665,16 @@ export default function setupDrop(world: World) {
           petKnockout(world, entity);
           continue;
         }
-        if (heroEntity && entity[NPC] && getRoot(world, entity) === entity) rewardPetKill(world, heroEntity, entity);
+        if (entity[NPC] && getRoot(world, entity) === entity) {
+          const hero = getScriptPlayer(world, entity, [PLAYER]);
+          if (hero) rewardPetKill(world, hero, entity);
+        }
         if (entity[TAMEABLE] && entity[INVENTORY]) {
           populateInventory(world, world.assertComponents(entity, [INVENTORY, POSITION]), [
             { stackable: "resource", material: "wood", element: "air", amount: 1 },
           ]);
         }
-        play(world, entity, "die", {
-          variant: entity[NPC] ? 1 : 2,
-          intensity: entity[STATS]?.maxHp,
-        });
+        playDeath(world, entity);
         createSequence<"decay", DecaySequence>(
           world,
           entity,
@@ -620,7 +690,7 @@ export default function setupDrop(world: World) {
             undefined,
             MAX_DROP_RADIUS,
             undefined,
-            lootSpeed + decayTime / 2
+            deathDropDelay
           );
       }
     }
@@ -640,7 +710,10 @@ export default function setupDrop(world: World) {
             if (add[NPC].type === "ilexTulip") disposeEntity(world, add);
           }
         }
-        if (heroEntity && entity[NPC] && rootEntity === entity) rewardPetKill(world, heroEntity, entity);
+        if (entity[NPC] && rootEntity === entity) {
+          const hero = getScriptPlayer(world, entity, [PLAYER]);
+          if (hero) rewardPetKill(world, hero, entity);
+        }
         play(world, entity, "die", {
           variant: entity[NPC] ? 1 : 2,
           intensity: entity[STATS]?.maxHp,
@@ -664,11 +737,7 @@ export default function setupDrop(world: World) {
         disposeEntity(world, entity, true, false);
 
         const unitKey = entity[NPC]?.type;
-        if (heroEntity && unitKey) {
-          heroEntity[PLAYER].defeatedUnits[unitKey] =
-            (heroEntity[PLAYER].defeatedUnits[unitKey] || 0) + 1;
-          heroEntity[PLAYER].kills += 1;
-        }
+        if (unitKey) recordDefeat(world, unitKey, entity.ATTACKABLE?.lastAttacker);
 
         // create spawns and remains for vanished units
         const size = world.metadata.gameEntity[LEVEL].size;
@@ -722,6 +791,10 @@ export default function setupDrop(world: World) {
           });
         }
 
+        const facing = entity[HARVESTABLE].dropFacing;
+        const direction = facing && isDroppable(world,
+          combine(world.metadata.gameEntity.LEVEL.size, entity[POSITION], orientationPoints[facing]))
+          ? facing : undefined;
         if (yields.length > 0) {
           const placeholder: TypedEntity<
             "INVENTORY" | "POSITION" | "LOOTABLE"
@@ -738,7 +811,7 @@ export default function setupDrop(world: World) {
             placeholder[POSITION],
             !isDigging,
             undefined,
-            undefined,
+            direction,
             isDigging ? 0 : lootSpeed + decayTime
           );
         }
@@ -749,7 +822,7 @@ export default function setupDrop(world: World) {
           entity[POSITION],
           yields.length === 0 && !isDigging,
           undefined,
-          undefined,
+          direction,
           isDigging ? 0 : lootSpeed + decayTime / (yields.length === 0 ? 1 : 2)
         );
       } else if (
@@ -774,7 +847,7 @@ export default function setupDrop(world: World) {
 
       if (rootEntity && !hasComponent(rootEntity, HARVESTABLE)) continue;
 
-      if (!rootEntity || isDecayed(world, entity)) {
+      if (!rootEntity || isDecayed(world, rootEntity) || isDecayed(world, entity)) {
         disposeEntity(world, entity);
       }
     }
@@ -782,6 +855,7 @@ export default function setupDrop(world: World) {
     // replace decayed entities, increase slay counter and evaporate unit
     for (const entity of world.getMarkedEntities([DROPPABLE, RENDERABLE, POSITION], DROPPABLE_PENDING)) {
       if (!isDecayed(world, entity) || entity[BURNABLE]?.combusted) continue;
+      if (world.metadata.regional && entity[PLAYER]) continue;
       const rootEntity = getRoot(world, entity);
 
       if (isDead(world, entity) || isDead(world, rootEntity)) {
@@ -794,11 +868,10 @@ export default function setupDrop(world: World) {
         if (giant) startGiantRevival(world, entity);
         animateEvaporate(world, entity, giant ? { sprite: ghost, fast: false } : undefined);
 
-        if (heroEntity && unitKey && entity === rootEntity) {
-          heroEntity[PLAYER].defeatedUnits[unitKey] =
-            (heroEntity[PLAYER].defeatedUnits[unitKey] || 0) + 1;
-          heroEntity[PLAYER].kills += 1;
-          if (unitKey === "tutorialBoss") checkUnlocks(world);
+        if (unitKey && entity === rootEntity) {
+          recordDefeat(world, unitKey, entity.ATTACKABLE?.lastAttacker);
+          if (unitKey === "tutorialBoss" && !world.metadata.warpPlayer)
+            checkUnlocks(world);
         }
       }
     }

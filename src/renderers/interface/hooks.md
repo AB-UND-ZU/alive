@@ -18,6 +18,7 @@ export type WorldContext = {
   ecs: WorldType | null;
   initial: boolean;
   setInitial: React.Dispatch<React.SetStateAction<boolean>>;
+
   suspended: boolean;
   setSuspended: React.Dispatch<React.SetStateAction<boolean>>;
   paused: boolean;
@@ -27,5 +28,7 @@ export type WorldContext = {
   saveStatus?: SaveStatus;
   saveGame: () => void;
   openMenu: () => void;
+  joinServer?: (address: string, username?: string) => void;
+  serverStatus?: ConnectionStatus;
 };
 ```

@@ -1,3 +1,4 @@
+import * as simulation from "../../engine/simulation";
 import { createNpc } from "../../bindings/creation";
 import { orientations, orientationPoints } from "../../engine/components/orientable";
 import { applySnow, isSnowy, thawTerrain } from "../../engine/systems/freeze";
@@ -29,7 +30,7 @@ function arena() {
   memory.nextAttack = Infinity;
   const startRoom = (roll: number) => {
     memory.nextHazard = getGeneration(world) + 1;
-    const random = jest.spyOn(Math, "random").mockReturnValue(roll);
+    const random = jest.spyOn(simulation, "decisionDraw").mockReturnValue(roll);
     try {
       advanceUntil(world, () => !!memory.room);
     } finally {
@@ -45,7 +46,7 @@ it("fires ten side-by-side Ruby Disc triples from each wall and crosses the wide
   const { world, hero, center, memory, startRoom } = arena();
   startRoom(0.97);
   expect(memory.room?.type).toBe("discs");
-  jest.spyOn(Math, "random").mockReturnValue(0.9);
+  jest.spyOn(simulation, "decisionDraw").mockReturnValue(0.9);
   const start = memory.room!.start;
   const shots = () => world.getEntities(["HOMING", "POSITION", "ORIENTABLE", "CASTABLE", "SPRITE"])
     .filter(entity => entity.HOMING.type === "rubyDisc");
@@ -90,7 +91,7 @@ it("fires inline Ruby Disc triples one after another down the same lane", () => 
   const { world, center, memory } = arena();
   const start = getGeneration(world) + 1;
   memory.room = { type: "discs", start, discSides: ["left", "right", "up", "down"] };
-  jest.spyOn(Math, "random").mockReturnValue(0.1);
+  jest.spyOn(simulation, "decisionDraw").mockReturnValue(0.1);
   const shots = () => world.getEntities(["HOMING", "POSITION", "ORIENTABLE"])
     .filter(entity => entity.HOMING.type === "rubyDisc");
   const launches = new Map(orientations.map(facing => [facing, [] as { tick: number; lane: number }[]]));
@@ -145,7 +146,7 @@ it("floods a snow-covered edge as ice and thaws it back to shallow water", () =>
   startRoom(0.8);
   expect(memory.room?.type).toBe("rain");
   const cells = world.metadata.gameEntity.LEVEL.cells;
-  const random = jest.spyOn(Math, "random").mockReturnValue(0);
+  const random = jest.spyOn(simulation, "decisionDraw").mockReturnValue(0);
   try {
     advanceTicks(world, 2);
   } finally {

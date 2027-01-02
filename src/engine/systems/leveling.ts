@@ -1,5 +1,6 @@
 import { writing } from "../changes";
 import type { TypedEntity } from "../entities";
+import { getClosestPlayer } from "../players";
 import { POSITION } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
 import { SWIMMABLE } from "../components/swimmable";
@@ -24,7 +25,7 @@ import { ORIENTABLE } from "../components/orientable";
 import { SPRITE } from "../components/sprite";
 import { clamp, copy, getDistance } from "../../game/math/std";
 import { disposeEntity } from "./map";
-import { FOG } from "../components/fog";
+import { FOG, fogVisibility } from "../components/fog";
 import { PLAYER } from "../components/player";
 import { isDead } from "./damage";
 import { isGhost } from "./fate";
@@ -94,6 +95,7 @@ export const getLevelStats = (classKey: ClassKey, level: number) => {
     writing(total).maxMp += levelStats.maxMp;
     return total;
   }, getClassData(classKey).stats);
+  writing(stats);
   stats.maxXp =
     levelingStats[classKey][Math.min(level - 1, classLevels.length - 1)].xp;
   return stats;
@@ -130,7 +132,7 @@ export const hasLevelUp = (world: World, entity: TypedEntity<"STATS">) =>
   entity[STATS].level > 0 && entity[STATS].xp >= entity[STATS].maxXp;
 
 function releaseXp(
-  world: World, entity: TypedEntity<"POSITION">, offering?: XpSequence["offering"]
+  world: World, entity: TypedEntity<"POSITION">, offering?: XpSequence["offering"], recipient?: number
 ) {
   const castableEntity = entities.createSpell(world, {
     [BELONGABLE]: { faction: "nature" },
@@ -147,14 +149,16 @@ function releaseXp(
     "xp",
     "acquireXp",
     {
-      generation: 0, offering,
+      generation: 0, offering, recipient,
     }
   );
 }
 
 export default function setupLeveling(world: World) {
   let referencesGeneration = -1;
+  if (world.metadata.regional) world.metadata.restoreClocks.push(() => { referencesGeneration = -1; });
   let worldGeneration = -1;
+  if (world.metadata.regional) world.metadata.restoreClocks.push(() => { worldGeneration = world.metadata.gameEntity.RENDERABLE.generation; });
   const entityGenerations: Record<string, number> = {};
 
   const onUpdate = (delta: number) => {
@@ -164,7 +168,9 @@ export default function setupLeveling(world: World) {
       .getEntities([RENDERABLE, REFERENCE])
       .reduce((total, entity) => entity[RENDERABLE].generation + total, 0);
 
-    if (referencesGeneration === generation) return;
+    // A retiring sequence can cancel the world tick in the reference sum.
+    const currentWorldGeneration = world.metadata.gameEntity[RENDERABLE].generation;
+    if (referencesGeneration === generation && currentWorldGeneration === worldGeneration) return;
 
     referencesGeneration = generation;
 
@@ -226,13 +232,10 @@ export default function setupLeveling(world: World) {
 
     // animate XP collection
     const hero = world.getEntity([PLAYER, POSITION]);
-    const currentWorldGeneration =
-      world.metadata.gameEntity[RENDERABLE].generation;
 
     if (
-      !hero ||
-      isDead(world, hero) ||
-      isGhost(world, hero) ||
+      (!world.metadata.warpPlayer &&
+        (!hero || isDead(world, hero) || isGhost(world, hero))) ||
       currentWorldGeneration === worldGeneration
     )
       return;
@@ -245,11 +248,15 @@ export default function setupLeveling(world: World) {
       LOOTABLE,
       POSITION,
     ])) {
-      // Feeding XP is already earned and follows the pet even outside the hero's sight.
+      const collector = world.metadata.warpPlayer
+        ? getClosestPlayer(world, entity[POSITION], [PLAYER], (position, player) =>
+            getDistance(position, entity[POSITION], size, 1) <= 4 &&
+            fogVisibility(world, entity, player) === "visible")
+        : hero;
       const offering = entity[LOOTABLE].offering;
       if (!offering && (
-        entity[FOG].visibility !== "visible" ||
-        getDistance(hero[POSITION], entity[POSITION], size, 1) > 4
+        !collector || fogVisibility(world, entity, collector) !== "visible" ||
+        getDistance(collector[POSITION], entity[POSITION], size, 1) > 4
       ))
         continue;
 
@@ -263,7 +270,8 @@ export default function setupLeveling(world: World) {
       const xpEntity = world.assertByIdAndComponents(xpItem, [ITEM]);
       const amount = xpEntity[ITEM].amount;
 
-      releaseXp(world, entity, offering);
+      releaseXp(world, entity, offering,
+        world.metadata.warpPlayer && !offering && collector ? world.getEntityId(collector) : undefined);
 
       if (amount <= 1) {
         disposeEntity(world, entity);

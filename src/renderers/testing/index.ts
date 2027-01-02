@@ -1,16 +1,21 @@
-import { createFrameClock, FrameWorld, systemsFrame } from "../interface/clock";
+import { FrameWorld, systemsFrame } from "../interface/clock";
 
+// The historical cadence is a reference fixture for frame-indexed tests.
 export const createTestingRenderer = (world: FrameWorld) => {
-  const clock = createFrameClock(world);
-  // Tests request exact steps rather than the browser's initial update.
-  clock.reset();
-
-  const step = (frames = 1) => {
-    for (let frame = 0; frame < frames; frame += 1) {
-      clock.advance(systemsFrame);
+  let remainder = 0;
+  const advance = (delta: number, paused = false) => {
+    if (!paused) {
+      remainder += delta;
+      while (remainder >= systemsFrame) {
+        remainder -= systemsFrame;
+        world.update(systemsFrame);
+      }
     }
     return world.metadata.renderTime;
   };
-
-  return { ...clock, step };
+  const step = (frames = 1) => {
+    for (let frame = 0; frame < frames; frame++) advance(systemsFrame);
+    return world.metadata.renderTime;
+  };
+  return { advance, step };
 };

@@ -18,6 +18,7 @@ import { createItemAsDrop } from "../../../engine/systems/drop";
 import { Item, ITEM } from "../../../engine/components/item";
 import { ORIENTABLE } from "../../../engine/components/orientable";
 import {
+  setIdentifier,
   assertIdentifierAndComponents,
   TEST_MODE,
 } from "../../../engine/utils";
@@ -30,9 +31,11 @@ import { createSequence } from "../../../engine/systems/sequence";
 import { none } from "../../assets/sprites";
 import { createPopup } from "../../../engine/systems/popup";
 import { getTraderDeals } from "../../balancing/trading";
+import { POPUP } from "../../../engine/components/popup";
+import { getCellEntities } from "../../../engine/systems/map";
 import { TRACKABLE } from "../../../engine/components/trackable";
 
-export const menuSize = 54;
+export const menuSize = 48;
 export const menuName: LevelName = "LEVEL_MENU";
 
 export function* generateMenu(world: World) {
@@ -54,6 +57,9 @@ export function* generateMenu(world: World) {
 
   // create menu layout and insert player
   insertArea(world, centerArea, 0, 0);
+  const servers = { x: 8, y: 8 };
+  setMatrix(worldMatrix, servers.x, servers.y, "portal");
+  setMatrix(worldMatrix, 8, 26, "credits_sign");
   setMatrix(worldMatrix, menuSpawn.x, menuSpawn.y, "player");
   initializeCell(world, menuSpawn.x, menuSpawn.y);
 
@@ -689,4 +695,9 @@ export function* generateMenu(world: World) {
     menuCorner,
     add(menuCorner, { x: menuWidth, y: menuHeight })
   );
+  const serverPortal = getCellEntities(world, servers).find(
+    (entity) => entity[POPUP]
+  )!;
+  createPopup(world, serverPortal, { tabs: ["server"], server: {} });
+  setIdentifier(world, serverPortal, "server_portal");
 }

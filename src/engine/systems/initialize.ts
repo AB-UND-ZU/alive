@@ -1,5 +1,7 @@
 import { writing } from "../changes";
 import { hasComponent } from "../entities";
+import { maxPendingAxes } from "../protocol";
+import { PLAYER } from "../components/player";
 import { World } from "../ecs";
 import { Position, POSITION } from "../components/position";
 import { LEVEL } from "../components/level";
@@ -33,12 +35,12 @@ export const initializeCell = (world: World, x: number, y: number) => {
   writing(world.metadata.gameEntity[LEVEL].initialized[x])[y] = true;
 };
 
-export const getUninitializedCells = (
+const queueCells = (
+  cells: Set<number>,
   world: World,
   topLeft: Position,
   bottomRight: Position
 ) => {
-  const cells = [];
   const size = world.metadata.gameEntity[LEVEL].size;
   const delta = {
     x: directedDistance(topLeft.x, bottomRight.x, size),
@@ -51,11 +53,10 @@ export const getUninitializedCells = (
       const y = normalize(topLeft.y + offsetY, size);
 
       if (!world.metadata.gameEntity[LEVEL].initialized[x][y]) {
-        cells.push({ x, y });
+        cells.add(x * size + y);
       }
     }
   }
-  return cells;
 };
 
 export const initializeArea = (
@@ -80,70 +81,110 @@ export const initializeArea = (
   }
 };
 
+function terrainWindow(world: World, currentPosition: Position) {
+  const size = world.metadata.gameEntity.LEVEL.size;
+  const initializeCorner = {
+    x:
+      currentPosition.x -
+      Math.floor(world.metadata.dimensions.renderedColumns / 2) -
+      initializeOverscan.x,
+    y:
+      currentPosition.y -
+      Math.floor(world.metadata.dimensions.renderedRows / 2) -
+      initializeOverscan.y,
+  };
+  const initializeSize = {
+    x: Math.min(
+      size - 1,
+      world.metadata.dimensions.renderedColumns + initializeOverscan.x * 2
+    ),
+    y: Math.min(
+      size - 1,
+      world.metadata.dimensions.renderedRows + initializeOverscan.y * 2
+    ),
+  };
+  return { initializeCorner, initializeSize };
+}
+
+// Prepare both first and returning entry points without invoking AI, scripts,
+// visibility or discovery. Distant encounters keep their approach trigger.
+export function prepareEntry(world: World, positions: Position[]) {
+  for (const position of positions) {
+    const { initializeCorner, initializeSize } = terrainWindow(world, position);
+    initializeArea(world, initializeCorner, add(initializeCorner, initializeSize));
+  }
+  const level = world.metadata.gameEntity.LEVEL;
+  if (!level.walkable.length) writing(level).walkable = getWalkableMatrix(world);
+}
+
 export default function setupInitialize(world: World) {
-  let viewablePosition: Position | undefined;
+  const positions = new Map<number, Position>();
   let worldName = "";
-  let pendingCells: Position[] = [];
+  const pendingCells = new Set<number>();
 
   const onUpdate = (delta: number) => {
+    if (world.metadata.regional) return;
     const level = world.metadata.gameEntity[LEVEL];
 
     // reset tracked position on changing worlds
     const reset = worldName !== level.name;
     if (reset) {
       worldName = level.name;
-      viewablePosition = undefined;
+      positions.clear();
+      pendingCells.clear();
     }
 
     const size = world.metadata.gameEntity[LEVEL].size;
     const viewables = world.getEntities([VIEWABLE, POSITION]);
     const viewable = getActiveViewable(viewables);
-    const currentPosition = viewable[POSITION];
+    const targets = world.metadata.warpPlayer
+      ? world
+          .getEntities([PLAYER, POSITION])
+          .filter((player) => player[PLAYER].connected !== false)
+      : viewable
+      ? [viewable]
+      : [];
+    for (const target of targets) {
+      const id = world.getEntityId(target);
+      const currentPosition = target[POSITION];
+      const viewablePosition = positions.get(id);
 
-    if (
-      currentPosition &&
-      (!viewablePosition ||
-        viewablePosition.x !== currentPosition.x ||
-        viewablePosition.y !== currentPosition.y)
-    ) {
-      const initializeCorner = {
-        x:
-          currentPosition.x -
-          Math.floor(world.metadata.dimensions.renderedColumns / 2) -
-          initializeOverscan.x,
-        y:
-          currentPosition.y -
-          Math.floor(world.metadata.dimensions.renderedRows / 2) -
-          initializeOverscan.y,
-      };
-      const initializeSize = {
-        x: Math.min(
-          size - 1,
-          world.metadata.dimensions.renderedColumns + initializeOverscan.x * 2
-        ),
-        y: Math.min(
-          size - 1,
-          world.metadata.dimensions.renderedRows + initializeOverscan.y * 2
-        ),
-      };
-
-      pendingCells.push(
-        ...getUninitializedCells(
+      if (
+        currentPosition &&
+        (!viewablePosition ||
+          viewablePosition.x !== currentPosition.x ||
+          viewablePosition.y !== currentPosition.y)
+      ) {
+        if (world.metadata.warpPlayer) {
+          // The next frame must contain even the far edge of a predicted view.
+          // Only the outer margin can wait behind other players' queued cells.
+          const { renderedColumns, renderedRows } = world.metadata.dimensions;
+          const x = Math.ceil(renderedColumns / 2) + maxPendingAxes;
+          const y = Math.ceil(renderedRows / 2) + maxPendingAxes;
+          const corner = add(currentPosition, { x: -x, y: -y });
+          initializeArea(world, corner, add(corner, {
+            x: Math.min(size - 1, 2 * x),
+            y: Math.min(size - 1, 2 * y),
+          }));
+        }
+        const { initializeCorner, initializeSize } = terrainWindow(world, currentPosition);
+        queueCells(
+          pendingCells,
           world,
           initializeCorner,
           add(initializeCorner, initializeSize)
-        )
-      );
+        );
 
-      viewablePosition = { ...currentPosition };
+        positions.set(id, { ...currentPosition });
+      }
     }
 
     // gradually initialize more cells
-    const pendingCount = pendingCells.length;
-    const factor = reset ? 1 : 0.1;
-    for (let index = 0; index < pendingCount * factor; index += 1) {
-      const cell = pendingCells.shift();
-      initializeCell(world, cell!.x, cell!.y);
+    let remaining = reset ? pendingCells.size : Math.ceil(pendingCells.size / 10);
+    for (const cell of pendingCells) {
+      pendingCells.delete(cell);
+      initializeCell(world, Math.floor(cell / size), cell % size);
+      if (--remaining === 0) break;
     }
 
     // initally create walkable matrix

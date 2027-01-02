@@ -1,8 +1,10 @@
+import { getLocalPlayer } from "../../../engine/players";
 import { useFrame } from "@react-three/fiber";
 import { animated, useSpring } from "@react-spring/three";
 import { Position, POSITION } from "../../../engine/components/position";
 import { Sprite, SPRITE } from "../../../engine/components/sprite";
 import Entity from "../Entity";
+import { updateLocalMatrix } from "../Entity/matrixUpdates";
 import {
   useGame,
   useHero,
@@ -15,17 +17,16 @@ import { Renderable, RENDERABLE } from "../../../engine/components/renderable";
 import { useDimensions } from "../../../components/Dimensions";
 import { getEntityGeneration } from "../../../engine/systems/renderer";
 import { getCell } from "../../../engine/systems/map";
-import { isImmersible } from "../../../engine/systems/immersion";
-import { SHADOWABLE } from "../../../engine/components/shadowable";
+import { getRenderedWater } from "../../interface/segments";
 import { traceCircularVisiblity } from "../../../game/math/tracing";
 import { getDistance, random } from "../../../game/math/std";
 import { LEVEL } from "../../../engine/components/level";
-import { localPlayer, PLAYER } from "../../../engine/components/player";
+import { PLAYER } from "../../../engine/components/player";
 import { isOutside } from "../../../engine/systems/enter";
 import { useEffect, useMemo, useRef } from "react";
 import { createGameClock } from "../../../game/music/clock";
 import { collectScene } from "../../interface/scene";
-import { LAYER } from "../../../engine/components/layer";
+import { displayTurn, getBrightness } from "../../../engine/presentation";
 import { LIGHT } from "../../../engine/components/light";
 import { VIEWABLE } from "../../../engine/components/viewable";
 import { orientationPoints } from "../../../engine/components/orientable";
@@ -40,17 +41,21 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
   const { position, fraction, viewable, jump } = useViewpoint();
   const overscan = useOverscan(position.x, position.y, suspended || jump);
   const game = useGame();
-  const hero = useHero() || (ecs && localPlayer(ecs));
+  const hero =
+    useHero() || (ecs && getLocalPlayer(ecs, [RENDERABLE, POSITION]));
   const heroX = hero?.[POSITION].x || 0;
   const heroY = hero?.[POSITION].y || 0;
-  const brightness = hero?.[LIGHT]?.brightness || 0;
+  const brightness = getBrightness(ecs, hero) || 0;
   const occlusionGeneration = ecs?.metadata.occlusionGeneration || 0;
   const shadowCasters = useMemo(() => {
     const casters = new Set<number>();
     if (!ecs || !hero || brightness <= 0) return casters;
 
     // Prepare blockers before the light moves into a neighboring cell.
-    for (const offset of [{ x: 0, y: 0 }, ...Object.values(orientationPoints)]) {
+    for (const offset of [
+      { x: 0, y: 0 },
+      ...Object.values(orientationPoints),
+    ]) {
       const origin = { x: heroX + offset.x, y: heroY + offset.y };
       for (const point of traceCircularVisiblity(ecs, origin, brightness)) {
         const cell = getCell(ecs, point);
@@ -62,15 +67,8 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
     return casters;
     // Walls can change without changing the light coordinates.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    ecs,
-    hero,
-    heroX,
-    heroY,
-    brightness,
-    occlusionGeneration,
-  ]);
-  const structure = hero?.[LAYER]?.structure;
+  }, [ecs, hero, heroX, heroY, brightness, occlusionGeneration]);
+  const structure = hero?.LAYER?.structure;
   const damageReceived =
     (hero?.[PLAYER].receivedStats.melee || 0) +
     (hero?.[PLAYER].receivedStats.magic || 0) +
@@ -83,6 +81,9 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
     pause: paused,
   }));
   const clock = useMemo(() => (ecs ? createGameClock(ecs) : undefined), [ecs]);
+  useEffect(() => {
+    if (!paused && !suspended) return clock?.start();
+  }, [clock, paused, suspended]);
   const castableQuadrants = useRef<Record<number, Position>>({});
 
   // rerender on explicit systems updates
@@ -95,7 +96,7 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
     clock.advance(delta * 1000);
 
     const quake = viewable?.[VIEWABLE]?.quake;
-    if (quake !== undefined && game && quake > game[RENDERABLE].generation) {
+    if (quake !== undefined && game && quake > displayTurn(ecs)) {
       api.start({
         to: async (next) => {
           await next({
@@ -119,11 +120,20 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
   }, [api, paused, suspended, clock]);
 
   useEffect(() => {
-    if (!hero) return;
-    const shakeIntensity = damageReceived - (damageRef.current ?? damageReceived);
-    damageRef.current = damageReceived;
+    // don't shake for damage received before loading a saved game
+    if (hero && damageRef.current === undefined) {
+      damageRef.current = damageReceived;
+      return;
+    }
 
-    if (shakeIntensity > 0) {
+    // shake screen on damage
+    const shakeIntensity = damageReceived - (damageRef.current || 0);
+
+    if (hero && shakeIntensity > 0) {
+      damageRef.current =
+        hero[PLAYER].receivedStats.melee +
+        hero[PLAYER].receivedStats.magic +
+        hero[PLAYER].receivedStats.true;
       const shakeDistance = (Math.sqrt(shakeIntensity) + 1) * shakeFactor;
       const shakeAngle = random(0, 359);
       const shakeX = Math.sin((shakeAngle / 360) * Math.PI * 2) * shakeDistance;
@@ -142,8 +152,11 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
           });
         },
       });
+    } else if (shakeIntensity < 0) {
+      // reset damage counter if hero dies
+      damageRef.current = 0;
     }
-  }, [hero, damageReceived, api]);
+  }, [hero, damageReceived, api, dimensions.aspectRatio]);
 
   if (!ecs || !game || suspended) return null;
 
@@ -164,7 +177,12 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
   );
 
   return (
-    <animated.group position-x={values.x} position-y={values.y}>
+    <animated.group
+      matrixAutoUpdate={false}
+      onUpdate={updateLocalMatrix}
+      position-x={values.x}
+      position-y={values.y}
+    >
       {renderableEntities.map(
         ([renderedX, renderedY, inside, entityId, entity, health]) => (
           <Entity
@@ -183,10 +201,10 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
                 hero?.[POSITION] || position,
                 entity[POSITION],
                 size
-              ) < (hero?.[LIGHT]?.brightness || Infinity)
+              ) < (brightness || Infinity)
             }
             castShadow={shadowCasters.has(Number(entityId))}
-            inWater={!!entity[SHADOWABLE] && isImmersible(ecs, entity[POSITION])}
+            inWater={getRenderedWater(ecs, entity)}
             outside={!inside && isOutside(ecs, entity, structure)}
             inside={inside}
             generation={getEntityGeneration(ecs, entity)}

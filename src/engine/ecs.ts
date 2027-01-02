@@ -1,8 +1,14 @@
+import { birth } from "./decisions";
 import type { SimulationRole } from "./localHost";
+import { writing } from "./changes";
+import { nextDelay } from "./deadlines";
 import { startSimulation } from "./simulation";
+import { prepareNativeOrder } from "./nativeOrder";
 import { spriteRef } from "../game/assets/spriteIds";
 import type { LevelDestination } from "../game/levels/generation";
 import { SPRITE, type Sprite, type SpriteRef } from "./components/sprite";
+import { POSITION } from "./components/position";
+import { registerEntity } from "./systems/map";
 import {
   initializeParticleMotion,
   releaseMotion,
@@ -30,11 +36,11 @@ export type World = ReturnType<typeof createWorld>;
 
 // The parts of our ECS fork read directly by the game and save serializer.
 export type PatchedWorld = {
-  regionChange?: (id: number) => void;
-  membership?: (id: number, value: TypedEntity | null) => void;
   ecs: World;
   nextId: number;
   entities: TypedEntity[];
+  regionChange?: (id: number) => void;
+  membership?: (id: number, value: TypedEntity | null) => void;
   entityIds: { get(entity: object): number | undefined };
   deferredRemovals: { entities: Set<TypedEntity> };
 };
@@ -42,12 +48,21 @@ export type PatchedWorld = {
 export default function createWorld(role: SimulationRole = "solo") {
   const world = ECS.createWorld() as unknown as PatchedWorld;
 
-  const createEntity = (): TypedEntity => ECS.createEntity(world);
+  let presentationId = -1;
+  const createEntity = (): TypedEntity => {
+    if (role !== "speculative" && !world.ecs?.metadata.presentation) return ECS.createEntity(world);
+    const ids = world as unknown as { nextId: number };
+    const nextId = ids.nextId;
+    ids.nextId = world.ecs.metadata.presentation ? presentationId-- : world.ecs.metadata.provisionalId--;
+    const entity = ECS.createEntity(world);
+    ids.nextId = nextId;
+    return entity;
+  };
   // recreate an entity with its previous ID, e.g. when loading a saved game
-  const restoreEntity = (entityId: number) => {
+  const restoreEntity = (entityId: number): TypedEntity => {
     const nextId = world.nextId;
     world.nextId = entityId;
-    const entity = createEntity();
+    const entity = ECS.createEntity(world);
     world.nextId = Math.max(nextId, entityId + 1);
     return entity;
   };
@@ -188,7 +203,12 @@ export default function createWorld(role: SimulationRole = "solo") {
         ? spriteRef(componentData as SpriteRef)
         : componentData
     );
+    if (componentName === "BEHAVIOUR" && entity.BEHAVIOUR && !entity.BEHAVIOUR.birth) {
+      const identity = birth(ecs);
+      if (identity) entity.BEHAVIOUR.birth = identity;
+    }
     if (componentName === PARTICLE) initializeParticleMotion(ecs, entity);
+    if (componentName === "EXERTABLE") ecs.metadata.pendingMagic = true;
 
     // Derive query markers from populated components, including restored saves.
     if (componentName === SEQUENCABLE && entity[SEQUENCABLE] && hasStates(entity[SEQUENCABLE]))
@@ -218,17 +238,22 @@ export default function createWorld(role: SimulationRole = "solo") {
     ECS.addSystem(world, () => system(ecs));
 
   const update = (delta: number) => {
-    if (world.ecs.metadata.multiplayer) world.ecs.metadata.firstStepId = world.nextId;
     world.ecs.metadata.elapsed += delta;
-    world.ecs.metadata.renderTime = world.ecs.metadata.controlled
-      ? Math.max(world.ecs.metadata.elapsed, world.ecs.metadata.renderTime)
-      : world.ecs.metadata.elapsed;
+    world.ecs.metadata.renderTime = world.ecs.metadata.elapsed;
     if (world.ecs.metadata.gameEntity[LEVEL]?.name !== "LEVEL_MENU") {
       world.ecs.metadata.playtime += delta;
     }
+    // Advance existing clocks before input systems inspect or reset them.
+    // Sequences created in any phase of this event start at age zero.
+    if (ecs.metadata.scheduled && delta > 0) {
+      for (const owner of ecs.getMarkedEntities([SEQUENCABLE, RENDERABLE], SEQUENCABLE_ACTIVE))
+        for (const state of Object.values(owner.SEQUENCABLE.states))
+          if (state) writing(state).elapsed = Math.round((state.elapsed + delta) * 1000) / 1000;
+    }
     ECS.update(world, delta);
     updateParticleMotions(ecs);
-    updateCameraMotion(ecs);
+    if (!ecs.metadata.reconciling) updateCameraMotion(ecs);
+    if (delta > 0 || world.ecs.metadata.scheduled) world.ecs.metadata.commit++;
   };
   const cleanup = ECS.cleanup.bind(ECS, world);
 
@@ -245,6 +270,7 @@ export default function createWorld(role: SimulationRole = "solo") {
     addComponentToEntity,
     removeComponentFromEntity,
     addSystem,
+    nextDelay: (): number => nextDelay(ecs),
     update,
     cleanup,
 
@@ -256,6 +282,7 @@ export default function createWorld(role: SimulationRole = "solo") {
     metadata: {
       role,
       regional: role === "speculative",
+      restoreClocks: [] as ((turns: Record<string, number>) => void)[],
       reconciling: false,
       provisionalId: -0x40000000,
       gameEntity: {} as TypedEntity<"LEVEL" | "RENDERABLE" | "REFERENCE">,
@@ -263,13 +290,6 @@ export default function createWorld(role: SimulationRole = "solo") {
       sequenceEntity: {} as TypedEntity<"RENDERABLE" | "REFERENCE">,
       renderEntity: {} as TypedEntity<"RENDERABLE">,
       initial: true,
-      multiplayer: false,
-      effects: undefined as ReturnType<typeof import("../multiplayer/effects").createEffects> | undefined,
-      firstStepId: Infinity,
-      restoreClocks: [] as ((turns: Record<string, number>) => void)[],
-      controller: undefined as import("../multiplayer/simulation").Controller | undefined,
-      controlled: undefined as number | undefined,
-      reader: undefined as number | undefined,
       // milliseconds spent in levels other than the menu
       playtime: 0,
       headless: false,
@@ -325,7 +345,6 @@ export default function createWorld(role: SimulationRole = "solo") {
       saveId: undefined as string | undefined,
       readOnlySaves: false,
       loadGame: (saveId: string) => {},
-      joinServer: (address: string, username?: string) => {},
       eraseGame: (saveId: string) => {},
       generateLevel: (destination: LevelDestination) => {},
       setLoading: undefined as ((line: Sprite[]) => void) | undefined,
@@ -354,6 +373,7 @@ export const createLevel = (world: World, name: LevelName, size: number) => {
   world.metadata.gameEntity = entities.createGame(world, {
     [LEVEL]: {
       name,
+      movementSeed: world.metadata.epoch >>> 0,
       map: {},
       size,
       walkable: [],
@@ -395,12 +415,13 @@ export const createLevel = (world: World, name: LevelName, size: number) => {
   return world.metadata.gameEntity;
 };
 
-export const createSystems = (world: World, fate = systems.setupFate) => {
+export const createSystems = (world: World) => {
   // start ordered systems
-  if (!world.metadata.multiplayer) world.addSystem(systems.setupInitialize);
+  world.addSystem(systems.setupInitialize);
   world.addSystem(systems.setupTick);
   world.addSystem(systems.setupFreeze);
   world.addSystem(systems.setupAi);
+  world.addSystem(() => ({ onUpdate: () => prepareNativeOrder(world) }));
   world.addSystem(systems.setupTrigger);
   world.addSystem(systems.setupPopup);
   world.addSystem(systems.setupFishing);
@@ -425,7 +446,7 @@ export const createSystems = (world: World, fate = systems.setupFate) => {
   world.addSystem(systems.setupSequence);
   world.addSystem(systems.setupFocus);
   world.addSystem(systems.setupNeedle);
-  world.addSystem(fate);
+  world.addSystem(systems.setupFate);
   world.addSystem(systems.setupDrop);
   world.addSystem(systems.setupLeveling);
   world.addSystem(systems.setupImmersion);
@@ -435,9 +456,11 @@ export const createSystems = (world: World, fate = systems.setupFate) => {
 };
 
 export const preloadLevel = (world: World) => {
-  // ensure all entities are registered by running map system once
+  // Cleanup may have consumed creation events before the level was preloaded.
   const mapSystem = systems.setupMap(world);
   mapSystem.onUpdate(0);
+  for (const entity of world.getEntities([POSITION]))
+    registerEntity(world, entity);
 
   // run one full game tick
   world.metadata.ecs.ecs.update(0);

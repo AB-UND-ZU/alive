@@ -1,5 +1,7 @@
 import type { Sprite } from "../../engine/components/sprite";
 import { cameraSpring, getCameraMotion, Motion } from "../../engine/motion";
+import type { ConnectionStatus } from "../../engine/network/client";
+import { selectViewable } from "../../engine/players";
 import {
   createContext,
   useCallback,
@@ -17,7 +19,7 @@ import { REFERENCE } from "../../engine/components/reference";
 import { VIEWABLE } from "../../engine/components/viewable";
 import { signedDistance } from "../../game/math/std";
 import { LEVEL } from "../../engine/components/level";
-import { LIGHT } from "../../engine/components/light";
+import { getBrightness } from "../../engine/presentation";
 import { Entity, TypedEntity } from "../../engine/entities";
 import { IDENTIFIABLE } from "../../engine/components/identifiable";
 
@@ -37,7 +39,8 @@ export type WorldContext = {
   saveStatus?: SaveStatus;
   saveGame: () => void;
   openMenu: () => void;
-  cancelConnection?: () => void;
+  joinServer?: (address: string, username?: string) => void;
+  serverStatus?: ConnectionStatus;
 };
 
 const initialContext: WorldContext = {
@@ -79,32 +82,48 @@ const useId = () => {
   return id.current;
 };
 
+export const useWorldListener = (
+  world: WorldType,
+  listener?: (reset?: boolean) => void
+) => {
+  const id = useId();
+  useEffect(() => {
+    if (!listener) return;
+    world.metadata.listeners[id] = listener;
+    return () => {
+      delete world.metadata.listeners[id];
+    };
+  }, [world, listener, id]);
+};
+
 export const useRenderable = <C extends keyof Entity>(
   componentNames: C[],
-  identifier?: string
+  identifier?: string | number
 ) => {
   const { ecs } = useWorld();
   const id = useId();
   const pendingGeneration = useRef(-1);
-  const setGeneration = useState(-1)[1];
-
-  const [entities, setEntities] = useState<TypedEntity<"RENDERABLE" | C>[]>([]);
+  const [selection, setSelection] = useState<{
+    world: WorldType;
+    identifier?: string | number;
+    entities: TypedEntity<"RENDERABLE" | C>[];
+  }>();
+  const select = useCallback(() => {
+    if (!ecs) return [];
+    if (typeof identifier === "number") {
+      const selected = ecs.getEntityByIdAndComponents(identifier, [RENDERABLE, ...componentNames]);
+      return selected ? [selected] : [];
+    }
+    return identifier
+      ? (ecs
+          .getEntities([RENDERABLE, IDENTIFIABLE, ...componentNames])
+          .filter(entity => entity[IDENTIFIABLE].name === identifier) as TypedEntity<"RENDERABLE" | C>[])
+      : ecs.getEntities([RENDERABLE, ...componentNames]);
+  }, [ecs, identifier, componentNames]);
   const listener = useCallback(
     (reset = false) => {
-      if (reset) {
-        pendingGeneration.current = -1;
-        setGeneration(-1);
-      }
-
-      if (!ecs) return null;
-
-      const entities = identifier
-        ? (ecs
-            .getEntities([RENDERABLE, IDENTIFIABLE, ...componentNames])
-            .filter(
-              (entity) => entity[IDENTIFIABLE].name === identifier
-            ) as TypedEntity<"RENDERABLE" | C>[])
-        : ecs.getEntities([RENDERABLE, ...componentNames]);
+      if (!ecs) return;
+      const entities = select();
       const nextGeneration =
         entities.length === 0
           ? -1
@@ -113,13 +132,12 @@ export const useRenderable = <C extends keyof Entity>(
               0
             );
 
-      if (nextGeneration !== pendingGeneration.current) {
+      if (reset || nextGeneration !== pendingGeneration.current) {
         pendingGeneration.current = nextGeneration;
-        setGeneration(nextGeneration);
-        setEntities(entities);
+        setSelection({ world: ecs, identifier, entities });
       }
     },
-    [componentNames, ecs, setGeneration, identifier]
+    [ecs, identifier, select]
   );
 
   // provide listener to ECS systems
@@ -127,22 +145,29 @@ export const useRenderable = <C extends keyof Entity>(
     if (!ecs) return;
 
     ecs.metadata.listeners[id] = listener;
-    listener();
+    if (selection?.world !== ecs || selection.identifier !== identifier) listener(true);
 
     return () => {
       delete ecs.metadata.listeners[id];
     };
-  }, [id, ecs, listener]);
+  }, [id, ecs, listener, identifier, selection]);
 
-  return entities;
+  // A preview can become a private reader in the same render. Returning the
+  // previous entity until the effect runs would briefly restore its old tab.
+  return selection && selection.world === ecs && selection.identifier === identifier
+    ? selection.entities
+    : select();
 };
 
 export const useHero = () => {
   const { ecs } = useWorld();
   const players = useRenderable([PLAYER, POSITION]);
-
-  const id = ecs?.metadata.controlled;
-  return id ? players.find(player => ecs.getEntityId(player) === id) ?? null : players[0] ?? null;
+  const id = ecs?.metadata.localPlayerId;
+  return (
+    (id === undefined
+      ? players[0]
+      : players.find((player) => ecs?.getEntityId(player) === id)) || null
+  );
 };
 
 export const useGame = () => {
@@ -153,18 +178,12 @@ export const useGame = () => {
   return ecs?.metadata.gameEntity;
 };
 
-export const getActiveViewable = (
-  viewables: TypedEntity<"VIEWABLE" | "POSITION">[]
-) =>
-  viewables
-    .filter((entity) => entity[VIEWABLE]?.active)
-    .sort(
-      (left, right) => right[VIEWABLE].priority - left[VIEWABLE].priority
-    )[0];
+export const getActiveViewable = selectViewable;
 
 export const useViewable = () => {
+  const { ecs } = useWorld();
   const viewables = useRenderable([VIEWABLE, POSITION]);
-  return getActiveViewable(viewables);
+  return getActiveViewable(viewables, ecs || undefined);
 };
 
 const zeroFraction = { x: 0, y: 0 };
@@ -174,7 +193,7 @@ export const useViewpoint = () => {
   // read world directly until renderables are listed, e.g. in loaded worlds
   const viewable =
     renderedViewable ||
-    (ecs && getActiveViewable(ecs.getEntities([VIEWABLE, POSITION])));
+    (ecs && getActiveViewable(ecs.getEntities([VIEWABLE, POSITION]), ecs));
   const level = ecs?.metadata.gameEntity[LEVEL]?.name;
   const camera = ecs ? getCameraMotion(ecs) : undefined;
   const committed = useRef<{
@@ -187,8 +206,10 @@ export const useViewpoint = () => {
   const previous = committed.current;
   const jump =
     !previous || previous.level !== level || previous.camera !== camera;
-  const x = viewable?.[POSITION].x;
-  const y = viewable?.[POSITION].y;
+  // Cull around the same target the camera spring follows.
+  const rendered = viewable && viewable.POSITION;
+  const x = rendered?.x;
+  const y = rendered?.y;
   let position = previous?.position || { x: 0, y: 0 };
 
   if (ecs && x !== undefined && y !== undefined) {
@@ -209,7 +230,7 @@ export const useViewpoint = () => {
     position,
     jump,
     config: viewable?.[VIEWABLE].spring || cameraSpring,
-    radius: viewable?.[LIGHT]?.brightness || Infinity,
+    radius: getBrightness(ecs, viewable) || Infinity,
     fraction: viewable?.[VIEWABLE].fraction || zeroFraction,
     viewable,
   };

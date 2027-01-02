@@ -1,10 +1,13 @@
 import { assertHero, createAreaWorld, step } from "../../testing/harness";
+import { entities } from "..";
 import { HOOKABLE } from "../components/hookable";
 import { LEVEL } from "../components/level";
 import { initializeCell } from "./initialize";
 import { POPUP } from "../components/popup";
 import { POSITION } from "../components/position";
-import setupMap, { disposeEntity, getCellEntities } from "./map";
+import setupMap, { disposeEntity, disposeFrame, getCellEntities } from "./map";
+import setupMovement, { setMovementOrientations } from "./movement";
+import { rerenderEntity } from "./renderer";
 import { createPopup } from "./popup";
 
 test("bulk cleanup removes a popup and its owned viewpoint only once", () => {
@@ -37,6 +40,25 @@ test("bulk cleanup removes a popup and its owned viewpoint only once", () => {
   } finally {
     warnings.mockRestore();
   }
+});
+
+test("retiring a sequence before cleanup cannot cancel the next movement turn", () => {
+  const world = createAreaWorld("| ♀  |");
+  const hero = assertHero(world);
+  const movement = setupMovement(world);
+  const effect = entities.createFrame(world, {
+    RENDERABLE: { generation: 1 },
+    REFERENCE: { tick: -1, delta: 0, suspended: false, suspensionCounter: -1 },
+  });
+
+  disposeFrame(world, effect, true);
+  movement.onUpdate(0);
+  world.cleanup();
+
+  setMovementOrientations(world, hero, ["right"]);
+  rerenderEntity(world, world.assertById(hero.MOVABLE.reference));
+  movement.onUpdate(0);
+  expect(hero.POSITION.x).toBe(2);
 });
 
 test("newly initialized fish enter the map before their first movement", () => {

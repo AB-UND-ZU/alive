@@ -1,6 +1,5 @@
+import { isMultiplayer } from "../mode";
 import { writing } from "../changes";
-import { createRng } from "../../game/math/rng";
-import { selectTarget } from "./target";
 import {
   customSprite,
   namedSprite,
@@ -9,6 +8,7 @@ import {
 } from "../../game/assets/spriteIds";
 import { updateGiantTower } from "./giantTowers";
 import { showSpawnerCountdown, spawnerCountdownTicks } from "./spawner";
+import { getClosestPlayer } from "../players";
 import { bumpEntity, syncMovementSpring } from "../motion";
 import { Position, POSITION } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
@@ -27,22 +27,20 @@ import {
 } from "./movement";
 import {
   add,
-  choice,
   combine,
   copy,
+  distribution as privateDistribution,
   directedDistance,
-  distribution,
   getDistance,
   normalize,
-  random,
   range,
   repeat,
   reversed,
   rotate,
-  shuffle,
   signedDistance,
   within,
 } from "../../game/math/std";
+import { choice, random, distribution, shuffle, decisions, draw, waitTurns } from "../decisions";
 import {
   calculateHealing,
   createAmountMarker,
@@ -67,7 +65,7 @@ import {
 } from "../../game/math/path";
 import { TOOLTIP } from "../components/tooltip";
 import { ACTIONABLE } from "../components/actionable";
-import { castableSpell, getLockable, isLocked, isUnlocked } from "./action";
+import { castableSpell, getLockable, isLocked } from "./action";
 import { ITEM } from "../components/item";
 import { castSpell, lockDoor, openDoor, spendItem } from "./trigger";
 import { createItemAsDrop, dropEntity } from "./drop";
@@ -93,7 +91,7 @@ import {
 } from "../../game/assets/sprites";
 import { colors, goldGolemColors } from "../../game/assets/colors";
 import { INVENTORY } from "../components/inventory";
-import { FOG } from "../components/fog";
+import { FOG, seesCell, fogVisibility } from "../components/fog";
 import { LEVEL } from "../components/level";
 import { BELONGABLE } from "../components/belongable";
 import {
@@ -145,7 +143,7 @@ import { PLAYER } from "../components/player";
 import { decayHoming, shootHoming } from "./homing";
 import { EQUIPPABLE } from "../components/equippable";
 import { SHOOTABLE } from "../components/shootable";
-import { createSequence, drawArtilleryTrail, getSequence } from "./sequence";
+import { createSequence, getSequence } from "./sequence";
 import {
   BranchSequence,
   LimbSequence,
@@ -202,23 +200,27 @@ import { resetGiantAfterHaloLeaves, updateGiant } from "./giantBoss";
 import { updateEvilPet } from "./evilPet";
 import { updatePet } from "./petAI";
 
+// The guard stays at the entrance even if the original gate is broken.
 function gateVisitor(
   world: World,
   entrance: TypedEntity<"POSITION">,
   radius: number,
+  gate: ReturnType<typeof getLockable>,
   inside: (pos: Position) => boolean
 ) {
-  const hero = getIdentifierAndComponents(world, "hero", [POSITION]);
+  const hero = isMultiplayer(world)
+    ? getClosestPlayer(world, entrance[POSITION], [POSITION])
+    : getIdentifierAndComponents(world, "hero", [POSITION]);
   if (!hero) return;
   const size = world.metadata.gameEntity[LEVEL].size;
   const owner = world.getEntityId(hero);
   const pet = world.getEntities([TAMEABLE, POSITION]).find(pet =>
     pet[TAMEABLE].owner === owner && !pet[TAMEABLE].ghost &&
     getDistance(entrance[POSITION], pet[POSITION], size, 1) <= radius &&
-    (isUnlocked(world, entrance) || inside(pet[POSITION]) || inside(hero[POSITION]))
+    (!gate || !isLocked(world, gate) || inside(pet[POSITION]) || inside(hero[POSITION]))
   );
   if (!pet) return hero;
-  if (isLocked(world, entrance)) openDoor(world, entrance);
+  if (gate && isLocked(world, gate)) openDoor(world, gate);
   return pet;
 }
 
@@ -282,9 +284,62 @@ const goldGolemParts = new Map([
   [sprite, recolorSprite(sprite, goldGolemColors, `gold_${sprite.id}`)]
 ));
 
+// Only the unfolding poses are fixed. Later turns depend on the target
+// and on which limbs are still alive.
+export const ilexTurn = (world: World, center: Position, limb: Position) => {
+  const facing = relativeOrientations(world, center, limb)[0];
+  const index = reversedIterations.findIndex(iteration => iteration.orientation === facing);
+  return { index, iteration: reversedIterations[index] || reversedIterations[0] };
+};
+
+export const golemPose = (world: World, entity: TypedEntity<"POSITION">, phase: number) => {
+  const stone = (sprite: Sprite) => spriteRef(
+    entity.NPC?.type === "goldGolem" ? goldGolemParts.get(sprite)! : sprite
+  );
+  if (phase === 1) return [{ limb: entity, sprite: stone(awakenedGolem), position: entity.POSITION }];
+  if (phase !== 2 && phase !== 4 && phase !== 5) return [];
+  return getLimbs(world, entity).flatMap(part => {
+    if (part === entity || !part.POSITION) return [];
+    const limb = world.assertComponents(part, ["POSITION"]);
+    if (phase === 2) return [{ limb, sprite: stone(rock1), position: entity.POSITION }];
+    const facing = part.ORIENTABLE?.facing;
+    if (!facing || (phase === 4) !== (facing === "up" || facing === "down")) return [];
+    return [{ limb, sprite: stone(phase === 4 ? golemBody : golemArm),
+      position: combine(world.metadata.gameEntity.LEVEL.size, entity.POSITION, orientationPoints[facing]) }];
+  });
+};
+
+const canAdvancePrism = (
+  world: World, entity: TypedEntity<"POSITION" | "BEHAVIOUR">, target: Position, facing: Orientation
+) =>
+  (world.metadata.regional && entity.BEHAVIOUR.biomeDirections
+    ? entity.BEHAVIOUR.biomeDirections.includes(facing)
+    : getBiome(world, entity.POSITION) === getBiome(world, target)) &&
+  isRoamable(world, entity, target) &&
+  !(entity[IDENTIFIABLE]?.name === "giant:prism" && getEnterable(world, target));
+
+const eyeCanChase = (distance: number, moving: boolean) =>
+  distance < (moving ? 4.25 : 3.5);
+
+const chaseOrientations = (
+  world: World, position: Position, range = 7,
+  hero: TypedEntity<"POSITION"> | undefined = getClosestPlayer(world, position, [POSITION])
+) => {
+  if (hero && getDistance(position, hero[POSITION], world.metadata.gameEntity[LEVEL].size, 0.69) <= range)
+    return relativeOrientations(world, position, hero[POSITION]);
+};
+
+const roseEscape = (world: World, position: Position,
+  hero: TypedEntity<"POSITION"> | undefined = getClosestPlayer(world, position, [POSITION])) => {
+  if (hero && getDistance(position, hero.POSITION, world.metadata.gameEntity.LEVEL.size) < 4)
+    return relativeOrientations(world, hero.POSITION, position);
+};
+
 export const chickenEmote = (bird: TypedEntity, memory: Pattern["memory"], until: number, sprite: typeof heart) => {
+  writing(memory);
   memory.noise = until;
   const tooltip = requireComponent(bird, TOOLTIP);
+  writing(tooltip);
   tooltip.idle = sprite;
   tooltip.dialogs = [];
   tooltip.override = "idle";
@@ -293,11 +348,11 @@ export const chickenEmote = (bird: TypedEntity, memory: Pattern["memory"], until
 
 export function growChicken(world: World, bird: TypedEntity<"INVENTORY" | "POSITION">) {
   const type = bird[SPRITE]?.id === chickFemale.id ? "hen" : "rooster";
-  requireComponent(bird, NPC).type = type;
+  writing(requireComponent(bird, NPC)).type = type;
   const adult = unitDefinitions[type];
   writing(bird)[SPRITE] = spriteRef(adult.sprite);
-  Object.assign(requireComponent(bird, STATS), adult.stats, { maxHp: adult.stats.hp });
-  requireComponent(bird, ATTACKABLE).scratchColor = adult.scratch;
+  Object.assign(writing(requireComponent(bird, STATS)), adult.stats, { maxHp: adult.stats.hp });
+  writing(requireComponent(bird, ATTACKABLE)).scratchColor = adult.scratch;
   populateInventory(world, bird, getStackable(world, bird, rawDrumstick)
     ? [rawDrumstick] : [rawDrumstick, rawDrumstick]);
   rerenderEntity(world, bird);
@@ -312,13 +367,16 @@ export function layEgg(world: World, hen: TypedEntity<"INVENTORY" | "POSITION">)
 function regenerate(world: World, entity: TypedEntity<"STATS">, memory: { heal?: number }, generation: number) {
   const stats = entity[STATS];
   if (stats.hp >= stats.maxHp || stats.hp <= 0) {
+    writing(memory);
     delete memory.heal;
     return;
   }
+  writing(memory);
   memory.heal ??= generation + 15;
   if (generation < memory.heal + 2) return;
   memory.heal = generation;
   const { hp, healing } = calculateHealing(stats, Math.floor(stats.maxHp / 5));
+  writing(stats);
   stats.hp = hp;
   if (healing > 0) {
     createAmountMarker(world, entity, healing, "up", "heal");
@@ -326,35 +384,108 @@ function regenerate(world: World, entity: TypedEntity<"STATS">, memory: { heal?:
   }
 }
 
-const canRollTumbleweed = (world: World, position: Position) =>
-  getBiome(world, position) === "desert" &&
+const canRollTumbleweed = (world: World, position: Position, allowed?: boolean) =>
+  (allowed ?? getBiome(world, position) === "desert") &&
   isFlyable(world, position) &&
   !isImmersible(world, position);
 
-export default function setupAi(world: World) {
-  let lastGeneration = -1;
-  if (world.metadata.controlled) world.metadata.restoreClocks.push(() => { lastGeneration = world.metadata.gameEntity.RENDERABLE.generation; });
+// Do not defer losing an invalid target. Voluntary switches require the
+// same candidate to remain eligible through the announced world tick.
+// A player can leave between world turns. Keep any other announced deadline.
+export function forgetTarget(world: World, id: number) {
+  for (const mob of world.getEntities([BEHAVIOUR, POSITION])) {
+    const behaviour = mob.BEHAVIOUR;
+    if (behaviour.challenger?.id === id) delete writing(behaviour).challenger;
+    const plan = behaviour.targeting;
+    if (plan?.active === id || plan?.pending === id) {
+      writing(behaviour).targeting = plan.pending === id
+        ? { active: plan.active }
+        : { ...plan, active: null };
+    }
+  }
+}
 
+export function chooseTarget(world: World, entity: TypedEntity<"POSITION" | "BEHAVIOUR">, generation: number) {
+  const eye = entity.BEHAVIOUR.patterns.some(p => p.name === "eye");
+  const eligible = (player: TypedEntity<"POSITION" | "PLAYER">) =>
+    !eye || fogVisibility(world, entity, player) === "visible";
+  const search = () => getClosestPlayer(world, entity.POSITION, [PLAYER], eye ? (_, p) => eligible(p) : undefined);
+  if (!entity.NPC || entity.TAMEABLE || !isEnemy(world, entity)) return search();
+  const behaviour = entity.BEHAVIOUR;
+  const before = behaviour.targeting;
+  if (world.metadata.regional && before) {
+    const id = before.effective !== undefined && generation >= before.effective
+      ? before.pending : before.active;
+    if (id == null) return;
+    const announced = world.getEntityByIdAndComponents(id, [POSITION, PLAYER, STATS]);
+    if (!announced) return;
+    if (announced.PLAYER.connected !== false && !announced.PLAYER.ghost && announced.STATS.hp > 0)
+      return announced;
+    return;
+  }
+  const valid = (id?: number | null) => {
+    const player = world.getEntityByIdAndComponents(id ?? undefined, [POSITION, PLAYER, STATS]);
+    return player && player.PLAYER.connected !== false && !player.PLAYER.ghost &&
+      player.STATS.hp > 0 && eligible(player) ? player : undefined;
+  };
+  const current = valid(before?.active);
+  const pending = valid(before?.pending);
+  const active = current ? world.getEntityId(current) : null;
+  let next: Behaviour["targeting"];
+  let target = current;
+  if (pending && before?.effective !== undefined) {
+    // A committed switch survives crossings and the old target leaving.
+    if (generation < before.effective) next = { ...before, active };
+    else {
+      target = pending;
+      next = { active: world.getEntityId(pending) };
+    }
+  } else {
+    const nearest = search();
+    const candidate = nearest && world.getEntityId(nearest);
+    const size = world.metadata.gameEntity.LEVEL.size;
+    const closer = nearest && (!current ||
+      getDistance(entity.POSITION, nearest.POSITION, size) < getDistance(entity.POSITION, current.POSITION, size));
+    const last = behaviour.challenger;
+    next = before && { active };
+    if (!before && nearest) {
+      target = nearest;
+      next = { active: world.getEntityId(nearest) };
+    } else if (closer && candidate !== undefined) {
+      if (!current || (last?.id === candidate && last.generation === generation - 1))
+        next = { active, pending: candidate, effective: generation + 2 };
+      else {
+        writing(behaviour).challenger = { id: candidate, generation };
+        if (before?.pending === undefined) return current;
+      }
+    }
+    if (last && last === behaviour.challenger) delete writing(behaviour).challenger;
+  }
+  if (next?.active !== before?.active || next?.pending !== before?.pending ||
+      next?.effective !== before?.effective) {
+    writing(behaviour).targeting = next;
+  }
+  return target;
+}
+
+export default function setupAi(world: World) {
   const onUpdate = (delta: number) => {
     const generation = world.metadata.gameEntity[RENDERABLE].generation;
-    const worldTick = lastGeneration !== generation;
-    lastGeneration = generation;
-    const firstHero = worldTick ? world.getEntity([PLAYER, POSITION]) : undefined;
+    // Preloading a saved level must not choose another move for this tick.
+    const level = world.metadata.gameEntity[LEVEL];
+    const worldTick = (level.aiGeneration ?? -1) !== generation;
+    if (worldTick) writing(level).aiGeneration = generation;
+    const rageHero = worldTick ? world.getEntity([PLAYER, POSITION]) : undefined;
     let bandits: TypedEntity<"POSITION" | "STATS" | "BELONGABLE">[] | undefined;
-    if (firstHero?.PLAYER.ghost) {
+    if (worldTick && (rageHero?.PLAYER.ghost ||
+        (isMultiplayer(world) && world.metadata.gameEntity[LEVEL].name === "LEVEL_GLACIER"))) {
       const giant = getIdentifierAndComponents(world, "giantBoss", ["POSITION", "MOVABLE", "BEHAVIOUR"]);
-      if (giant) resetGiantAfterHaloLeaves(world, giant, firstHero);
+      if (giant) resetGiantAfterHaloLeaves(world, giant, rageHero);
     }
 
-    const randomSource = Math.random;
     const actors = worldTick ? world.getEntities([POSITION, MOVABLE, BEHAVIOUR]) :
       world.getEntities([POSITION, MOVABLE, BEHAVIOUR, TAMEABLE]);
-    for (const entity of actors) {
-      const rageHero = world.metadata.multiplayer ? selectTarget(world, entity, generation) : firstHero;
-      if (world.metadata.multiplayer) {
-        world.metadata.reader = rageHero ? world.getEntityId(rageHero) : -1;
-        Math.random = createRng(world.getEntityId(entity) * 65537 + generation);
-      }
+    for (const entity of decisions(world, actors, "ai")) {
       const patterns = (entity[BEHAVIOUR] as Behaviour).patterns;
       const entityId = world.getEntityId(entity);
       const size = world.metadata.gameEntity[LEVEL].size;
@@ -364,6 +495,7 @@ export default function setupAi(world: World) {
         const frame = world.getEntityByIdAndComponents(entity[MOVABLE].reference, [RENDERABLE]);
         if (!frame || !memory || (memory.tick === frame[RENDERABLE].generation &&
           !(worldTick && memory.sleeping !== undefined))) continue;
+        writing(memory);
         memory.tick = frame[RENDERABLE].generation;
       }
 
@@ -378,7 +510,10 @@ export default function setupAi(world: World) {
       if (
         patterns.length === 0 ||
         (!entity[TAMEABLE]?.ghost && !isControllable(world, entity)) ||
-        (world.metadata.interact.active === entityId && !wildPet)
+        (!wildPet && (world.metadata.interact.active === entityId ||
+          (isMultiplayer(world) && world.getEntities([PLAYER]).some(
+            (player) => player[PLAYER].interact?.active === entityId
+          ))))
       ) {
         if (entity[NPC]?.type === "wormBoss") {
           for (const limb of getLimbs(world, entity)) {
@@ -390,6 +525,11 @@ export default function setupAi(world: World) {
         continue;
       }
 
+      const target = isMultiplayer(world) ? chooseTarget(world, entity, generation) : undefined;
+      const localTarget = isMultiplayer(world) ? target : rageHero;
+      const heroForPattern = () => isMultiplayer(world)
+        ? target : getClosestPlayer(world, entity[POSITION], [PLAYER]);
+      let chaseTarget: TypedEntity<"POSITION"> | undefined = target;
       for (const pattern of [...patterns]) {
         let movement = pattern.name;
         if (pattern.name === "pet") {
@@ -457,10 +597,11 @@ export default function setupAi(world: World) {
                 );
           const mates = groupMates.filter((mate) => !isDead(world, mate));
           const distance = (position: Position) =>
-            rageHero
-              ? getDistance(position, rageHero[POSITION], size, 1, false)
+            localTarget
+              ? getDistance(position, localTarget[POSITION], size, 1, false)
               : Infinity;
           const fire = world.getEntityByIdAndComponents(group, [POSITION]);
+          writing(pattern.memory);
           const home =
             fire?.[POSITION] ||
             mates[0]?.[POSITION] ||
@@ -476,7 +617,7 @@ export default function setupAi(world: World) {
           const attacked = wounds > (pattern.memory.wounds || 0);
           pattern.memory.wounds = wounds;
           const seesHero = (position: Position) =>
-            world.metadata.visibleCells.has(position.x * size + position.y) &&
+            seesCell(world, position.x * size + position.y, localTarget) &&
             distance(position) <= 15;
           const inSight =
             seesHero(entity[POSITION]) ||
@@ -509,6 +650,7 @@ export default function setupAi(world: World) {
                 ? confused
                 : [whistle1, whistle2][generation % 2];
             if (tooltip.idle?.id !== idle?.id) {
+              writing(tooltip);
               tooltip.idle = idle;
               tooltip.changed = true;
             }
@@ -556,6 +698,7 @@ export default function setupAi(world: World) {
             const patient = hasBandits && [...mates, entity]
               .filter(member => member[STATS] && member[STATS].hp < member[STATS].maxHp)
               .sort((first, second) => first[STATS]!.hp - second[STATS]!.hp)[0];
+            writing(memory);
             memory.ally = patient ? world.getEntityId(patient) : undefined;
           }
           const ally = world.getEntityByIdAndComponents(memory.ally, [
@@ -565,13 +708,14 @@ export default function setupAi(world: World) {
           const canUseMagic = memory.giant || entity[STATS].hp >= entity[STATS].maxHp * 0.15;
           const now = world.metadata.playtime;
           if (!ally) {
-            if (!rageHero) break;
+            if (!localTarget) break;
             if (
               canUseMagic &&
               !entity[CONDITIONABLE]?.block &&
               now >= (memory.nextBubble || 0)
             ) {
               writing(entity[ACTIONABLE]).skillTriggered = true;
+              writing(memory);
               memory.nextBubble = now + 3000;
             } else if (!memory.giant) {
               const fire = world.getEntityByIdAndComponents(
@@ -584,7 +728,7 @@ export default function setupAi(world: World) {
               writing(entity[MOVABLE]).orientations =
                 fire && !nearFire(position)
                   ? approachCamp(world, position, fire[POSITION])
-                  : retreatFrom(world, position, rageHero[POSITION]).filter(
+                  : retreatFrom(world, position, localTarget[POSITION]).filter(
                       (direction) =>
                         nearFire(add(position, orientationPoints[direction]))
                     );
@@ -595,6 +739,7 @@ export default function setupAi(world: World) {
           const target = ally[POSITION];
           const distance = getDistance(position, target, size, 1);
           if (ally[STATS].hp >= ally[STATS].maxHp) {
+            writing(memory);
             delete memory.meleeUntil;
             delete memory.waves;
             if (distance > 2)
@@ -605,6 +750,7 @@ export default function setupAi(world: World) {
               );
             break;
           }
+          writing(memory);
           memory.meleeUntil ??= now + 3000;
           if (ally !== entity && (!canUseMagic || now < memory.meleeUntil)) {
             writing(entity[MOVABLE]).orientations = approachCamp(
@@ -633,9 +779,11 @@ export default function setupAi(world: World) {
           } else if (retreat.length) {
             writing(entity[MOVABLE]).orientations = retreat;
           } else if (canCast(world, entity, wave)) {
+            writing(memory);
             memory.waves ??= random(1, 2);
             writing(entity[ACTIONABLE]).spellTriggered = true;
             if (--memory.waves === 0) {
+              writing(memory);
               delete memory.waves;
               memory.meleeUntil = now + 3000;
             }
@@ -653,10 +801,10 @@ export default function setupAi(world: World) {
           pattern.name === "bandit_knight" ||
           pattern.name === "bandit_mage"
         ) {
-          if (!rageHero || !entity[ACTIONABLE]) break;
+          if (!localTarget || !entity[ACTIONABLE]) break;
           const mage = pattern.name === "bandit_mage";
           const nearby =
-            getDistance(entity[POSITION], rageHero[POSITION], size, 1, false) <=
+            getDistance(entity[POSITION], localTarget[POSITION], size, 1, false) <=
             (mage ? 2 : 1);
           if (
             nearby &&
@@ -702,6 +850,7 @@ export default function setupAi(world: World) {
             (pattern.memory.awake || entity[CLICKABLE]?.clicked)
           ) {
             writing(entity[BELONGABLE]).faction = "wild";
+            writing(entity);
             entity[SPRITE] = spriteRef(
               customSprite({ ...resolveSprite(entity[SPRITE]), name: "" })
             );
@@ -747,6 +896,9 @@ export default function setupAi(world: World) {
           const facingPosition = add(entity[POSITION], orientationPoints.right);
 
           if (pattern.memory.hidden === true) {
+            // The respawn scan can cross the entire desert outside this view.
+            // No confirmed destination means its neighbours remain contested.
+            if (world.metadata.regional) continue;
             const spawnPosition = copy(entity[POSITION]);
             for (let step = 0; step < size; step += 1) {
               writing(spawnPosition).x = normalize(spawnPosition.x - 1, size);
@@ -754,16 +906,18 @@ export default function setupAi(world: World) {
             }
             moveEntity(world, entity, spawnPosition);
             writing(pattern.memory).hidden = false;
+            pattern.memory.rollAt = generation + waitTurns(1 / 4, draw("roll"));
 
             // restore full hp
             if (entity[STATS]) {
               writing(entity[STATS]).hp = entity[STATS].maxHp;
             }
           } else if (pattern.memory.hidden === false) {
-            if (random(0, 3) === 0) {
+            if (generation >= (pattern.memory.rollAt ?? generation)) {
               writing(entity[FOG]).fixed = false;
               writing(entity[MOVABLE]).orientations = ["right"];
               delete writing(pattern.memory).hidden;
+              delete pattern.memory.rollAt;
             }
           } else if (entity[ORIENTABLE] && !entity[ORIENTABLE].facing) {
             writing(entity[ORIENTABLE]).facing = orientations[random(0, 3)];
@@ -774,7 +928,7 @@ export default function setupAi(world: World) {
               )
             )
           ) {
-            if (!canRollTumbleweed(world, facingPosition)) {
+            if (!canRollTumbleweed(world, facingPosition, entity.BEHAVIOUR.biomeDirections?.includes("right"))) {
               writing(entity[FOG]).fixed = true;
               writing(entity[FOG]).visibility = "hidden";
               writing(pattern.memory).hidden = true;
@@ -878,14 +1032,13 @@ export default function setupAi(world: World) {
           if (!fishItem) continue;
 
           if (!pattern.memory.origin) {
+            writing(pattern.memory);
             pattern.memory.origin = copy(entity[POSITION]);
             pattern.memory.wait = random(0, 5);
             pattern.memory.move = 0;
           }
 
-          const heroEntity = getIdentifierAndComponents(world, "hero", [
-            POSITION,
-          ]);
+          const heroEntity = heroForPattern();
           const proximity = heroEntity
             ? getDistance(entity[POSITION], heroEntity[POSITION], size, 1)
             : Infinity;
@@ -954,12 +1107,14 @@ export default function setupAi(world: World) {
 
           if (bird.type === "chick") {
             if (stats.hp <= 0) continue;
-            if (!memory.growAt && Math.random() < 0.003 && chickenFeed(world, entity).length) {
+            if (!memory.growAt && draw("growth") < 0.003 && chickenFeed(world, entity).length) {
+              writing(memory);
               memory.growAt = generation + 2;
               chickenEmote(entity, memory, memory.growAt - 1, growthAlert);
             }
             if (memory.growAt) {
               if (generation < memory.growAt) continue;
+              writing(memory);
               delete memory.growAt;
               if (!consumeChickenFeed(world, entity)) continue;
               growChicken(world, carrier);
@@ -980,6 +1135,7 @@ export default function setupAi(world: World) {
               : undefined;
 
             if (player && !memory.target) {
+              writing(memory);
               memory.target = world.getEntityId(player);
               memory.pursuitOrigin = copy(entity[POSITION]);
               writing(faction).faction = "hostile";
@@ -990,6 +1146,7 @@ export default function setupAi(world: World) {
               playRage(world, entity);
               populateItems(world, carrier, [{ weapon: "sword", material: "wood", bound: true, amount: 0 }]);
             } else if (!player && memory.target) {
+              writing(memory);
               delete memory.target;
               const weapon = world.getEntityByIdAndComponents(entity[EQUIPPABLE]?.weapon, [ITEM]);
               if (weapon) spendItem(world, entity, weapon[ITEM], weapon);
@@ -997,6 +1154,7 @@ export default function setupAi(world: World) {
             }
 
             if (!player && (!wounded || !away)) {
+              writing(memory);
               delete memory.pursuitOrigin;
             }
             pursuit = player?.[POSITION] ?? memory.pursuitOrigin;
@@ -1005,11 +1163,13 @@ export default function setupAi(world: World) {
           if (bird.type !== "chick" && stats.hp === stats.maxHp) {
             if (generation < memory.restUntil) continue;
             if (memory.courtUntil && (generation >= memory.courtUntil || !chickenFeed(world, entity).length)) {
+              writing(memory);
               memory.noise = generation - 1;
               delete memory.courtUntil;
               delete memory.mate;
             }
-            if (!memory.courtUntil && Math.random() < 0.005 && chickenFeed(world, entity).length) {
+            if (!memory.courtUntil && draw("court") < 0.005 && chickenFeed(world, entity).length) {
+              writing(memory);
               memory.courtUntil = generation + 30;
               chickenEmote(entity, memory, memory.courtUntil, heart);
             }
@@ -1030,6 +1190,7 @@ export default function setupAi(world: World) {
               if (mate) {
                 const partner = mate[BEHAVIOUR].patterns.find((p) => p.name === "chick")!.memory;
                 if (memory.mate !== world.getEntityId(mate)) {
+                  writing(memory);
                   memory.mate = world.getEntityId(mate);
                   writing(partner).mate = entityId;
                   writing(partner).courtUntil = memory.courtUntil;
@@ -1043,12 +1204,13 @@ export default function setupAi(world: World) {
                   const hen = bird.type === "hen" ? carrier : world.assertComponents(mate, [INVENTORY, POSITION]);
                   layEgg(world, hen);
                   for (const state of [memory, partner]) {
+                    writing(state);
                     delete state.courtUntil;
                     delete state.mate;
                     state.restUntil = generation + 3;
                     state.noise = state.restUntil;
                   }
-                  requireComponent(mate, MOVABLE).orientations = [];
+                  writing(requireComponent(mate, MOVABLE)).orientations = [];
                   continue;
                 }
                 // The hen holds the meeting point while the rooster approaches.
@@ -1058,6 +1220,7 @@ export default function setupAi(world: World) {
                 }
                 continue;
               }
+              writing(memory);
               delete memory.mate;
             }
           }
@@ -1125,9 +1288,7 @@ export default function setupAi(world: World) {
           }
 
           // flee from hero
-          const heroEntity = getIdentifierAndComponents(world, "hero", [
-            POSITION,
-          ]);
+          const heroEntity = heroForPattern();
           if (!movement && heroEntity) {
             const distance = getDistance(
               entity[POSITION],
@@ -1152,7 +1313,7 @@ export default function setupAi(world: World) {
               writing(pattern.memory).wander = undefined;
             } else if (
               nearby &&
-              Math.random() < 0.01 &&
+              draw("food") < 0.01 &&
               !pattern.memory.noise
             ) {
               const call = bird.type === "hen" ? "Bok bok bok" : bird.type === "rooster" ? "\u010d" : "Chirp";
@@ -1165,7 +1326,7 @@ export default function setupAi(world: World) {
 
           // Wander or peck the cell in front of the chick's beak.
           if (!movement && !pattern.memory.wander) {
-            if (entity[BUMPABLE] && Math.random() < 0.2) {
+            if (entity[BUMPABLE] && draw("peck") < 0.2) {
               const target = combine(size, entity[POSITION], orientationPoints.right);
               const soil = getFarmable(world, target);
               const resource = getHarvestable(world, target)?.[
@@ -1173,7 +1334,7 @@ export default function setupAi(world: World) {
               ].resource;
               if (soil || resource === "grass" || resource === "bush") {
                 bumpEntity(world, entity, "right", generation);
-                if (soil?.[FARMABLE].planted && Math.random() < (bird.type === "chick" ? 0.2 : 0.4)) {
+                if (soil?.[FARMABLE].planted && draw("grain") < (bird.type === "chick" ? 0.2 : 0.4)) {
                   const sapling = world.getEntityByIdAndComponents(
                     soil[FARMABLE].sapling,
                     [HARVESTABLE]
@@ -1181,12 +1342,12 @@ export default function setupAi(world: World) {
                   if (sapling) harvestResource(world, sapling, 1);
                 }
               }
-            } else if (Math.random() < 0.15) {
+            } else if (draw("rest") < 0.15) {
               movement = choice(...orientations);
               writing(pattern.memory).wander = movement;
             }
           } else if (!movement && pattern.memory.wander) {
-            if (Math.random() < 0.5) {
+            if (draw("turn") < 0.5) {
               writing(pattern.memory).wander = undefined;
             } else {
               movement = pattern.memory.wander;
@@ -1254,21 +1415,7 @@ export default function setupAi(world: World) {
           const delta = orientationPoints[facing];
           const target = add(entity[POSITION], delta);
 
-          // An unloaded strip is not a wall. Keep the heading until it arrives.
-          if (world.metadata.controlled && !world.metadata.gameEntity[LEVEL].initialized[
-            normalize(target.x, size)
-          ][normalize(target.y, size)]) {
-            entity[MOVABLE].orientations = [];
-            break;
-          }
-
-          // avoid eternal fires
-          const isSameBiome =
-            getBiome(world, entity[POSITION]) === getBiome(world, target);
-
-          // unable to move, attempt reorienting
-          if (!isRoamable(world, entity, target) || !isSameBiome ||
-              (entity[IDENTIFIABLE]?.name === "giant:prism" && getEnterable(world, target))) {
+          if (!canAdvancePrism(world, entity, target, facing)) {
             const preferredFacing =
               orientations[
                 (orientations.indexOf(facing) + 1 + random(0, 1) * 2) %
@@ -1337,15 +1484,12 @@ export default function setupAi(world: World) {
         } else if (pattern.name === "eye") {
           if (!entity[TOOLTIP] || !entity[FOG]) continue;
 
-          const heroEntity = getIdentifierAndComponents(world, "hero", [
-            POSITION,
-          ]);
+          const heroEntity = heroForPattern();
           const distance = heroEntity
             ? getDistance(entity[POSITION], heroEntity[POSITION], size, 0.69)
             : Infinity;
-          const aggro = distance < 3.5;
           const close = distance < 4.25;
-          const isVisible = entity[FOG].visibility === "visible";
+          const isVisible = fogVisibility(world, entity, heroEntity) === "visible";
           const isMoving = !entity[TOOLTIP].idle;
           const attackingOrientations = heroEntity
             ? relativeOrientations(
@@ -1355,7 +1499,7 @@ export default function setupAi(world: World) {
               )
             : [];
 
-          if (!heroEntity || (!aggro && !isMoving) || !isVisible || !close) {
+          if (!heroEntity || !isVisible || !eyeCanChase(distance, isMoving)) {
             const sprite = close
               ? confused
               : [sleep1, sleep2][
@@ -1376,6 +1520,7 @@ export default function setupAi(world: World) {
             break;
           }
 
+          chaseTarget = heroEntity;
           if (entity[TOOLTIP].idle?.id === rage.id) {
             writing(entity[TOOLTIP]).idle = undefined;
             writing(entity[TOOLTIP]).changed = true;
@@ -1385,27 +1530,10 @@ export default function setupAi(world: World) {
             writing(entity[TOOLTIP]).changed = true;
           }
         } else if (pattern.name === "chase" || pattern.name === "chase_slow") {
-          const heroEntity = getIdentifierAndComponents(world, "hero", [
-            POSITION,
-          ]);
-
-          if (!heroEntity) break;
-
-          const distance = getDistance(
-            entity[POSITION],
-            heroEntity[POSITION],
-            size,
-            0.69
-          );
-
-          if (distance > (pattern.memory.range ?? 7)) break;
-
+          if (isMultiplayer(world) && !chaseTarget) break;
+          const attackingOrientations = chaseOrientations(world, entity[POSITION], pattern.memory.range, chaseTarget);
+          if (!attackingOrientations) break;
           const halfStep = pattern.name === "chase_slow";
-          const attackingOrientations = relativeOrientations(
-            world,
-            entity[POSITION],
-            heroEntity[POSITION]
-          );
 
           // sidestep if against a wall
           const movements = shuffle(attackingOrientations);
@@ -1472,8 +1600,10 @@ export default function setupAi(world: World) {
               writing(entity[TOOLTIP]).idle = undefined;
               writing(entity[TOOLTIP]).changed = true;
             }
-            const viewables = world.getEntities([VIEWABLE, POSITION]);
-            const viewable = getActiveViewable(viewables);
+            const viewable = isMultiplayer(world)
+              ? target
+              : getActiveViewable(world.getEntities([VIEWABLE, POSITION]));
+            if (!viewable) continue;
             const orientations = relativeOrientations(
               world,
               entity[POSITION],
@@ -1507,9 +1637,7 @@ export default function setupAi(world: World) {
             : 9;
           const gap = pattern.name === "violet" ? 1 : 2;
 
-          const heroEntity = getIdentifierAndComponents(world, "hero", [
-            POSITION,
-          ]);
+          const heroEntity = heroForPattern();
           const circularDistance = heroEntity
             ? getDistance(entity[POSITION], heroEntity[POSITION], size)
             : Infinity;
@@ -1717,9 +1845,7 @@ export default function setupAi(world: World) {
           rerenderEntity(world, entity);
           break;
         } else if (pattern.name === "fairy") {
-          const heroEntity = getIdentifierAndComponents(world, "hero", [
-            POSITION,
-          ]);
+          const heroEntity = heroForPattern();
           const distance = heroEntity
             ? getDistance(entity[POSITION], heroEntity[POSITION], size)
             : Infinity;
@@ -1752,7 +1878,7 @@ export default function setupAi(world: World) {
                   writing(sidestepOrientations).push(
                     invertOrientation(sidestepOrientations[0])
                   );
-                  if (Math.random() > 0.5) {
+                  if (draw("evade") > 0.5) {
                     writing(sidestepOrientations).reverse();
                   }
                   writing(sidestepOrientations).push(
@@ -1775,7 +1901,7 @@ export default function setupAi(world: World) {
             );
             let randomize = 0;
             if (fleeingOrientations.length === 1) {
-              randomize = Math.random() ** (distance - 0.5);
+              randomize = draw("distance") ** (distance - 0.5);
               writing(fleeingOrientations).push(
                 orientations[
                   (orientations.indexOf(fleeingOrientations[0]) +
@@ -1788,7 +1914,7 @@ export default function setupAi(world: World) {
             writing(fleeingOrientations).push(invertOrientation(fleeingOrientations[1]));
 
             if (randomize > 0.9) {
-              if (Math.random() > 0.5) {
+              if (draw("dodge") > 0.5) {
                 writing(fleeingOrientations).reverse();
               } else {
                 writing(fleeingOrientations).push(writing(fleeingOrientations).shift()!);
@@ -1842,7 +1968,7 @@ export default function setupAi(world: World) {
           writing(entity[TOOLTIP]).override = "visible";
           for (const [key, value] of Object.entries(memory)) {
             // TODO: find a better way to infer types
-            (entity[TOOLTIP] as any)[key] = value;
+            writing((entity[TOOLTIP] as any))[key] = value;
           }
           writing(entity[TOOLTIP]).changed = true;
 
@@ -1867,7 +1993,7 @@ export default function setupAi(world: World) {
           }
           for (const [key, value] of Object.entries(memory)) {
             // TODO: find a better way to infer types
-            (entity[TOOLTIP] as any)[key] = value;
+            writing((entity[TOOLTIP] as any))[key] = value;
           }
           writing(entity[TOOLTIP]).changed = true;
 
@@ -1936,6 +2062,7 @@ export default function setupAi(world: World) {
                   memory.ratio
                 ) > memory.radius)
             ) {
+              writing(memory);
               memory.target = undefined;
 
               if (patterns[nextIndex]?.name === "kill") {
@@ -1991,6 +2118,7 @@ export default function setupAi(world: World) {
               !isFriendlyFire(world, entity, attackable) &&
               isEnemy(world, entity) !== isEnemy(world, attackable)
             ) {
+              writing(memory);
               memory.target = world.getEntityId(attackable);
               writing(patterns).splice(nextIndex, 0, {
                 name: "kill",
@@ -2021,6 +2149,7 @@ export default function setupAi(world: World) {
                 });
                 const lockable = getLockable(world, target);
                 if (lockable) {
+                  writing(memory);
                   memory.entrance = lockable;
                 }
               }
@@ -2033,7 +2162,8 @@ export default function setupAi(world: World) {
             continue;
           }
 
-          const visitor = gateVisitor(world, memory.entrance, 2.5, pos =>
+          const gate = getLockable(world, memory.entrance[POSITION]);
+          const visitor = gateVisitor(world, memory.entrance, 2.5, gate, pos =>
             Math.sign(signedDistance(memory.entrance[POSITION].y, pos.y, size)) ===
             Math.sign(signedDistance(memory.entrance[POSITION].y, entity[POSITION].y, size))
           );
@@ -2045,7 +2175,7 @@ export default function setupAi(world: World) {
                 1
               )
             : Infinity;
-          const unlocked = isUnlocked(world, memory.entrance);
+          const unlocked = !gate || !isLocked(world, gate);
           const fromInside =
             visitor && entity[POSITION].y === visitor[POSITION].y;
           const shouldOpen =
@@ -2098,6 +2228,7 @@ export default function setupAi(world: World) {
           if (!memory.entrance && memory.gate) {
             const lockable = getLockable(world, memory.gate);
             if (lockable) {
+              writing(memory);
               memory.entrance = lockable;
             }
           }
@@ -2115,7 +2246,8 @@ export default function setupAi(world: World) {
           }
 
           const inside = (pos: Position) => getDistance(memory.inn, pos, size) < memory.radius;
-          const visitor = gateVisitor(world, memory.entrance, 3.5, inside);
+          const gate = getLockable(world, memory.entrance[POSITION]);
+          const visitor = gateVisitor(world, memory.entrance, 3.5, gate, inside);
           const distance = visitor
             ? getDistance(
                 memory.entrance[POSITION],
@@ -2124,7 +2256,7 @@ export default function setupAi(world: World) {
                 1
               )
             : Infinity;
-          const unlocked = isUnlocked(world, memory.entrance);
+          const unlocked = !gate || !isLocked(world, gate);
           const fromInside =
             visitor && inside(visitor[POSITION]);
           const shouldOpen =
@@ -2190,6 +2322,7 @@ export default function setupAi(world: World) {
             remainingPath ||
             originChanged
           ) {
+            writing(memory);
             memory.originPosition = copy(entity[POSITION]);
             const path = findPath(
               world.metadata.gameEntity[LEVEL].walkable,
@@ -2202,10 +2335,12 @@ export default function setupAi(world: World) {
               ) : undefined
             );
             if (path.length > 0) {
+              writing(memory);
               memory.path = path;
               attemptedPosition = memory.path[0];
               pathObstructed = false;
             } else {
+              writing(memory);
               memory.path = undefined;
             }
           }
@@ -2230,20 +2365,9 @@ export default function setupAi(world: World) {
             continue;
           }
 
-          const heroEntity = getIdentifierAndComponents(world, "hero", [
-            POSITION,
-          ]);
-          const flee =
-            heroEntity &&
-            getDistance(entity[POSITION], heroEntity[POSITION], size) < 4;
-
-          if (flee) {
-            const fleeingOrientations = relativeOrientations(
-              world,
-              heroEntity[POSITION],
-              entity[POSITION]
-            );
-
+          if (isMultiplayer(world) && !target) break;
+          const fleeingOrientations = roseEscape(world, entity.POSITION, target);
+          if (fleeingOrientations) {
             // sidestep if against a wall
             if (fleeingOrientations.length === 1) {
               const linearOrientation = fleeingOrientations[0];
@@ -2271,9 +2395,7 @@ export default function setupAi(world: World) {
             continue;
           }
 
-          const heroEntity = getIdentifierAndComponents(world, "hero", [
-            POSITION,
-          ]);
+          const heroEntity = heroForPattern();
 
           if (!heroEntity) break;
 
@@ -2347,7 +2469,7 @@ export default function setupAi(world: World) {
                 )[0]);
 
           const targetEntity = pursuingHero
-            ? rageHero
+            ? localTarget
             : pattern.name === "collect"
             ? itemEntity && world.getEntityById(itemEntity[ITEM].carrier)
             : placementPattern
@@ -2394,6 +2516,7 @@ export default function setupAi(world: World) {
           }
 
           if (memory.halfStep) {
+            writing(memory);
             memory.stepped = !memory.stepped;
             if (!memory.stepped) break;
           }
@@ -2426,6 +2549,7 @@ export default function setupAi(world: World) {
             remainingPath ||
             originChanged
           ) {
+            writing(memory);
             memory.originPosition = copy(entity[POSITION]);
             memory.targetPosition = copy(targetEntity[POSITION]);
             const path = findPath(
@@ -2436,6 +2560,7 @@ export default function setupAi(world: World) {
             );
 
             if (path.length > 0) {
+              writing(memory);
               memory.path = path;
               attemptedPosition = memory.path[0];
               pathObstructed = false;
@@ -2444,6 +2569,7 @@ export default function setupAi(world: World) {
                 attemptedPosition?.x === memory.targetPosition?.x &&
                 attemptedPosition?.y === memory.targetPosition?.y;
             } else {
+              writing(memory);
               memory.path = undefined;
             }
           }
@@ -2580,10 +2706,9 @@ export default function setupAi(world: World) {
               (mob) => mob[IDENTIFIABLE].name === `${pattern.memory.name}:mob`
             );
 
-          const nextSpawn: string | number | undefined = pattern.memory.types[0];
+          const nextSpawn: string | undefined = pattern.memory.types[0];
           if (
             spawnedEntities.length > 0 &&
-            typeof nextSpawn !== "number" &&
             pattern.memory.countdown === undefined
           )
             break;
@@ -2613,11 +2738,7 @@ export default function setupAi(world: World) {
             writing(pattern.memory.types).shift();
             writing(pattern.memory).countdown = undefined;
 
-            if (typeof nextSpawn === "number") {
-              const mob = world.getEntityByIdAndComponents(nextSpawn, [BEHAVIOUR]);
-              const dormant = mob?.BEHAVIOUR.patterns.find(p => p.name === "passive" || p.name === "golem");
-              if (dormant) dormant.memory.awake = true;
-            } else if (nextSpawn) {
+            if (nextSpawn) {
               const mobEntity = createCell(
                 world,
                 entity[POSITION],
@@ -2667,6 +2788,7 @@ export default function setupAi(world: World) {
 
           // clear invalid references
           if (pattern.memory.fish && !fishEntity) {
+            writing(pattern.memory);
             pattern.memory.fish = undefined;
             pattern.memory.caught = undefined;
             pattern.memory.stranded = undefined;
@@ -2698,6 +2820,7 @@ export default function setupAi(world: World) {
             !fishEntity &&
             entity[FISHABLE].population > 0
           ) {
+            if (world.metadata.regional) continue;
             // create fish
             const fishingArea = shuffle(
               range(0, spawnDistance * 2).map((offsetX) =>
@@ -2723,7 +2846,7 @@ export default function setupAi(world: World) {
               fishingDistributionLevels[baitEntity[BAITABLE].amount];
             const fishChoice =
               fishingDistribution[
-                distribution(...fishingDistribution.map((fish) => fish[0]))
+                privateDistribution(...fishingDistribution.map((fish) => fish[0]))
               ][1];
             const fishItem = { ...fishChoice, bound: false };
 
@@ -2767,6 +2890,7 @@ export default function setupAi(world: World) {
             ) {
               // despawn fish
               disposeEntity(world, fishEntity, false);
+              writing(pattern.memory);
               pattern.memory.fish = undefined;
               pattern.memory.caught = undefined;
               pattern.memory.stranded = undefined;
@@ -2852,16 +2976,19 @@ export default function setupAi(world: World) {
             ) {
               createBubble(world, entity[POSITION], "water");
             }
-          } else if (!fishEntity && entity[FISHABLE].population === 0) {
-            // regenerate habitat
-            if (Math.random() < habitatRegenerationChance) {
-              entity[FISHABLE].population = distribution(...habitatPopulationWeights) + 1;
+          } else if (!fishEntity && entity[FISHABLE].population === 0 && !world.metadata.regional) {
+            const habitat = entity[FISHABLE];
+            const recoverAt = habitat.recoverAt ??
+              generation + waitTurns(habitatRegenerationChance, draw("regenerate")) - 1;
+            if (generation >= recoverAt) {
+              writing(habitat).population = privateDistribution(...habitatPopulationWeights) + 1;
+              delete habitat.recoverAt;
+            } else if (habitat.recoverAt === undefined) {
+              writing(habitat).recoverAt = recoverAt;
             }
           }
         } else if (pattern.name === "ilex") {
-          const heroEntity = getIdentifierAndComponents(world, "hero", [
-            POSITION,
-          ]);
+          const heroEntity = heroForPattern();
 
           if (!heroEntity || isDead(world, heroEntity)) continue;
           else if (!entity[STATS] || !entity[SPRITE] || !entity[TOOLTIP]) {
@@ -2898,7 +3025,7 @@ export default function setupAi(world: World) {
             );
             const selectedLimbs = shuffle(availableLimbs).slice(0, 3);
             selectedLimbs.forEach((limb) => {
-              requireComponent(limb, ORIENTABLE).facing = "left";
+              writing(requireComponent(limb, ORIENTABLE)).facing = "left";
               rerenderEntity(world, limb);
             });
             writing(patterns).splice(
@@ -2923,16 +3050,7 @@ export default function setupAi(world: World) {
             ];
             triggeredLimbs.forEach((limb) => {
               const limbPosition = requireComponent(limb, POSITION);
-              const limbOrientation = relativeOrientations(
-                world,
-                center,
-                limbPosition
-              )[0];
-              const iterationIndex = reversedIterations.findIndex(
-                (iteration) => iteration.orientation === limbOrientation
-              );
-              const iteration =
-                reversedIterations[iterationIndex] || reversedIterations[0];
+              const { index: iterationIndex, iteration } = ilexTurn(world, center, limbPosition);
               const rotatedCircle =
                 iterationIndex === -1
                   ? ilexCircle
@@ -2954,7 +3072,7 @@ export default function setupAi(world: World) {
                   copy(limbPosition),
                 ],
               });
-              requireComponent(limb, ORIENTABLE).facing = undefined;
+              writing(requireComponent(limb, ORIENTABLE)).facing = undefined;
               rerenderEntity(world, limb);
             });
 
@@ -2981,7 +3099,7 @@ export default function setupAi(world: World) {
             }
 
             availableLimbs.forEach((limb) => {
-              requireComponent(limb, ORIENTABLE).facing = "right";
+              writing(requireComponent(limb, ORIENTABLE)).facing = "right";
               registerEntity(world, limb);
             });
 
@@ -3020,7 +3138,7 @@ export default function setupAi(world: World) {
                   ttl: Infinity,
                 });
               }
-              requireComponent(selectedLimb, ORIENTABLE).facing = undefined;
+              writing(requireComponent(selectedLimb, ORIENTABLE)).facing = undefined;
               rerenderEntity(world, selectedLimb);
             }
             writing(patterns).splice(
@@ -3039,7 +3157,7 @@ export default function setupAi(world: World) {
 
             if (percentage < (100 * activeLimbs.length) / (limbs.length + 1)) {
               const selectedLimb = choice(...activeLimbs);
-              requireComponent(selectedLimb, ORIENTABLE).facing = "up";
+              writing(requireComponent(selectedLimb, ORIENTABLE)).facing = "up";
               rerenderEntity(world, selectedLimb);
 
               writing(patterns).splice(patterns.indexOf(pattern) + 1, 0, {
@@ -3063,7 +3181,7 @@ export default function setupAi(world: World) {
                 type: "ilexTulip",
                 positions: [target],
               });
-              requireComponent(limb, ORIENTABLE).facing = "down";
+              writing(requireComponent(limb, ORIENTABLE)).facing = "down";
               registerEntity(world, limb);
             });
             writing(patterns).splice(patterns.indexOf(pattern), 1, {
@@ -3143,9 +3261,7 @@ export default function setupAi(world: World) {
           });
           rerenderEntity(world, entity);
         } else if (pattern.name === "oak_boss") {
-          const heroEntity = getIdentifierAndComponents(world, "hero", [
-            POSITION,
-          ]);
+          const heroEntity = heroForPattern();
           const castableEntity = getFragment(
             world,
             add(entity[POSITION], { x: 0, y: 1 })
@@ -3236,7 +3352,7 @@ export default function setupAi(world: World) {
                 add(entity[POSITION], { x: offsetX, y: 0 })
               );
               if (!eyeEntity) return;
-              requireComponent(eyeEntity, ORIENTABLE).facing = "up";
+              writing(requireComponent(eyeEntity, ORIENTABLE)).facing = "up";
               rerenderEntity(world, eyeEntity);
             });
 
@@ -3601,7 +3717,7 @@ export default function setupAi(world: World) {
                   (bush) => bush[IDENTIFIABLE]?.name === "oak:bush"
                 );
                 if (!bushEntity) return;
-                requireComponent(bushEntity, IDENTIFIABLE).name = "oak:spawn";
+                writing(requireComponent(bushEntity, IDENTIFIABLE)).name = "oak:spawn";
               });
             }
 
@@ -4053,7 +4169,7 @@ export default function setupAi(world: World) {
             // set initial phase
             writing(patterns).splice(patterns.indexOf(pattern), 1, {
               name: "golem",
-              memory: { phase: 0 },
+              memory: { phase: 0, awake: pattern.memory.awake },
             });
             break;
           }
@@ -4064,9 +4180,7 @@ export default function setupAi(world: World) {
           writing(pattern.memory).progress += 1;
           const progress = pattern.memory.progress;
 
-          const heroEntity = getIdentifierAndComponents(world, "hero", [
-            POSITION,
-          ]);
+          const heroEntity = heroForPattern();
           const limbs = getLimbs(world, entity);
           const armEntities = (["left", "right"] as const)
             .map((orientation) =>
@@ -4097,11 +4211,20 @@ export default function setupAi(world: World) {
             rerenderEntity(world, entity);
           }
 
+          const phase = pattern.memory.phase;
+          for (const { limb, sprite, position } of golemPose(world, entity, phase)) {
+            if (limb !== entity) moveEntity(world, limb, position);
+            writing(limb).SPRITE = sprite;
+            if (phase === 2 && limb.SHADOWABLE)
+              world.removeComponentFromEntity(world.assertComponents(limb, ["SHADOWABLE"]), "SHADOWABLE", false);
+            rerenderEntity(world, limb);
+          }
+
           if (pattern.memory.phase === 0) {
             if (!pattern.memory.awake && entity[STATS].hp === entity[STATS].maxHp) {
               if (entity[BELONGABLE].faction !== "unit") {
                 limbs.forEach((limb) => {
-                  requireComponent(limb, BELONGABLE).faction = "unit";
+                  writing(requireComponent(limb, BELONGABLE)).faction = "unit";
                 });
                 rerenderEntity(world, entity);
               }
@@ -4115,24 +4238,12 @@ export default function setupAi(world: World) {
             });
             break;
           } else if (pattern.memory.phase === 1) {
-            entity[SPRITE] = spriteRef(stone(awakenedGolem));
-            rerenderEntity(world, entity);
-
             writing(patterns).splice(patterns.indexOf(pattern), 1, {
               name: "golem",
               memory: { phase: 2 },
             });
             break;
           } else if (pattern.memory.phase === 2) {
-            // contract rocks
-            limbs.forEach((limb) => {
-              if (limb === entity) return;
-
-              moveEntity(world, limb, entity[POSITION]);
-              limb[SPRITE] = spriteRef(stone(rock1));
-              if (limb.SHADOWABLE) world.removeComponentFromEntity(world.assertComponents(limb, ["SHADOWABLE"]), "SHADOWABLE", false);
-              rerenderEntity(world, limb);
-            });
             writing(entity[STATS]).offsetY = 0;
             rerenderEntity(world, entity);
 
@@ -4151,7 +4262,7 @@ export default function setupAi(world: World) {
             break;
           } else if (pattern.memory.phase === 3) {
             limbs.forEach((limb) => {
-              requireComponent(limb, BELONGABLE).faction = "wild";
+              writing(requireComponent(limb, BELONGABLE)).faction = "wild";
             });
             rerenderEntity(world, entity);
 
@@ -4169,22 +4280,6 @@ export default function setupAi(world: World) {
             );
             break;
           } else if (pattern.memory.phase === 4) {
-            // extend body
-            const targetOrientations = ["up", "down"];
-            limbs.forEach((limb) => {
-              const orientation = requireComponent(limb, ORIENTABLE).facing as Orientation;
-              if (limb === entity || !targetOrientations.includes(orientation))
-                return;
-
-              moveEntity(
-                world,
-                limb,
-                add(entity[POSITION], orientationPoints[orientation])
-              );
-
-              limb[SPRITE] = spriteRef(stone(golemBody));
-              rerenderEntity(world, limb);
-            });
             writing(entity[STATS]).offsetY = 1;
             rerenderEntity(world, entity);
 
@@ -4203,23 +4298,6 @@ export default function setupAi(world: World) {
             );
             break;
           } else if (pattern.memory.phase === 5) {
-            // extend body
-            const targetOrientations = ["left", "right"];
-            limbs.forEach((limb) => {
-              const orientation = requireComponent(limb, ORIENTABLE).facing as Orientation;
-              if (limb === entity || !targetOrientations.includes(orientation))
-                return;
-
-              moveEntity(
-                world,
-                limb,
-                add(entity[POSITION], orientationPoints[orientation])
-              );
-
-              limb[SPRITE] = spriteRef(stone(golemArm));
-              rerenderEntity(world, limb);
-            });
-
             // start fighting
             writing(patterns).splice(
               patterns.indexOf(pattern),
@@ -4280,10 +4358,11 @@ export default function setupAi(world: World) {
               },
             });
           } else if (pattern.memory.phase === 11) {
-            const duration = canWalk ? random(3, 7) * 2 : 2;
+            if (canWalk && !pattern.memory.exitAt)
+              writing(pattern.memory).exitAt = Math.min(random(7, 14), random(7, 14));
 
             // attack player
-            if (progress > duration) {
+            if (canWalk ? progress >= pattern.memory.exitAt : progress > 2) {
               writing(patterns).splice(patterns.indexOf(pattern), 1, {
                 name: "golem",
                 memory: {
@@ -4897,9 +4976,7 @@ export default function setupAi(world: World) {
           }
           break;
         } else if (pattern.name === "worm_boss") {
-          const heroEntity = getIdentifierAndComponents(world, "hero", [
-            POSITION,
-          ]);
+          const heroEntity = heroForPattern();
           const room = getIdentifierAndComponents(world, "wormRoom", [
             POSITION,
             VIEWABLE,
@@ -4916,6 +4993,7 @@ export default function setupAi(world: World) {
             break;
           const memory = pattern.memory;
           if (memory.phase === undefined) {
+            writing(memory);
             Object.assign(memory, {
               phase: "surface",
               surfacePhase: "intro",
@@ -4949,6 +5027,7 @@ export default function setupAi(world: World) {
               ),
             });
           const nextPhase = (phase: string) => {
+            writing(memory);
             memory.phase = phase;
             memory.ticks = 0;
           };
@@ -4993,6 +5072,7 @@ export default function setupAi(world: World) {
                 );
             }
           };
+          writing(memory);
           memory.holes ||= [];
           const showHole = (position: Position) => {
             const hole = entities.createGround(world, {
@@ -5044,9 +5124,11 @@ export default function setupAi(world: World) {
             writing(entity[TOOLTIP]).dialogs = [];
             writing(entity[TOOLTIP]).override = undefined;
             writing(entity[TOOLTIP]).changed = true;
+            writing(memory);
             delete memory.shoutUntil;
           }
           const shout = (char: "?" | "!") => {
+            writing(memory);
             memory.shoutUntil = generation + 7;
             writing(entity[TOOLTIP]!).enemy = true;
             writing(entity[TOOLTIP]!).override = "visible";
@@ -5096,7 +5178,7 @@ export default function setupAi(world: World) {
               (position) =>
                 Math.abs(signedDistance(start.x, position.x, size)) >= 8
             );
-            const finish = (destinations.length ? destinations : sand).sort(
+            const finish = writing((destinations.length ? destinations : sand)).sort(
               (left, right) =>
                 getDistance(left, target, size) -
                 getDistance(right, target, size)
@@ -5104,6 +5186,7 @@ export default function setupAi(world: World) {
             const top = clampPosition(
               combine(size, start, { x: 0, y: -random(3, 5) })
             );
+            writing(memory);
             Object.assign(memory, {
               rotation,
               emerged: memory.limbs.length,
@@ -5128,6 +5211,7 @@ export default function setupAi(world: World) {
             writing(entity[MOVABLE]).spring = { duration: 350 };
             syncMovementSpring(world, entity);
             if (!intro) writing(entity[MOVABLE]).orientations = ["up"];
+            writing(entity);
             entity[SPRITE] = spriteRef(wormMouthBody);
             if (entity[FOG]) writing(entity[FOG]).type = "float";
             setExposed(true);
@@ -5135,6 +5219,7 @@ export default function setupAi(world: World) {
             fireShieldDisc();
           };
           const surface = (phase: string, hole: Position) => {
+            writing(memory);
             memory.surfacePhase = phase;
             memory.hole = copy(hole);
             nextPhase("surface");
@@ -5142,6 +5227,7 @@ export default function setupAi(world: World) {
           const warn = (sprite: typeof rage | undefined) => {
             const tooltip = entity[TOOLTIP]!;
             if (tooltip.idle?.id === sprite?.id) return;
+            writing(tooltip);
             tooltip.idle = sprite;
             tooltip.changed = true;
             if (sprite)
@@ -5152,17 +5238,9 @@ export default function setupAi(world: World) {
           const clearArtillery = () => {
             const marker = world.getEntityById(memory.marker);
             if (marker) disposeEntity(world, marker);
+            writing(memory);
             delete memory.marker;
-            if (room && roomSequence) {
-              for (let line = 0; line < 3; line += 1) {
-                const shot = world.getEntityById(
-                  roomSequence.particles[`artillery${line}`]
-                );
-                if (shot) disposeEntity(world, shot);
-                delete roomSequence.particles[`artillery${line}`];
-              }
-              rerenderEntity(world, room);
-            }
+            if (roomSequence) delete writing(roomSequence.args).artillery;
           };
           const fireWave = (
             large: boolean,
@@ -5242,6 +5320,7 @@ export default function setupAi(world: World) {
               COLLIDABLE,
             ]);
             if (!tail) return;
+            writing(memory);
             memory.segments -= 1;
             if (!growing) memory.emerged -= 1;
             writing(tail[MOVABLE]).orientations = [];
@@ -5261,6 +5340,7 @@ export default function setupAi(world: World) {
           const retreat = (after: string) => {
             clearArtillery();
             warn(undefined);
+            writing(memory);
             memory.afterHidden = after;
             nextPhase("retreat");
           };
@@ -5331,6 +5411,7 @@ export default function setupAi(world: World) {
               0,
               Math.floor((0.25 - percentage + 1e-9) / 0.03)
             );
+            writing(memory);
             memory.rageLowestThreshold = Math.max(
               memory.rageLowestThreshold || 0,
               threshold
@@ -5344,6 +5425,7 @@ export default function setupAi(world: World) {
           if (memory.segments > memory.length) {
             if (memory.phase === "flight") detachTail();
             else if (["intro", "artillery"].includes(memory.phase)) {
+              writing(memory);
               if (spawnTower(memory.hole)) memory.segments -= 1;
             }
           }
@@ -5387,8 +5469,10 @@ export default function setupAi(world: World) {
           if (percentage <= 0.25) memory.enraged = true;
           if (memory.enraged && memory.phase === "artillery") retreat("rage");
           if (memory.enraged && memory.phase === "burrow") {
+            writing(entity);
             entity[SPRITE] = spriteRef(none);
             writing(entity[ORIENTABLE]).facing = undefined;
+            writing(memory);
             memory.hole = copy(entity[POSITION]);
             memory.afterHidden = "rage";
             nextPhase("hidden");
@@ -5408,7 +5492,9 @@ export default function setupAi(world: World) {
               syncMovementSpring(world, entity);
               moveEntity(world, entity, memory.hole);
               setExposed(false);
+              writing(entity);
               entity[SPRITE] = spriteRef(none);
+              writing(memory);
               memory.activeHole = showHole(memory.hole);
               if (entity[FOG]) writing(entity[FOG]).type = "float";
               writing(entity[ORIENTABLE]).facing = undefined;
@@ -5418,6 +5504,7 @@ export default function setupAi(world: World) {
               setExposed(true);
               writing(entity[MOVABLE]).spring = { duration: 350 };
               syncMovementSpring(world, entity);
+              writing(entity);
               entity[SPRITE] = spriteRef(wormMouthBody);
               if (entity[FOG]) writing(entity[FOG]).type = "float";
               writing(entity[ORIENTABLE]).facing = "up";
@@ -5464,6 +5551,7 @@ export default function setupAi(world: World) {
             if (memory.ticks === 3) {
               closeHole(memory.activeHole);
               setExposed(false);
+              writing(entity);
               entity[SPRITE] = spriteRef(none);
               writing(entity[ORIENTABLE]).facing = undefined;
               nextPhase("hidden");
@@ -5494,6 +5582,7 @@ export default function setupAi(world: World) {
                 getSequence(world, wave, "spell")?.args.memory.innerRadius) ||
               memory.collapseRadius ||
               0;
+            writing(memory);
             memory.collapseRadius = radius;
             const wormCells = pixelCircle(
               { x: 0, y: 0 },
@@ -5543,6 +5632,7 @@ export default function setupAi(world: World) {
                   (delta) => !wormCellKeys.has(`${x + delta.x},${y + delta.y}`)
                 )
               );
+              writing(memory);
               memory.ringFires ||= {};
               for (const position of wormFireRing) {
                 const key = `${position.x},${position.y}`;
@@ -5563,6 +5653,7 @@ export default function setupAi(world: World) {
                 Object.keys(memory.ringFires).length === wormFireRing.length;
             }
             if (!wave) {
+              writing(memory);
               memory.jumps = 1;
               beginFlight(true);
             }
@@ -5571,6 +5662,7 @@ export default function setupAi(world: World) {
               surface("rage", combine(size, center, { x: 0, y: 1 }));
             } else {
               const phase = memory.next || choice("burrow", "artillery");
+              writing(memory);
               memory.next = phase === "burrow" ? "artillery" : "burrow";
               memory.jumps = random(3, 4);
               memory.phaseHp = entity[STATS].hp;
@@ -5595,16 +5687,19 @@ export default function setupAi(world: World) {
             if (!memory.rageStarted) {
               if (!memory.rageShouted) {
                 shout("!");
+                writing(memory);
                 memory.rageShouted = true;
               }
               if (memory.shoutUntil || getSequence(world, entity, "dialog")) {
                 rerenderEntity(world, entity);
                 break;
               }
+              writing(memory);
               memory.rageStarted = true;
               memory.ticks = 0;
             }
             if (!memory.rageAttack) {
+              writing(memory);
               memory.rageAttack = choice(
                 ...["wave", "blasts", "slashes"].filter(
                   (attack) => attack !== memory.previousRageAttack
@@ -5620,10 +5715,12 @@ export default function setupAi(world: World) {
                 fireWave(true);
               }
               if (memory.ticks >= 41) {
+                writing(memory);
                 memory.ticks = 0;
                 delete memory.rageAttack;
               }
             } else if (memory.rageAttack === "blasts") {
+              writing(memory);
               memory.blastDirections ||= shuffle([...orientations]);
               if ([3, 7, 11, 15].includes(memory.ticks)) warn(rage);
               if ([6, 10, 14, 18].includes(memory.ticks)) {
@@ -5648,6 +5745,7 @@ export default function setupAi(world: World) {
                 );
               }
               if (memory.ticks >= 24) {
+                writing(memory);
                 memory.ticks = 0;
                 delete memory.rageAttack;
                 delete memory.blastDirections;
@@ -5685,8 +5783,10 @@ export default function setupAi(world: World) {
                   }
                 );
                 play(world, entity, "slash");
+                writing(memory);
                 memory.slashes -= 1;
                 if (memory.slashes === 0) {
+                  writing(memory);
                   memory.ticks = 0;
                   delete memory.rageAttack;
                 }
@@ -5706,6 +5806,7 @@ export default function setupAi(world: World) {
               entity[POSITION].x !== memory.lastShotPosition.x ||
               entity[POSITION].y !== memory.lastShotPosition.y
             ) {
+              writing(memory);
               memory.flightDistance += 1;
               memory.lastShotPosition = copy(entity[POSITION]);
             }
@@ -5766,6 +5867,7 @@ export default function setupAi(world: World) {
 
                 dropStuckArrows(limbEntity);
                 if (isHead) {
+                  writing(memory);
                   memory.entryHole = showHole(limbEntity[POSITION]);
                   writing(limbEntity)[SPRITE] = spriteRef(none);
                   if (entity[EXERTABLE])
@@ -5828,6 +5930,7 @@ export default function setupAi(world: World) {
               ((patternIndex === 0 && memory.flightDistance >= 3) ||
                 (patternIndex === 1 && horizontal))
             ) {
+              writing(memory);
               memory.flightDistance = 0;
               for (const turn of [-1, 1])
                 fireDisc(
@@ -5854,6 +5957,7 @@ export default function setupAi(world: World) {
             if (memory.emerged < memory.segments) {
               // attach new limb
               addSegment(memory.waypoints[0], waypoints);
+              writing(memory);
               memory.emerged += 1;
               fireShieldDisc();
             }
@@ -5864,10 +5968,12 @@ export default function setupAi(world: World) {
             ) {
               closeHole(memory.entryHole);
               setExposed(false);
+              writing(memory);
               memory.waypoints = [];
               memory.jumps -= 1;
               memory.hole = copy(entity[POSITION]);
               memory.afterHidden = memory.jumps > 0 ? "burrow" : "choose";
+              writing(entity);
               entity[SPRITE] = spriteRef(none);
               writing(entity[ORIENTABLE]).facing = undefined;
               nextPhase("hidden");
@@ -5919,6 +6025,7 @@ export default function setupAi(world: World) {
                 (left, right) =>
                   getDistance(left, aim, size) - getDistance(right, aim, size)
               );
+              writing(memory);
               memory.target = candidates[0];
               const marker = entities.createGround(world, {
                 [FOG]: { visibility: "visible", type: "object" },
@@ -5928,21 +6035,19 @@ export default function setupAi(world: World) {
               });
               registerEntity(world, marker);
               memory.marker = world.getEntityId(marker);
-              memory.warningStarted = roomSequence?.elapsed || 0;
+              if (roomSequence) writing(roomSequence.args).artillery = {
+                marker: memory.marker, started: roomSequence.elapsed,
+              };
               setIdentifier(world, marker, "worm:warning");
             }
-            if ((cycle === 3 || cycle === 4) && roomSequence) {
-              for (let line = 0; line < 3; line += 1) {
-                const previous = world.getEntityById(
-                  roomSequence.particles[`artillery${line}`]
-                );
-                if (previous) disposeEntity(world, previous);
-              }
-              const position = cycle === 3 ? entity[POSITION] : memory.target;
-              const offsetX = signedDistance(center.x, position.x, size);
-              const offsetY = signedDistance(center.y, position.y, size);
-              drawArtilleryTrail(world, roomSequence.particles, { x: offsetX, y: offsetY }, cycle === 3);
-              rerenderEntity(world, room!);
+            if ((cycle === 3 || cycle === 4) && roomSequence?.args.artillery) {
+              const rising = cycle === 3;
+              const position = rising ? entity[POSITION] : memory.target;
+              const offset = {
+                x: signedDistance(center.x, position.x, size),
+                y: signedDistance(center.y, position.y, size),
+              };
+              writing(roomSequence.args).artillery = { ...roomSequence.args.artillery, offset, rising };
             }
             if (cycle === 6) {
               clearArtillery();
@@ -5997,6 +6102,7 @@ export default function setupAi(world: World) {
               getIdentifierAndComponents(world, "wormRoom", [POSITION])?.[
                 POSITION
               ] || boss[POSITION];
+            writing(memory);
             memory.facing =
               relativeOrientations(world, entity[POSITION], center)[0] || "up";
             memory.ticks = 0;
@@ -6029,6 +6135,7 @@ export default function setupAi(world: World) {
               };
             });
           }
+          writing(memory);
           memory.ticks += 1;
           const bossMemory = boss[BEHAVIOUR].patterns.find(
             (pattern) => pattern.name === "worm_boss"
@@ -6061,12 +6168,14 @@ export default function setupAi(world: World) {
           };
           if (!healing && memory.heal) {
             stopDisc(memory.heal);
+            writing(memory);
             delete memory.heal;
           }
           if (!artillery && memory.orbits) {
             for (const id of memory.orbits) {
               stopDisc(id);
             }
+            writing(memory);
             delete memory.orbits;
           }
 
@@ -6076,6 +6185,7 @@ export default function setupAi(world: World) {
                 combine(size, entity[POSITION], direction),
                 combine(size, entity[POSITION], direction, normal),
               ]);
+              writing(memory);
               memory.orbits = [0, 4].map((offset) => {
                 const positions = path
                   .slice(offset)
@@ -6090,6 +6200,7 @@ export default function setupAi(world: World) {
             }
           }
           if (bossMemory?.phase === "rage") {
+            writing(memory);
             delete memory.queuedAttack;
             memory.shotsLeft = 0;
             setWarning(undefined);
@@ -6100,6 +6211,7 @@ export default function setupAi(world: World) {
                 positions: [copy(boss[POSITION])],
                 ttl: 30,
               });
+              writing(memory);
               memory.heal = world.getEntityId(disc);
             }
             break;
@@ -6112,8 +6224,10 @@ export default function setupAi(world: World) {
             if (memory.queuedAttack === "shot") {
               for (const shot of memory.shots)
                 shootHoming(world, entity, { type: "fireDisc", ...shot });
+              writing(memory);
               memory.shotsLeft -= 1;
               if (memory.shotsLeft > 0) {
+                writing(memory);
                 memory.shotsSinceSlash += 1;
                 memory.attackAt = memory.ticks + 1;
                 break;
@@ -6148,15 +6262,17 @@ export default function setupAi(world: World) {
                 }
               );
               play(world, entity, "slash");
+              writing(memory);
               memory.nextAttack = memory.ticks + 2;
             }
+            writing(memory);
             delete memory.queuedAttack;
             break;
           }
           if (memory.ticks < (memory.nextAttack || 0)) break;
           const nearby =
-            !!rageHero &&
-            getDistance(entity[POSITION], rageHero[POSITION], size, 1, false) <=
+            !!localTarget &&
+            getDistance(entity[POSITION], localTarget[POSITION], size, 1, false) <=
               1;
           if (artillery && !nearby) {
             setWarning(undefined);
@@ -6181,7 +6297,7 @@ export default function setupAi(world: World) {
           const wavesTicks = 15;
           const wavesShots = 5;
 
-          const heroEntity = getIdentifier(world, "hero");
+          const heroEntity = heroForPattern();
           const heroId = heroEntity && world.getEntityId(heroEntity);
           const spellItem = world.getEntityByIdAndComponents(
             entity[INVENTORY]?.items.find(
@@ -6225,6 +6341,7 @@ export default function setupAi(world: World) {
           const adjustedWavesTicks = (wavesTicks / 2) * (4 - waveTowers.length);
 
           if (pattern.memory.phase === 1) {
+            writing(entity);
             entity[SPRITE] = spriteRef(chestBoss);
             writing(entity[BELONGABLE]).faction = "wild";
             writing(patterns).splice(patterns.indexOf(pattern), 1);
@@ -6865,10 +6982,6 @@ export default function setupAi(world: World) {
           writing(entity[MOVABLE]).orientations = steps.filter(safe);
         }
       }
-    }
-    if (world.metadata.multiplayer) {
-      Math.random = randomSource;
-      world.metadata.reader = undefined;
     }
   };
 

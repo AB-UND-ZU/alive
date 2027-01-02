@@ -1,5 +1,7 @@
 import { hasQuestBuilding } from "../../engine/systems/popup";
 import type { TypedEntity } from "../../engine/entities";
+import { displayTurn, presentationGenerations } from "../../engine/presentation";
+import { getPopupPlayer } from "../../engine/players";
 import type { World } from "../../engine";
 import type {
   PopupSequence,
@@ -24,9 +26,10 @@ import { STATS } from "../../engine/components/stats";
 import { FORGABLE } from "../../engine/components/forgable";
 import { BREWABLE } from "../../engine/components/brewable";
 import { IDENTIFIABLE } from "../../engine/components/identifiable";
-import { FOG } from "../../engine/components/fog";
+import { FOG, fogVisibility } from "../../engine/components/fog";
 import { RESTORABLE } from "../../engine/components/restorable";
 import { getSaveSummaries } from "../saves";
+import { mapView } from "../../engine/mapPresentation";
 
 export type PopupView = {
   icon?: Sprite;
@@ -43,6 +46,7 @@ type ViewState = {
   inputs: string;
   view?: PopupView;
   settled: boolean;
+  unfolding: boolean;
   signature?: string;
 };
 
@@ -68,6 +72,7 @@ export const getPopupView = (
     view: changed ? view : previous?.view,
     signature,
     settled: previous?.settled || false,
+    unfolding: previous?.unfolding || false,
   };
   views.set(state, cached);
   return { cached, changed };
@@ -81,12 +86,11 @@ export const getPopupInputs = (
 ) => {
   const popup = entity[POPUP];
   const tab = getTab(world, entity);
-  const hero = getIdentifierAndComponents(world, "hero", [PLAYER, RENDERABLE]);
+  const hero = getPopupPlayer(world, entity, [PLAYER, RENDERABLE]);
   const usesHeroItems = ![
     "map",
     "warp",
     "chat",
-    "server",
     "info",
     "talk",
     "credits",
@@ -96,7 +100,7 @@ export const getPopupInputs = (
     "sprite",
     "layer",
   ].includes(tab);
-  const generation = world.metadata.gameEntity[RENDERABLE].generation;
+  const generation = displayTurn(world);
   const item = (id: number) => [
     id,
     world.getEntityByIdAndComponents(id, [ITEM])?.[ITEM],
@@ -109,13 +113,18 @@ export const getPopupInputs = (
     "forge",
     "brew",
     "credits",
-  ].includes(tab) || popup.server?.adding
+  ].includes(tab)
     ? generation
     : 0;
   return JSON.stringify([
     entity[RENDERABLE].generation,
     popup.dialogs ? { ...popup, dialogs: undefined } : popup,
-    tab === "server" && [world.metadata.listServers(), world.metadata.serverError],
+    tab === "server" ? world.metadata.listServers() : undefined,
+    world.metadata.serverError,
+    entity[POPUP].server?.address,
+    hero?.[PLAYER].naming,
+    hero?.[PLAYER].nameError,
+    hero?.[PLAYER].admin,
     state.args.instant,
     state.args.windowHeight,
     world.metadata.gameEntity[LEVEL].name,
@@ -123,6 +132,7 @@ export const getPopupInputs = (
       usesHeroItems && [
         world.getEntityId(hero),
         hero[RENDERABLE].generation,
+        presentationGenerations.get(hero),
         hero[STATS],
         hero[BELONGABLE],
         hero[EQUIPPABLE],
@@ -146,15 +156,15 @@ export const getPopupInputs = (
           target.identifier &&
           getIdentifierAndComponents(world, target.identifier, [FOG]);
         return found
-          ? [world.getEntityId(found), found[FOG].visibility]
-          : undefined;
+          ? [world.getEntityId(found), fogVisibility(world, found, hero)]
+          : world.metadata.gameEntity[LEVEL].defeatedBosses?.[target.unit];
       }),
     tab === "load" && [getSaveSummaries(), entity[RESTORABLE]?.saveId],
     tab === "chat" &&
       world
         .getEntities([IDENTIFIABLE, POSITION])
         .map((target) => target[IDENTIFIABLE].name),
-    tab === "map" && [hero?.[EQUIPPABLE]?.map, hero?.[POSITION]],
+    tab === "map" && [hero?.[EQUIPPABLE]?.map, hero?.[POSITION], mapView.get(world)?.revision],
     phase,
   ]);
 };

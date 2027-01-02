@@ -1,9 +1,11 @@
 import { writing } from "../changes";
+import { disposeEntity } from "./map";
+import { reportNativeVerb } from "../nativeOrder";
 import { World } from "../ecs";
 import { RENDERABLE } from "../components/renderable";
 import { Consumable, ITEM, Material, Stackable } from "../components/item";
 import { Inventory, INVENTORY } from "../components/inventory";
-import { PLAYER } from "../components/player";
+import { PLAYER, Player } from "../components/player";
 import { play } from "../../game/sound";
 import { STATS, UnitStats } from "../components/stats";
 import { requireComponent, TypedEntity } from "../entities";
@@ -154,6 +156,19 @@ export const getConsumption = (
   return getItemConsumption(item);
 };
 
+const consumptionAmount = (stats: UnitStats, consumption: ItemConsumption) => {
+  const stat = consumption.countable;
+  const maximum = stats[getMaxCounter(stat) || stat];
+  return consumption.percentage
+    ? Math.round((maximum * consumption.amount) / 100)
+    : consumption.amount;
+};
+
+export const isFull = (stats: UnitStats, consumption: ItemConsumption) => {
+  const stat = consumption.countable;
+  return stat !== "xp" && consumption.amount > 0 && stats[stat] >= stats[getMaxCounter(stat) || stat];
+};
+
 export const getItemConsumption = (
   item: TypedEntity<"ITEM">
 ): ItemConsumption | undefined => {
@@ -173,9 +188,8 @@ export const consumeItem = (
 
   const stat = consumption.countable;
   const stats = requireComponent(entity, STATS);
-  const maximum = stats[getMaxCounter(stat) || stat];
   if (entity[PLAYER]) {
-    if (stat !== "xp" && consumption.amount > 0 && stats[stat] >= maximum) {
+    if (isFull(stats, consumption)) {
       play(world, undefined, "deny");
       queueMessage(world, entity, {
         line: addBackground(
@@ -200,9 +214,7 @@ export const consumeItem = (
   rerenderEntity(world, entity);
 
   // add stats
-  const amount = consumption.percentage
-    ? Math.round((maximum * consumption.amount) / 100)
-    : consumption.amount;
+  const amount = consumptionAmount(stats, consumption);
   const itemData = {
     [ITEM]: {
       stat,
@@ -216,7 +228,7 @@ export const consumeItem = (
 
   // hurt like true damage to shake screen, gains play existing pickup sounds
   if (entity[PLAYER] && amount < 0) {
-    if (!world.metadata.controlled) entity[PLAYER].receivedStats.true -= amount;
+    writing(entity[PLAYER].receivedStats).true -= amount;
     play(world, entity, "hit", { intensity: -amount, variant: 1 });
   }
 
@@ -233,38 +245,48 @@ export const consumeItem = (
     addToInventory(world, entity, countableItem, itemData[ITEM].amount);
   }
 
+  reportNativeVerb(world, entity);
   return consumed;
 };
 
 type EquipmentLimits = Pick<UnitStats, "maxHp" | "maxMp">;
-const appliedEquipmentLimits = new WeakMap<TypedEntity, EquipmentLimits>();
 
-export function rememberEquipmentLimits(entity: TypedEntity, { maxHp, maxMp }: EquipmentLimits) {
-  appliedEquipmentLimits.set(entity, { maxHp, maxMp });
+export function rememberEquipmentLimits(
+  entity: TypedEntity<"PLAYER">,
+  { maxHp, maxMp }: EquipmentLimits
+): NonNullable<Player["appliedStats"]> {
+  const applied = { maxHp, maxMp };
+  writing(entity[PLAYER]).appliedStats = applied;
+  return applied;
 }
+
+export const restorePlayerConsumption = (
+  world: World,
+  entity: TypedEntity<"PLAYER" | "STATS">
+) => {
+  const applied = entity[PLAYER].appliedStats ??
+    rememberEquipmentLimits(entity, getEntityEquipmentStats(world, entity));
+  writing(applied).visibility =
+    getSequence(world, entity, "vision")?.args.light?.visibility ??
+    getEntityVision(world, entity).visibility;
+  delete applied.haste;
+};
 
 export function getEffectiveStatLimit(entity: TypedEntity<"STATS">, stat: "maxHp" | "maxMp") {
   return entity[STATS][stat === "maxHp" ? "maxHpCap" : "maxMpCap"] +
-    (appliedEquipmentLimits.get(entity)?.[stat] ?? 0);
+    (entity[PLAYER]?.appliedStats?.[stat] ?? 0);
 }
 
 export default function setupConsume(world: World) {
   let worldGeneration = -1;
+  if (world.metadata.regional) world.metadata.restoreClocks.push(() => { worldGeneration = world.metadata.gameEntity.RENDERABLE.generation; });
   let worldName = world.metadata.gameEntity[LEVEL]?.name || "";
-  let nextConsumptions: Record<number, Record<number, number>> = {};
-  let entityHaste: Record<number, number> = {};
-  let entityVision: Record<number, number> = {};
 
-  // continue from restored players, so loading neither changes vision nor adds
-  // equipment stats again
-  for (const entity of world.getEntities([PLAYER, STATS])) {
-    const entityId = world.getEntityId(entity);
-    const equipmentStats = getEntityEquipmentStats(world, entity);
-    entityVision[entityId] =
-      getSequence(world, entity, "vision")?.args.light?.visibility ??
-      getEntityVision(world, entity).visibility;
-    rememberEquipmentLimits(entity, equipmentStats);
-  }
+  // A view can arrive either side of the turn that applies new equipment.
+  // Preserve the bonuses already included in its stats across every replay.
+  if (!world.metadata.regional)
+    for (const entity of world.getEntities([PLAYER, STATS]))
+      if (!entity[PLAYER].appliedStats) restorePlayerConsumption(world, entity);
 
   const onUpdate = (delta: number) => {
     const generation = world.metadata.gameEntity[RENDERABLE].generation;
@@ -275,21 +297,27 @@ export default function setupConsume(world: World) {
 
     if (worldName !== world.metadata.gameEntity[LEVEL].name) {
       worldName = world.metadata.gameEntity[LEVEL].name;
-      nextConsumptions = {};
-      entityHaste = {};
-      entityVision = {};
+      for (const entity of world.getEntities([PLAYER, INVENTORY])) {
+        delete writing(entity[INVENTORY]).consumeAt;
+        const applied = entity[PLAYER].appliedStats;
+        if (applied) {
+          delete writing(applied).haste;
+          delete applied.visibility;
+        }
+      }
     }
 
     // process consumable items in inventory
     for (const entity of world.getEntities([INVENTORY, STATS])) {
       // skip if currently consuming or unit
       if (
+        entity[PLAYER]?.connected === false ||
         getSequence(world, entity, "consume") ||
         (!entity[PLAYER] && !entity[NPC])
       )
         continue;
 
-      const entityId = world.getEntityId(entity);
+      const inventory = entity[INVENTORY];
       const consumptions = [];
       for (const consumable of getConsumables(world, entity)) {
         const consumableId = world.getEntityId(consumable);
@@ -305,7 +333,7 @@ export default function setupConsume(world: World) {
         // ensure consumable is needed
         const currentCountable = entity[STATS][consumptionConfig.countable];
         const maxCountable = entity[STATS][maxCounter];
-        const nextConsumption = nextConsumptions[entityId]?.[consumableId];
+        const nextConsumption = inventory.consumeAt?.[consumableId];
 
         if (
           currentCountable +
@@ -314,7 +342,7 @@ export default function setupConsume(world: World) {
           maxCountable
         ) {
           if (nextConsumption) {
-            delete nextConsumptions[entityId][consumableId];
+            delete writing(inventory.consumeAt!)[consumableId];
           }
           continue;
         }
@@ -328,9 +356,8 @@ export default function setupConsume(world: World) {
             percentage: currentCountable / maxCountable,
           });
         } else if (!nextConsumption) {
-          const entityConsumptions = nextConsumptions[entityId] || {};
-          nextConsumptions[entityId] = entityConsumptions;
-          entityConsumptions[consumableId] =
+          const deadlines = inventory.consumeAt ?? (writing(inventory).consumeAt = {});
+          writing(deadlines)[consumableId] =
             worldGeneration + consumptionConfig.cooldown * 3;
         }
       }
@@ -340,12 +367,14 @@ export default function setupConsume(world: World) {
 
       if (!consumption) continue;
 
+      const { consume, material, stat } = consumption.consumable[ITEM];
       writing(consumption.consumable[ITEM]).amount -= 1;
       rerenderEntity(world, entity);
-      delete nextConsumptions[entityId];
+      delete writing(inventory).consumeAt;
 
       if (consumption.consumable[ITEM].amount === 0) {
         removeFromInventory(world, entity, consumption.consumable);
+        disposeEntity(world, consumption.consumable);
       }
 
       createSequence<"consume", ConsumeSequence>(
@@ -353,24 +382,26 @@ export default function setupConsume(world: World) {
         entity,
         "consume",
         "flaskConsume",
-        { itemId: world.getEntityId(consumption.consumable) }
+        { consume: consume!, material: material!, stat: stat! }
       );
     }
 
     // process changes in stats
     for (const entity of world.getEntities([PLAYER, STATS, MOVABLE])) {
-      const entityId = world.getEntityId(entity);
+      if (entity[PLAYER].connected === false) continue;
+      const previous = entity[PLAYER].appliedStats;
+      const applied = previous ?? rememberEquipmentLimits(entity, { maxHp: 0, maxMp: 0 });
       const haste = getEntityHaste(world, entity);
       const vision = getEntityVision(world, entity);
       const equipmentStats = getEntityEquipmentStats(world, entity);
-      if (haste !== entityHaste[entityId]) {
+      if (haste !== applied.haste) {
         updateMovementInterval(world, entity);
-        entityHaste[entityId] = haste;
+        writing(applied).haste = haste;
         rerenderEntity(world, entity);
       }
 
       if (
-        vision.visibility !== entityVision[entityId] &&
+        vision.visibility !== applied.visibility &&
         entity[LIGHT] &&
         !isInside(world, entity) &&
         !getSequence(world, entity, "vision")
@@ -384,14 +415,14 @@ export default function setupConsume(world: World) {
             { fast: false, light: vision }
           );
         }
-        entityVision[entityId] = vision.visibility;
+        writing(applied).visibility = vision.visibility;
         rerenderEntity(world, entity);
       }
 
       const { maxHp, maxMp } = equipmentStats;
-      const previous = appliedEquipmentLimits.get(entity);
       if (maxHp !== previous?.maxHp) {
-        const hpDelta = maxHp - (previous?.maxHp ?? 0);
+        const hpDelta = maxHp - applied.maxHp;
+        writing(applied).maxHp = maxHp;
         writing(entity[STATS]).maxHp = clamp(
           entity[STATS].maxHp + hpDelta,
           1,
@@ -402,7 +433,8 @@ export default function setupConsume(world: World) {
       }
 
       if (maxMp !== previous?.maxMp) {
-        const mpDelta = maxMp - (previous?.maxMp ?? 0);
+        const mpDelta = maxMp - applied.maxMp;
+        writing(applied).maxMp = maxMp;
         writing(entity[STATS]).maxMp = clamp(
           entity[STATS].maxMp + mpDelta,
           0,
@@ -411,9 +443,6 @@ export default function setupConsume(world: World) {
         writing(entity[STATS]).mp = clamp(entity[STATS].mp, 0, entity[STATS].maxMp);
         rerenderEntity(world, entity);
       }
-
-      if (maxHp !== previous?.maxHp || maxMp !== previous?.maxMp)
-        rememberEquipmentLimits(entity, equipmentStats);
     }
   };
 

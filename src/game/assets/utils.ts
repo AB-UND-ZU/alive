@@ -1,9 +1,10 @@
 import { writing } from "../../engine/changes";
 import { getElementalVariant } from "./templates";
 import { customSprite, spriteRef } from "./spriteIds";
+import { displayTurn, getPresentations } from "../../engine/presentation";
+import { getPopupPlayer } from "../../engine/players";
 import { getPopupInputs, getPopupView, PopupView } from "./popupView";
-import { getIdentifierAndComponents } from "../../engine/utils";
-import { updateParticleMotion } from "../../engine/motion";
+import { getMotion, setParticleMotion, updateParticleMotion } from "../../engine/motion";
 import { requireComponent, hasComponent, TypedEntity } from "../../engine/entities";
 import { entities, World } from "../../engine";
 import type * as npcTypes from "./npcs";
@@ -82,7 +83,6 @@ import {
   getVerticalIndex,
   isShowingPopup,
   getPopupTitle,
-  isChatInput,
 } from "../../engine/systems/popup";
 import { disposeEntity } from "../../engine/systems/map";
 import { play } from "../sound";
@@ -105,6 +105,8 @@ import {
 
 export const lootSpeed = 200;
 export const decayTime = 300;
+export const decayDelay = (fast: boolean) => fast ? 0 : 200;
+export const deathDropDelay = lootSpeed + decayTime / 2;
 export const hookSpeed = 100;
 
 export const START_STEP = "START_STEP";
@@ -329,11 +331,12 @@ export const renderPopup = (
   } = cached.view;
   let updated = false;
   let finished = !isShowingPopup(world, entity);
+  writing(state.args);
   state.args.backButton = !!leftButton?.some((sprite) =>
     sprite.layers.some((layer) => layer.char === "\u011a")
   );
-  const worldGeneration = world.metadata.gameEntity[RENDERABLE].generation;
-  const hero = getIdentifierAndComponents(world, "hero", [RENDERABLE]);
+  const worldGeneration = displayTurn(world);
+  const hero = getPopupPlayer(world, entity, [RENDERABLE]);
   const generation =
     entity[RENDERABLE].generation + (hero?.[RENDERABLE].generation || 0);
   const popupMiddle = { x: 0, y: (windowHeight + 1) / -2 };
@@ -383,7 +386,7 @@ export const renderPopup = (
   const tab = getTab(world, entity);
   const visibleScroll =
     lines > (details ? windowHeight - detailsHeight - 3 : windowHeight - 2) &&
-    !isChatInput(world, entity);
+    tab !== "chat";
   state.args.scrollMax = visibleScroll ? scrollMax : undefined;
   const visibleOverlay =
     visibleScroll &&
@@ -411,8 +414,7 @@ export const renderPopup = (
   // capture this before the scrollbar updates scrollIndex for hit testing
   const scrollChanged = scrollIndex !== state.args.scrollIndex;
   let renderContent = generationChanged;
-  let renderTabs = horizontalIndex !== state.args.horizontalIndex ||
-    (tab === "server" && generationChanged);
+  let renderTabs = generationChanged || horizontalIndex !== state.args.horizontalIndex;
   let renderDetails = settled && (generationChanged || !cached.settled);
   let renderSeparator = detailsChanged;
   let renderButtons = generationChanged;
@@ -434,6 +436,7 @@ export const renderPopup = (
 
   // reset entire popup on window height change
   if (windowChanged) {
+    writing(state.args);
     state.args.windowHeight = windowHeight;
 
     for (const particleName in state.particles) {
@@ -450,6 +453,7 @@ export const renderPopup = (
 
   // create popup
   if (initial || windowChanged) {
+    writing(state.args);
     state.args.generation = generation;
 
     for (const iteration of iterations) {
@@ -568,19 +572,19 @@ export const renderPopup = (
   // rerender scroll handle and bars
   if (renderScroll) {
     // top and bottom handles
-    world.assertByIdAndComponents(state.particles["popup-right-0"], [PARTICLE])[
+    writing(world.assertByIdAndComponents(state.particles["popup-right-0"], [PARTICLE]))[
       SPRITE
     ] = spriteRef(spriteConfig.scrollBarTop);
-    world.assertByIdAndComponents(
+    writing(world.assertByIdAndComponents(
       state.particles[`popup-right-${windowHeight - 3}`],
       [PARTICLE]
-    )[SPRITE] = spriteRef(spriteConfig.scrollBarBottom);
+    ))[SPRITE] = spriteRef(spriteConfig.scrollBarBottom);
 
     // render bar
     for (let row = 1; row < windowHeight - 3; row += 1) {
-      world.assertByIdAndComponents(state.particles[`popup-right-${row}`], [
+      writing(world.assertByIdAndComponents(state.particles[`popup-right-${row}`], [
         PARTICLE,
-      ])[SPRITE] = spriteRef(spriteConfig.scrollBar);
+      ]))[SPRITE] = spriteRef(spriteConfig.scrollBar);
     }
 
     const progress = Math.floor(lerp(2, (windowHeight - 5) * 2, scrollRatio));
@@ -605,6 +609,7 @@ export const renderPopup = (
     writing(handleEnd)[SPRITE] = spriteRef(spriteConfig.scrollHandle);
     writing(handleEnd[ORIENTABLE]).facing = progress % 2 === 1 ? "up" : undefined;
 
+    writing(state.args);
     state.args.scrollIndex = scrollIndex;
     renderContent = true;
   } else if (
@@ -625,6 +630,7 @@ export const renderPopup = (
   }
 
   if (renderTabs) {
+    writing(state.args);
     state.args.horizontalIndex = horizontalIndex;
 
     // add top decoration
@@ -676,6 +682,7 @@ export const renderPopup = (
   }
 
   if (renderTabs || heightChanged || detailsChanged) {
+    writing(state.args);
     state.args.contentHeight = content.length;
 
     // add center decoration
@@ -704,6 +711,7 @@ export const renderPopup = (
     (generationChanged || scrollChanged) &&
     (state.elapsed > popupTime || state.args.instant)
   ) {
+    writing(state.args);
     state.args.generation = generation;
     state.args.scrollIndex = scrollIndex;
 
@@ -814,6 +822,7 @@ export const renderPopup = (
       });
     }
 
+    writing(state.args);
     if (!renderContent) state.args.contentIndex = contentIndex;
 
     updated = true;
@@ -941,8 +950,10 @@ export const renderPopup = (
     }
   }
 
-  if ((initial || windowChanged) && !state.args.instant) {
-    // interpolate frame on initial render
+  const replica = world.metadata.presentation;
+  const unfolding = replica && !state.args.instant && state.elapsed < popupTime;
+  if ((initial || windowChanged) && !state.args.instant && (!replica || unfolding)) {
+    // Interpolate a fresh frame, but do not replay a replica's already-open popup.
     for (const particleName in state.particles) {
       if (!particleName.startsWith("popup-")) continue;
 
@@ -963,11 +974,11 @@ export const renderPopup = (
           x: offsetX,
           y: -2 + windowOffset,
         };
-        particleEntity[PARTICLE].duration = (windowOffset - offsetY) * popupDelay;
+        writing(particleEntity[PARTICLE]).duration = -offsetY * popupDelay;
       }
-      updateParticleMotion(world, particleEntity);
+      if (!replica) updateParticleMotion(world, particleEntity);
     }
-  } else if (settled && !cached.settled && !state.args.instant) {
+  } else if (!replica && settled && !cached.settled && !state.args.instant) {
     // stop animating settled popup
     for (const particleName in state.particles) {
       if (!particleName.startsWith("popup-")) continue;
@@ -979,6 +990,23 @@ export const renderPopup = (
       delete writing(particleEntity[PARTICLE]).animatedOrigin;
     }
   }
+  if (unfolding || cached.unfolding) {
+    // Match the frame to the same host-relative phase as the dialog text.
+    const started = world.metadata.renderTime - state.elapsed;
+    for (const name in state.particles) {
+      if (!name.startsWith("popup-")) continue;
+      const particle = world.assertByIdAndComponents(state.particles[name], [PARTICLE]);
+      const { animatedOrigin, duration } = particle[PARTICLE];
+      if (!animatedOrigin || !duration) continue;
+      const motion = getMotion(particle);
+      if (motion)
+        writing(motion).startedAt = unfolding ? started : world.metadata.renderTime - duration;
+      else if (unfolding)
+        setParticleMotion(particle, animatedOrigin.x, animatedOrigin.y, started, duration);
+      if (!unfolding) delete writing(particle[PARTICLE]).animatedOrigin;
+    }
+  }
+  writing(cached).unfolding = unfolding;
 
   // vertical selection
   const popupOrigin = { x: 0, y: (windowHeight + 1) / -2 };
@@ -986,14 +1014,9 @@ export const renderPopup = (
   const selectionY = popupOrigin.y - (windowHeight - 3) / 2;
   state.args.contentClickable = !!selection;
 
-  if (
-    !state.particles.selection &&
-    selection &&
-    (state.args.instant ||
-      state.elapsed >
-        popupTime +
-          (verticalIndex - scrollIndex) * (frameWidth - 2) * contentDelay)
-  ) {
+  const reveal = state.args.instant ? 0 :
+    popupTime + (verticalIndex - scrollIndex) * (frameWidth - 2) * contentDelay;
+  if (!state.particles.selection && selection && (state.args.instant || state.elapsed > reveal)) {
     // add selection arrow
     const selectionParticle = entities.createParticle(world, {
       [PARTICLE]: {
@@ -1009,6 +1032,9 @@ export const renderPopup = (
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: selectionSprites[selection],
     });
+    if (replica && !state.args.instant)
+      setParticleMotion(selectionParticle, selectionX - 1, selectionParticle.PARTICLE.offsetY,
+        world.metadata.renderTime - state.elapsed + reveal, 100);
     writing(state.particles).selection = world.getEntityId(selectionParticle);
   }
 
@@ -1181,13 +1207,24 @@ const messageDelay = 250;
 export const queueMessage = (
   world: World,
   entity: TypedEntity,
-  message: Message,
-  confirmed = false
+  message: Message
 ) => {
-  if (world.metadata.controlled && !confirmed && world.metadata.controlled === world.getEntityId(entity)) return message.delay;
-  const messageState = getSequence(world, entity, "message") as
-    | SequenceState<MessageSequence>
-    | undefined;
+  // Speculation starts the flight, but only the authority awards the item
+  // and publishes the message with its original landing time.
+  if (world.metadata.regional && world.metadata.headless) return message.delay;
+
+  // Private UI hints run alongside confirmed messages, even between snapshots.
+  const local = world.metadata.network && getPresentations(world);
+  const id = world.getEntityId(entity);
+  const states = local && (local.get(id) || {});
+  const messageState: SequenceState<MessageSequence> | undefined = states
+    ? states.notice
+    : getSequence(world, entity, "message");
+
+  // Publish the full schedule together so a quiet connection need not
+  // wait for another world tick to start each line.
+  if (world.metadata.headless)
+    message = { ...message, stack: messageState ? writing(messageState.args).index++ : 0 };
 
   if (messageState) {
     let delay = messageState.elapsed + message.delay;
@@ -1209,20 +1246,19 @@ export const queueMessage = (
       delay,
     });
     return delay - messageState.elapsed;
-  } else {
-    createSequence<"message", MessageSequence>(
-      world,
-      entity,
-      "message",
-      "transientMessage",
-      {
-        messages: [message],
-        index: 0,
-        lastMessage: message.delay,
-      }
-    );
-    return message.delay;
   }
+
+  const args = { messages: [message], index: world.metadata.headless ? 1 : 0, lastMessage: message.delay };
+  if (local && states) {
+    writing(states).notice = {
+      name: "transientMessage", reference: id, started: world.metadata.renderTime,
+      elapsed: 0, args, particles: {},
+    };
+    local.set(id, states);
+  } else {
+    createSequence<"message", MessageSequence>(world, entity, "message", "transientMessage", args);
+  }
+  return message.delay;
 };
 
 export const getItemConfig = (

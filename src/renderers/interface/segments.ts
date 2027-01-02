@@ -1,9 +1,11 @@
-import { customSprite, resolveSprite } from "../../game/assets/spriteIds";
+import { customSprite, resolveSprite, spriteRef } from "../../game/assets/spriteIds";
 import { ORIENTABLE } from "../../engine/components/orientable";
 import { POSITION } from "../../engine/components/position";
 import { Layer, Sprite, SPRITE } from "../../engine/components/sprite";
 import { World } from "../../engine";
 import { requireComponent, TypedEntity } from "../../engine/entities";
+import { presentationSprites } from "../../engine/presentation";
+import { getSequence } from "../../engine/systems/sequence";
 import { SEQUENCABLE } from "../../engine/components/sequencable";
 import { EQUIPPABLE } from "../../engine/components/equippable";
 import { LIGHT } from "../../engine/components/light";
@@ -14,8 +16,9 @@ import { ENTERABLE } from "../../engine/components/enterable";
 import { PLAYER } from "../../engine/components/player";
 import { PROJECTILE } from "../../engine/components/projectile";
 import { ITEM } from "../../engine/components/item";
-import { isImmersible, isSwimming } from "../../engine/systems/immersion";
-import { SHADOWABLE } from "../../engine/components/shadowable";
+import { getOverlappingCell } from "../../game/math/matrix";
+import { isImmersible } from "../../engine/systems/immersion";
+import { groundShadow, SHADOWABLE } from "../../engine/components/shadowable";
 import { fogOfWar, none, shadow, snowCover, snowFogOfWar } from "../../game/assets/sprites";
 import { LIQUID } from "../../engine/components/liquid";
 import {
@@ -99,12 +102,31 @@ export const getLayerCount = (segments: Segment[]) =>
     0
   );
 
+// Show a landed drop through the same loot layers as its confirmation.
+export const getRenderedLoot = (world: World, entity: TypedEntity) => {
+  const items = entity.INVENTORY?.items || [];
+  const flight = getSequence(world, entity, "collect")?.args;
+  return !items.length && flight?.landed ? [flight.itemId] : items;
+};
+
+export const getRenderedWater = (world: World, entity: TypedEntity) => {
+  if (!entity[POSITION] || (!entity.SWIMMABLE && !entity[SHADOWABLE])) return false;
+  const flight = entity.LOOTABLE && getSequence(world, entity, "collect")?.args;
+  if (flight?.drop && !flight.landed) return false;
+  const position = world.assertComponents(entity, [POSITION]).POSITION;
+  if (!getOverlappingCell(world.metadata.gameEntity.LEVEL.initialized, position.x, position.y))
+    return !!entity.SWIMMABLE?.swimming;
+  // A native move can reach water before the immersion system updates its flag.
+  return isImmersible(world, position) ||
+    (!world.metadata.network && position === entity[POSITION] && !!entity.SWIMMABLE?.swimming);
+};
+
 export const getSegments = <Props extends RenderLayerProps>(
   world: World,
   entity: TypedEntity,
   layerProps: Props,
   inside?: boolean,
-  inWater?: boolean
+  inWater = getRenderedWater(world, entity)
 ) => {
   const isPlayer = !!entity[PLAYER];
   const isAir = entity[FOG]?.type === "air";
@@ -115,7 +137,7 @@ export const getSegments = <Props extends RenderLayerProps>(
   const isHarvestable = !!entity[HARVESTABLE];
   const isOpaque = !!entity[LIGHT] && entity[LIGHT].darkness > 0;
   const isFixed = isFloat && requireComponent(entity, FOG).fixed;
-  const swimming = isSwimming(world, entity);
+  const swimming = !!entity.SWIMMABLE && inWater;
 
   const offsetZ = isFixed
     ? fixedHeight
@@ -142,12 +164,13 @@ export const getSegments = <Props extends RenderLayerProps>(
   // from back to front: shadow, backdrop, offhand, body, weapon
   const orderedSegments: Segment<Props>[] = [];
 
-  const footprint = entity[SHADOWABLE];
+  const footprint = entity[SHADOWABLE] ??
+    (entity.LOOTABLE && getSequence(world, entity, "collect")?.args.landed ? groundShadow : undefined);
   const showFootprint =
     footprint &&
     !swimming &&
     !(entity[NPC]?.type === "wormBoss" && entity[SPRITE]?.id === none.id) &&
-    !(inWater ?? (entity[POSITION] && isImmersible(world, entity[POSITION])));
+    !inWater;
   const addFootprint = (id: number, sprite: Sprite) => orderedSegments.push({
     id,
     sprite,
@@ -180,7 +203,7 @@ export const getSegments = <Props extends RenderLayerProps>(
   }
 
   // Stow hand gear while sailing, wielding a tool or placing a building.
-  const particles = entity[EQUIPPABLE] && entity[SEQUENCABLE]?.states.condition?.particles;
+  const particles = entity[EQUIPPABLE] && getSequence(world, entity, "condition")?.particles;
   const hands = entity[PLAYER]?.mount || particles?.tool || particles?.preview
     ? undefined
     : entity[EQUIPPABLE];
@@ -206,8 +229,11 @@ export const getSegments = <Props extends RenderLayerProps>(
 
   // 4. The slot silhouette sits directly behind the body.
   if (showFootprint && footprint.shape !== "ground") addFootprint(-3, slotShadow);
-  const sprite =
-    (inside && entity[ENTERABLE]?.sprite) || resolveSprite(requireComponent(entity, SPRITE));
+  const warning = entity[SEQUENCABLE]?.states.dispose && getSequence(world, entity, "dispose")?.args.warning;
+  const alternate = entity.SWIMMABLE?.sprite && swimming !== entity.SWIMMABLE.swimming
+    ? spriteRef(entity.SWIMMABLE.sprite) : undefined;
+  const pose = warning ?? presentationSprites.get(entity) ?? alternate ?? requireComponent(entity, SPRITE);
+  const sprite = (inside && entity[ENTERABLE]?.sprite) || resolveSprite(pose);
   orderedSegments.push({
     id: world.getEntityId(entity),
     sprite,
@@ -221,7 +247,7 @@ export const getSegments = <Props extends RenderLayerProps>(
         Math.floor(
           (requireComponent(entity, HARVESTABLE).amount / (requireComponent(entity, HARVESTABLE).maximum || 1)) * 3
         )
-      : entity[SPRITE]?.amount,
+      : pose.amount,
     offsetX: 0,
     offsetY: 0,
     offsetZ,
@@ -237,7 +263,7 @@ export const getSegments = <Props extends RenderLayerProps>(
     orderedSegments.push({
       id: world.getEntityId(swordEntity),
       sprite: resolveSprite(swordEntity[SPRITE]),
-      facing: swordEntity[ORIENTABLE].facing,
+      facing: getSequence(world, entity, "melee")?.args.pose ?? swordEntity[ORIENTABLE].facing,
       offsetX: 0,
       offsetY: 0,
       offsetZ,

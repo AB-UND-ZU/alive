@@ -78,18 +78,20 @@ export const isSoulReady = (world: World, entity: TypedEntity) =>
 export const isRevivable = (world: World, entity: TypedEntity) =>
   entity[REVIVABLE]?.available;
 
-export const getRevivable = (world: World, position: Position) =>
-  getCellEntities(world, position).find((target) =>
-    isRevivable(world, target)
-  ) as TypedEntity | undefined;
+export const getRevivable = (world: World, position: Position, player?: TypedEntity) =>
+  getCellEntities(world, position).find(
+    (target) => isRevivable(world, target) && (!player || canRevive(world, target, player))
+  );
 
 export const canRevive = (world: World, entity: TypedEntity, target: TypedEntity) =>
-  isRevivable(world, entity) && isGhost(world, target) && hasComponent(target, SOUL);
+  isRevivable(world, entity) && isGhost(world, target) && hasComponent(target, SOUL) &&
+  (!world.metadata.warpPlayer || target[SOUL].tombstoneId === world.getEntityId(entity));
 
 export const reviveEntity = (world: World, entity: TypedEntity, target: TypedEntity) => {
   const spawn = requireComponent(target, SPAWNABLE);
-  requireComponent(entity, REVIVABLE).available = false;
+  writing(requireComponent(entity, REVIVABLE)).available = false;
   const tooltip = requireComponent(entity, TOOLTIP);
+  writing(tooltip);
   tooltip.dialogs = [];
   tooltip.changed = true;
   tooltip.override = undefined;
@@ -109,7 +111,9 @@ export const reviveEntity = (world: World, entity: TypedEntity, target: TypedEnt
     "soulRespawn",
     {
       tombstoneId: world.getEntityId(entity),
-      target: spawn.position,
+      target:
+        (world.metadata.warpPlayer && getIdentifier(world, "spawn")?.POSITION) ||
+        spawn.position,
       viewable: spawn.viewable,
       light: spawn.light,
     }
@@ -124,6 +128,7 @@ const transferPets = (world: World, previous: TypedEntity, next: TypedEntity) =>
     if (next[PLAYER]?.ghost) {
       writing(pet[STATS]).hp = 0;
       petKnockout(world, pet);
+      writing(pet);
       pet[FOG] = { type: "float", visibility: "visible", fixed: true };
     } else {
       delete writing(pet[FOG]).fixed;
@@ -184,9 +189,20 @@ export const createHero = (world: World, halo: TypedEntity<"BELONGABLE" | "POSIT
     },
     [ORIENTABLE]: {},
     [PLAYER]: {
+      accountId: halo[PLAYER]?.accountId,
+      unlockedClasses: halo[PLAYER]?.unlockedClasses,
+      unlockedLevels: halo[PLAYER]?.unlockedLevels,
+      visitedLevels: halo[PLAYER]?.visitedLevels,
+      explored: halo[PLAYER]?.ghost ? halo[PLAYER].explored : undefined,
+      username: halo[PLAYER]?.username,
+      admin: halo[PLAYER]?.admin,
+      questDrops: halo[PLAYER]?.ghost ? halo[PLAYER].questDrops : undefined,
+      completedQuests: halo[PLAYER]?.ghost ? halo[PLAYER].completedQuests : undefined,
+      connected: halo[PLAYER]?.connected,
+      interface: halo[PLAYER]?.ghost ? halo[PLAYER].interface : undefined,
       ghost: false,
       receivedStats: { ...emptyReceivedStats },
-      defeatedUnits: halo[PLAYER]?.defeatedUnits || {},
+      defeatedUnits: { ...halo[PLAYER]?.defeatedUnits },
       kills: halo[PLAYER]?.kills || 0,
       deaths: halo[PLAYER]?.deaths || 0,
       quickItems: halo[PLAYER]?.quickItems || {},
@@ -215,7 +231,7 @@ export const createHero = (world: World, halo: TypedEntity<"BELONGABLE" | "POSIT
     },
     [SWIMMABLE]: { swimming: false, sprite: swimming },
     [TOOLTIP]: { dialogs: [], persistent: false, nextDialog: -1 },
-    [VIEWABLE]: halo[SPAWNABLE].viewable,
+    [VIEWABLE]: { ...halo[SPAWNABLE].viewable },
   });
   setIdentifier(world, heroEntity, "hero");
 
@@ -234,6 +250,8 @@ export const createHero = (world: World, halo: TypedEntity<"BELONGABLE" | "POSIT
     {}
   );
 
+  if (heroEntity[PLAYER].accountId)
+    writing(heroEntity[VIEWABLE]).owner = world.getEntityId(heroEntity);
   return heroEntity;
 };
 
@@ -241,6 +259,8 @@ export default function setupFate(world: World) {
   let referencesGeneration = -1;
 
   const onUpdate = (delta: number) => {
+    // Keep animating decay and flight until the server replaces the actor.
+    if (world.metadata.regional) return;
     const generation = world
       .getEntities([RENDERABLE, REFERENCE])
       .reduce((total, entity) => entity[RENDERABLE].generation + total, 0);
@@ -268,8 +288,8 @@ export default function setupFate(world: World) {
     ])) {
       if (isDead(world, entity) && isDecayed(world, entity)) {
         // disable any focus
-        setNeedle(world);
-        setHighlight(world);
+        setNeedle(world, undefined, entity);
+        setHighlight(world, undefined, undefined, undefined, entity);
 
         // close popups
         if (entity[PLAYER].popup) {
@@ -323,12 +343,14 @@ export default function setupFate(world: World) {
           const chestId = world.getEntityId(chest);
           for (const id of belongings) {
             const { ITEM: item } = world.assertByIdAndComponents(id, [ITEM]);
+            writing(item);
             item.carrier = chestId;
             item.bound = false;
           }
           registerEntity(world, chest);
         }
         writing(entity[INVENTORY]).items = [];
+        writing(entity);
         entity[EQUIPPABLE] = {};
 
         // create halo and reduce vision radius
@@ -370,6 +392,17 @@ export default function setupFate(world: World) {
             swimming: false,
           },
           [PLAYER]: {
+            accountId: entity[PLAYER].accountId,
+            unlockedClasses: entity[PLAYER].unlockedClasses,
+            unlockedLevels: entity[PLAYER].unlockedLevels,
+            visitedLevels: entity[PLAYER].visitedLevels,
+            explored: entity[PLAYER].explored,
+            username: entity[PLAYER].username,
+            admin: entity[PLAYER].admin,
+            questDrops: entity[PLAYER].questDrops,
+            completedQuests: entity[PLAYER].completedQuests,
+            connected: entity[PLAYER].connected,
+            interface: entity[PLAYER].interface,
             ghost: true,
             receivedStats: { ...emptyReceivedStats },
             defeatedUnits: entity[PLAYER].defeatedUnits,
@@ -425,7 +458,7 @@ export default function setupFate(world: World) {
         );
         const haloId = world.getEntityId(haloEntity);
         for (const id of carried)
-          world.assertByIdAndComponents(id, [ITEM])[ITEM].carrier = haloId;
+          writing(world.assertByIdAndComponents(id, [ITEM])[ITEM]).carrier = haloId;
         transferPets(world, entity, haloEntity);
         registerEntity(world, haloEntity);
       }
@@ -455,9 +488,10 @@ export default function setupFate(world: World) {
       writing(heroEntity)[EQUIPPABLE] = entity[SOUL].equipment ?? entity[EQUIPPABLE];
       writing(heroEntity[INVENTORY]).items = entity[INVENTORY].items;
       writing(entity[INVENTORY]).items = [];
+      writing(entity);
       entity[EQUIPPABLE] = {};
       for (const id of heroEntity[INVENTORY].items)
-        world.assertByIdAndComponents(id, [ITEM])[ITEM].carrier = heroId;
+        writing(world.assertByIdAndComponents(id, [ITEM])[ITEM]).carrier = heroId;
       rememberEquipmentLimits(heroEntity, getEntityEquipmentStats(world, heroEntity));
 
       const compass = world.getEntityByIdAndComponents(heroEntity[EQUIPPABLE].compass, [TRACKABLE]);

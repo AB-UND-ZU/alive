@@ -1,3 +1,4 @@
+import { getLocalPlayer } from "../../engine/players";
 import React, { useCallback, useEffect, useState } from "react";
 import { useWorld } from "../../renderers/interface/hooks";
 import {
@@ -42,7 +43,6 @@ import Row from "../Row";
 import { colors } from "../../game/assets/colors";
 import "./index.css";
 import { MOVABLE } from "../../engine/components/movable";
-import { PLAYER } from "../../engine/components/player";
 import { POSITION } from "../../engine/components/position";
 import { typeChat } from "../../engine/systems/popup";
 import { useDimensions } from "../Dimensions";
@@ -60,8 +60,7 @@ import {
 export * from "../../game/assets/keyboard";
 
 export default function Keyboard() {
-  const { ecs, paused, suspended } = useWorld();
-  const inactive = paused || suspended;
+  const { ecs, paused } = useWorld();
   const dimensions = useDimensions();
   const [shift, setShift] = useState(false);
   const [modifier, setModifier] = useState(false);
@@ -81,14 +80,14 @@ export default function Keyboard() {
     ) => {
       if (!pressOnly) event.preventDefault();
       const div = event.currentTarget as HTMLElement | undefined;
-      const hero = ecs?.getEntity([PLAYER, POSITION]);
+      const hero = ecs && getLocalPlayer(ecs, [POSITION]);
 
       if (
         !div ||
         ("touches" in event && event.touches.length > 1) ||
         !hero ||
         !ecs ||
-        inactive ||
+        paused ||
         !hero[MOVABLE]
       )
         return;
@@ -154,7 +153,7 @@ export default function Keyboard() {
           : pageIndex * keyboardSize + rowIndex * keyboardColumns + columnIndex
       );
     },
-    [ecs, inactive, setShift, setModifier, pageIndex]
+    [ecs, paused, setShift, setModifier, pageIndex]
   );
 
   const keyboardSprites = [
@@ -227,7 +226,7 @@ export default function Keyboard() {
   ];
 
   const pressedRow =
-    pressedKey === undefined || inactive
+    pressedKey === undefined || paused
       ? undefined
       : Math.floor(pressedKey / keyboardColumns) * 2;
   const pressedColumn = ((pressedKey || 0) % keyboardColumns) * 2 + 1;
@@ -266,7 +265,7 @@ export default function Keyboard() {
   const overlayWidth = dimensions.renderedColumns;
   const { color, char } = backdrop.layers[0];
   const shade = (row: Sprite[]) =>
-    inactive ? addForeground(row, color, char) : row;
+    paused ? addForeground(row, color, char) : row;
 
   return (
     <aside

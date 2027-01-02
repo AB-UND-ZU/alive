@@ -12,7 +12,7 @@ The kit command shares the Give item parser. It stores only custom kits, includi
 
 Give, Cast and Kit entries accept two extra elements after the first. A third element is available for weapons.
 
-Normal text is handled by the chat dialog. `Controls` and the chat popup gate command input behind `TEST_MODE`. The wiki imports the registry rather than maintaining a separate set of names.
+The chat dialog accepts commands in solo Test Mode and for multiplayer admins. Release clients use the shared roster to complete `/server` commands with Tab. The server checks admin rights and executes commands. Other players’ messages remain ordinary chat. The wiki reads the command registry directly.
 
 `/mod reset` restores the current class and level stats. `/mod unlock` unlocks every class, the Island and the Glacier. `/mod lock` clears these unlocks.
 

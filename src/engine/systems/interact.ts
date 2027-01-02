@@ -1,4 +1,5 @@
 import { writing } from "../changes";
+import { playerPopup } from "./cooperation";
 import { World } from "../ecs";
 import { POSITION } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
@@ -8,15 +9,25 @@ import {
   getDistance,
   signedDistance,
 } from "../../game/math/std";
-import { localPlayer } from "../components/player";
+import { PLAYER } from "../components/player";
 import { REFERENCE } from "../components/reference";
 import { createSequence, getSequence } from "./sequence";
 import { POPUP } from "../components/popup";
 import { LEVEL } from "../components/level";
 import { InteractSequence, SEQUENCABLE } from "../components/sequencable";
 import { VIEWABLE } from "../components/viewable";
-import { getActiveViewable } from "../../renderers/interface/hooks";
-import { getDiscoveryTab, isInPopup, popupActions, popupIdles } from "./popup";
+import { getInteraction, selectViewable } from "../players";
+import { entities } from "..";
+import { FOG } from "../components/fog";
+import { SPRITE } from "../components/sprite";
+import { disposeEntity, registerEntity, moveEntity } from "./map";
+import {
+  getDiscoveryTab,
+  isInPopup,
+  isPopupAvailable,
+  getPopupAction,
+  popupIdles,
+} from "./popup";
 import { rerenderEntity } from "./renderer";
 import { isControllable } from "./freeze";
 import { IDENTIFIABLE } from "../components/identifiable";
@@ -37,43 +48,66 @@ import { TypedEntity } from "../entities";
 import { canPlot } from "./build";
 import { isCooperating } from "./damage";
 
+type PromptTarget = TypedEntity<"POSITION" | "RENDERABLE" | "SEQUENCABLE">;
 export default function setupInteract(world: World) {
   let referenceGenerations = -1;
-  if (world.metadata.controlled) world.metadata.restoreClocks.push(() => { referenceGenerations = -1; });
+  if (world.metadata.regional) world.metadata.restoreClocks.push(() => { referenceGenerations = -1; });
 
-  const updatePlayer = (heroEntity?: TypedEntity<"PLAYER" | "POSITION" | "RENDERABLE" | "SEQUENCABLE">) => {
-    const reader = heroEntity && world.getEntityId(heroEntity);
+  const updatePlayer = (
+    heroEntity: TypedEntity<
+      "PLAYER" | "POSITION" | "RENDERABLE" | "SEQUENCABLE"
+    >,
+    interactEntities: PromptTarget[]
+  ) => {
     const size = world.metadata.gameEntity[LEVEL].size;
+    const interaction = getInteraction(world, heroEntity);
+    const position = heroEntity[POSITION];
+    const owner = heroEntity[PLAYER].accountId
+      ? world.getEntityId(heroEntity)
+      : undefined;
+    const personal = heroEntity[PLAYER].interface;
+    if (personal) writing(personal).prompts ||= {};
 
     let activated = false;
-    const interactEntities: TypedEntity<
-      "POSITION" | "RENDERABLE" | "SEQUENCABLE"
-    >[] = [
-      ...world.getEntities([POSITION, POPUP, RENDERABLE, SEQUENCABLE]),
-      ...world.getEntities([POSITION, LOCKABLE, RENDERABLE, SEQUENCABLE]),
-      ...world.getEntities([POSITION, REVIVABLE, RENDERABLE, SEQUENCABLE]),
-      ...world.getEntities([POSITION, FARMABLE, RENDERABLE, SEQUENCABLE]),
-      ...world.getEntities([POSITION, MOUNTABLE, RENDERABLE, SEQUENCABLE]),
-    ];
-
-    if (heroEntity) {
-      interactEntities.unshift(heroEntity);
+    if (interaction.active) {
+      const target = world.getEntityByIdAndComponents(interaction.active, [
+        POSITION, RENDERABLE, SEQUENCABLE,
+      ]);
+      if (!target || (target !== heroEntity && !interactEntities.includes(target)))
+        writing(interaction).active = undefined;
     }
 
-    for (const entity of interactEntities) {
-      if (entity.POPUP?.owner && entity.POPUP.owner !== reader) continue;
+    // The hero's build action takes precedence over nearby interactions.
+    for (let index = -1; index < interactEntities.length; index++) {
+      const entity = index < 0 ? heroEntity : interactEntities[index];
+      const entityId = world.getEntityId(entity);
+      const distance = getDistance(
+        entity[POSITION], position, size, 1, false
+      );
+      // A departing prompt still needs to finish its sequence.
+      if (
+        distance > 1 &&
+        interaction.last !== entityId &&
+        !(personal ? personal.prompts![entityId] : entity[SEQUENCABLE].states.interact)
+      )
+        continue;
+
       const buildCondition = entity[CONDITIONABLE]?.build;
       const buildOrientation = entity[ORIENTABLE]?.facing || "up";
-      const entityId = world.getEntityId(entity);
-      const distance = heroEntity
-        ? getDistance(entity[POSITION], heroEntity[POSITION], size, 1, false)
-        : Infinity;
-      const interactSequence = getSequence(world, entity, "interact");
+      let prompt =
+        personal &&
+        world.getEntityByIdAndComponents(personal.prompts![entityId], [
+          POSITION,
+          RENDERABLE,
+          SEQUENCABLE,
+        ]);
+      const interactSequence = personal
+        ? prompt && getSequence(world, prompt, "interact")
+        : getSequence(world, entity, "interact");
       const isAdjacent =
-        !!heroEntity &&
         !isMounting(world, heroEntity) &&
         (!entity[POPUP] ||
-          (entity[POPUP] && isCooperating(world, heroEntity, entity))) &&
+          (entity[POPUP] && (!world.metadata.warpPlayer || !!playerPopup(entity[POPUP], heroEntity)) && isCooperating(world, heroEntity, entity))) &&
         (!entity[MOUNTABLE] ||
           (entity[MOUNTABLE] && canMount(world, heroEntity, entity))) &&
         (entity[REVIVABLE]
@@ -98,29 +132,18 @@ export default function setupInteract(world: World) {
         ((entity[FARMABLE] && distance === 0 && canPlant(world, heroEntity)) ||
           (!entity[FARMABLE] && distance <= 1));
 
-      // reset stale active interact
-      const activeEntity = world.getEntityById(world.metadata.interact.active);
-      if (world.metadata.interact.active && !activeEntity) {
-        world.metadata.interact.active = undefined;
-      }
-
       // reset last viewed popup
       if (
-        heroEntity &&
-        world.metadata.interact.last === entityId &&
+        interaction.last === entityId &&
         ((!isAdjacent && !isInPopup(world, heroEntity)) ||
-          getDistance(
-            heroEntity[POSITION],
-            world.metadata.interact.origin,
-            size
-          ) !== 0)
+          getDistance(position, interaction.origin, size) !== 0)
       ) {
-        world.metadata.interact.last = undefined;
+        writing(interaction).last = undefined;
       }
 
       if (isAdjacent) {
         const viewables = world.getEntities([VIEWABLE, POSITION]);
-        const viewable = world.metadata.multiplayer ? heroEntity : getActiveViewable(viewables);
+        const viewable = selectViewable(viewables, world, owner)!;
         const offset = buildCondition
           ? orientationPoints[buildOrientation]
           : {
@@ -148,7 +171,7 @@ export default function setupInteract(world: World) {
           ? "SPAWN"
           : entity[MOUNTABLE]
           ? "BOAT"
-          : popupActions[getDiscoveryTab(world, entity)];
+          : getPopupAction(world, entity, heroEntity);
         const targetPosition = combine(
           size,
           entity[POSITION],
@@ -164,11 +187,30 @@ export default function setupInteract(world: World) {
           buildCondition ? delta : { x: 0, y: 0 }
         );
 
-        if (
-          !interactSequence &&
-          !world.metadata.interact.active &&
-          world.metadata.interact.last !== entityId
-        ) {
+        const available = !interaction.active && interaction.last !== entityId;
+        if (available && !interactSequence) {
+          if (personal && !prompt) {
+            const viewpoint = entities.createViewpoint(world, {
+              [POSITION]: copy(entity[POSITION]),
+              [RENDERABLE]: { generation: 0 },
+              [VIEWABLE]: { active: false, priority: 0, owner },
+            });
+            world.addComponentToEntity(viewpoint, FOG, {
+              type: "terrain",
+              visibility: "visible",
+              fixed: true,
+            });
+            world.addComponentToEntity(viewpoint, SPRITE, none);
+            world.addComponentToEntity(viewpoint, SEQUENCABLE, { states: {} });
+            prompt = world.assertComponents(viewpoint, [
+              POSITION,
+              RENDERABLE,
+              SEQUENCABLE,
+            ]);
+            writing(personal.prompts!)[entityId] = world.getEntityId(prompt);
+            registerEntity(world, prompt);
+          }
+          if (prompt) moveEntity(world, prompt, entity[POSITION]);
           // show new interact
           const sprite = buildCondition
             ? none
@@ -180,65 +222,90 @@ export default function setupInteract(world: World) {
             ? farming
             : entity[MOUNTABLE]
             ? none
-            : popupIdles[getDiscoveryTab(world, entity)];
+            : popupIdles[getDiscoveryTab(world, entity, heroEntity)];
+          const args: InteractSequence = {
+            owner,
+            active: true,
+            orientation,
+            generation: 0,
+            text,
+            sprite:
+              !sprite || sprite.id === none.id
+                ? none
+                : addBackground([sprite], colors.black)[0],
+            offset: buildCondition ? delta : { x: 0, y: 0 },
+          };
           createSequence<"interact", InteractSequence>(
-            world,
-            entity,
-            "interact",
-            "popupInteract",
-            {
-              active: true,
-              orientation,
-              generation: 0,
-              text,
-              sprite:
-                !sprite || sprite.id === none.id
-                  ? none
-                  : addBackground([sprite], colors.black)[0],
-              offset: buildCondition ? delta : { x: 0, y: 0 },
-            }
+            world, prompt || entity, "interact", "popupInteract", args
           );
-          world.metadata.interact = {
+        }
+        // A save retains the prompt sequence, but the input target is session state.
+        if (available && (!interactSequence || interactSequence.args.active)) {
+          Object.assign(writing(interaction), {
             position: targetPosition,
             size: { x: horizontal ? text.length + 2 : text.length, y: 1 },
             active: entityId,
             last: undefined,
-            origin: copy(heroEntity[POSITION]),
-          };
+            origin: copy(position),
+          });
           activated = true;
           rerenderEntity(world, heroEntity);
         } else if (
           interactSequence?.args.active &&
-          world.metadata.interact?.active === entityId &&
-          (targetPosition.x !== world.metadata.interact.position.x ||
-            targetPosition.y !== world.metadata.interact.position.y)
+          interaction?.active === entityId &&
+          (targetPosition.x !== interaction.position.x ||
+            targetPosition.y !== interaction.position.y)
         ) {
           // update position while building
-          world.metadata.interact.position = targetPosition;
+          writing(interaction).position = targetPosition;
           rerenderEntity(world, heroEntity);
         }
       } else if (!isAdjacent && interactSequence?.args.active) {
         // abort sequence
         writing(interactSequence.args).active = false;
         if (!activated) {
-          world.metadata.interact.active = undefined;
+          writing(interaction).active = undefined;
         }
       }
+    }
+
+    // A harvested sign or broken door no longer participates in the loop.
+    // Its private prompt lives on a separate entity and must go away too.
+    if (personal) for (const [target, id] of Object.entries(personal.prompts!)) {
+      if (Number(target) === interaction.active) continue;
+      const prompt = world.getEntityById(id);
+      if (prompt) disposeEntity(world, prompt);
+      delete writing(personal.prompts!)[Number(target)];
     }
   };
 
   const onUpdate = () => {
-    if (world.metadata.multiplayer && (!world.metadata.controller || world.metadata.controller.replaying)) return;
     const generation = world
       .getEntities([RENDERABLE, REFERENCE])
-      .reduce((total, entity) => entity[RENDERABLE].generation + total, 0);
-
+      .reduce((sum, entity) => sum + entity[RENDERABLE].generation, 0);
     if (referenceGenerations === generation) return;
-
     referenceGenerations = generation;
+    const interactEntities: TypedEntity<
+      "POSITION" | "RENDERABLE" | "SEQUENCABLE"
+    >[] = [
+      ...world
+        .getEntities([POSITION, POPUP, RENDERABLE, SEQUENCABLE])
+        .filter((entity) => isPopupAvailable(world, entity)),
+      ...world.getEntities([POSITION, LOCKABLE, RENDERABLE, SEQUENCABLE]),
+      ...world.getEntities([POSITION, REVIVABLE, RENDERABLE, SEQUENCABLE]),
+      ...world.getEntities([POSITION, FARMABLE, RENDERABLE, SEQUENCABLE]),
+      ...world.getEntities([POSITION, MOUNTABLE, RENDERABLE, SEQUENCABLE]),
+    ];
 
-    const hero = localPlayer(world);
-    updatePlayer(hero && world.getEntityComponents(hero, [RENDERABLE, SEQUENCABLE]));
+    for (const player of world.getEntities([
+      PLAYER,
+      POSITION,
+      RENDERABLE,
+      SEQUENCABLE,
+    ]))
+      if (!world.metadata.regional || world.getEntityId(player) === world.metadata.localPlayerId)
+        updatePlayer(player, interactEntities);
   };
+
   return { onUpdate };
 }

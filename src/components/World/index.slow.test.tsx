@@ -1,3 +1,4 @@
+import { readSlots } from "../../game/saves/testing";
 /* eslint-disable testing-library/no-node-access, testing-library/no-container -- pause screen is drawn as glyph spans without accessible roles */
 import { act, fireEvent, render } from "@testing-library/react";
 import { useEffect } from "react";
@@ -16,7 +17,7 @@ import * as music from "../../game/music/player";
 import { getSaveSummaries, SaveGame, setSaveSummaries } from "../../game/saves";
 import * as generation from "../../game/levels/generation";
 import { hasUnlock, setUnlocks } from "../../game/unlocks";
-import { storeGame } from "../../game/saves/storage";
+import { storeGame as writeGame } from "../../game/saves/storage";
 import { installFakeIndexedDB } from "../../game/saves/testing";
 import {
   assertHero,
@@ -39,7 +40,11 @@ const area = `
 `;
 
 const fake = installFakeIndexedDB();
-const readSaves = () => fake.read("alive", "saves") as SaveGame[];
+const readSaves = () => readSlots(fake);
+const storeGame = async (world: Parameters<typeof writeGame>[0]): Promise<SaveGame> => {
+  const save = await writeGame(world);
+  return readSaves().find(item => item.id === save.id)!;
+};
 
 let context: WorldContext;
 let mounts = 0;
@@ -321,6 +326,33 @@ describe("World", () => {
     expect(context.saveStatus).toBeUndefined();
   });
 
+  it("clears the portal label if the offline generation chunk cannot load", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    renderGame();
+    const world = ecs();
+    const portal = world.assertComponents(
+      createCell(world, { x: 3, y: 1 }, "portal", "visible").cell, [POSITION, "TOOLTIP", "SEQUENCABLE"]
+    );
+    registerEntity(world, portal);
+    const missing = new Error("Missing level chunk");
+    jest.spyOn(generation, "runGeneration").mockImplementationOnce(() => { throw missing; });
+    act(() => {
+      enterPortal(world, portal, assertHero(world), { level: "LEVEL_ISLAND" }, worldLoading("Island"));
+      step(world, 60);
+    });
+    expect(portal.TOOLTIP.override).toBe("visible");
+    act(() => step(world, 31));
+    await flush();
+    expect(error).toHaveBeenCalledWith("Loading failed:", missing);
+    expect(ecs()).toBe(world);
+    expect(context.suspended).toBe(false);
+    expect(portal.TOOLTIP.dialogs).toEqual([]);
+    expect(portal.TOOLTIP.override).toBeUndefined();
+    act(() => step(world, 40));
+    expect(portal.SEQUENCABLE.states.dialog?.args.overridden).not.toBe(true);
+    expect(assertHero(world).MOVABLE).toBeDefined();
+  });
+
   it("doesn't save in the main menu", async () => {
     renderTinyMenu();
     await generateMenu();
@@ -347,6 +379,8 @@ describe("World", () => {
       ["journey", "LEVEL_TUTORIAL"],
     ]);
     const arrival = ecs();
+    expect(arrival.metadata.network).toBeUndefined();
+    expect(arrival.metadata.headless).toBe(false);
     const position = { ...assertHero(arrival)[POSITION] };
     await act(async () => {
       await arrival.metadata.loadGame("journey");
@@ -542,4 +576,40 @@ describe("World", () => {
     expect(error).toHaveBeenCalledTimes(1);
     expect(error).toHaveBeenCalledWith("Erasing failed:", expect.any(Error));
   });
+});
+
+it("flushes active solo play every ten seconds without opening the pause UI", async () => {
+  renderGame();
+  act(() => context.setPaused(false));
+  act(() => jest.advanceTimersByTime(9700));
+  await flush();
+  expect(readSaves()).toHaveLength(0);
+  await flush();
+  expect(readSaves()).toHaveLength(1);
+  expect(context.saveStatus).toBeUndefined();
+  step(ecs(), 10);
+  act(() => jest.advanceTimersByTime(10000));
+  await flush();
+  expect(readSaves()[0].snapshot).toEqual(createSnapshot(ecs()));
+  expect(fake.read("alive", "saves")).toHaveLength(3);
+  act(() => context.setPaused(true));
+  await flush();
+  const count = fake.read("alive", "saves").length;
+  act(() => jest.advanceTimersByTime(30000));
+  await flush();
+  expect(fake.read("alive", "saves")).toHaveLength(count);
+});
+
+it("upgrades a delayed pause request to a clean Save and confirms only after commit", async () => {
+  renderGame();
+  pause();
+  await flush();
+  ecs().assertComponents(assertHero(ecs()), ["STATS"]).STATS.xp = 37;
+  pause();
+  act(() => context.saveGame());
+  expect(context.saveStatus).toEqual({ saving: true });
+  await flush();
+  expect(fake.read("alive", "saves")).toHaveLength(2);
+  expect(readSaves()[0].snapshot).toEqual(createSnapshot(ecs()));
+  expect(context.saveStatus?.saving).toBe(false);
 });

@@ -17,7 +17,7 @@ import { Vanishable } from "./vanishable";
 
 type EmptyObject = Record<string, never>;
 
-export type ConsumeSequence = { itemId: number };
+export type ConsumeSequence = Required<Pick<Item, "consume" | "material" | "stat">>;
 export type DropSequence = {
   height: number;
   fast: boolean;
@@ -54,6 +54,7 @@ export type PortalSequence = {
 export type VisionSequence = {
   light?: Light;
   previousLight?: Light;
+  brightness?: number;
   fast: boolean;
 };
 export type PerishSequence = { fast: boolean };
@@ -62,7 +63,6 @@ export type PointerSequence = {
   lastOrientation?: Orientation;
 };
 export type MarkerSequence = {
-  scratchColor?: string;
   amount: number;
   type: MarkerType;
   orientation?: Orientation;
@@ -84,6 +84,7 @@ export type DecaySequence = { fast: boolean };
 export type EvaporateSequence = { fast: boolean; sprite: Sprite };
 export type VanishSequence = {
   type: Vanishable["type"];
+  speaker?: number;
   generation: number;
   grow: boolean;
   limbs?: Record<
@@ -91,13 +92,13 @@ export type VanishSequence = {
     {
       generation: number;
       delta: Position;
-      evaporated: boolean;
       decayed: boolean;
     }
   >;
   remaining: number;
 };
 export type BurnSequence = {
+  combustion?: { factor: number; remaining: number };
   generation: number;
   castable?: number;
   exertable?: number;
@@ -119,8 +120,10 @@ export type FlashSequence = {
   sound?: boolean;
   blink?: { intervals: number[]; sprites?: SpriteRef[] };
 };
-export type DisposeSequence = { iceCaster?: number; delay?: number };
+export type DisposeSequence = { iceCaster?: number; delay?: number; warning?: SpriteRef };
 export type ReviveSequence = {
+  inFlight?: boolean;
+  pet?: SpriteRef;
   target: Position;
   viewable: Viewable;
   light: Light;
@@ -138,6 +141,7 @@ export type CollectSequence = {
   origin: Position;
   itemId: number;
   drop: boolean;
+  landed?: boolean; // visual contact before the next inventory update
   delay?: number;
   amount: number;
 };
@@ -147,8 +151,13 @@ export type MeleeSequence = {
   tick: number;
   facing: Orientation;
   rotate: boolean;
+  pose?: Orientation;
 };
 export type ConditionSequence = {
+  tossed?: boolean;
+  showBait?: boolean;
+  catching?: boolean;
+  scratches?: { color: string; orientation: Orientation }[];
   modifier: number;
   material: Material;
   orientation?: Orientation;
@@ -171,6 +180,7 @@ export type SlashSweep = {
   exertables?: number[];
 };
 export type SlashSequence = {
+  facing?: Orientation;
   material?: Material;
   element?: Element;
   element3?: Element;
@@ -178,6 +188,7 @@ export type SlashSequence = {
   exertables: number[];
   tick: number;
   sweep?: SlashSweep[];
+  progress?: number;
   windup?: number;
   warnings?: { offset: Position; sprites: [SpriteRef, SpriteRef] }[];
 };
@@ -206,11 +217,18 @@ export type BranchSequence = {
 };
 export type LimbSequence = {
   type?: "wormMouth" | "golemFist";
+  offsets?: Position[];
   orientation?: Orientation;
   position: Position;
   areas: number[];
 };
-export type NpcSequence = { step: string; lastStep?: string; memory: any };
+export type NpcSequence = {
+  step: string;
+  lastStep?: string;
+  memory: any;
+  artillery?: { marker: number; started: number; offset?: Position; rising?: boolean };
+  rising?: boolean;
+};
 export type QuestSequence = {
   step: string;
   lastStep?: string;
@@ -218,6 +236,7 @@ export type QuestSequence = {
   giver?: number;
 };
 export type InteractSequence = {
+  owner?: number;
   active: boolean;
   orientation: Orientation;
   generation: number;
@@ -237,20 +256,28 @@ export type DialogSequence = {
   active: boolean;
   timestamp: number;
   lengthOffset: number;
+  visibleLength?: number;
   isDialog: boolean;
   isIdle: boolean;
   isEnemy: boolean;
   overridden: boolean;
 };
 export type XpSequence = {
+  recipient?: number;
+  dots?: Partial<Record<Orientation, Position>>;
+  previous?: Partial<Record<Orientation, Position>>;
   generation: number;
-  offering?: { pet: number; owner: number };
+  offering?: { pet?: number; owner: number };
 };
 export type VortexSequence = { generation: number };
 export type FountainSequence = {
   generation: number;
   entered?: number;
   healed?: number;
+  healingDrops?: number[];
+  offset?: number;
+  // Positive when healing starts, negative when it stops.
+  healingTurn?: number;
 };
 export type ProgressSequence = {
   level: number;
@@ -281,7 +308,7 @@ export type SequenceState<A> = {
   commit?: number;
   started?: number;
   initialArgs?: A;
-  name: keyof typeof sequences; // TODO: only allow valid keys
+  name: Exclude<keyof typeof sequences, "sequenceDelay">;
   reference: number;
   elapsed: number;
   args: A;
@@ -320,7 +347,6 @@ export type Sequencable = {
     unlock?: SequenceState<UnlockSequence>;
     focus?: SequenceState<FocusSequence>;
     melee?: SequenceState<MeleeSequence>;
-    swing?: SequenceState<{ facing: Orientation; tick: number }>;
     condition?: SequenceState<ConditionSequence>;
     arrow?: SequenceState<ArrowSequence>;
     slash?: SequenceState<SlashSequence>;

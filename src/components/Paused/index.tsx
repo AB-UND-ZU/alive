@@ -1,3 +1,5 @@
+import { getResumeError } from "../../engine/network/servers";
+import { isRemote } from "../../engine/mode";
 import { backdrop } from "../../game/assets/sprites";
 import { isTouch, useDimensions } from "../Dimensions";
 import Row from "../Row";
@@ -44,8 +46,9 @@ function PauseButton({
   );
 }
 
-function LoadingRow({ preparingMap }: { preparingMap: boolean }) {
+function LoadingRow({ preparing }: { preparing: boolean }) {
   const { ecs } = useWorld();
+  const preparingMap = preparing && ecs?.metadata.gameEntity[LEVEL]?.name === "LEVEL_ISLAND";
   const line =
     useContext(LoadingContext) ??
     worldLoading(
@@ -54,7 +57,7 @@ function LoadingRow({ preparingMap }: { preparingMap: boolean }) {
   return <Row className="LoadingRow" cells={preparingMap ? mapLoading : line} />;
 }
 
-export default function Paused({ preparingMap = false }: { preparingMap?: boolean }) {
+export default function Paused({ preparing = false }: { preparing?: boolean }) {
   const {
     ecs,
     paused,
@@ -65,11 +68,14 @@ export default function Paused({ preparingMap = false }: { preparingMap?: boolea
     saveStatus,
     saveGame,
     openMenu,
-    cancelConnection,
+    serverStatus,
   } = useWorld();
   const dimensions = useDimensions();
+  const remote = !!ecs && isRemote(ecs);
   const inGame = !!ecs && ecs.metadata.gameEntity[LEVEL]?.name !== "LEVEL_MENU";
-  const saveable = inGame && !saveStatus?.saving && canSave(ecs);
+  const blocked = getResumeError(ecs, serverStatus);
+  const canMenu = inGame || remote;
+  const saveable = inGame && !remote && !saveStatus?.saving && canSave(ecs);
   const handleSave = useCallback(
     (event: React.MouseEvent<HTMLDivElement, MouseEvent>) => {
       event.preventDefault();
@@ -80,24 +86,25 @@ export default function Paused({ preparingMap = false }: { preparingMap?: boolea
   const handleMenu = useCallback(
     (event: React.MouseEvent<HTMLDivElement, MouseEvent>) => {
       event.preventDefault();
-      if (inGame) openMenu();
+      if (canMenu) openMenu();
     },
-    [inGame, openMenu]
+    [canMenu, openMenu]
   );
   const handleResume = useCallback(
     (event: TouchEvent | React.MouseEvent<HTMLDivElement, MouseEvent>) => {
       event.preventDefault();
 
+      if (blocked) return;
       setPaused(false);
 
       if (initial) {
         setInitial(false);
       }
     },
-    [initial, setPaused, setInitial]
+    [initial, setPaused, setInitial, blocked]
   );
 
-  const loading = suspended || preparingMap;
+  const loading = suspended || preparing;
   if (!paused && !initial && !loading) return null;
 
   const coverRow = repeat(backdrop, dimensions.renderedColumns);
@@ -112,15 +119,9 @@ export default function Paused({ preparingMap = false }: { preparingMap?: boolea
       <div className="Overlay">
         {loading ? (
           <>
-            <LoadingRow preparingMap={preparingMap} />
+            <LoadingRow preparing={preparing} />
             <Row />
-            {cancelConnection ? (
-              <PauseButton
-                id="cancel-connection"
-                onClick={cancelConnection}
-                button={createButton("BACK", pauseButtonWidth, false, false, false, "red")}
-              />
-            ) : <Row />}
+            <Row />
           </>
         ) : initial ? (
           <>
@@ -161,13 +162,13 @@ export default function Paused({ preparingMap = false }: { preparingMap?: boolea
               button={createButton(
                 "RESUME",
                 pauseButtonWidth,
-                false,
+                !!blocked,
                 false,
                 false,
                 "lime"
               )}
             />
-            {inGame && (
+            {canMenu && (
               <>
                 <Row />
                 <PauseButton
@@ -186,13 +187,21 @@ export default function Paused({ preparingMap = false }: { preparingMap?: boolea
                 <PauseButton
                   id="pause-save"
                   onClick={handleSave}
-                  button={createButton(saveStatus?.saving ? "SAVING" : "SAVE", pauseButtonWidth, !saveable)}
+                  button={createButton(
+                    saveStatus?.saving ? "SAVING" : "SAVE",
+                    pauseButtonWidth,
+                    remote || !saveable
+                  )}
                 />
                 <Row
-                  cells={addBackground(
-                    getSaveText(ecs, saveStatus),
-                    colors.black
-                  )}
+                  cells={
+                    remote
+                      ? createText(blocked || "Server autosaves", colors.grey)
+                      : addBackground(
+                          getSaveText(ecs!, saveStatus),
+                          colors.black
+                        )
+                  }
                 />
               </>
             )}

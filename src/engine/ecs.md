@@ -6,7 +6,7 @@
 
 Create the world, call `createLevel`, install systems with `createSystems`, run the level generator, then call `preloadLevel`. The React World component follows that order. Preloading registers positioned entities and performs an initial update.
 
-A saved game is restored from a [snapshot](snapshot.md) instead of a generator, then gets systems and a preload the same way.
+The [change journal](journal.md) tracks entity lifetimes, component changes and writes to shared records. A saved game is restored from a [snapshot](snapshot.md) instead of a generator, then gets systems and a preload the same way.
 
 Metadata holds level entities, render counters, listeners, interaction state, and UI callbacks. `getEntityById` can return nothing. The assert variants throw when an ID or required component is missing.
 
@@ -14,7 +14,7 @@ Metadata holds level entities, render counters, listeners, interaction state, an
 
 A movable entity points to a reference entity with its own tick interval and accumulated delta. The [Tick system](systems/tick.md) advances reference generations. Most systems skip work when their relevant generation has not changed.
 
-The [React systems loop](../renderers/three-js/Systems/index.md) advances simulation at 30 fixed updates per second. Action intervals can span several updates. World ticks, hero haste, and animation sequences use different reference frames; an update is not necessarily one movement.
+The [clock](../renderers/interface/clock.md) dispatches inputs and due [simulation events](deadlines.md) in time order. World turns, actor turns and sequence milestones can occur independently or share one update.
 
 ## System order
 
@@ -42,6 +42,8 @@ export type PatchedWorld = {
   ecs: World;
   nextId: number;
   entities: TypedEntity[];
+  regionChange?: (id: number) => void;
+  membership?: (id: number, value: TypedEntity | null) => void;
   entityIds: { get(entity: object): number | undefined };
   deferredRemovals: { entities: Set<TypedEntity> };
 };

@@ -73,8 +73,15 @@ describe("Paused", () => {
     expect(overlay()[0]).toContain("Menu...");
   });
 
+  it("keeps the menu loading message until its first frame", () => {
+    const { container } = renderHud(menu, <Paused preparing />, { paused: false, suspended: false });
+    expect(readRows(container, ".LoadingRow")[0]).toContain("Menu...");
+  });
+
   it("keeps the map loading row visible while the installed scene prepares its first frame", () => {
-    const { container } = renderHud(menu, <Paused preparingMap />, { paused: false, suspended: false });
+    const world = createAreaWorld(area);
+    world.metadata.gameEntity.LEVEL.name = "LEVEL_ISLAND";
+    const { container } = renderHud(world, <Paused preparing />, { paused: false, suspended: false });
     expect(readRows(container, ".LoadingRow")[0]).toContain("Loading map...");
     expect(container.querySelectorAll(".LoadingRow .Cell")).toHaveLength("Loading map...".length + 2);
     expect(container.querySelector("#resume")).not.toBeInTheDocument();
@@ -239,4 +246,28 @@ describe("Paused", () => {
 
     expect(saveGame).toHaveBeenCalledTimes(1);
   });
+});
+
+it("keeps server connection in the native menu instead of the pause overlay", () => {
+  const view = renderPaused(menu, { joinServer: jest.fn() });
+  expect(
+    view.container.querySelector("#pause-servers")
+  ).not.toBeInTheDocument();
+});
+
+it("keeps the standard pause layout with disabled saving on a server", () => {
+  const world = createAreaWorld(area);
+  world.metadata.network = { render: jest.fn() } as unknown as NonNullable<
+    typeof world.metadata.network
+  >;
+  const view = renderPaused(world, { serverStatus: "connected" });
+  expect(
+    Array.from(view.container.querySelectorAll(".PauseButton")).map(
+      (button) => button.id
+    )
+  ).toEqual(["pause-resume", "pause-menu", "pause-save"]);
+  expect(view.isDisabled("pause-save")).toBe(true);
+  expect(view.overlay().slice(-1)[0]).toBe("Server autosaves");
+  view.click("pause-save");
+  expect(view.saveGame).not.toHaveBeenCalled();
 });

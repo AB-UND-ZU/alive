@@ -1,6 +1,6 @@
-import { freezeSignContent } from "../game/assets/signContent";
 import { writing } from "../engine/changes";
 import { customSprite, namedSprite, spriteRef } from "../game/assets/spriteIds";
+import { createPlayerInterface } from "./interface";
 import { isTouch } from "../renderers/interface/platform";
 import { menuVersion } from "../game/assets/version";
 import { getUpdates } from "../game/assets/updates";
@@ -300,6 +300,7 @@ import { iterations } from "../game/math/tracing";
 import { CLICKABLE } from "../engine/components/clickable";
 import { centerLayer, centerSprites } from "../game/assets/pixels";
 import { getHelpTopics } from "../game/assets/help";
+import { freezeSignContent, freezeSignGlyphs } from "../game/assets/signContent";
 import { levelConfig } from "../game/levels";
 import { CRAFTABLE } from "../engine/components/craftable";
 import { banditCampBook } from "../game/levels/island/units";
@@ -554,6 +555,40 @@ const stumps = [treeBurnt1, treeBurnt2];
 export const glacierStumps = stumps.map((stump) =>
   recolorSprite(stump, glacierBark, `glacier_${stump.id}`)
 );
+export const createPlayerFocus = (
+  world: World,
+  position: Position,
+  owner?: number
+) => {
+  const highlightEntity = entities.createHighlight(world, {
+    [FOCUSABLE]: { owner },
+    [MOVABLE]: {
+      orientations: [],
+      reference: world.getEntityId(world.metadata.gameEntity),
+      spring: {
+        duration: 500,
+      },
+      lastInteraction: 0,
+      flying: false,
+      swimming: false,
+    },
+    [ORIENTABLE]: {},
+    [POSITION]: { ...position },
+    [RENDERABLE]: { generation: 0 },
+    [SEQUENCABLE]: { states: {} },
+    [SPRITE]: none,
+    [TRACKABLE]: {},
+  });
+  createSequence<"focus", FocusSequence>(
+    world,
+    highlightEntity,
+    "focus",
+    "focusCircle",
+    {}
+  );
+  setIdentifier(world, highlightEntity, "focus");
+  return highlightEntity;
+};
 
 const fossilStumps = stumps.map(stump => recolorSprite(
   { ...stump, name: "Fossilized Stump" },
@@ -854,7 +889,7 @@ export const createChest = (
     [ATTACKABLE]: { scratchColor: chestData.scratch },
     [BELONGABLE]: { faction: chestData.faction },
     [DROPPABLE]: { decayed: false },
-    [INVENTORY]: { items: [] },
+    [INVENTORY]: { items: [], sealed: true },
     [FOG]: { visibility: "hidden", type: "object" },
     [LAYER]: {},
     [POSITION]: copy(position),
@@ -1044,7 +1079,6 @@ export const insertArea = (
       else if (cell === "W") entity = "worm_bait";
       else if (cell === "C") entity = "chest_boss";
       else if (cell === "∩") entity = "portal";
-      else if (cell === "∪") entity = "server_portal";
       else if (cell === "Π") entity = "continue_portal";
       else if (cell === "⌠") entity = "fountain";
       else if (cell === "1") entity = "1";
@@ -1070,6 +1104,7 @@ export const setContinuePortal = (
   active: boolean
 ) => {
   const tooltip = requireComponent(portalEntity, TOOLTIP);
+  writing(tooltip);
   tooltip.override = active ? undefined : "hidden";
   tooltip.changed = true;
 
@@ -1105,13 +1140,13 @@ export const createWormBait = (
   writing(wormEntity[STATS]).armor = 0;
   writing(wormEntity[STATS]).scale = 0;
   writing(wormEntity[BEHAVIOUR]).patterns = [{ name: "worm", memory: {} }];
-  world.assertComponents(wormEntity, [MOVABLE])[MOVABLE].spring = {
+  writing(world.assertComponents(wormEntity, [MOVABLE])[MOVABLE]).spring = {
     duration: 350,
   };
-  world.assertComponents(wormEntity, [ORIENTABLE])[ORIENTABLE].facing =
+  writing(world.assertComponents(wormEntity, [ORIENTABLE])[ORIENTABLE]).facing =
     undefined;
   writing(wormEntity[BELONGABLE]).faction = "wild";
-  world.assertComponents(wormEntity, [IDENTIFIABLE])[IDENTIFIABLE].name =
+  writing(world.assertComponents(wormEntity, [IDENTIFIABLE])[IDENTIFIABLE]).name =
     "worm_bait";
   world.removeComponentFromEntity(
     wormEntity as TypedEntity<"HARVESTABLE">,
@@ -1294,7 +1329,7 @@ export const createCell = (
       SPAWNABLE,
       PLAYER,
     ]);
-    if (hero && !world.metadata.multiplayer) {
+    if (hero) {
       all.push(hero);
       hero[POSITION] = { x, y };
       writing(hero[SPAWNABLE]).position = { x, y };
@@ -1305,81 +1340,11 @@ export const createCell = (
       return { cell: hero, all };
     }
 
-    // create viewpoint for inspecting
-    const inspectEntity = entities.createViewpoint(world, {
-      [POSITION]: { x: 0, y: 0 },
-      [RENDERABLE]: { generation: 0 },
-      [VIEWABLE]: { active: false, priority: 90 },
-    });
-    all.push(inspectEntity);
-    setIdentifier(world, inspectEntity, "inspect");
+    const { inspectEntity, useEntity } = createPlayerInterface(world);
+    all.push(inspectEntity, useEntity);
 
-    // create viewpoint for use
-    const useEntity = entities.createUse(world, {
-      [FOG]: { type: "terrain", visibility: "visible", fixed: true },
-      [POSITION]: { x: 0, y: 0 },
-      [RENDERABLE]: { generation: 0 },
-      [VIEWABLE]: { active: false, priority: 90 },
-      [POPUP]: {
-        active: false,
-        verticalIndezes: [0, 0, 0, 0, 0, 0, 0, 0, 0],
-        horizontalIndex: 0,
-        selections: [[], [], [], [], [], [], [], [], []],
-        viewpoint: world.getEntityId(inspectEntity),
-        deals: [],
-        ingredients: [],
-        recipes: [],
-        lines: [],
-        targets: [],
-        focuses: [],
-        choices: [],
-        tabs: [
-          "use",
-          "inspect",
-          "gear",
-          "equip",
-          "stats",
-          "map",
-          "chat",
-          "plant",
-          "build",
-        ],
-      },
-      [SEQUENCABLE]: { states: {} },
-      [SPRITE]: none,
-    });
-    all.push(useEntity);
-    setIdentifier(world, useEntity, "use");
-
-    // set initial focus on hero
-    const highlightEntity = entities.createHighlight(world, {
-      [FOCUSABLE]: {},
-      [MOVABLE]: {
-        orientations: [],
-        reference: world.getEntityId(world.metadata.gameEntity),
-        spring: {
-          duration: 500,
-        },
-        lastInteraction: 0,
-        flying: false,
-        swimming: false,
-      },
-      [ORIENTABLE]: {},
-      [POSITION]: { x, y },
-      [RENDERABLE]: { generation: 0 },
-      [SEQUENCABLE]: { states: {} },
-      [SPRITE]: none,
-      [TRACKABLE]: {},
-    });
+    const highlightEntity = createPlayerFocus(world, { x, y });
     all.push(highlightEntity);
-    createSequence<"focus", FocusSequence>(
-      world,
-      highlightEntity,
-      "focus",
-      "focusCircle",
-      {}
-    );
-    setIdentifier(world, highlightEntity, "focus");
 
     // create spawn dummy to set needle target
     const spawnEntity = entities.createViewpoint(world, {
@@ -2505,7 +2470,7 @@ export const createCell = (
           ? [
               ...createText("Tap", colors.grey),
               ...createText(" the "),
-              ...createButton("BUTTON", 8, false, false, false, "lime"),
+              ...createButton("ENTER", 8, false, false, false, "lime"),
             ]
           : [
               ...createText("Press "),
@@ -2550,6 +2515,7 @@ export const createCell = (
         [...createText("Good luck! "), heart],
       ],
     ]);
+    menuSign[POPUP].lines.forEach(freezeSignGlyphs);
     all.push(menuSign);
     setIdentifier(world, menuSign, "menu_sign");
     return { cell: menuSign, all };
@@ -2957,7 +2923,7 @@ export const createCell = (
           visibility,
           false
         );
-        world.assertComponents(member.cell, [BELONGABLE])[BELONGABLE].group =
+        writing(world.assertComponents(member.cell, [BELONGABLE])[BELONGABLE]).group =
           group;
         all.push(...member.all);
       });
@@ -4630,7 +4596,7 @@ export const createCell = (
     );
     setIdentifier(world, mobEntity, "chest_mob");
     return { cell: mobEntity, all };
-  } else if (cell === "portal" || cell === "continue_portal" || cell === "server_portal") {
+  } else if (cell === "portal" || cell === "continue_portal") {
     const currentLevel = world.metadata.gameEntity[LEVEL].name;
     const inMenu = currentLevel === "LEVEL_MENU";
     const loading = cell === "continue_portal";
@@ -4669,12 +4635,8 @@ export const createCell = (
         generation: 0,
       }
     );
-    if (cell === "server_portal") {
-      setIdentifier(world, portalEntity, "server_portal");
-      createPopup(world, portalEntity, { tabs: ["server"], server: {} });
-      return { cell: portalEntity, all };
-    }
     const mapText = getPortalMapLines();
+    freezeSignGlyphs(mapText);
     createPopup(world, portalEntity, {
       tabs: inMenu ? ["class", "style", "warp"] : ["warp"],
       lines: inMenu ? [[], [], mapText] : [mapText],

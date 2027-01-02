@@ -22,7 +22,7 @@ type EmptyObject = Record<string, never>;
 ## ConsumeSequence
 
 ```ts src/engine/components/sequencable.ts
-export type ConsumeSequence = { itemId: number };
+export type ConsumeSequence = Required<Pick<Item, "consume" | "material" | "stat">>;
 ```
 
 ## DropSequence
@@ -33,6 +33,12 @@ export type DropSequence = {
   fast: boolean;
   type: Exclude<Liquid["type"], "bubble">;
 };
+```
+
+## RainBatch
+
+```ts src/engine/components/sequencable.ts
+export type RainBatch = [timestamp: number, center: number, count: number, seed: number];
 ```
 
 ## WeatherSequence
@@ -46,7 +52,10 @@ export type WeatherSequence = {
   ratio?: number;
   local?: { targets: Position[]; perTick: number };
   generation: number;
+  batches?: RainBatch[];
   drops: {
+    landed?: boolean;
+    owner?: number;
     position: Position;
     fast: boolean;
     timestamp: number;
@@ -56,12 +65,23 @@ export type WeatherSequence = {
 };
 ```
 
+## PortalSequence
+
+```ts src/engine/components/sequencable.ts
+export type PortalSequence = {
+  traveler: number;
+  movable: Movable;
+  destination: Destination;
+};
+```
+
 ## VisionSequence
 
 ```ts src/engine/components/sequencable.ts
 export type VisionSequence = {
   light?: Light;
   previousLight?: Light;
+  brightness?: number;
   fast: boolean;
 };
 ```
@@ -85,7 +105,6 @@ export type PointerSequence = {
 
 ```ts src/engine/components/sequencable.ts
 export type MarkerSequence = {
-  scratchColor?: string;
   amount: number;
   type: MarkerType;
   orientation?: Orientation;
@@ -101,6 +120,7 @@ export type Message = {
   fast: boolean;
   delay: number;
   stack?: number;
+  shared?: boolean;
 };
 ```
 
@@ -131,6 +151,7 @@ export type EvaporateSequence = { fast: boolean; sprite: Sprite };
 ```ts src/engine/components/sequencable.ts
 export type VanishSequence = {
   type: Vanishable["type"];
+  speaker?: number;
   generation: number;
   grow: boolean;
   limbs?: Record<
@@ -138,7 +159,6 @@ export type VanishSequence = {
     {
       generation: number;
       delta: Position;
-      evaporated: boolean;
       decayed: boolean;
     }
   >;
@@ -150,6 +170,7 @@ export type VanishSequence = {
 
 ```ts src/engine/components/sequencable.ts
 export type BurnSequence = {
+  combustion?: { factor: number; remaining: number };
   generation: number;
   castable?: number;
   exertable?: number;
@@ -191,13 +212,15 @@ export type FlashSequence = {
 ## DisposeSequence
 
 ```ts src/engine/components/sequencable.ts
-export type DisposeSequence = { iceCaster?: number; delay?: number };
+export type DisposeSequence = { iceCaster?: number; delay?: number; warning?: SpriteRef };
 ```
 
 ## ReviveSequence
 
 ```ts src/engine/components/sequencable.ts
 export type ReviveSequence = {
+  inFlight?: boolean;
+  pet?: SpriteRef;
   target: Position;
   viewable: Viewable;
   light: Light;
@@ -220,6 +243,7 @@ export type CollectSequence = {
   origin: Position;
   itemId: number;
   drop: boolean;
+  landed?: boolean; // visual contact before the next inventory update
   delay?: number;
   amount: number;
 };
@@ -244,6 +268,7 @@ export type MeleeSequence = {
   tick: number;
   facing: Orientation;
   rotate: boolean;
+  pose?: Orientation;
 };
 ```
 
@@ -251,6 +276,10 @@ export type MeleeSequence = {
 
 ```ts src/engine/components/sequencable.ts
 export type ConditionSequence = {
+  tossed?: boolean;
+  showBait?: boolean;
+  catching?: boolean;
+  scratches?: { color: string; orientation: Orientation }[];
   modifier: number;
   material: Material;
   orientation?: Orientation;
@@ -283,7 +312,7 @@ export type AuraSequence = SpellSequence & { delay: number };
 export type ArrowSequence = { origin: Position; range: number; caster: number };
 ```
 
-## SlashSequence
+## SlashSweep
 
 ```ts src/engine/components/sequencable.ts
 export type SlashSweep = {
@@ -292,7 +321,13 @@ export type SlashSweep = {
   areas: Position[];
   exertables?: number[];
 };
+```
+
+## SlashSequence
+
+```ts src/engine/components/sequencable.ts
 export type SlashSequence = {
+  facing?: Orientation;
   material?: Material;
   element?: Element;
   element3?: Element;
@@ -300,6 +335,7 @@ export type SlashSequence = {
   exertables: number[];
   tick: number;
   sweep?: SlashSweep[];
+  progress?: number;
   windup?: number;
   warnings?: { offset: Position; sprites: [SpriteRef, SpriteRef] }[];
 };
@@ -343,6 +379,7 @@ export type BranchSequence = {
 ```ts src/engine/components/sequencable.ts
 export type LimbSequence = {
   type?: "wormMouth" | "golemFist";
+  offsets?: Position[];
   orientation?: Orientation;
   position: Position;
   areas: number[];
@@ -352,7 +389,13 @@ export type LimbSequence = {
 ## NpcSequence
 
 ```ts src/engine/components/sequencable.ts
-export type NpcSequence = { step: string; lastStep?: string; memory: any };
+export type NpcSequence = {
+  step: string;
+  lastStep?: string;
+  memory: any;
+  artillery?: { marker: number; started: number; offset?: Position; rising?: boolean };
+  rising?: boolean;
+};
 ```
 
 ## QuestSequence
@@ -370,6 +413,7 @@ export type QuestSequence = {
 
 ```ts src/engine/components/sequencable.ts
 export type InteractSequence = {
+  owner?: number;
   active: boolean;
   orientation: Orientation;
   generation: number;
@@ -399,6 +443,7 @@ export type DialogSequence = {
   active: boolean;
   timestamp: number;
   lengthOffset: number;
+  visibleLength?: number;
   isDialog: boolean;
   isIdle: boolean;
   isEnemy: boolean;
@@ -410,8 +455,11 @@ export type DialogSequence = {
 
 ```ts src/engine/components/sequencable.ts
 export type XpSequence = {
+  recipient?: number;
+  dots?: Partial<Record<Orientation, Position>>;
+  previous?: Partial<Record<Orientation, Position>>;
   generation: number;
-  offering?: { pet: number; owner: number };
+  offering?: { pet?: number; owner: number };
 };
 ```
 
@@ -428,6 +476,10 @@ export type FountainSequence = {
   generation: number;
   entered?: number;
   healed?: number;
+  healingDrops?: number[];
+  offset?: number;
+  // Positive when healing starts, negative when it stops.
+  healingTurn?: number;
 };
 ```
 
@@ -469,7 +521,10 @@ export type PopupSequence = {
 
 ```ts src/engine/components/sequencable.ts
 export type SequenceState<A> = {
-  name: keyof typeof sequences; // TODO: only allow valid keys
+  commit?: number;
+  started?: number;
+  initialArgs?: A;
+  name: Exclude<keyof typeof sequences, "sequenceDelay">;
   reference: number;
   elapsed: number;
   args: A;
@@ -499,6 +554,7 @@ export type Sequencable = {
     weather?: SequenceState<WeatherSequence>;
     splash?: SequenceState<EmptyObject>;
     vision?: SequenceState<VisionSequence>;
+    portal?: SequenceState<PortalSequence>;
     perish?: SequenceState<PerishSequence>;
     pointer?: SequenceState<PointerSequence>;
     marker?: SequenceState<MarkerSequence>;
@@ -516,7 +572,6 @@ export type Sequencable = {
     unlock?: SequenceState<UnlockSequence>;
     focus?: SequenceState<FocusSequence>;
     melee?: SequenceState<MeleeSequence>;
-    swing?: SequenceState<{ facing: Orientation; tick: number }>;
     condition?: SequenceState<ConditionSequence>;
     arrow?: SequenceState<ArrowSequence>;
     slash?: SequenceState<SlashSequence>;

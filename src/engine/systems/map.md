@@ -4,6 +4,7 @@ Maintains the wrapped spatial index and walkability used by movement and interac
 
 | Helper           | Contract                                                                       |
 | ---------------- | ------------------------------------------------------------------------------ |
+| setCellEntity    | Update one entry and invalidate the cached list before recalculating collisions |
 | registerEntity   | Normalize coordinates, insert the entity and update nearby walkability         |
 | moveEntity       | Remove the old cell registration, change position and register the destination |
 | getCell          | Read the normalized cell's entity-ID map                                       |

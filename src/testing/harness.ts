@@ -59,6 +59,7 @@ export const createTestWorld = ({
   world.metadata.initial = false;
 
   createLevel(world, level, levelConfig[level].size);
+  world.metadata.gameEntity.LEVEL.movementSeed = 0;
   createSystems(world);
   const generation = levelConfig[level].generator(world);
   while (!generation.next().done) { /* synchronous fixture */ }
@@ -122,6 +123,7 @@ export const createAreaWorld = (
   world.metadata.initial = false;
 
   createLevel(world, level, mapSize);
+  world.metadata.gameEntity.LEVEL.movementSeed = 0;
   createSystems(world);
 
   const levelData = world.metadata.gameEntity[LEVEL];

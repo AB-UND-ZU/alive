@@ -4,7 +4,7 @@ import { hasComponent, TypedEntity } from "../../engine/entities";
 import { LAYER } from "../../engine/components/layer";
 import { LIGHT } from "../../engine/components/light";
 import { Position, POSITION } from "../../engine/components/position";
-import { localPlayer, PLAYER } from "../../engine/components/player";
+import { PLAYER } from "../../engine/components/player";
 import { SOUL } from "../../engine/components/soul";
 import { VIEWABLE } from "../../engine/components/viewable";
 import { aspectRatio } from "../../renderers/interface/dimensions";
@@ -24,15 +24,16 @@ const nearDistances: Partial<Record<SoundPreset, number>> = {
 type Listener = Position & { visibility: number; centered: boolean };
 
 const getPlayer = (world: World) =>
-  world.getEntity([PLAYER, SOUL, POSITION]) ??
-  localPlayer(world);
+  world.metadata.localPlayerId === undefined
+    ? world.getEntity([PLAYER, SOUL, POSITION]) ?? world.getEntity([PLAYER, POSITION])
+    : world.getEntityByIdAndComponents(world.metadata.localPlayerId, [PLAYER, POSITION]);
 
 function getListener(
   world: World,
   player: ReturnType<typeof getPlayer>
 ): Listener | undefined {
   const view =
-    getActiveViewable(world.getEntities([VIEWABLE, POSITION])) ?? player;
+    getActiveViewable(world.getEntities([VIEWABLE, POSITION]), world) ?? player;
   if (!view) return;
   const { fraction, priority = 0 } = view[VIEWABLE] ?? {};
   return {

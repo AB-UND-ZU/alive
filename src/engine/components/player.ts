@@ -104,12 +104,6 @@ export const emptyReceivedStats = {
 
 export const PLAYER = "PLAYER";
 
-// Presentation follows the controlled actor even when a peer joined first.
-export const localPlayer = (world: World) =>
-  world.metadata.controlled
-    ? world.getEntityByIdAndComponents(world.metadata.controlled, [PLAYER, "POSITION"])
-    : world.getEntity([PLAYER, "POSITION"]);
-
 export default function addPlayer(
   world: World,
   entity: TypedEntity,

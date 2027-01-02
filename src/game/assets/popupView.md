@@ -37,6 +37,7 @@ type ViewState = {
   inputs: string;
   view?: PopupView;
   settled: boolean;
+  unfolding: boolean;
   signature?: string;
 };
 ```

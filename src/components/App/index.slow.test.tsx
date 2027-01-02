@@ -8,13 +8,14 @@ import { readRows } from "../Controls/testing";
 import type { World } from "../../engine";
 import { assertHero, step } from "../../testing/harness";
 import { MOVABLE } from "../../engine/components/movable";
+import type { RendererProps } from "../../renderers/interface/types";
 import { POSITION } from "../../engine/components/position";
 
-// WebGL is not available in jsdom, the scene is covered by Systems tests
-jest.mock("@react-three/fiber", () => ({
-  ...jest.requireActual("@react-three/fiber"),
-  Canvas: () => null,
-}));
+// jsdom has no WebGL. Signal the first paint when the renderer mounts.
+jest.mock("../../renderers/browser", () => function Renderer({ onReady }: RendererProps) {
+  require("react").useEffect(() => { onReady?.(); }, [onReady]);
+  return null;
+});
 
 // capture the world created by the World component through its context
 const mockWorlds: World[] = [];
@@ -149,12 +150,11 @@ describe("App", () => {
 
     fireEvent.keyDown(window, { key: "ArrowRight" });
     expect(hero[MOVABLE].orientations).toEqual(["right"]);
-
-    // canvas is not mounted, so tick the systems manually
     act(() => step(world, 10));
+    expect(hero[POSITION]).toEqual({ x: x + 1, y });
     fireEvent.keyUp(window, { key: "ArrowRight" });
-
     expect(hero[MOVABLE].orientations).toEqual([]);
+    act(() => step(world, 10));
     expect(hero[POSITION]).toEqual({ x: x + 1, y });
   });
 

@@ -17,7 +17,6 @@ import { TypedEntity } from "../../engine/entities";
 import {
   assignQuickItem,
   closePopup,
-  getPopupTitle,
   getTab,
   getTabSelections,
   getVerticalIndex,
@@ -30,6 +29,7 @@ import { assertIdentifierAndComponents } from "../../engine/utils";
 import { getSequence } from "../../engine/systems/sequence";
 import { POPUP } from "../../engine/components/popup";
 import { getLock, getPrompt } from "../../features/doors/helpers";
+import { createLocalHost } from "../../engine/localHost";
 import { playedSounds } from "../../testing/env";
 import {
   act as perform,
@@ -61,7 +61,7 @@ import {
 } from "../../game/assets/ui";
 import { CONDITIONABLE } from "../../engine/components/conditionable";
 import { frameHeight, frameWidth, getItemSprite } from "../../game/assets/utils";
-import { getIndexFromKey } from "../Keyboard";
+import { getIndexFromKey, getKeyFromIndex } from "../Keyboard";
 import { REVIVABLE } from "../../engine/components/revivable";
 import { purchasableItems } from "../../game/balancing/trading";
 import { createShop, getTraderDeal } from "../../features/workstations/helpers";
@@ -230,13 +230,17 @@ describe("keyboard movement", () => {
   });
 
   it("opens the adjacent interaction after moving, pressing Enter and releasing movement", () => {
-    const { world, hero, tick } = setup([], {}, `
+    const { world, hero, tick } = setup(
+      [],
+      {},
+      `
 |     |
 | ♀   |
 |     |
 | ¾   |
 |     |
-`);
+`
+    );
     press("ArrowDown");
     runUntil(world, () => hero[POSITION].y === 2);
     press("Enter");
@@ -251,73 +255,7 @@ describe("keyboard movement", () => {
     expect(getTab(world, popup)).toBe("credits");
   });
 
-  it("joins from the Servers portal using typed and pasted text outside test mode", () => {
-    const world = createAreaWorld("| ♀∪ |", { level: "LEVEL_MENU" });
-    const join = jest.fn();
-    world.metadata.joinServer = join;
-    const { tick } = renderHud(world, <Controls />);
-    tick(10);
-    press("Enter");
-    tick(30);
-    const hero = assertHero(world);
-    const popup = world.assertByIdAndComponents(hero[PLAYER].popup, [POPUP]);
-    expect(getTab(world, popup)).toBe("server");
-    const confirm = () => {
-      press("Enter");
-      tick(15);
-    };
-    expect(getPopupTitle(world, popup)).toBe("LIST");
-    confirm();
-    expect(getPopupTitle(world, popup)).toBe("URL");
-    for (const key of "ftp://invalid") press(key);
-    confirm();
-    expect(world.metadata.serverError).toBe("Invalid URL!");
-    for (const key of "local") press(key);
-    press("v", { ctrlKey: true });
-    fireEvent.paste(document.body, { clipboardData: { getData: () => "host:3101" } });
-    confirm();
-    expect(getPopupTitle(world, popup)).toBe("NAME");
-    for (const key of "Bad Name") press(key);
-    confirm();
-    expect(world.metadata.serverError).toBe("Invalid username!");
-    expect(join).not.toHaveBeenCalled();
-    for (const key of "Alice") press(key);
-    confirm();
-    expect(join).toHaveBeenCalledWith("ws://localhost:3101/", "Alice");
-    expect(getTabSelections(world, popup)).toEqual([]);
-    for (const title of ["URL", "LIST"]) {
-      press("Escape");
-      tick(15);
-      expect(getPopupTitle(world, popup)).toBe(title);
-    }
-    press("Escape");
-    tick(15);
-    expect(isInPopup(world, hero)).toBeFalsy();
-    expect(join).toHaveBeenCalledTimes(1);
-  });
-
-  it("selects a saved server, resumes its player and erases only that entry", () => {
-    const world = createAreaWorld("| ♀∪ |", { level: "LEVEL_MENU" });
-    world.metadata.listServers = () => ["ws://first/", "ws://second/"];
-    world.metadata.hasServerPlayer = () => true;
-    world.metadata.joinServer = jest.fn();
-    world.metadata.eraseServer = jest.fn();
-    const { tick, container } = renderHud(world, <Controls />);
-    tick(10);
-    press("Enter");
-    tick(30);
-    press("ArrowDown");
-    release("ArrowDown");
-    tick(15);
-    press("Enter");
-    tick(15);
-    expect(world.metadata.joinServer).toHaveBeenCalledWith("ws://second/");
-    fireEvent.click(container.querySelector("#left")!);
-    tick(15);
-    expect(world.metadata.eraseServer).toHaveBeenCalledWith("ws://second/");
-  });
-
-  it("clears a queued interaction without a target so the next action still works", () => {
+  it("opens chat without an interaction and allows another action after closing it", () => {
     const { world, hero, tick } = setup();
     const x = hero[POSITION].x;
     press("ArrowRight");
@@ -327,8 +265,12 @@ describe("keyboard movement", () => {
     release("ArrowRight");
     tick(60);
 
-    expect(isInPopup(world, hero)).toBeFalsy();
+    expect(getTab(world, getMenu(world))).toBe("chat");
     expect(hero[ACTIONABLE].interactTriggered).toBe(false);
+    press("Escape");
+    release("Escape");
+    tick(10);
+    expect(isInPopup(world, hero)).toBeFalsy();
     press("g");
     runUntil(world, () => !!isInPopup(world, hero));
     expect(getTab(world, getMenu(world))).toBe("gear");
@@ -489,6 +431,52 @@ describe("action keys", () => {
     runUntil(world, () => !!isInPopup(world, hero));
 
     expect(getTab(world, getMenu(world))).toBe("map");
+  });
+
+  it("forwards a release even while the local actor is absent during a repair", () => {
+    const { world, update } = setup();
+    const move = jest.fn();
+    world.metadata.network = { action: jest.fn(), move, pause: jest.fn(), render: jest.fn() };
+    press("ArrowRight");
+    world.metadata.localPlayerId = 99999;
+    update({});
+    release("ArrowRight");
+    expect(move.mock.calls).toEqual([[["right"]], [[]]]);
+  });
+
+  it("zooms the local Map once per keypress", () => {
+    const { world, hero } = setup([{ accessory: "map", material: "gold", amount: 1 }]);
+    press("m");
+    runUntil(world, () => !!isInPopup(world, hero));
+    const popup = getMenu(world);
+    expect(getTab(world, popup)).toBe("map");
+    const action = jest.fn(), move = jest.fn();
+    world.metadata.network = { action, move, pause: jest.fn(), render: jest.fn() };
+    const zoom = getVerticalIndex(world, popup);
+    press("ArrowDown");
+    press("ArrowDown", { repeat: true });
+    release("ArrowDown");
+    expect(getVerticalIndex(world, popup)).toBe(zoom + 1);
+    press("ArrowUp");
+    release("ArrowUp");
+    expect(action).not.toHaveBeenCalled();
+    expect(move).not.toHaveBeenCalled();
+    expect(getVerticalIndex(world, popup)).toBe(zoom);
+  });
+
+  it("zooms the local Map even while Right is held", () => {
+    const { world, hero } = setup([{ accessory: "map", material: "gold", amount: 1 }]);
+    press("m");
+    runUntil(world, () => !!isInPopup(world, hero));
+    const action = jest.fn(), move = jest.fn();
+    world.metadata.network = { action, move, pause: jest.fn(), render: jest.fn() };
+    press("ArrowRight");
+    press("ArrowDown");
+    release("ArrowDown");
+    expect(getVerticalIndex(world, getMenu(world))).toBe(1);
+    expect(action).not.toHaveBeenCalled();
+    release("ArrowRight");
+    expect(move.mock.calls).toEqual([[["right"]], [[]]]);
   });
 
   it("M doesn't open a map without one", () => {
@@ -677,6 +665,23 @@ describe("pausing", () => {
       expect(hero[MOVABLE].orientations).toEqual([]);
     }
   );
+
+  it("can keep a network preview live on blur while releasing held input and still pausing when hidden", () => {
+    const world = createAreaWorld(area);
+    const setPaused = jest.fn();
+    const hero = assertHero(world);
+    const view = renderHud(world, <Controls pauseOnBlur={false} />, {
+      setPaused,
+    });
+    view.tick(5);
+    press("ArrowRight");
+    expect(hero.MOVABLE!.orientations).toEqual(["right"]);
+    fireEvent(window, new Event("blur"));
+    expect(hero.MOVABLE!.orientations).toEqual([]);
+    expect(setPaused).not.toHaveBeenCalled();
+    fireEvent(window, new Event("pagehide"));
+    expect(setPaused).toHaveBeenCalledWith(true, true);
+  });
 
   it("moving focus between page controls doesn't pause or release movement", () => {
     const setPaused = jest.fn();
@@ -901,7 +906,7 @@ describe("chat", () => {
     expect(queryTouchArea(container, "keyboard")).toBeInTheDocument();
   });
 
-  it("Backspace clears the typed chat message", () => {
+  it("Backspace erases one typed chat character", () => {
     const { world } = setup();
     openChat(world);
     const menu = getMenu(world);
@@ -911,7 +916,19 @@ describe("chat", () => {
     });
 
     press("Backspace");
-    runUntil(world, () => getTabSelections(world, menu).length === 0);
+    runUntil(world, () => getTabSelections(world, menu).length === 1);
+  });
+
+  it("pastes plain text into chat without typing the clipboard shortcut", () => {
+    const { world } = setup();
+    openChat(world);
+    press("v", { ctrlKey: true });
+    fireEvent.paste(document.body, {
+      clipboardData: { getData: () => "hello world" },
+    });
+    expect(
+      getTabSelections(world, getMenu(world)).map(getKeyFromIndex).join("")
+    ).toBe("hello world");
   });
 
   it("Backspace does nothing outside the chat", () => {
@@ -1343,6 +1360,40 @@ describe("touch controls", () => {
     });
   };
 
+  it.each(["touch", "keyboard"])("spends one hosted strike on rapid %s reversals", input => {
+    const host = createAreaWorld("|      |\n|  ♀A  |\n|      |", { size: 32, legend: { A: "dummy" } });
+    const hero = assertHero(host);
+    giveItems(host, hero, [{ weapon: "sword", material: "wood", amount: 1 }]);
+    step(host, 75);
+    const client = createLocalHost(host);
+    try {
+      client.advance(0);
+      renderHud(client.view, <Controls />);
+      playedSounds.length = 0;
+      const advanceClient = () => { client.advance(1000 / 60); };
+      const frame = () => act(advanceClient);
+      if (input === "touch") {
+        touch("touchStart", [[100, 100]]);
+        touch("touchMove", [[150, 100]]);
+        frame();
+        touch("touchMove", [[50, 100]]);
+        touch("touchMove", [[150, 100]]);
+        touch("touchEnd", []);
+      } else {
+        press("ArrowRight");
+        frame();
+        release("ArrowRight");
+        press("ArrowLeft");
+        release("ArrowLeft");
+        press("ArrowRight");
+        release("ArrowRight");
+      }
+      for (let n = 0; n < 12; n++) frame();
+      expect(hero.MELEE?.hits).toBe(1);
+      expect(playedSounds.filter(name => name === "hit")).toHaveLength(1);
+    } finally { client.reset(); }
+  });
+
   it("walks in the latest swipe direction after dash without another touchmove", () => {
     const { world, hero } = setup([
       { spell: "dash", material: "wood", amount: 1 },
@@ -1464,6 +1515,24 @@ describe("touch controls", () => {
     bar.setPointerCapture = jest.fn();
     return bar;
   };
+
+  it("a Close tap works even while a direction key is held", () => {
+    const { world, hero, container } = setup();
+    press("t");
+    runUntil(world, () => !!isInPopup(world, hero));
+    runUntil(world, () => !hero[PLAYER].actionTriggered);
+    const close = getTouchArea(container, "close");
+    fireEvent.keyDown(document.body, { key: "ArrowDown" });
+    expect(hero[MOVABLE].orientations).toEqual(["down"]);
+    pointerEvent("pointerdown", close, 1);
+    touch("touchStart", [[175, 45]], close);
+    pointerEvent("pointerup", close, 1);
+    touch("touchEnd", [], close);
+    pointerEvent("click", close, 1);
+    expect(hero[PLAYER].actionTriggered).toBe("close");
+    fireEvent.keyUp(document.body, { key: "ArrowDown" });
+    runUntil(world, () => !isInPopup(world, hero));
+  });
 
   it("a handled drag consumes only one click from its native pointer", () => {
     const { hero, container } = setup([
@@ -2319,4 +2388,35 @@ describe("touch controls", () => {
 
     expect(hero[MOVABLE].orientations).toEqual([]);
   });
+});
+
+it("sends hosted controls as intents without mutating confirmed player state", () => {
+  const { world, hero } = setup();
+  const action = jest.fn(),
+    move = jest.fn();
+  world.metadata.network = {
+    action,
+    move,
+    pause: jest.fn(),
+    render: jest.fn(),
+  };
+  const before = JSON.stringify({
+    player: hero[PLAYER],
+    movable: hero[MOVABLE],
+    actionable: hero[ACTIONABLE],
+  });
+  press("ArrowRight");
+  release("ArrowRight");
+  press("e");
+  release("e");
+  expect(move).toHaveBeenCalledWith(["right"]);
+  expect(move).toHaveBeenCalledWith([]);
+  expect(action).toHaveBeenCalled();
+  expect(
+    JSON.stringify({
+      player: hero[PLAYER],
+      movable: hero[MOVABLE],
+      actionable: hero[ACTIONABLE],
+    })
+  ).toBe(before);
 });

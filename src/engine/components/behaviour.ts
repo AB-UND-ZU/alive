@@ -66,9 +66,6 @@ export type Pattern = {
 };
 
 export type Behaviour = {
-  target?: number;
-  pendingTarget?: number;
-  switchAt?: number;
   patterns: Pattern[];
   biomeDirections?: import("./orientable").Orientation[];
   birth?: import("../simulation").Spawn;

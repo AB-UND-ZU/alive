@@ -1,5 +1,12 @@
+import { syncParticleMotion } from "../motion";
+import { withDecision } from "../decisions";
 import { writing } from "../changes";
 import { customSprite, spriteRef } from "../../game/assets/spriteIds";
+import { presentationNames, presentations } from "../presentation";
+import { soundSource, withSoundSource } from "../../game/sound/events";
+import { popupArgs } from "./popup";
+import { PLAYER } from "../components/player";
+import { POPUP } from "../components/popup";
 import { RENDERABLE } from "../components/renderable";
 import { World } from "../ecs";
 import {
@@ -8,39 +15,74 @@ import {
   SEQUENCABLE,
   SEQUENCABLE_ACTIVE,
   SequenceState,
+  DialogSequence,
+  CollectSequence,
+  WeatherSequence,
+  SpellSequence,
+  SlashSequence,
 } from "../components/sequencable";
 import { REFERENCE } from "../components/reference";
 import * as sequences from "../../game/assets/sequences";
 import { rerenderEntity } from "./renderer";
 import { hasComponent, requireComponent, TypedEntity } from "../entities";
-import { anchors, isEffect, isReaderSequence, recordEffect, starts } from "../../multiplayer/effects";
 import { disposeEntity, disposeFrame, disposeParticles, disposeSequence, removeSequenceState } from "./map";
 import { entities } from "..";
+import { getInteraction, getLocalPlayer } from "../players";
+import { LOOTABLE } from "../components/lootable";
 import { PARTICLE } from "../components/particle";
-import { lootHeight, particleHeight } from "../../renderers/interface/segments";
+import { idleHeight, lootHeight, particleHeight } from "../../renderers/interface/segments";
 import { SPRITE } from "../components/sprite";
 import { shotHit } from "../../game/assets/sprites";
 import { colors } from "../../game/assets/colors";
 import { createText } from "../../game/assets/ui";
-import { add, choice } from "../../game/math/std";
+import { createRng } from "../../game/math/rng";
+import { add, choice, normalize } from "../../game/math/std";
 import { Position } from "../components/position";
+import { Orientation, orientationPoints } from "../components/orientable";
 import { SHOOTABLE } from "../components/shootable";
 
 export const hitScratchDuration = 150;
 const scratchChars = [..."',.`·∙"];
 
 export function createScratchParticle(
-  world: World, origin: Position, delta: Position, color: string, duration: number
+  world: World, origin: Position, delta: Position, color: string, duration: number, seed?: number
 ) {
   const position = add(origin, delta);
+  const char = seed === undefined ? choice(...scratchChars) :
+    scratchChars[Math.floor(createRng(seed)() * scratchChars.length)];
   return entities.createParticle(world, {
     [PARTICLE]: {
       offsetX: position.x, offsetY: position.y, offsetZ: particleHeight,
       animatedOrigin: origin, duration,
     },
     [RENDERABLE]: { generation: 1 },
-    [SPRITE]: createText(choice(...scratchChars), color)[0],
+    [SPRITE]: createText(char, color)[0],
   });
+}
+
+export type Scratches = Record<string, { offset: Position; side: Orientation; color: string; end: number }>;
+
+export function updateScratches(world: World, state: SequenceState<{ scratches: Scratches }>) {
+  const { scratches } = state.args;
+  let updated = false;
+  if (!world.metadata.presentation)
+    for (const [name, scratch] of Object.entries(scratches))
+      if (scratch.end <= state.elapsed) delete writing(scratches)[name];
+  if (!world.metadata.headless) {
+    for (const [name, id] of Object.entries(state.particles)) {
+      if (scratches[name]?.end > state.elapsed) continue;
+      disposeEntity(world, world.assertById(id));
+      delete writing(state.particles)[name];
+      updated = true;
+    }
+    for (const [name, { offset, side, color, end }] of Object.entries(scratches)) {
+      if (state.particles[name] || end <= state.elapsed) continue;
+      const part = createScratchParticle(world, offset, orientationPoints[side], color, end - state.elapsed);
+      writing(state.particles)[name] = world.getEntityId(part);
+      updated = true;
+    }
+  }
+  return updated;
 }
 
 export const artilleryImpact = {
@@ -53,7 +95,7 @@ export const artilleryImpact = {
 
 export function drawArtilleryTrail(
   world: World, particles: SequenceState<unknown>["particles"], offset: Position, rising: boolean,
-  color = colors.red
+  elapsed: number, color = colors.red
 ) {
   for (let line = 0; line < 3; line++) {
     const shot = entities.createFibre(world, {
@@ -69,6 +111,7 @@ export function drawArtilleryTrail(
         facing: { up: [{ char: "║", color }] },
       }),
     });
+    syncParticleMotion(world, shot, elapsed);
     writing(particles)[`artillery${line}`] = world.getEntityId(shot);
   }
 }
@@ -77,7 +120,10 @@ export const getSequences: (
   world: World,
   entity: TypedEntity
 ) => SequenceState<unknown>[] = (world, entity) =>
-  hasComponent(entity, SEQUENCABLE) ? Object.values(entity[SEQUENCABLE].states) : [];
+  Object.values({
+    ...(entity[SEQUENCABLE]?.states || {}),
+    ...(!world.metadata.headless && presentations.get(world)?.get(world.getEntityId(entity))),
+  });
 
 const shotParticle: ReturnType<typeof entities.createParticle> = {
   [PARTICLE]: {
@@ -89,18 +135,72 @@ const shotParticle: ReturnType<typeof entities.createParticle> = {
   [SPRITE]: spriteRef(shotHit),
 };
 
+// Effects can cross fog boundaries without revealing the source or its inventory.
+const worldEffects = new Set<SequenceState<unknown>["name"]>([
+  "fireBurn", "smokeWind", "fountainSplash", "weatherStorm", "vortexDots",
+  "chargeSpear", "chargeSlash", "lightningFlash", "tornadoSpin",
+]);
+
+const inSight = (world: World, origin: Position, x: number, y: number) => {
+  const size = world.metadata.gameEntity.LEVEL.size;
+  return world.metadata.visibleCells.has(
+    normalize(origin.x + Math.round(x), size) * size + normalize(origin.y + Math.round(y), size)
+  );
+};
+
 export const getParticles = (world: World, entity: TypedEntity) => {
   const particles: (typeof shotParticle)[] = [];
-  const states = entity[SEQUENCABLE]?.states;
+  const remote = world.metadata.network;
+  const hidden = remote && entity.FOG && entity.FOG.visibility !== "visible" &&
+    world.getEntityId(entity) !== world.metadata.localPlayerId;
+  // A nearby reader can own the host's dialog while a different viewer
+  // still needs the unit's warning. Idles follow the visible unit directly.
+  const idle = remote && !hidden && entity.TOOLTIP?.override !== "hidden" &&
+    (entity.STATS?.hp !== 0 || entity.TAMEABLE?.ghost) && entity.TOOLTIP?.idle;
+  let showIdle = !!idle;
   for (const sequence of getSequences(world, entity)) {
-    // An active prompt owns the icon, including the first frame after sync.
-    if (states?.interact && sequence === states.discovery) continue;
+    if (sequence.name === "dialogText") {
+      const label = sequence.args as DialogSequence;
+      if (!label.overridden && !label.isIdle && !label.isDialog) {
+        const viewer = getLocalPlayer(world, []);
+        if (viewer && getInteraction(world, viewer).active === world.getEntityId(entity)) continue;
+      }
+    }
+    if (remote && sequence.name === "dialogText" && sequence.started !== undefined) {
+      if ((sequence.args as DialogSequence).isIdle) continue;
+      if (Object.keys(sequence.particles).length) showIdle = false;
+    }
+    if (sequence.name === "dialogText" && sequence.started === undefined) showIdle = false;
+    if (hidden && !entity.CASTABLE && !worldEffects.has(sequence.name)) continue;
+    if (sequence.name === "displayPopup" && !entity[POPUP]?.active && presentations.has(world)) continue;
+    // A local snapshot can land the item between presentation and paint.
+    if (sequence.name === "itemCollect" && entity[LOOTABLE]) {
+      const { drop, itemId, landed } = sequence.args as CollectSequence;
+      if (drop && (landed || entity.INVENTORY?.items.includes(itemId))) continue;
+    }
+    const burst = sequence.name === "acquireXp";
+    if (remote && burst && entity.POSITION &&
+        !world.metadata.visibleCells.has(entity.POSITION.x * world.metadata.gameEntity.LEVEL.size + entity.POSITION.y))
+      continue;
+    const clip = remote && (burst || sequence.name === "hookCondition");
     for (const id of Object.values(sequence.particles)) {
-      const particle = world.getEntityById(id);
-      if (particle) particles.push(particle);
+      const particle = world.getEntityByIdAndComponents(id, [PARTICLE, RENDERABLE, SPRITE]);
+      const owner = particle?.[PARTICLE]?.owner;
+      if (!particle || (world.metadata.localPlayerId !== undefined && owner !== undefined &&
+          owner !== world.metadata.localPlayerId)) continue;
+      if (clip && entity.POSITION) {
+        const { offsetX, offsetY } = particle[PARTICLE];
+        if (!inSight(world, entity.POSITION, offsetX, offsetY)) continue;
+      }
+      writing(particles).push(particle);
     }
   }
-  if ((entity[SHOOTABLE]?.shots ?? 0) > 0) particles.push(shotParticle);
+  if (idle && showIdle) writing(particles).push({
+    PARTICLE: { offsetX: 0, offsetY: -1, offsetZ: idleHeight },
+    RENDERABLE: { generation: 1 },
+    SPRITE: spriteRef(idle),
+  });
+  if (!hidden && (entity[SHOOTABLE]?.shots ?? 0) > 0) writing(particles).push(shotParticle);
   return particles;
 };
 
@@ -110,7 +210,49 @@ export const getSequence = <T extends keyof Sequencable["states"]>(
   world: World,
   entity: TypedEntity,
   type: T
-): Sequencable["states"][T] => entity[SEQUENCABLE]?.states[type];
+): Sequencable["states"][T] =>
+  (!world.metadata.headless && presentations.get(world)?.get(world.getEntityId(entity))?.[
+    type
+  ] as Sequencable["states"][T]) || entity[SEQUENCABLE]?.states[type];
+
+export const initialPresentationArgs = <A>(
+  type: keyof Sequencable["states"],
+  name: SequenceState<A>["name"],
+  args: A
+) => ({
+  ...(args as object),
+  ...(type === "interact" ? { generation: 0 } : {}),
+  ...(type === "npc" || name === "totemAura" ? { memory: {} } : {}),
+  ...(name !== "giantRingSpikes" && (args as SpellSequence)?.areas && { areas: [] }),
+  ...(name === "giantMegaSpell" ? { memory: { ...(args as SpellSequence).memory } } : {}),
+  ...(name === "chargeSlash" && (args as SlashSequence).sweep ? {
+    sweep: (args as SlashSequence).sweep!.map(({ offset, sprite }) => ({ offset, sprite, areas: [] })),
+  } : {}),
+  ...(name === "tornadoSpin" ? { gusts: [], exertables: [] } : {}),
+  ...(name === "chargeSlash" || name === "chargeSpear" ? { exertables: [] } : {}),
+  ...(name === "weatherStorm" ? {
+    drops: [],
+    // Only confirmed landings are visible. The future target queue is private.
+    ...((args as WeatherSequence).local && { local: { targets: [], perTick: 0 } }),
+  } : {}),
+} as A);
+
+export const resumePresentations = (world: World, resetClock = world.metadata.elapsed === 0) => {
+  // A loaded solo level or a dormant realm can start on a new time origin.
+  for (const entity of world.getEntities(["SEQUENCABLE_ACTIVE", "SEQUENCABLE"])) {
+    const { states } = entity.SEQUENCABLE;
+    for (const type of Object.keys(states) as (keyof Sequencable["states"])[]) {
+      const state: SequenceState<unknown> = states[type]!;
+      if (!presentationNames.has(state.name)) continue;
+      writing(state);
+      if (state.started === undefined || resetClock)
+        state.started = world.metadata.elapsed - state.elapsed;
+      state.initialArgs ??= type === "popup" && states.popup
+        ? popupArgs(states.popup.args.transaction, states.popup.args.instant)
+        : initialPresentationArgs(type, state.name, state.args);
+    }
+  }
+};
 
 export const createSequence = <T extends keyof Sequencable["states"], A>(
   world: World,
@@ -118,17 +260,9 @@ export const createSequence = <T extends keyof Sequencable["states"], A>(
   type: T,
   name: SequenceState<A>["name"],
   args: A,
-  sequenceEntity?: ReturnType<typeof entities.createFrame>,
-  replace = false
+  sequenceEntity?: ReturnType<typeof entities.createFrame>
 ) => {
   if (SEQUENCE_DEBUG) console.info(Date.now(), `${name}: created`);
-
-  const { effects, controlled, controller } = world.metadata;
-  // Only the local command and the server can start public effects.
-  if (
-    effects && controlled && isEffect(type) &&
-    (controller?.replaying || (!effects.command && effects.incoming === undefined))
-  ) return;
 
   if (!sequenceEntity) {
     sequenceEntity = entities.createFrame(world, {
@@ -144,25 +278,27 @@ export const createSequence = <T extends keyof Sequencable["states"], A>(
 
   const states = requireComponent(entity, SEQUENCABLE).states;
   if (states[type]) {
-    if (!replace) {
-      console.warn(
-        `Aborting previous sequence "${type}" of following entity:`,
-        entity
-      );
-    }
+    console.warn(
+      `Aborting previous sequence "${type}" of following entity:`,
+      entity
+    );
     disposeSequence(world, entity, type);
   }
 
   (writing(states)[type] as SequenceState<A>) = {
     name,
+    ...(world.metadata.scheduled ? { commit: world.metadata.commit + 1 } : {}),
+    ...(presentationNames.has(name)
+      ? {
+          started: world.metadata.elapsed,
+          initialArgs: initialPresentationArgs(type, name, args),
+        }
+      : {}),
     reference: world.getEntityId(sequenceEntity),
     elapsed: 0,
     args,
     particles: {},
   };
-  if (effects && isEffect(type)) recordEffect(world, entity, type, states[type]!);
-  else if (controlled && isReaderSequence(type, world.getEntityId(entity), controlled))
-    starts.set(states[type]!, world.metadata.renderTime);
   if (!entity[SEQUENCABLE_ACTIVE]) world.addComponentToEntity(entity, SEQUENCABLE_ACTIVE, true);
 };
 
@@ -174,13 +310,16 @@ export const replaceSequence: typeof createSequence = (
   args,
   sequenceEntity
 ) => {
-  createSequence(world, entity, type, name, args, sequenceEntity, true);
+  if (getSequence(world, entity, type)) disposeSequence(world, entity, type);
+  createSequence(world, entity, type, name, args, sequenceEntity);
 };
 
 export default function setupSequence(world: World) {
-  const onUpdate = (delta: number, effectsOnly = false) => {
-    // frames created during this update have higher IDs and are kept
+  const onUpdate = (delta: number) => {
+    // Confirmed IDs count up, provisional IDs count down. Keep both
+    // kinds of frame if another sequence just created them this step.
     const firstNewId = world.metadata.ecs.nextId;
+    const firstProvisional = world.metadata.provisionalId;
 
     // to keep track of expired sequences, by frame and sequencable entity
     const sequenceFrames = new Map<number, Map<number, boolean>>();
@@ -193,29 +332,43 @@ export default function setupSequence(world: World) {
       for (const sequenceName in states) {
         const sequenceType = sequenceName as keyof Sequencable["states"];
         const sequenceState = states[sequenceType]!;
-        const start = world.metadata.controlled ? starts.get(sequenceState) : undefined;
-        if (effectsOnly && (start === undefined || !isEffect(sequenceType))) continue;
-        if (world.metadata.controller?.replaying && start !== undefined) continue;
-        if (start !== undefined && start > world.metadata.renderTime) continue;
         const sequenceEntity = world.assertByIdAndComponents(
           sequenceState.reference,
           [RENDERABLE]
         );
-        // A network step may span an entire turn before this effect was born.
-        if (start !== undefined) sequenceState.elapsed = world.metadata.renderTime - start;
-        else if (sequenceState.reference < world.metadata.firstStepId) sequenceState.elapsed += delta;
-        const sequence = sequences[sequenceState.name] as Sequence<unknown>;
-        if (world.metadata.multiplayer) {
-          const { controlled } = world.metadata;
-          world.metadata.reader = isReaderSequence(sequenceType, world.getEntityId(entity), controlled)
-            ? controlled
-            : entity.POPUP?.owner ?? entity.IDENTIFIABLE?.owner;
+        if (!world.metadata.scheduled) {
+          writing(sequenceState);
+          if (sequenceState.elapsed === 0 && sequenceState.started === world.metadata.elapsed)
+            sequenceState.started -= delta;
+          sequenceState.elapsed += delta;
         }
-        const result = sequence(world, entity, sequenceState);
+        const sequence = sequences[sequenceState.name] as Sequence<unknown>;
+        const owner =
+          sequenceType === "popup"
+            ? entity[POPUP]?.owner
+            : sequenceType === "interact"
+            ? sequencable.states.interact?.args.owner
+            : undefined;
+        const source = soundSource(world, entity);
+        writing(source).owner =
+          owner ??
+          (sequenceType === "quest" && entity[PLAYER]
+            ? world.getEntityId(entity)
+            : undefined);
+        const run = () => sequence(world, entity, sequenceState as any);
+        const result = sequenceType === "npc"
+          ? withDecision(world, entity, sequenceState.name, () => withSoundSource(source, run))
+          : withSoundSource(source, run);
+        if (owner !== undefined || sequenceType === "focus") {
+          for (const id of Object.values(sequenceState.particles)) {
+            const particle = world.getEntityByIdAndComponents(id, [PARTICLE]);
+            if (particle) writing(particle[PARTICLE]).owner = owner;
+          }
+        }
 
         // ignore newly added sequence frames
         if (
-          sequenceState.reference < firstNewId &&
+          sequenceState.reference < firstNewId && sequenceState.reference > firstProvisional &&
           hasComponent(sequenceEntity, REFERENCE)
         ) {
           let frameSequences = sequenceFrames.get(sequenceState.reference);
@@ -241,7 +394,6 @@ export default function setupSequence(world: World) {
           disposeParticles(world, sequenceState);
 
           removeSequenceState(world, entity, sequenceType);
-          if (anchors.has(entity)) disposeEntity(world, entity);
           writing(entity[RENDERABLE]).generation +=
             sequenceEntity[RENDERABLE].generation;
         }
@@ -260,5 +412,5 @@ export default function setupSequence(world: World) {
     }
   };
 
-  return { onUpdate: (delta: number) => onUpdate(delta), present: () => onUpdate(0, true) };
+  return { onUpdate };
 }

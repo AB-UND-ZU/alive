@@ -1,5 +1,6 @@
-import { writing } from "../changes";
 import { trackTurns } from "./tick";
+import { withSoundCause } from "../../game/sound/events";
+import { writing } from "../changes";
 import { HOMING } from "../components/homing";
 import { resolveSprite } from "../../game/assets/spriteIds";
 import { bumpEntity } from "../motion";
@@ -7,7 +8,8 @@ import { Position, POSITION } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
 import { Movable, MOVABLE } from "../components/movable";
 import { World } from "../ecs";
-import { REFERENCE } from "../components/reference";
+import { isMultiplayer } from "../mode";
+import { Reference, REFERENCE } from "../components/reference";
 import { getCellEntities, moveEntity } from "./map";
 import { COLLIDABLE } from "../components/collidable";
 import { rerenderEntity } from "./renderer";
@@ -20,10 +22,13 @@ import {
 } from "../components/orientable";
 import {
   getAttackable,
+  getAttackables,
+  getContactTarget,
   getEntityStats,
   getLimbs,
   getRoot,
   isDead,
+  isCooperating,
   isFriendlyFire,
   isNeutral,
 } from "./damage";
@@ -42,7 +47,7 @@ import { PLAYER } from "../components/player";
 import { BEHAVIOUR } from "../components/behaviour";
 import { npcVariants, play } from "../../game/sound";
 import { NPC } from "../components/npc";
-import { FOG } from "../components/fog";
+import { fogVisibility } from "../components/fog";
 import { SPRITE } from "../components/sprite";
 import { getClickable } from "./click";
 import { CLICKABLE } from "../components/clickable";
@@ -59,9 +64,10 @@ import { BURNABLE } from "../components/burnable";
 import { DISPLACABLE } from "../components/displacable";
 import { EQUIPPABLE } from "../components/equippable";
 import { ACTIONABLE } from "../components/actionable";
+import { orderNativeAttempts, reportNativeMotion } from "../nativeOrder";
 
 const chatHaste = -1001;
-const popupHaste = -1002;
+export const popupHaste = -1002;
 export const boatHaste = 12;
 
 export const getHasteInterval = (world: World, haste: number) =>
@@ -76,6 +82,10 @@ export const setMovementOrientations = (
   entity: TypedEntity,
   orientations: Orientation[]
 ) => {
+  if (world.metadata.network && !world.metadata.headless) {
+    world.metadata.network.move(orientations);
+    return;
+  }
   // Dash keeps the movement component on the spell until recovery finishes.
   const movable: Movable | undefined =
     entity[MOVABLE] ??
@@ -85,31 +95,46 @@ export const setMovementOrientations = (
     REFERENCE,
   ])[REFERENCE];
 
+  if (world.metadata.dispatchInput) {
+    world.metadata.dispatchInput(() => setMovementOrientations(world, entity, orientations), reference);
+    return;
+  }
   // A new dialog press steps immediately, then uses the normal repeat clock.
   if (
     orientations.length &&
     !movable.orientations.length &&
     isInPopup(world, entity)
   ) {
+    writing(reference);
     reference.delta = reference.tick;
   }
+  steer(movable, reference, orientations, !!entity[MOVABLE],
+    !!(entity[ACTIONABLE]?.spellTriggered || entity[ACTIONABLE]?.skillTriggered ||
+      entity[ACTIONABLE]?.interactTriggered || entity[PLAYER]?.actionTriggered));
+};
+
+export const steer = (
+  movable: Pick<Movable, "orientations" | "pendingOrientation" | "momentum">,
+  reference: Reference,
+  orientations: Orientation[],
+  canTap = true,
+  actionPending = false
+) => {
+  writing(movable);
   movable.orientations = orientations;
-  if (!entity[MOVABLE]) movable.pendingOrientation = undefined;
+  if (!canTap) movable.pendingOrientation = undefined;
   else if (orientations[0]) movable.pendingOrientation = orientations[0];
 
-  if (orientations.length === 0 && !movable.momentum) {
-    reference.suspensionCounter = 0;
-    // Keep late direction taps and queued actions for the next tick.
-    if (
-      (reference.tick - reference.delta < 50 && movable.pendingOrientation) ||
-      entity[ACTIONABLE]?.spellTriggered ||
-      entity[ACTIONABLE]?.skillTriggered ||
-      entity[ACTIONABLE]?.interactTriggered ||
-      entity[PLAYER]?.actionTriggered
-    ) {
-      reference.suspensionCounter += 1;
-    }
+  if (!orientations.length && !movable.momentum) {
+    // A release early in cooldown cancels the tap. Keep late taps and actions.
+    const late = reference.tick - reference.delta < 50 && movable.pendingOrientation;
+    writing(reference);
+    reference.suspensionCounter = late || actionPending ? 1 : 0;
+    // A canceled tap must not resurface when another action wakes the clock.
+    writing(movable);
+    if (!late && !actionPending) movable.pendingOrientation = undefined;
   } else {
+    writing(reference);
     reference.suspensionCounter = -1;
     reference.suspended = false;
   }
@@ -129,12 +154,16 @@ export const getEntityHaste = (world: World, entity: TypedEntity) =>
     ? boatHaste
     : getEntityStats(world, entity).haste;
 
-export const updateMovementInterval = (world: World, entity: TypedEntity) => {
-  const reference = world.assertByIdAndComponents(requireComponent(entity, MOVABLE).reference, [
+export const updateMovementInterval = (
+  world: World,
+  entity: TypedEntity,
+  reference = world.assertByIdAndComponents(requireComponent(entity, MOVABLE).reference, [
     REFERENCE,
-  ])[REFERENCE];
+  ])[REFERENCE]
+) => {
   const interval = getHasteInterval(world, getEntityHaste(world, entity));
   if (reference.tick === interval) return;
+  writing(reference);
   reference.delta = Math.min(reference.delta / reference.tick, 1) * interval;
   reference.tick = interval;
 };
@@ -164,13 +193,16 @@ export const isPassable = (
 
   const lockable = getLockable(world, position);
   const collidable = getCollidable(world, position);
-  const attackable = getAttackable(world, position);
+  const attackable = exclude?.[PLAYER]
+    ? getContactTarget(world, exclude, position)
+    : getAttackable(world, position);
 
   return (
-    (!collidable || collidable === exclude) &&
+    (!collidable || collidable === exclude ||
+      !!(exclude?.[PLAYER] && collidable[PLAYER] && isMultiplayer(world))) &&
     (!attackable || attackable === exclude) &&
     !(lockable && isLocked(world, lockable)) &&
-    !getLootable(world, position) &&
+    !getLootable(world, position, exclude) &&
     !getCollecting(world, position) &&
     !getClickable(world, position, ignoreSnow)
   );
@@ -226,15 +258,40 @@ export const isLimbWalkable = (
       return true;
   }
 
-  const occupant = entity[PLAYER] && getAttackable(world, position);
-  const friendly = occupant && (
-    occupant[TAMEABLE]?.owner === world.getEntityId(entity) ||
-    (occupant[PLAYER] && isFriendlyFire(world, entity, occupant))
-  );
-  return isWalkable(world, position, friendly ? occupant : undefined);
+  const pet = entity[PLAYER] && getAttackable(world, position);
+  return isWalkable(world, position,
+    pet && pet[TAMEABLE]?.owner === world.getEntityId(entity)
+      ? pet
+      : entity[PLAYER] ? entity : undefined);
 };
 
+export const walkTarget = (
+  world: World, entity: TypedEntity, origin: Position, directions: Orientation[]
+) => {
+  for (const direction of directions) {
+    const target = combine(world.metadata.gameEntity[LEVEL].size, origin, orientationPoints[direction]);
+    if (isLimbWalkable(world, entity, target)) return { direction, target };
+  }
+  return undefined;
+};
+
+// Monsters move before players. A nearby player cannot turn this step into a hit.
+export const isContested = (
+  world: World, entity: TypedEntity, target: Position, canMove?: (unit: TypedEntity) => boolean
+) =>
+  orientations.some(direction => {
+    const neighbor = combine(world.metadata.gameEntity[LEVEL].size, target, orientationPoints[direction]);
+    return getAttackables(world, neighbor).some(unit =>
+      unit[MOVABLE] && !unit[PLAYER] && !isDead(world, unit) &&
+      (!isCooperating(world, entity, unit) || unit[BEHAVIOUR]?.patterns.some(p => p.name === "tumbleweed")) &&
+      (!canMove || canMove(unit))
+    );
+  });
+
 export const isFlyable = (world: World, position: Position) => {
+  if (world.metadata.regional && !getOverlappingCell(
+    world.metadata.gameEntity.LEVEL.initialized, position.x, position.y
+  )) return false;
   const lockable = getLockable(world, position);
   return (
     !getOpaque(world, position) && !(lockable && isLocked(world, lockable))
@@ -244,6 +301,11 @@ export const isFlyable = (world: World, position: Position) => {
 export const isMovable = (world: World, entity: TypedEntity, position: Position) => {
   if (!entity[MOVABLE]) return false;
 
+  // An unloaded side lane is not a candidate. Keep resolving known contact
+  // in front of the actor without querying a hidden trap or opponent.
+  if (world.metadata.regional && !getOverlappingCell(
+    world.metadata.gameEntity.LEVEL.initialized, position.x, position.y
+  )) return false;
   if (isLimbWalkable(world, entity, position)) return true;
 
   const spikable = getSpikable(world, position);
@@ -277,6 +339,37 @@ export const getBiome = (world: World, position: Position): BiomeName => {
   );
 };
 
+export function biomeDirections(world: World, entity: TypedEntity) {
+  if (!entity.POSITION || !entity.BEHAVIOUR) return;
+  const pattern = entity.BEHAVIOUR.patterns.find(p => p.name === "prism" || p.name === "tumbleweed");
+  if (!pattern) return;
+  const position = entity.POSITION;
+  const desert = pattern.name === "tumbleweed";
+  const choices = desert ? ["right"] as const : orientations;
+  const biome = desert ? "desert" : getBiome(world, position);
+  return choices.filter(direction =>
+    getBiome(world, combine(world.metadata.gameEntity.LEVEL.size, position, orientationPoints[direction])) === biome);
+}
+
+export function playStep(world: World, entity: TypedEntity, rootPosition: Position,
+  tick: number, destination = getCellEntities(world, rootPosition)) {
+  const variant = isImmersible(world, rootPosition)
+    ? 3
+    : getTempo(world, rootPosition) < 0
+    ? 2
+    : 1;
+  play(world, entity, "move", {
+    intensity: tick,
+    variant,
+    volume: destination.some(
+      (cell) =>
+        cell[RENDERABLE] && resolveSprite(cell[SPRITE])?.layers.length
+    )
+      ? 1
+      : 0.5,
+  });
+}
+
 export default function setupMovement(world: World) {
   let referenceGenerations = -1;
   const entityReferences = trackTurns(world, () => { referenceGenerations = -1; });
@@ -303,7 +396,8 @@ export default function setupMovement(world: World) {
       } else orderedEntities.push(entity);
     }
     // An idle companion can take the square its owner just vacated on this tick.
-    orderedEntities.push(...world.getEntities([POSITION, MOVABLE, RENDERABLE, PLAYER]), ...waitingPets);
+    const players = world.getEntities([POSITION, MOVABLE, RENDERABLE, PLAYER]);
+    orderedEntities.push(...orderNativeAttempts(world, players, "movement"), ...waitingPets);
 
     for (const entity of orderedEntities) {
       const entityId = world.getEntityId(entity);
@@ -365,7 +459,11 @@ export default function setupMovement(world: World) {
       const limbs = rigid ? getLimbs(world, entity) : [entity];
       let movedOrientation: Orientation | undefined;
 
-      for (const orientation of attemptedOrientations) {
+      // Ordinary walkers and the owner's replay use the same direction priority.
+      const walking = !rigid && !entity[MOVABLE].swimming && !entity[MOVABLE].flying &&
+        !isImmersible(world, entity[POSITION]);
+      if (walking) movedOrientation = walkTarget(world, entity, entity[POSITION], attemptedOrientations)?.direction;
+      else for (const orientation of attemptedOrientations) {
         const delta = orientationPoints[orientation];
         let obstructed = false;
 
@@ -407,7 +505,8 @@ export default function setupMovement(world: World) {
       }
 
       if (movedOrientation) {
-        if (pushSound) play(world, entity, "push");
+        if (pushSound !== undefined)
+          withSoundCause(world.getEntityById(pushSound) ?? entity, "push", () => play(world, entity, "push"));
         const delta = orientationPoints[movedOrientation];
         const rootPosition = combine(size, entity[POSITION], delta);
         const boat = entity[MOUNTABLE]?.medium === "water";
@@ -424,27 +523,13 @@ export default function setupMovement(world: World) {
           const destination = getCellEntities(world, rootPosition);
           const pet = destination.find(other => other[TAMEABLE]?.owner === entityId);
           if (pet?.[MOVABLE]) writing(pet[MOVABLE]).pendingOrientation = invertOrientation(movedOrientation);
-          const variant = isImmersible(world, rootPosition)
-            ? 3
-            : getTempo(world, rootPosition) < 0
-            ? 2
-            : 1;
-          play(world, entity, "move", {
-            intensity: movableReference[REFERENCE].tick,
-            variant,
-            volume: destination.some(
-              (cell) =>
-                cell[RENDERABLE] && resolveSprite(cell[SPRITE])?.layers.length
-            )
-              ? 1
-              : 0.5,
-          });
+          playStep(world, entity, rootPosition, movableReference[REFERENCE].tick, destination);
         } else if (
           entity[MOVABLE].flying &&
           entity[BEHAVIOUR]?.patterns.some((pattern) => pattern.name === "tumbleweed")
         ) {
           play(world, entity, "tumbleweed");
-        } else if (entity[NPC] && entity[FOG]?.visibility === "visible") {
+        } else if (entity[NPC] && fogVisibility(world, entity) === "visible") {
           play(world, entity, "slide", {
             intensity: movableReference[REFERENCE].tick,
             variant: npcVariants[entity[NPC].type],
@@ -497,6 +582,7 @@ export default function setupMovement(world: World) {
       }
 
       // preserve momentum before suspending frame
+      reportNativeMotion(world, entity, entityReference, movedOrientation ? "moved" : "blocked");
       freezeMomentum(world, entity, movedOrientation);
 
       // mark as interacted but keep pending movement

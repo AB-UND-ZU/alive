@@ -3,7 +3,6 @@ import { World } from "../ecs";
 
 export type Identifiable = {
   name: string;
-  owner?: number;
 };
 
 export const IDENTIFIABLE = "IDENTIFIABLE";

@@ -8,6 +8,9 @@ import {
   step,
   walk,
 } from "../../testing/harness";
+import { createLocalHost } from "../../engine/localHost";
+import { fireBurn } from "../../game/assets/sequences";
+import * as simulation from "../../engine/simulation";
 import { RENDERABLE } from "../../engine/components/renderable";
 import { moveEntity } from "../../engine/systems/map";
 import { STATS } from "../../engine/components/stats";
@@ -100,6 +103,19 @@ describe("burning", () => {
     ]);
   });
 
+  it.each([false, true])("applies each burn tick without waiting for another actor (headless %s)", (headless) => {
+    const { world, hero } = createCombatWorld("|♀  |", {}, 20);
+    world.metadata.headless = headless;
+    const clock = createLocalHost(world);
+    applyEffects(world, hero, 2, 0);
+    const hp = hero.STATS.hp;
+    for (let frame = 0; frame < 480; frame++) {
+      clock.advance(1000 / 120);
+      expect(hero.STATS.hp).toBe(hp - hero.AFFECTABLE.dot);
+    }
+    expect(hero.AFFECTABLE.dot).toBe(2);
+  });
+
   it("is extinguished by walking into water", () => {
     const { world, hero } = enterFire();
     walk(world, "right");
@@ -171,6 +187,31 @@ describe("burning plants", () => {
     step(world, 30);
     return { world, entity };
   };
+
+  it.each([[0, 4], [0.999, 7]])("combusts grass on the first or last eligible turn for draw %f", (roll, age) => {
+    const { world } = createCombatWorld(plants, { U: "grass" });
+    const grass = findEntityAt(world, position, [BURNABLE])!;
+    grass.BURNABLE.burning = true;
+    const draw = jest.spyOn(simulation, "decisionDraw").mockReturnValue(roll);
+    try {
+      advanceUntil(world, () => !!grass.SEQUENCABLE?.states.burn);
+      const fire = grass.SEQUENCABLE!.states.burn!;
+      const plant = world.assertComponents(grass, ["POSITION", "SEQUENCABLE", "RENDERABLE"]);
+      const clock = world.metadata.gameEntity;
+      world.metadata.headless = true;
+      for (let turn = 1; turn <= age; turn++) {
+        clock.RENDERABLE.generation++;
+        fire.elapsed = (turn - 0.5) * clock.REFERENCE.tick;
+        fireBurn(world, plant, fire);
+        const remaining = fire.args.combustion?.remaining;
+        fireBurn(world, plant, fire);
+        expect(fire.args.combustion?.remaining).toBe(remaining);
+        expect(grass.BURNABLE.combusted).toBe(turn === age);
+      }
+    } finally {
+      draw.mockRestore();
+    }
+  });
 
   it("burns a tree down to a stump", () => {
     const { world, entity } = ignite("tree");

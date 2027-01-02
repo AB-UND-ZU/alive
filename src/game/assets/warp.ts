@@ -1,9 +1,10 @@
+import { getPopupPlayer } from "../../engine/players";
 import { requireComponent, TypedEntity } from "../../engine/entities";
 import { customSprite } from "./spriteIds";
 import { World } from "../../engine";
 import { Sprite } from "../../engine/components/sprite";
 import { Popup, POPUP } from "../../engine/components/popup";
-import { RENDERABLE } from "../../engine/components/renderable";
+import { displayTurn } from "../../engine/presentation";
 import { LEVEL, LevelName } from "../../engine/components/level";
 import { canWarp } from "../../engine/systems/trigger";
 import { getSelectedLevel, levelConfig } from "../levels";
@@ -18,9 +19,10 @@ const warpHeight = 5;
 const warpWidth = 11;
 export const warpBlink = 2;
 export const portalDuration = 3000;
+export const portalLight = { visibility: 1.5, brightness: 1.5, darkness: 0 };
 
 export const getWarpMap = (world: World, entity: TypedEntity) => {
-  const generation = world.metadata.gameEntity[RENDERABLE].generation;
+  const generation = displayTurn(world);
   const showPlayer = generation % (warpBlink * 2) < warpBlink;
   const map: Sprite[][] = [
     ...(
@@ -30,7 +32,7 @@ export const getWarpMap = (world: World, entity: TypedEntity) => {
   const selectedLevel = getSelectedLevel(world, entity);
   const level = selectedLevel && levelConfig[selectedLevel];
   const currentLevel = selectedLevel === world.metadata.gameEntity[LEVEL].name;
-  const lockedLevel = !currentLevel && !canWarp(world, {}, entity);
+  const lockedLevel = !currentLevel && !canWarp(world, getPopupPlayer(world, entity, ["PLAYER"]) || {}, entity);
 
   const warpColor = lockedLevel
     ? colors.red

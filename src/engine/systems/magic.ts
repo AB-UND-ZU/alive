@@ -1,3 +1,4 @@
+import { lethalCause, withSoundCause } from "../../game/sound/events";
 import { writing } from "../changes";
 import { stumpFossilTree } from "../../bindings/creation";
 import { recordPetOpponent } from "./petSkills";
@@ -101,7 +102,7 @@ export function showStatGain(world: World, entity: TypedEntity, stat: "hp" | "mp
 }
 
 export const isAffectable = (world: World, entity: TypedEntity): entity is TypedEntity<"AFFECTABLE"> =>
-  hasComponent(entity, AFFECTABLE);
+  hasComponent(entity, AFFECTABLE) && entity[PLAYER]?.connected !== false;
 
 export const getAffectables = (
   world: World,
@@ -387,6 +388,7 @@ export const summonTotem = (world: World, entity: TypedEntity, totem: TypedEntit
     }
   );
   play(world, totemEntity, "totem", { actor: entity });
+  return totemEntity;
 };
 
 export const hasTriggered = (
@@ -417,25 +419,24 @@ export const getTrapBurstTime = (
   delta = 0
 ) =>
   state.args.memory?.triggered
-    ? state.elapsed + delta - state.args.delay * trapWarningStep
+    ? Math.round((state.elapsed + delta) * 1000) / 1000 - state.args.delay * trapWarningStep
     : -Infinity;
 
 export default function setupMagic(world: World) {
   let referenceGenerations = -1;
-  const received = new WeakMap<TypedEntity, Player["receivedStats"]>();
+  // continue from restored entities, so loading a saved game doesn't replay
+  // received stats or damage over time
+  const receivedStats = new WeakMap<TypedEntity, Player["receivedStats"]>();
   const entityDots: Record<number, number> = {};
-  // A restored total already includes gains and damage up to that frame.
-  const restore = () => {
+  const sync = () => {
     referenceGenerations = -1;
-    for (const entity of world.getEntities([PLAYER])) {
-      received.set(entity, { ...entity[PLAYER].receivedStats });
-    }
-    for (const entity of world.getEntities([AFFECTABLE])) {
+    for (const player of world.getEntities([PLAYER]))
+      receivedStats.set(player, { ...player[PLAYER].receivedStats });
+    for (const entity of world.getEntities([AFFECTABLE]))
       entityDots[world.getEntityId(entity)] = entity[AFFECTABLE].dot;
-    }
   };
-  restore();
-  if (world.metadata.controlled) world.metadata.restoreClocks.push(restore);
+  sync();
+  if (world.metadata.regional) world.metadata.restoreClocks.push(sync);
 
   const onUpdate = (delta: number) => {
     const generation = world
@@ -444,7 +445,8 @@ export default function setupMagic(world: World) {
     const worldGeneration = world.metadata.gameEntity[RENDERABLE].generation;
     const worldDelta = world.metadata.gameEntity[REFERENCE].delta;
 
-    if (referenceGenerations === generation) return;
+    if (referenceGenerations === generation && !world.metadata.pendingMagic) return;
+    world.metadata.pendingMagic = false;
 
     referenceGenerations = generation;
 
@@ -533,8 +535,8 @@ export default function setupMagic(world: World) {
       }
       const aura = getSequence(world, castableEntity, "aura");
       const trap = aura?.name === "trapAura" ? aura : undefined;
-      // Magic runs before sequences advance by this update's delta.
-      const burstTime = trap && getTrapBurstTime(trap, delta);
+      // Frame-based fixtures advance sequence clocks after Magic.
+      const burstTime = trap && getTrapBurstTime(trap, world.metadata.scheduled ? 0 : delta);
       if (burstTime !== undefined && burstTime >= trapBurstDuration) continue;
       const waiting = burstTime !== undefined && burstTime < 0;
 
@@ -588,11 +590,13 @@ export default function setupMagic(world: World) {
                 ).healing > 0))
           ) {
             writing(trap.args).memory = { triggered: true };
-            trap.elapsed = -delta; // The sequence starts its warning at zero this update.
+            writing(trap).started = world.metadata.elapsed;
+            writing(trap).elapsed = world.metadata.scheduled ? 0 : -delta; // The sequence starts its warning at zero this update.
             // Wake magic at detonation even when nothing else is moving.
             const clock = world.assertByIdAndComponents(trap.reference, [
               REFERENCE,
             ])[REFERENCE];
+            writing(clock);
             clock.tick = trap.args.delay * trapWarningStep;
             clock.delta = 0;
           }
@@ -659,7 +663,7 @@ export default function setupMagic(world: World) {
               casterEntity || {},
               targetEntity
             );
-            requireComponent(targetEntity, STATS).hp = hp;
+            writing(requireComponent(targetEntity, STATS)).hp = hp;
 
             // propagate damage
             if (targetEntity !== rootEntity) {
@@ -669,13 +673,15 @@ export default function setupMagic(world: World) {
                 {},
                 rootEntity
               );
-              requireComponent(rootEntity, STATS).hp = hp;
+              writing(requireComponent(rootEntity, STATS)).hp = hp;
               rerenderEntity(world, rootEntity);
             }
 
-            // play sound
+            lethalCause(targetEntity, castableEntity);
+            if (targetEntity !== rootEntity) lethalCause(rootEntity, castableEntity);
             if (!castableEntity[CASTABLE].silent)
-              play(world, fragmentEntity, "magic", { actor: casterEntity, intensity: damage });
+              withSoundCause(castableEntity, "magic", () =>
+                play(world, fragmentEntity, "magic", { actor: casterEntity, intensity: damage }));
 
             // add hit marker
             createAmountMarker(
@@ -730,6 +736,7 @@ export default function setupMagic(world: World) {
           const reveal = entity[EXERTABLE].revealOnHit;
           if (reveal) {
             if (entity[SPRITE]?.id === none.id) {
+              writing(entity);
               entity[SPRITE] = reveal;
               rerenderEntity(world, entity);
             }
@@ -835,12 +842,11 @@ export default function setupMagic(world: World) {
 
     // process healing, mana and XP animation after consumption
     for (const entity of world.getEntities([SEQUENCABLE, PLAYER, STATS])) {
-      let playerStats = received.get(entity);
-      if (!playerStats) {
-        playerStats = { ...emptyReceivedStats };
-        received.set(entity, playerStats);
-      }
       let previousStats = 0;
+      const playerStats = receivedStats.get(entity) || {
+        ...emptyReceivedStats,
+      };
+      receivedStats.set(entity, playerStats);
 
       for (const key in entity[PLAYER].receivedStats) {
         const statName = key as keyof Player["receivedStats"];
@@ -871,6 +877,7 @@ export default function setupMagic(world: World) {
         } else continue;
 
         play(world, undefined, "pickup", {
+          actor: entity,
           delay,
           ...pickupOptions[statName as "hp" | "maxHp" | "mp" | "maxMp"],
         });
@@ -886,6 +893,10 @@ export default function setupMagic(world: World) {
     ])) {
       const entityId = world.getEntityId(entity);
       const dot = entity[AFFECTABLE].dot;
+      if (entity[PLAYER]?.connected === false) {
+        writing(entityDots)[entityId] = dot;
+        continue;
+      }
       const delta = dot - (entityDots[entityId] || 0);
 
       writing(entityDots)[entityId] = dot;
@@ -906,7 +917,7 @@ export default function setupMagic(world: World) {
       const rootEntity = getRoot(world, entity);
       if (entity !== rootEntity) {
         const { hp } = calculateDamage(world, { true: damage }, {}, rootEntity);
-        requireComponent(rootEntity, STATS).hp = hp;
+        writing(requireComponent(rootEntity, STATS)).hp = hp;
         rerenderEntity(world, rootEntity);
       }
 

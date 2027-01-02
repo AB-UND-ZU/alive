@@ -1,7 +1,7 @@
 import type { TypedEntity } from "../entities";
 import { World } from "../ecs";
 
-export type Displacable = { pushSound?: boolean };
+export type Displacable = { pushSound?: number };
 
 export const DISPLACABLE = "DISPLACABLE";
 

@@ -1,13 +1,16 @@
-import { writing } from "../changes";
 import { trackTurns } from "./tick";
+import { lethalCause, withSoundCause } from "../../game/sound/events";
+import { actorRandom } from "../decisions";
+import { writing } from "../changes";
 import { resolveSprite } from "../../game/assets/spriteIds";
+import { orderNativeAttempts, reportNativeMotion } from "../nativeOrder";
 import { bumpEntity } from "../motion";
 import { World } from "../ecs";
+import { isMultiplayer } from "../mode";
 import { Position, POSITION } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
 import {
   add,
-  choice,
   combine,
   copy,
   getDistance,
@@ -22,8 +25,6 @@ import { rerenderEntity } from "./renderer";
 import {
   ITEM,
   ItemStats,
-  Ranged,
-  ranged,
   rechargables,
 } from "../components/item";
 import {
@@ -108,7 +109,7 @@ import { IDENTIFIABLE } from "../components/identifiable";
 import { castSpell } from "./trigger";
 import { LAYER } from "../components/layer";
 import { LOOTABLE } from "../components/lootable";
-import { FOG } from "../components/fog";
+import { fogVisibility } from "../components/fog";
 import { Inventory, INVENTORY } from "../components/inventory";
 import { TAMEABLE } from "../components/tameable";
 import { canPetStrike, petTerrainBonus, recordPetOpponent } from "./petSkills";
@@ -188,7 +189,7 @@ export const triggerSpear = (
     REFERENCE,
   ])[REFERENCE].tick;
 
-  play(world, entity, "spear");
+  withSoundCause(spellEntity, "spear", () => play(world, entity, "spear"));
 
   // create spear slash
   createSequence<"slash", SlashSequence>(
@@ -205,6 +206,7 @@ export const triggerSpear = (
       exertables: [],
     }
   );
+  return spellEntity;
 };
 
 export const isFriendlyFire = (
@@ -234,7 +236,9 @@ export const isFightable = (world: World, entity: TypedEntity) =>
   !isDecaying(world, entity);
 
 export const isAttackable = (world: World, entity: TypedEntity): entity is TypedEntity<"ATTACKABLE" | "STATS"> =>
-  hasComponent(entity, ATTACKABLE) && hasComponent(entity, STATS);
+  hasComponent(entity, ATTACKABLE) &&
+  hasComponent(entity, STATS) &&
+  entity[PLAYER]?.connected !== false;
 
 export const getAttackables = (
   world: World,
@@ -253,9 +257,7 @@ export const getAttackables = (
 
     if (!isFragment(world, target)) return;
 
-    const structurableEntity = world.getEntityById(
-      target[FRAGMENT].structure
-    );
+    const structurableEntity = world.getEntityById(target[FRAGMENT].structure);
 
     if (!structurableEntity) return;
 
@@ -277,6 +279,31 @@ export const getAttackable = (
   position: Position,
   fragment?: boolean
 ) => getAttackables(world, position, fragment)[0];
+
+// A teammate sharing the cell must not hide a hostile player or a monster.
+export const getContactTarget = (
+  world: World,
+  attacker: TypedEntity,
+  position: Position,
+  fragment = false
+) => {
+  const targets = getAttackables(world, position, fragment);
+  if (!attacker[PLAYER] || !isMultiplayer(world)) return targets[0];
+
+  return targets.find(target =>
+    !target[PLAYER] ||
+    (!isDead(world, target) && !isFriendlyFire(world, attacker, target) &&
+      world.getEntityById(attacker[EQUIPPABLE]?.weapon)?.[ITEM]?.weapon)
+  );
+};
+
+// A wand hits directly for one true damage only when a bolt cannot affect the target.
+export const getContactCast = (world: World, weapon: TypedEntity<"ITEM">, target: TypedEntity) => {
+  const item = weapon[ITEM];
+  if (item.weapon === "spear") return weapon;
+  if (item.weapon === "wand" && isAffectable(world, target))
+    return item.skill === "wand" ? weapon : { [ITEM]: { ...item, skill: "wand" as const } };
+};
 
 export const getRoot = (world: World, entity: TypedEntity) =>
   (isFragment(world, entity) && getStructure(world, entity)) || entity;
@@ -484,8 +511,9 @@ export const triggerZap = (
 
   // hit other enemies first before retriggering target again
   const ordered = [];
+  const roll = actorRandom(world, attackerEntity, "zap");
   while (ordered.length < count) {
-    const sorted = shuffle(targets);
+    const sorted = shuffle(targets, roll);
     writing(sorted).sort(
       (left, right) =>
         getDistance(requireComponent(fragmentEntity, POSITION), requireComponent(left, POSITION), size, 1) -
@@ -509,7 +537,7 @@ export const triggerZap = (
       attackerEntity,
       zapRoot
     );
-    requireComponent(zapRoot, STATS).hp = hp;
+    writing(requireComponent(zapRoot, STATS)).hp = hp;
     rerenderEntity(world, zapRoot);
 
     // add hit marker
@@ -723,7 +751,7 @@ export const applyProcs = (
       procGeneration + procDelay <= generation ||
       !world.getEntityById(parseInt(procId))
     ) {
-      delete requireComponent(targetEntity, AFFECTABLE).procs[procId];
+      delete writing(requireComponent(targetEntity, AFFECTABLE).procs)[procId];
     }
   });
 
@@ -753,7 +781,7 @@ export const knockEntity = (
     return;
 
   const size = world.metadata.gameEntity[LEVEL].size;
-  if (!orientation) orientation = choice(...orientations);
+  if (!orientation) orientation = orientations[Math.floor(actorRandom(world, entity, "knock")() * orientations.length)];
   const delta = orientationPoints[orientation];
 
   if (amount > 0 && !entity[FRAGMENT] && (entity[MOVABLE] || entity[LOOTABLE]?.disposable)) {
@@ -805,12 +833,36 @@ export const knockEntity = (
     // knock into spikes but prevent tornadoes killing all mobs in desert
     if (
       sting && entity[STATS] &&
-      !(isNpc(world, entity) && entity[FOG]?.visibility !== "visible")
+      !(isNpc(world, entity) && fogVisibility(world, entity) !== "visible")
     ) {
       stingEntity(world, sting, entity);
     }
   }
 };
+
+export const weaponMarker = (stats: Pick<ItemStats, "true" | "magic">) =>
+  stats.true > 0 ? "true" : stats.magic > 0 ? "magic" : "melee";
+
+export const amountMessage = (
+  amount: number, orientation: Orientation, type: MarkerType, delay = 0
+) => ({
+  line: createText(
+    `${amount > 0 ? "+" : amount < 0 ? "-" : ""}${Math.abs(amount)}`,
+    amount === 0
+      ? colors.white
+      : amount > 0
+      ? colors.lime
+      : type === "magic"
+      ? colors.fuchsia
+      : type === "true"
+      ? colors.white
+      : colors.red
+  ),
+  orientation,
+  fast: amount <= 0,
+  shared: true,
+  delay,
+});
 
 export const createAmountMarker = (
   world: World,
@@ -838,7 +890,6 @@ export const createAmountMarker = (
       "marker",
       "amountMarker",
       {
-        scratchColor: getRoot(world, entity)?.[ATTACKABLE]?.scratchColor,
         amount,
         type,
         orientation,
@@ -846,31 +897,15 @@ export const createAmountMarker = (
     );
   }
 
-  queueMessage(world, entity, {
-    line: createText(
-      `${amount > 0 ? "+" : amount < 0 ? "-" : ""}${Math.abs(amount)}`,
-      amount === 0
-        ? colors.white
-        : amount > 0
-        ? colors.lime
-        : type === "magic"
-        ? colors.fuchsia
-        : type === "true"
-        ? colors.white
-        : colors.red
-    ),
-    orientation,
-    fast: amount <= 0,
-    delay,
-  });
+  queueMessage(world, entity, amountMessage(amount, orientation, type, delay));
 
-  // The camera reacts to confirmed damage. Rollbacks can undo predicted hits.
-  if (entity[PLAYER] && amount < 0 && !world.metadata.controlled) {
+  // increase total damage counter
+  if (entity[PLAYER] && amount < 0) {
     writing(entity[PLAYER].receivedStats)[type] -= amount;
   }
 };
 
-export default function setupDamage(world: World) {
+export default function setupDamage(world: World, attacker?: TypedEntity) {
   let referenceGenerations = -1;
   const entityReferences = trackTurns(world, () => { referenceGenerations = -1; });
 
@@ -884,14 +919,16 @@ export default function setupDamage(world: World) {
     referenceGenerations = generation;
 
     // handle melee attacks
-    for (const entity of world.getEntities([
+    const attackers = world.getEntities([
       POSITION,
       MOVABLE,
       MELEE,
       EQUIPPABLE,
       RENDERABLE,
       STATS,
-    ])) {
+    ]);
+    for (const entity of orderNativeAttempts(world, attackers, "movement")) {
+      if (attacker && entity !== attacker) continue;
       const entityId = world.getEntityId(entity);
       const entityReference = world.assertByIdAndComponents(
         entity[MOVABLE].reference,
@@ -936,7 +973,7 @@ export default function setupDamage(world: World) {
 
       for (const limb of limbs) {
         const targetPosition = add(requireComponent(limb, POSITION), delta);
-        const targetEntity = getAttackable(world, targetPosition);
+        const targetEntity = getContactTarget(world, entity, targetPosition);
 
         // skip if there's no target
         if (!targetEntity) continue;
@@ -950,7 +987,10 @@ export default function setupDamage(world: World) {
 
         if (healing !== friendly) continue;
 
+        // Reserve the turn before shields, weapon effects and damage run.
+        if (entity.PLAYER && interacted) break;
         interacted = true;
+        writing(entity[MOVABLE]).lastInteraction = entityGeneration;
 
         // do nothing if target is dead and pending decay
         if (isDead(world, targetEntity)) continue;
@@ -958,29 +998,20 @@ export default function setupDamage(world: World) {
         attacked = true;
         if (!healing) recordPetOpponent(world, entity, getRoot(world, targetEntity));
 
-        // trigger ranged weapons if necessary
-        if (ranged.includes(weaponEntity[ITEM].weapon as Ranged)) {
-          if (
-            weaponEntity[ITEM].weapon === "wand" &&
-            isAffectable(world, targetEntity)
-          ) {
-            trigger = true;
-            castSpell(world, entity, weaponEntity, targetOrientation);
-            break;
-          }
-
-          if (weaponEntity[ITEM].weapon === "spear") {
-            trigger = true;
-            triggerSpear(world, entity, weaponEntity, targetOrientation);
-            break;
-          }
+        const cast = getContactCast(world, weaponEntity, targetEntity);
+        if (cast) {
+          trigger = true;
+          if (cast[ITEM].weapon === "spear") triggerSpear(world, entity, cast, targetOrientation);
+          else castSpell(world, entity, cast, targetOrientation);
+          break;
         }
 
         // prevent attack if shield is active
         let displayedDamage = 0;
-        const absorbed = !healing && attemptBubbleAbsorb(world, targetEntity);
+        const absorbed = !healing && targetEntity.CONDITIONABLE?.block &&
+          withSoundCause(entity, "contact", () => attemptBubbleAbsorb(world, targetEntity));
         const fragmentEntity =
-          getAttackable(world, targetPosition, true) || targetEntity;
+          getContactTarget(world, entity, targetPosition, true) || targetEntity;
 
         if (!absorbed) {
           if (healing) {
@@ -990,8 +1021,12 @@ export default function setupDamage(world: World) {
               weaponStats.heal + petTerrainBonus(world, entity),
               getEntityStats(world, entity).bless
             );
+            writing(stats);
             stats.hp = hp;
-            if (entity[TAMEABLE]?.healingHits) entity[TAMEABLE].healingHits--;
+            if (entity[TAMEABLE]?.healingHits) {
+        writing(entity[TAMEABLE]);
+        entity[TAMEABLE].healingHits--;
+      }
 
             displayedDamage = -healing;
           } else {
@@ -1002,7 +1037,7 @@ export default function setupDamage(world: World) {
               targetEntity
             );
 
-            requireComponent(targetEntity, STATS).hp = hp;
+            writing(requireComponent(targetEntity, STATS)).hp = hp;
 
             // propagate damage
             const rootEntity = getRoot(world, targetEntity);
@@ -1013,13 +1048,15 @@ export default function setupDamage(world: World) {
                 {},
                 rootEntity
               );
-              requireComponent(rootEntity, STATS).hp = hp;
+              writing(requireComponent(rootEntity, STATS)).hp = hp;
               rerenderEntity(world, rootEntity);
             }
 
             const fireBurst = weaponEntity[ITEM].element3 === "fire" && weaponStats.burn > 0;
             if (fireBurst) castFireBurst(world, entity, targetPosition, weaponStats.burn);
 
+            lethalCause(targetEntity, entity);
+            if (rootEntity !== targetEntity) lethalCause(rootEntity, entity);
             // trigger on hit effects
             applyProcs(
               world,
@@ -1058,13 +1095,7 @@ export default function setupDamage(world: World) {
             fragmentEntity,
             -displayedDamage,
             targetOrientation,
-            healing
-              ? "heal"
-              : weaponStats.true > 0
-              ? "true"
-              : weaponStats.magic > 0
-              ? "magic"
-              : "melee"
+            healing ? "heal" : weaponMarker(weaponStats)
           );
         }
         rerenderEntity(world, targetEntity);
@@ -1074,7 +1105,8 @@ export default function setupDamage(world: World) {
       if (interacted) {
         // mark as interacted
         writing(entity[MOVABLE]).pendingOrientation = undefined;
-        entity[MOVABLE].lastInteraction = entityGeneration;
+        // A dead target consumes the turn too. Movement cannot acknowledge it again.
+        reportNativeMotion(world, entity, entityGeneration, attacked ? "idle" : "blocked");
       }
 
       if (attacked) {

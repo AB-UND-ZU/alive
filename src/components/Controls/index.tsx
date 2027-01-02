@@ -1,4 +1,9 @@
 import { writing } from "../../engine/changes";
+import { isRemote } from "../../engine/mode";
+import { requestAction } from "../../engine/playerInput";
+import { isChatInput, hasPopupBackButton } from "../../engine/systems/popup";
+import { setMovementOrientations } from "../../engine/systems/movement";
+import { getInteraction } from "../../engine/players";
 import {
   useCallback,
   useEffect,
@@ -10,11 +15,11 @@ import {
 import { isTouch, useDimensions } from "../Dimensions";
 import "./index.css";
 import { MOVABLE } from "../../engine/components/movable";
-import { setMovementOrientations } from "../../engine/systems/movement";
 import {
   useHero,
   useViewpoint,
   useWorld,
+  useRenderable,
 } from "../../renderers/interface/hooks";
 import { REFERENCE } from "../../engine/components/reference";
 import { Orientation } from "../../engine/components/orientable";
@@ -40,9 +45,8 @@ import { canCast } from "../../engine/systems/magic";
 import {
   getTab,
   getTabSelections,
+  submitChat,
   typeChat,
-  typeText,
-  isChatInput,
   completeChat,
   navigateChat,
   getActivePopup,
@@ -66,8 +70,13 @@ import { menuName } from "../../game/levels/menu";
 import { IDENTIFIABLE } from "../../engine/components/identifiable";
 import { SEQUENCABLE } from "../../engine/components/sequencable";
 import { getSequence } from "../../engine/systems/sequence";
-import Keyboard, { getIndexFromKey } from "../Keyboard";
-import { TEST_MODE } from "../../engine/utils";
+import Keyboard, {
+  getIndexFromKey,
+  getKeyFromIndex,
+  getKeyIndex,
+  getKeyIndices,
+} from "../Keyboard";
+import { isTestMode } from "../../engine/mode";
 import {
   createText,
   mergeSprites,
@@ -173,23 +182,25 @@ const swipeThreshold = 10;
 
 export default function Controls({
   compact = false,
+  pauseOnBlur = true,
   children,
-}: React.PropsWithChildren<{ compact?: boolean }>) {
+}: React.PropsWithChildren<{ compact?: boolean; pauseOnBlur?: boolean }>) {
   const dimensions = useDimensions();
-  const { ecs, setPaused, paused, suspended, initial, flipped, cancelConnection } = useWorld();
+  const { ecs, setPaused, paused, suspended, initial, flipped } = useWorld();
   const level = ecs?.metadata.gameEntity[LEVEL].name;
   const size = ecs?.metadata.gameEntity[LEVEL].size || 0;
-  const interactable = ecs?.metadata.interact.active && ecs.metadata.interact;
   const { position, fraction } = useViewpoint();
-  const inMenu = !TEST_MODE && level === menuName;
+  const testMode = !!ecs && isTestMode(ecs);
+  const inMenu = !testMode && level === menuName;
   const hero = useHero();
+  const interaction = ecs && hero && getInteraction(ecs, hero);
+  const interactable = interaction?.active && interaction;
   const heroRef = useRef<NonNullable<typeof hero>>();
   const pausedRef = useRef(paused);
-  const popup =
-    ecs &&
-    hero &&
-    isInPopup(ecs, hero) &&
-    ecs.getEntityByIdAndComponents(hero[PLAYER].popup, [POPUP, SEQUENCABLE]);
+  const popupId =
+    ecs && hero && isInPopup(ecs, hero) ? hero[PLAYER].popup : undefined;
+  const popup = useRenderable([POPUP, SEQUENCABLE], popupId || 0)[0];
+  const popupSource = popup?.[POPUP].source ?? popupId;
   const popupTabs =
     ecs && popup && !getSequence(ecs, popup, "popup")?.args.instant
       ? popup[POPUP].tabs.length
@@ -197,15 +208,20 @@ export default function Controls({
   const popupSequence =
     ecs && popup ? getSequence(ecs, popup, "popup") : undefined;
   const popupTab = ecs && popup && getTab(ecs, popup);
-  const addingServer = popup && popup[POPUP].server?.adding;
-  const pressedOrientations = useRef<Orientation[]>([]);
+  const popupTextInput = !!(ecs && popup && isChatInput(ecs, popup));
+  const keyDirections = useRef<Orientation[]>([]);
+  const gesture = useRef<{
+    origin: [number, number];
+    // Undefined after cancellation; an empty array is a live, centered drag.
+    directions?: Orientation[];
+    chat: boolean;
+  }>();
   const pointer = useRef<{
     id: number;
     consumed: boolean;
     scrollbar?: Element;
     scrollDirection?: "up" | "down";
   }>();
-  const touchOrigin = useRef<[number, number]>();
   const [joystickOrientations, setJoystickOrientations] = useState<
     Orientation[]
   >([]);
@@ -343,13 +359,19 @@ export default function Controls({
           ? skillRef.current
           : undefined;
 
-      // allow action while moving but not in popup
+      // Held directions can change a selection, but must never trap its dialog.
+      const touch = gesture.current;
+      const steering = touch && !touch.chat && touch.directions?.length;
+      // Zoom the local map once per keypress, even while steering.
+      const zoom = ecs?.metadata.network && (action === "up" || action === "down");
       if (
         currentAction ||
         !heroEntity ||
         !ecs ||
         pausedRef.current ||
-        (pressedOrientations.current.length > 0 &&
+        (action !== "close" &&
+          !zoom &&
+          (keyDirections.current.length > 0 || steering) &&
           isInPopup(ecs, heroEntity)) ||
         (!isActionable(ecs, heroEntity) && !isDead(ecs, heroEntity))
       )
@@ -362,24 +384,7 @@ export default function Controls({
 
       if (!reference) return;
 
-      if (
-        action === "scroll" &&
-        heroEntity[PLAYER].actionTriggered === "scroll"
-      ) {
-        heroEntity[PLAYER].contentTriggered = index;
-        return;
-      }
-
-      // skip if already triggered
-      const actions = requireComponent(heroEntity, ACTIONABLE);
-      if (
-        actions.spellTriggered ||
-        actions.skillTriggered ||
-        actions.interactTriggered ||
-        (heroEntity[PLAYER].actionTriggered &&
-          heroEntity[PLAYER].actionTriggered !== "scroll")
-      )
-        return;
+      if (!requestAction(ecs, heroEntity, { kind: action, index, offset, tab })) return;
 
       if (active && !active.disabled) {
         if (action === "spell") {
@@ -397,42 +402,6 @@ export default function Controls({
           actionRef.current = undefined;
         }, reference.tick);
       }
-
-      if (ecs.metadata.controller) {
-        if (action !== "type" && action !== "chat") {
-          ecs.metadata.controller.act({action,index,offset,tab});
-        }
-        return;
-      }
-      if (action === "spell") {
-        requireComponent(heroEntity, ACTIONABLE).spellTriggered = true;
-      } else if (action === "skill") {
-        requireComponent(heroEntity, ACTIONABLE).skillTriggered = true;
-      } else if (action === "interact") {
-        requireComponent(heroEntity, ACTIONABLE).interactTriggered = true;
-      } else {
-        heroEntity[PLAYER].actionTriggered = action;
-
-        if (
-          ["type", "chat"].includes(action) ||
-          (tab !== undefined && action === "tab")
-        ) {
-          heroEntity[PLAYER].tabTriggered = tab;
-        }
-        if (
-          ["type", "chat"].includes(action) ||
-          (index !== undefined && ["content", "use", "scroll"].includes(action))
-        ) {
-          heroEntity[PLAYER].contentTriggered = index;
-          heroEntity[PLAYER].offsetTriggered = offset;
-        }
-      }
-
-      reference.suspensionCounter =
-        reference.suspensionCounter === -1
-          ? -1
-          : reference.suspensionCounter + 1;
-      reference.suspended = false;
     },
     [ecs]
   );
@@ -543,7 +512,12 @@ export default function Controls({
     ) => {
       const hero = heroRef.current;
       event.preventDefault();
-      if (inMenu || !ecs || !hero || !isActionable(ecs, hero) || !TEST_MODE)
+      if (
+        (inMenu && !isRemote(ecs)) ||
+        !ecs ||
+        !hero ||
+        !isActionable(ecs, hero)
+      )
         return;
 
       if (command) {
@@ -558,25 +532,36 @@ export default function Controls({
   );
 
   const handleType = useCallback(
-    (event: KeyboardEvent, key: string) => {
+    (
+      event:
+        | KeyboardEvent
+        | TouchEvent
+        | React.MouseEvent<HTMLDivElement, MouseEvent>,
+      key: string
+    ) => {
       const hero = heroRef.current;
       event.preventDefault();
-      if (!ecs || !hero || pausedRef.current || !isActionable(ecs, hero)) return;
-      if (backspaceKeys.includes(key)) typeChat(ecs, hero);
-      else if (key.length === 1) typeText(ecs, hero, key);
-    },
-    [ecs]
-  );
+      if (
+        (inMenu &&
+          !isRemote(ecs) &&
+          !(hero && !!getActivePopup(ecs!, hero)?.POPUP?.server?.adding)) ||
+        !ecs ||
+        !hero ||
+        pausedRef.current ||
+        !isActionable(ecs, hero)
+      )
+        return;
 
-  useEffect(() => {
-    if (!ecs || !hero || !addingServer || paused || suspended) return;
-    const paste = (event: ClipboardEvent) => {
-      event.preventDefault();
-      typeText(ecs, hero, event.clipboardData?.getData("text/plain").trim() || "");
-    };
-    document.body.addEventListener("paste", paste);
-    return () => document.body.removeEventListener("paste", paste);
-  }, [ecs, hero, addingServer, paused, suspended]);
+      if (backspaceKeys.includes(key)) {
+        typeChat(ecs, hero);
+        return;
+      }
+
+      const index = getKeyIndex(key);
+      if (index !== undefined) typeChat(ecs, hero, index);
+    },
+    [inMenu, ecs]
+  );
 
   const handleMap = useCallback(
     (
@@ -655,9 +640,17 @@ export default function Controls({
     ) => {
       event.preventDefault();
 
-      handleAction("left");
+      if (
+        ecs && isRemote(ecs) &&
+        (popupTab === "server" ||
+          (heroRef.current?.PLAYER.naming &&
+            popup &&
+            !getTabSelections(ecs, popup).length))
+      )
+        ecs.metadata.leaveServer();
+      else handleAction("left");
     },
-    [handleAction]
+    [handleAction, ecs, popupTab, popup]
   );
 
   const handleRight = useCallback(
@@ -668,6 +661,23 @@ export default function Controls({
         | React.MouseEvent<HTMLDivElement, MouseEvent>
     ) => {
       event.preventDefault();
+
+      const player = heroRef.current;
+      const currentPopup = ecs && player && getActivePopup(ecs, player);
+      if (
+        ecs &&
+        player &&
+        currentPopup &&
+        !ecs.metadata.network &&
+        getTab(ecs, currentPopup) === "server"
+      ) {
+        submitChat(
+          ecs,
+          player,
+          getTabSelections(ecs, currentPopup).map(getKeyFromIndex)
+        );
+        return;
+      }
 
       // open links within user gesture for mobile browsers
       if (ecs && popup && getTab(ecs, popup) === "credits") {
@@ -736,13 +746,29 @@ export default function Controls({
   const handleMove = useCallback(
     (orientations: Orientation[]) => {
       const heroEntity = heroRef.current;
-      if (ecs && heroEntity && !isDead(ecs, heroEntity)) {
-        if (ecs.metadata.controller) ecs.metadata.controller.move(orientations);
-        else setMovementOrientations(ecs, heroEntity, orientations);
-      }
+      // A release can arrive while a view repair has detached the player.
+      if (ecs?.metadata.network) ecs.metadata.network.move(orientations);
+      else if (ecs && heroEntity && !isDead(ecs, heroEntity))
+        setMovementOrientations(ecs, heroEntity, orientations);
     },
     [ecs]
   );
+
+  const updateMovement = useCallback(() => {
+    // Releasing one input must not release another input that's still held.
+    const keys = keyDirections.current;
+    if (keys.length) return handleMove(keys);
+    const scroll = pointer.current?.scrollDirection;
+    if (scroll) return handleMove([scroll]);
+    const hero = heroRef.current;
+    const popup = ecs && hero && getActivePopup(ecs, hero);
+    const touch = gesture.current;
+    handleMove(
+      !touch || touch.chat || (ecs && popup && isChatInput(ecs, popup))
+        ? []
+        : touch.directions ?? []
+    );
+  }, [ecs, handleMove]);
 
   const handleScroll = useCallback(
     (bar: Element, clientY: number) => {
@@ -765,9 +791,8 @@ export default function Controls({
       const paused = pausedRef.current;
       const popup = ecs && hero && getActivePopup(ecs, hero);
       const popupTab = ecs && popup && getTab(ecs, popup);
-      const typing = popup?.POPUP.server?.adding || (TEST_MODE && popupTab === "chat");
+      const chatInput = ecs && popup && isChatInput(ecs, popup);
       if (event.type === "keydown" && closeKeys.includes(event.key)) {
-        if (cancelConnection) return cancelConnection();
         if (!(popup && !paused) && !initial) {
           // handle pause and resume
           setPaused((prevPaused) => !prevPaused);
@@ -788,18 +813,18 @@ export default function Controls({
       if (
         event.type === "keydown" &&
         (event.altKey ||
-          (event.ctrlKey && typing) ||
+          event.ctrlKey ||
           event.metaKey ||
           (event.repeat &&
             !(
-              typing &&
+              chatInput &&
               (getIndexFromKey(event.key) || backspaceKeys.includes(event.key))
             )))
       )
         return;
 
       if (
-        typing &&
+        chatInput &&
         !interactKeys.includes(event.key) &&
         !closeKeys.includes(event.key) &&
         event.type === "keydown"
@@ -812,6 +837,7 @@ export default function Controls({
           if (!paused && ecs && hero)
             navigateChat(ecs, hero, event.key === "ArrowUp" ? -1 : 1);
         } else {
+          // allow typing in chat
           handleType(event, event.key);
         }
         return;
@@ -837,13 +863,16 @@ export default function Controls({
         handleStats(event);
         return;
       } else if (
-        TEST_MODE &&
+        !!ecs &&
         (chatKeys.includes(event.key) ||
           commandKeys.includes(event.key) ||
-          (!interactable && !popup && interactKeys.includes(event.key))) &&
+          (!interactable &&
+            !popup &&
+            !hero?.[PLAYER].ghost &&
+            interactKeys.includes(event.key))) &&
         event.type === "keydown"
       ) {
-        // allow opening chat in test mode
+        // open chat when no interaction is selected
         handleChat(event, commandKeys.includes(event.key));
         return;
       } else if (
@@ -882,9 +911,7 @@ export default function Controls({
         if (ecs && popup) {
           const useLeftButton = popupTab === "chat"
             ? getTabSelections(ecs, popup).length > 0
-            : popupTab === "server"
-            ? popup.POPUP.server?.adding && !getTabSelections(ecs, popup).length
-            : getSequence(ecs, popup, "popup")?.args.backButton;
+            : hasPopupBackButton(ecs, popup);
           if (useLeftButton) handleLeft(event);
           else handleClose(event);
         }
@@ -895,24 +922,30 @@ export default function Controls({
 
       if (!orientation) return;
 
-      const orientations = [...pressedOrientations.current];
-
-      if (event.type === "keydown" && !orientations.includes(orientation)) {
-        orientations.unshift(orientation);
-      } else if (event.type === "keyup") {
-        orientations.splice(orientations.indexOf(orientation), 1);
+      const current = keyDirections.current;
+      const held = current.includes(orientation);
+      if (ecs?.metadata.network && popupTab === "map" &&
+          (orientation === "up" || orientation === "down")) {
+        event.preventDefault();
+        if (event.type === "keydown" && !held) {
+          handleAction(orientation);
+          return;
+        }
       }
-
-      pressedOrientations.current = orientations;
-      handleMove(orientations);
+      if (event.type === "keydown" && !held)
+        keyDirections.current = [orientation, ...current];
+      else if (event.type === "keyup" && held)
+        keyDirections.current = current.filter((value) => value !== orientation);
+      else return;
+      updateMovement();
     },
     [
       ecs,
       initial,
       interactable,
       setPaused,
-      cancelConnection,
-      handleMove,
+      updateMovement,
+      handleAction,
       handleSpell,
       handleSkill,
       handleInteract,
@@ -937,20 +970,34 @@ export default function Controls({
     }
   }, []);
 
-  const releaseTouch = useCallback(() => {
-    if (pointer.current?.scrollDirection) {
-      pointer.current.scrollbar = undefined;
-      pointer.current.scrollDirection = undefined;
-    }
-    touchOrigin.current = undefined;
-    pressedOrientations.current = [];
-    setJoystickOrientations([]);
-    handleMove([]);
-  }, [handleMove]);
+  const releaseTouch = useCallback(
+    (cancel = false) => {
+      if (pointer.current) {
+        pointer.current.scrollbar = undefined;
+        pointer.current.scrollDirection = undefined;
+      }
+      if (!cancel) gesture.current = undefined;
+      else if (gesture.current) gesture.current.directions = undefined;
+      setJoystickOrientations([]);
+      updateMovement();
+    },
+    [updateMovement]
+  );
 
-  // A popup can disappear while its scrollbar is held.
-  useLayoutEffect(releaseTouch, [
-    popup,
+  const releaseControls = useCallback(() => {
+    keyDirections.current = [];
+    releaseTouch();
+  }, [releaseTouch]);
+
+  // A layout change stops movement, but doesn't lift the finger. Keep its
+  // origin for click suppression and wait for lift before accepting a new drag.
+  useLayoutEffect(() => {
+    keyDirections.current = [];
+    releaseTouch(true);
+  }, [
+    popupSource,
+    popupTab,
+    popupTextInput,
     popupSequence?.args.scrollMax,
     releaseTouch,
   ]);
@@ -960,7 +1007,7 @@ export default function Controls({
       const hero = heroRef.current;
       const paused = pausedRef.current;
       const popup = ecs && hero && getActivePopup(ecs, hero);
-      const popupTab = ecs && popup && getTab(ecs, popup);
+      const chatInput = !!(ecs && popup && isChatInput(ecs, popup));
       if (event.type === "touchend" || event.type === "touchcancel") {
         releaseTouch();
         return;
@@ -975,7 +1022,7 @@ export default function Controls({
       const target = touch.target as HTMLElement;
       if (target.closest(".PopupScroll")) {
         if (event.type === "touchstart" && pointer.current?.scrollDirection)
-          handleMove([pointer.current.scrollDirection]);
+          updateMovement();
         return;
       }
       if (event.type === "touchstart") {
@@ -989,69 +1036,93 @@ export default function Controls({
       const onKeyboard = [...event.changedTouches].some((touch) =>
         (touch.target as HTMLElement).closest("#keyboard")
       );
-      if (onKeyboard && !(TEST_MODE && popupTab === "chat")) return;
+      if (onKeyboard && !chatInput) return;
 
       const [x, y] = [touch.clientX, touch.clientY];
-      if (!touchOrigin.current) touchOrigin.current = [x, y];
-      const [deltaX, deltaY] = [
-        x - touchOrigin.current[0],
-        y - touchOrigin.current[1],
-      ];
+      const drag = (gesture.current ??= {
+        origin: [x, y],
+        directions: [],
+        chat: chatInput,
+      });
+      const [originX, originY] = drag.origin;
+      const deltaX = x - originX;
+      const deltaY = y - originY;
 
-      if (Math.sqrt(deltaX ** 2 + deltaY ** 2) <= swipeThreshold) {
-        // handle button taps
-        return false;
+      // Center stops steering without moving the origin or undoing click suppression.
+      const nextOrientations =
+        Math.hypot(deltaX, deltaY) <= swipeThreshold
+          ? []
+          : degreesToOrientations(pointToDegree({ x: deltaX, y: deltaY }));
+      if (pointer.current && nextOrientations.length)
+        pointer.current.consumed = true;
+
+      const previous = drag.directions;
+      if (!previous) return;
+      if (drag.chat !== chatInput) {
+        releaseTouch(true);
+        return;
       }
 
-      if (pointer.current) pointer.current.consumed = true;
-      const degrees = pointToDegree({ x: deltaX, y: deltaY });
-      const nextOrientations = degreesToOrientations(degrees);
+      // A centered text swipe doesn't re-arm one-shot history or completion.
+      if (drag.chat && nextOrientations.length === 0) return;
+      if (
+        previous.length === nextOrientations.length &&
+        nextOrientations.every((orientation, index) => orientation === previous[index])
+      )
+        return;
+      drag.directions = nextOrientations;
 
-      if (nextOrientations.length > 0) {
-        // handle history in single steps
-        const primaryOrientation = nextOrientations[0];
-        if (TEST_MODE && popupTab === "chat") {
-          if (
-            primaryOrientation === "right" &&
-            pressedOrientations.current[0] !== "right"
-          ) {
-            if (!paused && ecs && hero) completeChat(ecs, hero);
-          } else if (
-            ["up", "down"].includes(primaryOrientation) &&
-            pressedOrientations.current[0] !== primaryOrientation
-          ) {
-            if (!paused && ecs && hero)
-              navigateChat(ecs, hero, primaryOrientation === "up" ? -1 : 1);
-          }
-        } else if (
-          nextOrientations.length !== pressedOrientations.current.length ||
-          !nextOrientations.every(
-            (orientation, index) =>
-              orientation === pressedOrientations.current[index]
-          )
-        ) {
-          setJoystickOrientations(nextOrientations);
-          handleMove(nextOrientations);
-        }
-        pressedOrientations.current = nextOrientations;
+      if (chatInput && ecs) {
+        // History and completion act once per directional press.
+        const primary = nextOrientations[0];
+        if (paused || !hero || primary === previous[0]) return;
+        if (primary === "right") completeChat(ecs, hero);
+        else if (primary === "up" || primary === "down")
+          navigateChat(ecs, hero, primary === "up" ? -1 : 1);
       } else {
-        pressedOrientations.current = [];
+        setJoystickOrientations(nextOrientations);
+        updateMovement();
       }
-
-      return false;
     },
-    [handleMove, releaseTouch, setJoystickOrientations, ecs]
+    [updateMovement, releaseTouch, ecs]
   );
 
-  const handleDeactivate = useCallback(() => {
-    releaseTouch();
-    pointer.current = undefined;
-    setPaused(true, true);
-  }, [releaseTouch, setPaused]);
+  const handleDeactivate = useCallback(
+    (event?: Event) => {
+      releaseControls();
+      pointer.current = undefined;
+      if (pauseOnBlur || event?.type !== "blur") setPaused(true, true);
+    },
+    [releaseControls, setPaused, pauseOnBlur]
+  );
 
   const handleVisibility = useCallback(() => {
     if (document.hidden) handleDeactivate();
   }, [handleDeactivate]);
+
+  useEffect(() => {
+    const paste = (event: ClipboardEvent) => {
+      const target = event.target as HTMLElement;
+      if (target.closest?.("input, textarea, [contenteditable=true]")) return;
+      const player = heroRef.current;
+      const current = ecs && player && getActivePopup(ecs, player);
+      if (
+        !ecs ||
+        !player ||
+        !current ||
+        pausedRef.current ||
+        !isChatInput(ecs, current)
+      )
+        return;
+      const text = event.clipboardData?.getData("text/plain");
+      if (!text) return;
+      event.preventDefault();
+      const indices = getKeyIndices([...text.replace(/\r?\n/g, " ")]);
+      typeChat(ecs, player, indices);
+    };
+    document.addEventListener("paste", paste);
+    return () => document.removeEventListener("paste", paste);
+  }, [ecs]);
 
   // Keep lifecycle listeners stable and register before preview focus policies.
   useLayoutEffect(() => {
@@ -1088,7 +1159,7 @@ export default function Controls({
           scrollDirection,
         };
         if (scrollDirection && event.pointerType !== "touch")
-          handleMove([scrollDirection]);
+          updateMovement();
         scrollbar?.setPointerCapture(event.pointerId);
       } else if (event.type === "pointermove") {
         if (pointer.current?.id !== event.pointerId) return;
@@ -1162,7 +1233,7 @@ export default function Controls({
     handleMouseMove,
     handleTouchMove,
     handleScroll,
-    handleMove,
+    updateMovement,
     releaseTouch,
   ]);
 
@@ -1229,7 +1300,7 @@ export default function Controls({
     >
       <Joystick
         orientations={joystickOrientations}
-        origin={touchOrigin.current}
+        origin={gesture.current?.origin}
       />
       <Cursor />
       <Row
@@ -1400,7 +1471,7 @@ export default function Controls({
             data-rows={(popupSequence?.args.windowHeight || frameHeight) - 2}
             onClick={handleContent}
           />
-          {ecs && popup && isChatInput(ecs, popup) && <Keyboard />}
+          {popupTextInput && <Keyboard />}
         </>
       )}
       {children}

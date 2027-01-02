@@ -1,5 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
-import { useHero, WorldProvider } from "./hooks";
+import { useHero, useRenderable, WorldProvider } from "./hooks";
 import { createWorldContext } from "../../testing/context";
 import { createAreaWorld, assertHero } from "../../testing/harness";
 import { POSITION } from "../../engine/components/position";
@@ -64,4 +64,21 @@ it("receives generation changes and removes its listener when unmounted", () => 
 
   unmount();
   expect(Object.keys(world.metadata.listeners)).toHaveLength(listenersBefore);
+});
+
+it("never renders the previous entity when a reader replaces its preview", () => {
+  const world = createWorld();
+  const [first, second] = world.getEntities([POSITION, RENDERABLE]);
+  const draws: (number | undefined)[] = [];
+  function Reader({ id }: { id: number }) {
+    const [entity] = useRenderable([POSITION], id);
+    draws.push(entity && world.getEntityId(entity));
+    return null;
+  }
+  const value = createWorldContext(world);
+  const scene = (id: number) => <WorldProvider value={value}><Reader id={id} /></WorldProvider>;
+  const { rerender } = render(scene(world.getEntityId(first)));
+  draws.length = 0;
+  rerender(scene(world.getEntityId(second)));
+  expect(new Set(draws)).toEqual(new Set([world.getEntityId(second)]));
 });

@@ -7,7 +7,7 @@ import { Position, POSITION } from "../components/position";
 import { LEVEL } from "../components/level";
 import { LIGHT } from "../components/light";
 import { add, normalize } from "../../game/math/std";
-import { isPathable } from "./movement";
+import { biomeDirections, isPathable } from "./movement";
 import {
   getOverlappingCell,
   iterateMatrixFromCenter,
@@ -32,10 +32,12 @@ export const invalidateOcclusion = (world: World) => {
 };
 
 export const updateWalkable = (world: World, position: Position) => {
+  if (world.metadata.presentation) return;
   // update walkable map after initialization
   const level = world.metadata.gameEntity[LEVEL];
 
-  if (level.walkable.length > 0) {
+  // Only the simulation owns a doubled path grid. Replicas install collisions per frame.
+  if (level.walkable.length === level.size * 2) {
     for (let x = -1; x <= 1; x += 1) {
       for (let y = -1; y <= 1; y += 1) {
         const target = add(position, { x, y });
@@ -63,6 +65,17 @@ export const updateWalkable = (world: World, position: Position) => {
   }
 };
 
+// Replicas batch walkability and lighting updates after a whole frame.
+export const setCellEntity = (
+  cell: Record<string, TypedEntity<"POSITION">>,
+  id: string | number,
+  entity?: TypedEntity<"POSITION">
+) => {
+  if (entity) writing(cell)[id] = entity;
+  else delete writing(cell)[id];
+  cellEntities.delete(cell);
+};
+
 export const registerEntity = (world: World, entity: TypedEntity) => {
   if (!hasComponent(entity, POSITION)) {
     throw new Error(`Unable to register position for entity ${entity}!`);
@@ -77,12 +90,18 @@ export const registerEntity = (world: World, entity: TypedEntity) => {
   const column = (writing(level.map)[normalizedX] = level.map[normalizedX] || {});
   const cell = (writing(column)[normalizedY] = column[normalizedY] || {});
 
-  cell[world.getEntityId(entity)] = entity;
-  cellEntities.delete(cell);
+  setCellEntity(cell, world.getEntityId(entity), entity);
+  world.metadata.ecs.regionChange?.(world.getEntityId(entity));
 
   // ensure position is normalized
   writing(entity[POSITION]).x = normalizedX;
   writing(entity[POSITION]).y = normalizedY;
+
+  // The publication worker and speculative worlds have no biome grid.
+  if (entity.BEHAVIOUR && world.metadata.role === "authority") {
+    const directions = biomeDirections(world, entity);
+    if (directions) writing(entity.BEHAVIOUR).biomeDirections = directions;
+  }
 
   if ((entity[LIGHT]?.darkness ?? 0) > 0) invalidateOcclusion(world);
   updateWalkable(world, position);
@@ -105,6 +124,8 @@ export const unregisterEntity = (world: World, entity: TypedEntity) => {
   if (!matchingEntry) {
     // traverse entire map from entity center to try recovering
     const level = world.metadata.gameEntity[LEVEL];
+    // A replica has no terrain matrix to search for a detached reader.
+    if (!level.cells.length) return;
     iterateMatrixFromCenter(level.cells, position, (x, y) => {
       cell = getCell(world, { x, y });
 
@@ -126,8 +147,8 @@ export const unregisterEntity = (world: World, entity: TypedEntity) => {
   }
 
   if (matchingEntry) {
-    delete cell[matchingEntry[0]];
-    cellEntities.delete(cell);
+    setCellEntity(cell, matchingEntry[0]);
+    world.metadata.ecs.regionChange?.(Number(matchingEntry[0]));
   } else {
     console.warn("Unable to unregister", entity, "at position", position, "!");
   }
@@ -155,9 +176,10 @@ export const disposeFrame = (
   frame: TypedEntity<"RENDERABLE">,
   deferredRemoval?: boolean
 ) => {
-  // persist last generation in frame and entities to allow safely removing frame immediately and ensuring proper rendering
-  const lastGeneration = frame[RENDERABLE].generation;
-  world.metadata.sequenceEntity[RENDERABLE].generation += lastGeneration;
+  // A deferred frame is still in reference queries until cleanup. Counting
+  // its generation twice can mask the next turn when it disappears.
+  writing(world.metadata.sequenceEntity[RENDERABLE]).generation += frame[RENDERABLE].generation;
+  writing(frame[RENDERABLE]).generation = 0;
   disposeEntity(world, frame, deferredRemoval);
 };
 

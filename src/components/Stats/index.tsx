@@ -1,3 +1,4 @@
+import { getPlayerInterface } from "../../engine/players";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useHero, useWorld } from "../../renderers/interface/hooks";
 import {
@@ -14,11 +15,11 @@ import { EQUIPPABLE, Equippable } from "../../engine/components/equippable";
 import { normalize, repeat } from "../../game/math/std";
 import { PLAYER } from "../../engine/components/player";
 import { MOVABLE } from "../../engine/components/movable";
-import { REFERENCE } from "../../engine/components/reference";
+import { requestAction } from "../../engine/playerInput";
 import { LEVEL } from "../../engine/components/level";
 import { menuName } from "../../game/levels/menu";
 import { recolorLine } from "../../game/assets/pixels";
-import { getIdentifier, TEST_MODE } from "../../engine/utils";
+import { isTestMode } from "../../engine/mode";
 import { isDead } from "../../engine/systems/damage";
 import {
   createProgress,
@@ -57,7 +58,7 @@ function StatsInner({
   const dimensions = useDimensions();
   const [pressed, setPressed] = useState("");
   const level = ecs?.metadata.gameEntity[LEVEL].name;
-  const menuOnly = (!TEST_MODE && level === menuName) || hidden;
+  const menuOnly = (!(ecs && isTestMode(ecs)) && level === menuName) || hidden;
 
   const handleMenu = useCallback(
     (event: TouchEvent | React.MouseEvent<HTMLDivElement, MouseEvent>) => {
@@ -116,7 +117,7 @@ function StatsInner({
     };
   }, []);
 
-  const network = ecs?.metadata.controller?.stats;
+  const network = ecs?.metadata.network?.stats;
   const counter = (value?: number) =>
     value === undefined
       ? repeat(none, useWidth)
@@ -223,7 +224,7 @@ export default function Stats() {
   const { ecs, paused } = useWorld();
   const dimensions = useDimensions();
   const hero = useHero();
-  const useViewpoint = hero && ecs && getIdentifier(ecs, "use");
+  const useViewpoint = hero && ecs && getPlayerInterface(ecs, hero, "use", []);
 
   const handleQuick = useCallback(
     (event: TouchEvent | React.MouseEvent<HTMLDivElement, MouseEvent>) => {
@@ -231,19 +232,7 @@ export default function Stats() {
 
       if (!hero || !ecs || paused || !hero[MOVABLE]) return;
 
-      const reference = ecs.assertByIdAndComponents(hero[MOVABLE]?.reference, [
-        REFERENCE,
-      ])[REFERENCE];
-
-      if (!reference) return;
-
-      hero[PLAYER].actionTriggered = "use";
-
-      reference.suspensionCounter =
-        reference.suspensionCounter === -1
-          ? -1
-          : reference.suspensionCounter + 1;
-      reference.suspended = false;
+      requestAction(ecs, hero, { kind: "use" });
     },
     [hero, ecs, paused]
   );

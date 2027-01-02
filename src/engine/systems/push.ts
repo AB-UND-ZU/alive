@@ -1,5 +1,5 @@
-import { writing } from "../changes";
 import { trackTurns } from "./tick";
+import { writing } from "../changes";
 import { requireComponent, hasComponent, TypedEntity } from "../entities";
 import { World } from "../ecs";
 import { Position, POSITION } from "../components/position";
@@ -26,6 +26,13 @@ export const getDisplacable = (world: World, position: Position) =>
     isDisplacable(world, entity)
   ) as TypedEntity | undefined;
 
+export const getPushTarget = (world: World, position: Position) => {
+  const target = getDisplacable(world, position);
+  return target && isWalkable(world, requireComponent(target, POSITION), target)
+    ? target
+    : undefined;
+};
+
 export const pushEntity = (
   world: World,
   entity: TypedEntity,
@@ -39,6 +46,7 @@ export const pushEntity = (
 
   if (!orientation) return;
 
+  writing(movement);
   movement.orientations = [orientation];
 
   if (targetReference === world.metadata.gameEntity) return;
@@ -105,16 +113,11 @@ export default function setupPush(world: World) {
 
       const delta = orientationPoints[targetOrientation];
       const targetPosition = add(entity[POSITION], delta);
-      const targetEntity = getDisplacable(world, targetPosition);
-
-      if (
-        !targetEntity ||
-        !isWalkable(world, requireComponent(targetEntity, POSITION), targetEntity)
-      )
-        continue;
+      const targetEntity = getPushTarget(world, targetPosition);
+      if (!targetEntity) continue;
 
       pushEntity(world, targetEntity, targetOrientation);
-      if (entity[PLAYER]) requireComponent(targetEntity, DISPLACABLE).pushSound = true;
+      if (entity[PLAYER]) writing(requireComponent(targetEntity, DISPLACABLE)).pushSound = entityId;
 
       // prevent attacking boxes but allow movements
       writing(entity[MOVABLE]).momentum = targetOrientation;

@@ -1,10 +1,21 @@
-import { writing } from "../changes";
 import { trackTurns } from "./tick";
+import { withSoundCause } from "../../game/sound/events";
+import { writing } from "../changes";
 import { groundShadow } from "../components/shadowable";
 import { checkUnlocks, hasUnlock } from "../../game/unlocks";
 import { resolveSprite, spriteRef } from "../../game/assets/spriteIds";
+import { SPAWNABLE } from "../components/spawnable";
 import type { Destination } from "../../game/levels/generation";
 import { World } from "../ecs";
+import { orderNativeAttempts, reportNativeVerb } from "../nativeOrder";
+import { isTestMode } from "../mode";
+import { claimQuest } from "./cooperation";
+import { grantInventoryItem } from "./collect";
+import {
+  assertPlayerInterface,
+  getInteraction,
+  selectViewable,
+} from "../players";
 import { Position, POSITION } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
 import { REFERENCE } from "../components/reference";
@@ -20,6 +31,7 @@ import { LIGHT } from "../components/light";
 import { rerenderEntity } from "./renderer";
 import {
   disposeEntity,
+  disposeSequence,
   moveEntity,
   registerEntity,
   updateWalkable,
@@ -38,8 +50,8 @@ import {
   createItemText,
   frameHeight,
   frameWidth,
-  getItemSprite,
   getItemBaseSprite,
+  getItemSprite,
   hookSpeed,
   queueMessage,
   rewardWidth,
@@ -84,17 +96,19 @@ import { EQUIPPABLE, slots } from "../components/equippable";
 import {
   closePopup,
   getQuickSlot,
+  quickMenuAction,
   getDeal,
   getPickedClass,
   getTab,
   getTabSelections,
   isInPopup,
-  isInTab,
+  canOpenMap,
   isPopupAvailable,
+  isQuestCompleted,
   matchesItem,
   missingFunds,
   openPopup,
-  pushTabSelection,
+  navigateQuickMenu,
   setVerticalIndex,
   updateInventorySelections,
 } from "./popup";
@@ -103,17 +117,13 @@ import { addToInventory, equipItem, stashItem } from "./collect";
 import { getAbilityStats } from "../../game/balancing/abilities";
 import { PLAYER } from "../components/player";
 import { isActionable, isControllable, isInteractable } from "./freeze";
-import {
-  assertIdentifier,
-  assertIdentifierAndComponents,
-  TEST_MODE,
-} from "../utils";
 import { colors } from "../../game/assets/colors";
 import { NPC } from "../components/npc";
 import { pickupOptions, play } from "../../game/sound";
 import { LEVEL } from "../components/level";
 import { VIEWABLE } from "../components/viewable";
 import { getSaveSummaries } from "../../game/saves";
+import { portalLight } from "../../game/assets/warp";
 import { worldLoading } from "../../game/assets/loading";
 import { getSelectedLevel, levelConfig } from "../../game/levels";
 import {
@@ -130,7 +140,6 @@ import { FRAGMENT } from "../components/fragment";
 import { createItemAsDrop, dropBagItem } from "./drop";
 import { populateInventory } from "../../bindings/creation";
 import { TRACKABLE } from "../components/trackable";
-import { getActiveViewable } from "../../renderers/interface/hooks";
 import { IDENTIFIABLE } from "../components/identifiable";
 import { consumeItem, getItemConsumption } from "./consume";
 import { getHookable, stowHook } from "./fishing";
@@ -170,16 +179,14 @@ export const canWarp = (world: World, entity: TypedEntity, warp: TypedEntity) =>
     return false;
 
   // allow warping everywhere else in test mode
-  if (TEST_MODE) return true;
+  if (isTestMode(world, entity)) return true;
 
   if (!levelConfig[currentLevel].warps.includes(selectedLevel)) return false;
   if (selectedLevel === "LEVEL_GLACIER" ||
       (currentLevel === "LEVEL_MENU" && selectedLevel === "LEVEL_ISLAND"))
-    return hasUnlock(selectedLevel);
+    return hasUnlock(selectedLevel, entity);
   return true;
 };
-
-const portalLight = { visibility: 1.5, brightness: 1.5, darkness: 0 };
 
 // step into portal and close vision before switching worlds
 export const enterPortal = (
@@ -189,23 +196,34 @@ export const enterPortal = (
   destination: Destination,
   line: Sprite[]
 ) => {
+  if (!entity[MOVABLE]) return;
   if (portal[POPUP]) closePopup(world, entity, portal);
-  const discovery = getSequence(world, portal, "discovery");
+  // A shared portal can have multiple travelers with different destinations.
+  const anchor = world.metadata.warpPlayer ? entity : portal;
+  const discovery = getSequence(world, anchor, "discovery");
   if (discovery) {
     writing(discovery.args).idle = none;
   }
 
   moveEntity(world, entity, requireComponent(portal, POSITION));
   rerenderEntity(world, entity);
-  requireComponent(entity, ORIENTABLE).facing = undefined;
+  writing(requireComponent(entity, ORIENTABLE)).facing = undefined;
   const movable = entity[MOVABLE] as Movable;
+  writing(movable);
   movable.orientations = [];
   delete movable.pendingOrientation;
   delete movable.momentum;
   world.removeComponentFromEntity(entity as TypedEntity<"MOVABLE">, MOVABLE);
-  world.addComponentToEntity(portal, VIEWABLE, { active: true, priority: 90 });
+  if (!world.metadata.warpPlayer) world.addComponentToEntity(portal, VIEWABLE, { active: true, priority: 90 });
   world.metadata.setLoading?.(line);
-  const tooltip = requireComponent(portal, TOOLTIP);
+  const tooltip = requireComponent(anchor, TOOLTIP);
+  if (world.metadata.warpPlayer) {
+    disposeSequence(world, anchor, "dialog");
+    writing(tooltip);
+    delete tooltip.lastTooltip;
+    tooltip.nextDialog = 0;
+  }
+  writing(tooltip);
   tooltip.dialogs = [line];
   tooltip.changed = true;
   tooltip.override = "visible";
@@ -217,7 +235,7 @@ export const enterPortal = (
     "changeRadius",
     { light: portalLight, fast: false }
   );
-  createSequence<"portal", PortalSequence>(world, portal, "portal", "enterPortal", {
+  createSequence<"portal", PortalSequence>(world, anchor, "portal", "enterPortal", {
     traveler: world.getEntityId(entity),
     movable,
     destination,
@@ -245,19 +263,24 @@ export const initiateWarp = (world: World, portal: TypedEntity, entity: TypedEnt
   const levelName = getSelectedLevel(world, warp);
   if (!levelName) return;
 
-  const popup = requireComponent(warp, POPUP);
-  const styleIndex = popup.tabs.indexOf("style");
+  const styleIndex = warp[POPUP].tabs.indexOf("style");
+  const pickedClass = getPickedClass(warp, entity);
+  const classUpdated = pickedClass !== undefined;
+  const styleUpdated = styleIndex !== -1;
+  const spawn = requireComponent(entity, SPAWNABLE);
+  const selectedClass = pickedClass ?? spawn.classKey;
+  const selectedStyle = styleUpdated
+    ? hairColors[warp[POPUP].selections[styleIndex][0] ?? 0].color
+    : spawn.hairColor;
+
   enterPortal(
     world,
     warp,
     entity,
     {
       level: levelName,
-      classKey: getPickedClass(warp),
-      hairColor:
-        styleIndex === -1
-          ? undefined
-          : hairColors[popup.selections[styleIndex][0] ?? 0].color,
+      classKey: classUpdated ? selectedClass : undefined,
+      hairColor: styleUpdated ? selectedStyle : undefined,
     },
     worldLoading(levelConfig[levelName].name)
   );
@@ -294,7 +317,13 @@ export const unlockDoor = (world: World, entity: TypedEntity<"POSITION">, lockab
 export const openDoor = (world: World, entity: TypedEntity) => {
   const lock = requireComponent(entity, LOCKABLE);
   writing(lock).locked = false;
-  if (entity[IDENTIFIABLE]?.name === "glacier_port") checkUnlocks(world);
+  if (entity[IDENTIFIABLE]?.name === "glacier_port") {
+    if (world.metadata.warpPlayer) {
+      for (const player of world.getEntities([PLAYER]))
+        checkUnlocks(world, undefined, player);
+    } else checkUnlocks(world);
+  }
+  writing(entity);
   entity[SPRITE] = spriteRef(lock.sprite || none);
   if (lock.type === "gate" && entity.SHADOWABLE) entity.SHADOWABLE = groundShadow;
 
@@ -336,6 +365,7 @@ export const openDoor = (world: World, entity: TypedEntity) => {
 export const lockDoor = (world: World, entity: TypedEntity) => {
   const lock = requireComponent(entity, LOCKABLE);
   writing(lock).locked = true;
+  writing(entity);
   entity[SPRITE] = spriteRef(
     getItemSprite(
       {
@@ -350,8 +380,8 @@ export const lockDoor = (world: World, entity: TypedEntity) => {
     writing(entity[ENTERABLE]).sprite = resolveSprite(entity[SPRITE]);
     writing(entity[ENTERABLE]).orientation = undefined;
   }
-  requireComponent(entity, LIGHT).orientation = undefined;
-  requireComponent(entity, TOOLTIP).override = undefined;
+  writing(requireComponent(entity, LIGHT)).orientation = undefined;
+  writing(requireComponent(entity, TOOLTIP)).override = undefined;
   invalidateOcclusion(world);
   rerenderEntity(world, entity);
   updateWalkable(world, requireComponent(entity, POSITION));
@@ -385,15 +415,27 @@ export const removeFromInventory = (
     }
   }
 
+  if (entityInventory.consumeAt) delete writing(entityInventory.consumeAt)[itemId];
   updateInventorySelections(world, entity, itemIndex);
   writing(entityInventory.items).splice(itemIndex, 1);
 
-  requireComponent(item, ITEM).carrier = undefined;
+  writing(requireComponent(item, ITEM)).carrier = undefined;
 
   if (world.getEntityId(entity)) {
     rerenderEntity(world, entity);
   }
 };
+
+export const tradeMessage = (item: Omit<Item, "bound" | "carrier">) => ({
+  line: createText(
+    `${item.amount}x ${getItemSprite(item).name}`,
+    colors.silver,
+    colors.black
+  ),
+  orientation: "up" as const,
+  fast: false,
+  delay: 0,
+});
 
 const receiveItem = (
   world: World,
@@ -403,10 +445,18 @@ const receiveItem = (
   instant = false
 ) => {
   if (item.stat === "xp" && !item.material) {
-    createItemAsDrop(world, copy(position), entities.createItem, {
+    const xp = createItemAsDrop(world, copy(position), entities.createItem, {
       [ITEM]: { ...item, bound: false },
       [SPRITE]: none,
     });
+    if (world.metadata.warpPlayer) {
+      // Credit the reward immediately, even if the player leaves
+      // before the dots reach them. No other player can collect it again.
+      grantInventoryItem(world, entity, item);
+      const drop = world.assertByIdAndComponents(xp[ITEM].carrier, ["LOOTABLE", HOOKABLE]);
+      writing(drop.LOOTABLE).offering = { owner: world.getEntityId(entity) };
+      world.removeComponentFromEntity(drop, HOOKABLE);
+    }
     return;
   }
 
@@ -435,17 +485,9 @@ const receiveItem = (
   addToInventory(world, entity, itemEntity, item.amount);
   if (item.stat && !item.material) return;
 
-  const delay = queueMessage(world, entity, {
-    line: createText(
-      `${item.amount}x ${getItemSprite(item).name}`,
-      colors.silver,
-      colors.black
-    ),
-    orientation: "up",
-    fast: false,
-    delay: 0,
-  });
+  const delay = queueMessage(world, entity, tradeMessage(item));
   play(world, undefined, "pickup", {
+    actor: entity,
     ...pickupOptions[(item.stackable || item.consume)!],
     delay: instant ? 0 : delay,
   });
@@ -456,12 +498,9 @@ export const performTrade = (
   entity: TypedEntity<"INVENTORY">,
   shop: TypedEntity<"POPUP" | "POSITION">
 ) => {
-  // A second buyer can take the last item while this selection is open.
-  // Keep the reversible button response local and settle the exchange once.
-  if (world.metadata.controlled) return;
   const deal = getDeal(world, entity, shop);
 
-  if (!deal) return;
+  if (!deal || deal.stock <= 0) return;
 
   for (const priceItem of deal.prices) {
     spendItem(world, entity, priceItem);
@@ -471,11 +510,14 @@ export const performTrade = (
   receiveItem(world, entity, deal.item, shop[POSITION], tab === "buy" || tab === "sell");
 
   // reduce stock
+  const source = world.getEntityById(shop.POPUP.source);
   writing(deal).stock -= 1;
-  if (world.metadata.multiplayer && tab === "buy") {
-    for (const other of world.getEntities([POPUP, RENDERABLE])) {
-      if (other !== shop && other[POPUP].deals === shop[POPUP].deals)
-        rerenderEntity(world, other);
+  if (Number.isFinite(deal.stock) && source?.POPUP?.deals.includes(deal)) {
+    // Shared stock changes without changing the offer or resetting cursors.
+    rerenderEntity(world, source);
+    for (const id of Object.values(source.POPUP.viewers || {})) {
+      const reader = world.getEntityById(id);
+      if (reader !== shop && reader?.POPUP?.active) rerenderEntity(world, reader);
     }
   }
 
@@ -523,7 +565,7 @@ export const spendItem = (
     removeFromInventory(world, entity, itemEntity);
     disposeEntity(world, itemEntity);
   } else {
-    requireComponent(itemEntity, ITEM).amount -= item.amount;
+    writing(requireComponent(itemEntity, ITEM)).amount -= item.amount;
     rerenderEntity(world, entity);
   }
 };
@@ -570,7 +612,7 @@ export const placePlot = (
 };
 
 export const getSelectedConstruction = (world: World, entity: TypedEntity) => {
-  const useEntity = assertIdentifierAndComponents(world, "use", [POPUP]);
+  const useEntity = assertPlayerInterface(world, entity, "use", [POPUP]);
   const buildIndex = useEntity[POPUP].tabs.indexOf("build");
   const verticalIndex = useEntity[POPUP].verticalIndezes[buildIndex];
   return verticalIndex === 0
@@ -596,6 +638,11 @@ const conditionConfig: Record<
   build: { sequence: "buildCondition", stat: "build" },
 };
 
+export const getConditionAmount = (type: ConditionType, stats: ItemStats, amount: number) => {
+  const stat = conditionConfig[type].stat;
+  return stat ? stats[stat] : amount;
+};
+
 export const applyCondition = (
   world: World,
   entity: TypedEntity,
@@ -606,7 +653,7 @@ export const applyCondition = (
   amount: number
 ) => {
   const generation = world.metadata.gameEntity[RENDERABLE].generation;
-  (entity[CONDITIONABLE] as Conditionable)[type] = {
+  writing((entity[CONDITIONABLE] as Conditionable))[type] = {
     modifier,
     item: world.getEntityId(item),
     generation,
@@ -632,6 +679,7 @@ export const resetConditionables = (
 ) => {
   if (all) {
     stowHook(world, entity);
+    writing(entity);
     entity[CONDITIONABLE] = {};
   } else {
     const conditions = requireComponent(entity, CONDITIONABLE);
@@ -660,26 +708,26 @@ export const castConditionable = (
       condition !== "hook" &&
       condition !== "hammer")
   )
-    return;
+    return false;
 
   // unequip tools if active
   const hookCondition = (entity[CONDITIONABLE] as Conditionable).hook;
   if (condition === "axe" && requireComponent(entity, CONDITIONABLE).axe) {
-    delete requireComponent(entity, CONDITIONABLE).axe;
+    delete writing(requireComponent(entity, CONDITIONABLE)).axe;
     play(world, entity, "tool", { variant: 2 });
-    return;
+    return true;
   } else if (condition === "pickaxe" && requireComponent(entity, CONDITIONABLE).pickaxe) {
-    delete requireComponent(entity, CONDITIONABLE).pickaxe;
+    delete writing(requireComponent(entity, CONDITIONABLE)).pickaxe;
     play(world, entity, "tool", { variant: 2 });
-    return;
+    return true;
   } else if (condition === "hammer") {
     const conditions = requireComponent(entity, CONDITIONABLE);
     if (conditions.hammer) {
-      delete requireComponent(entity, CONDITIONABLE).hammer;
+      delete writing(requireComponent(entity, CONDITIONABLE)).hammer;
       play(world, entity, "tool", { variant: 2 });
-      return;
+      return true;
     } else if (conditions.build) {
-      delete requireComponent(entity, CONDITIONABLE).build;
+      delete writing(requireComponent(entity, CONDITIONABLE)).build;
     } else {
       const construction = getSelectedConstruction(world, entity);
       condition = construction ? "build" : "hammer";
@@ -726,7 +774,7 @@ export const castConditionable = (
       play(world, entity, "tool", { variant: 2 });
     }
 
-    return;
+    return true;
   }
 
   const itemStats = getItemStats(item[ITEM]);
@@ -738,12 +786,12 @@ export const castConditionable = (
     spendItem(world, entity, { stackable: "worm", amount: 1 });
     // Choose a cast direction after readying the hook.
     const movable = requireComponent(entity, MOVABLE);
+    writing(movable);
     movable.orientations = [];
     delete movable.pendingOrientation;
   }
 
   const modifierStat = conditionConfig[condition].modifier;
-  const conditionStat = conditionConfig[condition].stat;
   applyCondition(
     world,
     entity,
@@ -751,7 +799,7 @@ export const castConditionable = (
     condition,
     material,
     modifierStat ? itemStats[modifierStat] : 0,
-    conditionStat ? itemStats[conditionStat] : amount
+    getConditionAmount(condition, itemStats, amount)
   );
 
   if (condition === "zap") {
@@ -761,6 +809,7 @@ export const castConditionable = (
   } else {
     play(world, entity, "tool", { variant: 1 });
   }
+  return true;
 };
 
 export const digShovel = (
@@ -787,10 +836,16 @@ export const completeQuest = (world: World, entity: TypedEntity<"INVENTORY">, ow
   const target = world.assertComponents(owner, [POPUP, POSITION]);
   const popup = target[POPUP];
   const choiceIndex = getTabSelections(world, target)[1];
+  if (world.metadata.warpPlayer && popup.questId &&
+      (!isQuestCompleted(world, entity, target) ||
+       (popup.choices.length && !popup.choices[choiceIndex]) ||
+       !claimQuest(world, entity, popup))) return;
 
   // apply selected choice
   const choice = popup.choices[choiceIndex];
-  if (choice) receiveItem(world, entity, choice, target[POSITION]);
+  if (choice) {
+    receiveItem(world, entity, choice, target[POSITION]);
+  }
 
   popup.deals.forEach((_, index) => {
     setVerticalIndex(world, target, index);
@@ -798,6 +853,7 @@ export const completeQuest = (world: World, entity: TypedEntity<"INVENTORY">, ow
   });
   setVerticalIndex(world, target, 0);
 
+  writing(popup);
   popup.lines = [
     centerLayer(
       [
@@ -910,7 +966,7 @@ export const castSpell = (
         element: item[ITEM].element,
       }
     );
-    play(world, entity, "bolt");
+    withSoundCause(spellEntity, "bolt", () => play(world, entity, "bolt"));
   } else if (item[ITEM].spell === "blast") {
     createSequence<"spell", SpellSequence>(
       world,
@@ -1005,21 +1061,24 @@ export const castSpell = (
 
 export const castSkill = (world: World, entity: TypedEntity, skill: TypedEntity<"ITEM">) => {
   if (skill[ITEM].skill === "bow") {
-    shootArrow(world, entity, skill);
+    return shootArrow(world, entity, skill);
   } else if (skill[ITEM].skill === "spear") {
-    triggerSpear(world, entity, skill, entity[ORIENTABLE]?.facing);
+    return triggerSpear(world, entity, skill, entity[ORIENTABLE]?.facing);
   } else if (skill[ITEM].skill === "wand") {
-    castSpell(
+    return castSpell(
       world,
       entity as TypedEntity<"POSITION">,
       skill as TypedEntity<"ITEM">
     );
   } else if (skill[ITEM].skill === "slash") {
-    chargeSlash(world, entity, skill);
+    return chargeSlash(world, entity, skill);
   } else if (skill[ITEM].skill === "totem") {
-    summonTotem(world, entity, skill);
+    return summonTotem(world, entity, skill);
   }
 };
+
+export const usesMovementTurn = (kind?: string) =>
+  !!kind && ["spell", "skill", "interact", "inspect", "equip", "use", "map", "gear", "stats"].includes(kind);
 
 export default function setupTrigger(world: World) {
   let referenceGenerations = -1;
@@ -1035,12 +1094,13 @@ export default function setupTrigger(world: World) {
 
     referenceGenerations = generation;
 
-    for (const entity of world.getEntities([
+    const actionable = world.getEntities([
       ACTIONABLE,
       MOVABLE,
       POSITION,
       RENDERABLE,
-    ])) {
+    ]);
+    for (const entity of orderNativeAttempts(world, actionable, "action")) {
       const entityId = world.getEntityId(entity);
       const entityReference = world.assertByIdAndComponents(
         entity[MOVABLE].reference,
@@ -1052,34 +1112,19 @@ export default function setupTrigger(world: World) {
 
       entityReferences[entityId] = entityReference;
 
-      // skip if not actionable, not triggered, already interacted or not controllable
+      const triggered = entity[PLAYER]?.actionTriggered;
+      const takesTurn = entity[ACTIONABLE].spellTriggered ||
+        entity[ACTIONABLE].skillTriggered ||
+        entity[ACTIONABLE].interactTriggered ||
+        usesMovementTurn(triggered);
       if (
         entity[MOVABLE].lastInteraction === entityReference ||
         (!isActionable(world, entity) && !isDead(world, entity)) ||
-        !(
-          entity[ACTIONABLE].spellTriggered ||
-          entity[ACTIONABLE].skillTriggered ||
-          entity[ACTIONABLE].interactTriggered ||
-          [
-            "inspect",
-            "equip",
-            "use",
-            "map",
-            "gear",
-            "stats",
-            "content",
-            "chat",
-          ].includes(entity[PLAYER]?.actionTriggered!)
-        )
+        (!takesTurn && triggered !== "content" && triggered !== "chat")
       )
         continue;
 
-      if (world.metadata.multiplayer) world.metadata.reader = entity[PLAYER] ? entityId : undefined;
-      // mark as interacted and update orientation, except certain content clicks
-      if (
-        !entity[PLAYER]?.actionTriggered ||
-        !["content", "chat"].includes(entity[PLAYER].actionTriggered)
-      ) {
+      if (takesTurn) {
         writing(entity[MOVABLE]).lastInteraction = entityReference;
       }
 
@@ -1112,7 +1157,7 @@ export default function setupTrigger(world: World) {
       }
 
       if (entity[ORIENTABLE]) {
-        requireComponent(entity, ORIENTABLE).facing =
+        writing(requireComponent(entity, ORIENTABLE)).facing =
           entity[MOVABLE].orientations[0] ||
           entity[MOVABLE].pendingOrientation ||
           entity[ORIENTABLE].facing;
@@ -1152,58 +1197,21 @@ export default function setupTrigger(world: World) {
         entity[PLAYER]?.popup,
         [POPUP]
       );
-      const useEntity = assertIdentifierAndComponents(world, "use", [
+      const useEntity = assertPlayerInterface(world, entity, "use", [
         POPUP,
         VIEWABLE,
       ]);
 
-      if (
-        entity[PLAYER]?.actionTriggered === "content" &&
-        currentPopup?.[IDENTIFIABLE]?.name === "use"
-      ) {
-        // remap quick screen clicks
-        const contentIndex = entity[PLAYER].contentTriggered;
-        const offsetIndex = entity[PLAYER].offsetTriggered;
-        const selections = getTabSelections(world, currentPopup);
-        const tab = getTab(world, currentPopup);
-
-        if (
-          contentIndex === undefined ||
-          offsetIndex === undefined ||
-          tab !== "use" ||
-          selections.length === 2
-        ) {
-          // ignore
+      if (entity[PLAYER]?.actionTriggered === "content" && currentPopup === useEntity) {
+        const player = entity[PLAYER];
+        if (getTab(world, useEntity) !== "use" || getTabSelections(world, useEntity).length === 2)
           continue;
-        } else if (contentIndex === 0 && offsetIndex >= 10) {
-          entity[PLAYER].actionTriggered = "inspect";
-        } else if (contentIndex === 2 && offsetIndex >= 10) {
-          entity[PLAYER].actionTriggered = "equip";
-        } else if (contentIndex === 4 && offsetIndex >= 10) {
-          entity[PLAYER].actionTriggered = "gear";
-        } else if (contentIndex === 6 && offsetIndex >= 10) {
-          entity[PLAYER].actionTriggered = "stats";
-        } else if (contentIndex === 8 && offsetIndex >= 10) {
-          entity[PLAYER].actionTriggered = "map";
-        } else if (contentIndex % 2 === 0) {
-          const rowIndex = (contentIndex - (contentIndex % 2)) / 2;
-          const columnIndex = Math.floor(offsetIndex / 5);
-          const index = rowIndex * 2 + columnIndex;
-          const hotkey = index >= 9 ? 0 : index + 1;
-
-          entity[PLAYER].actionTriggered = "use";
-          entity[PLAYER].contentTriggered = hotkey;
-        } else if (TEST_MODE) {
-          // trigger chat in test mode only
-          entity[PLAYER].actionTriggered = "chat";
-        } else continue;
-
-        // mark interaction
-        if (entity[PLAYER].actionTriggered !== "use") {
-          entity[PLAYER].contentTriggered = undefined;
-          entity[PLAYER].offsetTriggered = undefined;
-        }
-
+        const action = quickMenuAction(world, entity, player.contentTriggered, player.offsetTriggered);
+        if (!action) continue;
+        writing(player);
+        player.actionTriggered = action.kind;
+        player.contentTriggered = action.kind === "use" ? action.index : undefined;
+        player.offsetTriggered = undefined;
         writing(entity[MOVABLE]).lastInteraction = entityReference;
       } else if (
         entity[PLAYER] &&
@@ -1239,27 +1247,7 @@ export default function setupTrigger(world: World) {
         writing(entity[PLAYER]).offsetTriggered = undefined;
         writing(entity[PLAYER]).tabTriggered = undefined;
 
-        // skip trying to open missing map
-        if (targetTab === "map" && !entity[EQUIPPABLE]?.map) {
-          if (currentPopup === useEntity && isInTab(world, entity, "use")) {
-            if (entity[PLAYER]) play(world, undefined, "deny");
-            queueMessage(world, entity, {
-              line: addBackground(
-                [
-                  ...createText("Need ", colors.silver),
-                  ...createItemName({
-                    accessory: "map",
-                    material: "gold",
-                  }),
-                  ...createText("!", colors.silver),
-                ],
-                colors.black
-              ),
-              orientation: "up",
-              fast: false,
-              delay: 0,
-            });
-          }
+        if (targetTab === "map" && !canOpenMap(world, entity)) {
           continue;
         } else if (targetTab === "use" && contentIndex !== undefined) {
           // prevent while viewing other popups or editing
@@ -1274,15 +1262,13 @@ export default function setupTrigger(world: World) {
 
           // handle edit selections
           if (selections.length === 1) {
-            if (entity[PLAYER].quickItems[hotKey]) {
+            if (!navigateQuickMenu(world, entity, useEntity, { kind: "use", index: hotKey })) {
               // clear previous selection
               delete writing(entity[PLAYER].quickItems)[hotKey];
               rerenderEntity(world, useEntity);
-              play(world, undefined, "back");
-            } else {
-              pushTabSelection(world, useEntity, hotKey);
-              play(world, undefined, "confirm");
+              play(world, undefined, "back", { actor: entity });
             }
+            reportNativeVerb(world, entity);
             continue;
           }
 
@@ -1315,20 +1301,16 @@ export default function setupTrigger(world: World) {
             play(world, undefined, "back");
           } else {
             const consumption = getItemConsumption(owned);
-            if (consumption) consumeItem(world, entity, consumption);
-            else if (selected) stashItem(world, entity, owned);
+            if (consumption) {
+              consumeItem(world, entity, consumption);
+              rerenderEntity(world, useEntity);
+              continue;
+            } else if (selected) stashItem(world, entity, owned);
             else equipItem(world, entity, owned);
           }
+          reportNativeVerb(world, entity);
           rerenderEntity(world, useEntity);
           continue;
-        } else if (targetTab === "chat") {
-          if (entity[TOOLTIP]) {
-            // clear previous chat
-            entity[TOOLTIP].dialogs = [];
-            entity[TOOLTIP].changed = true;
-            entity[TOOLTIP].override = undefined;
-            entity[TOOLTIP].enemy = false;
-          }
         }
 
         // close any popup but preserve selections
@@ -1357,20 +1339,29 @@ export default function setupTrigger(world: World) {
         const shouldOpen = currentPopup !== useEntity;
 
         if (currentPopup && !shouldOpen && shouldClose) {
-          play(world, undefined, "close");
+          play(world, undefined, "close", { actor: entity });
         } else if (currentPopup && !shouldOpen) {
-          play(world, undefined, "tab");
+          play(world, undefined, "tab", { actor: entity });
         }
 
         writing(useEntity[POPUP]).horizontalIndex = targetIndex;
         rerenderEntity(world, useEntity);
 
         if (shouldOpen) {
-          const inspectEntity = assertIdentifier(world, "inspect");
+          const inspectEntity = assertPlayerInterface(
+            world,
+            entity,
+            "inspect",
+            []
+          );
 
           // move viewpoints
           const viewables = world.getEntities([VIEWABLE, POSITION]);
-          const viewable = getActiveViewable(viewables);
+          const viewable = selectViewable(
+            viewables,
+            world,
+            entity[PLAYER]?.accountId ? world.getEntityId(entity) : undefined
+          )!;
           moveEntity(world, inspectEntity, viewable[POSITION]);
           moveEntity(
             world,
@@ -1398,13 +1389,15 @@ export default function setupTrigger(world: World) {
           }
         }
 
+        if (entity[PLAYER].popup !== undefined || currentPopup)
+          reportNativeVerb(world, entity);
         writing(entity[MOVABLE]).lastInteraction = entityReference;
       } else if (entity[ACTIONABLE].interactTriggered) {
         writing(entity[ACTIONABLE]).interactTriggered = false;
         const buildCondition = entity[CONDITIONABLE]?.build;
         const construction = getSelectedConstruction(world, entity);
 
-        if (!world.metadata.multiplayer && !world.metadata.interact.active && entity[PLAYER]) {
+        if (!getInteraction(world, entity).active && entity[PLAYER]) {
           // skip
         } else if (buildCondition && construction) {
           const orientation = entity[ORIENTABLE]?.facing || "up";
@@ -1421,7 +1414,7 @@ export default function setupTrigger(world: World) {
             getBuildingDeal(construction)
           )[0];
           if (missingItem) {
-            if (entity[PLAYER]) play(world, undefined, "deny");
+            if (entity[PLAYER]) play(world, undefined, "deny", { actor: entity });
             queueMessage(world, entity, {
               line: addBackground(
                 [
@@ -1444,9 +1437,10 @@ export default function setupTrigger(world: World) {
               target,
               buildCondition.modifier
             );
+            reportNativeVerb(world, entity);
           }
           if (entity[PLAYER]) {
-            world.metadata.interact.last = world.getEntityId(entity);
+            writing(getInteraction(world, entity)).last = world.getEntityId(entity);
           }
         } else if (
           spawnEntity &&
@@ -1454,17 +1448,24 @@ export default function setupTrigger(world: World) {
           canRevive(world, spawnEntity, entity)
         ) {
           reviveEntity(world, spawnEntity, entity);
+          reportNativeVerb(world, entity, getSequence(world, spawnEntity, "revive")?.reference);
           if (entity[PLAYER]) {
-            world.metadata.interact.last = world.getEntityId(spawnEntity);
+            writing(getInteraction(world, entity)).last = world.getEntityId(spawnEntity);
           }
         } else if (unlockEntity) {
           if (canUnlock(world, entity, unlockEntity)) {
             unlockDoor(world, entity, unlockEntity);
+            if (!unlockEntity[LOCKABLE].locked) reportNativeVerb(world, entity);
+            else {
+              const animation = getSequence(world, unlockEntity, "unlock");
+              if (animation) reportNativeVerb(world, entity, animation.reference);
+            }
             if (entity[PLAYER]) {
-              world.metadata.interact.last = world.getEntityId(unlockEntity);
+              writing(getInteraction(world, entity)).last =
+                world.getEntityId(unlockEntity);
             }
           } else {
-            if (entity[PLAYER]) play(world, undefined, "deny");
+            if (entity[PLAYER]) play(world, undefined, "deny", { actor: entity });
             queueMessage(world, entity, {
               line: addBackground(
                 [
@@ -1497,11 +1498,20 @@ export default function setupTrigger(world: World) {
             writing(useEntity[POPUP]).horizontalIndex = targetIndex;
             rerenderEntity(world, useEntity);
 
-            const inspectEntity = assertIdentifier(world, "inspect");
+            const inspectEntity = assertPlayerInterface(
+              world,
+              entity,
+              "inspect",
+              []
+            );
 
             // move viewpoints
             const viewables = world.getEntities([VIEWABLE, POSITION]);
-            const viewable = getActiveViewable(viewables);
+            const viewable = selectViewable(
+              viewables,
+              world,
+              entity[PLAYER]?.accountId ? world.getEntityId(entity) : undefined
+            )!;
             moveEntity(world, inspectEntity, viewable[POSITION]);
             moveEntity(
               world,
@@ -1509,11 +1519,13 @@ export default function setupTrigger(world: World) {
               add(viewable[POSITION], { x: 0, y: (frameHeight + 1) / 2 })
             );
             openPopup(world, entity, useEntity, true);
+            if (entity[PLAYER]?.popup === world.getEntityId(useEntity)) reportNativeVerb(world, entity);
             if (entity[PLAYER]) {
-              world.metadata.interact.last = world.getEntityId(plantEntity);
+              writing(getInteraction(world, entity)).last =
+                world.getEntityId(plantEntity);
             }
           } else {
-            if (entity[PLAYER]) play(world, undefined, "deny");
+            if (entity[PLAYER]) play(world, undefined, "deny", { actor: entity });
             queueMessage(world, entity, {
               line: addBackground(
                 [
@@ -1535,18 +1547,19 @@ export default function setupTrigger(world: World) {
           }
         } else if (mountEntity) {
           mountVessel(world, entity, mountEntity);
+          if (entity[PLAYER]?.mount === world.getEntityId(mountEntity)) reportNativeVerb(world, entity);
           if (entity[PLAYER]) {
-            world.metadata.interact.last = world.getEntityId(mountEntity);
+            writing(getInteraction(world, entity)).last = world.getEntityId(mountEntity);
           }
-        } else if (popupEntity && isPopupAvailable(world, popupEntity)) {
-          openPopup(world, entity, popupEntity);
+        } else if (popupEntity && isPopupAvailable(world, popupEntity, entity)) {
+          if (openPopup(world, entity, popupEntity) !== false) reportNativeVerb(world, entity);
           if (entity[PLAYER]) {
-            world.metadata.interact.last = world.getEntityId(popupEntity);
+            writing(getInteraction(world, entity)).last = world.getEntityId(popupEntity);
           }
         }
 
         if (entity[PLAYER]) {
-          world.metadata.interact.active = undefined;
+          writing(getInteraction(world, entity)).active = undefined;
         }
       } else if (entity[ACTIONABLE].spellTriggered) {
         writing(entity[ACTIONABLE]).spellTriggered = false;
@@ -1562,9 +1575,11 @@ export default function setupTrigger(world: World) {
               spellEntity
             )
           ) {
-            castSpell(world, entity, spellEntity);
+            const effect = castSpell(world, entity, spellEntity);
+            const id = world.getEntityId(effect);
+            reportNativeVerb(world, entity, id);
           } else if (!isInPopup(world, entity)) {
-            if (entity[PLAYER]) play(world, undefined, "deny");
+            if (entity[PLAYER]) play(world, undefined, "deny", { actor: entity });
             queueMessage(world, entity, {
               line: addBackground(
                 castReady
@@ -1612,7 +1627,7 @@ export default function setupTrigger(world: World) {
                 getPendingTotem(world, entity)
               )
             ) {
-              if (entity[PLAYER]) play(world, undefined, "deny");
+              if (entity[PLAYER]) play(world, undefined, "deny", { actor: entity });
               queueMessage(world, entity, {
                 line: addBackground(
                   [
@@ -1645,9 +1660,13 @@ export default function setupTrigger(world: World) {
             skillEntity[ITEM].skill === "zap" ||
             skillEntity[ITEM].skill === "block"
           ) {
-            castConditionable(world, entity, skillEntity);
+            if (castConditionable(world, entity, skillEntity)) reportNativeVerb(world, entity);
           } else if (skillEntity[ITEM].skill) {
-            castSkill(world, entity, skillEntity);
+            const effect = castSkill(world, entity, skillEntity);
+            if (effect) {
+              const id = world.getEntityId(effect);
+              reportNativeVerb(world, entity, id);
+            }
           }
         } else if (toolEntity && entity[ACTIONABLE].toolEquipped) {
           if (
@@ -1662,7 +1681,7 @@ export default function setupTrigger(world: World) {
               toolEntity[ITEM].tool === "hook" &&
               !entity[CONDITIONABLE]?.hook
             ) {
-              if (entity[PLAYER]) play(world, undefined, "deny");
+              if (entity[PLAYER]) play(world, undefined, "deny", { actor: entity });
               queueMessage(world, entity, {
                 line: addBackground(
                   [
@@ -1688,9 +1707,10 @@ export default function setupTrigger(world: World) {
             toolEntity[ITEM].tool === "hook" ||
             toolEntity[ITEM].tool === "hammer"
           ) {
-            castConditionable(world, entity, toolEntity);
+            if (castConditionable(world, entity, toolEntity)) reportNativeVerb(world, entity);
           } else if (toolEntity[ITEM].tool === "shovel") {
             digShovel(world, entity, toolEntity);
+            reportNativeVerb(world, entity);
           }
         }
       }

@@ -3,6 +3,8 @@ import React, { useContext, useState } from "react";
 import { useSpring } from "@react-spring/three";
 import { useDimensions } from "../../../components/Dimensions";
 import { SPRITE } from "../../../engine/components/sprite";
+import { getLocalPlayer } from "../../../engine/players";
+import { PLAYER } from "../../../engine/components/player";
 import { LIGHT } from "../../../engine/components/light";
 import { MOVABLE } from "../../../engine/components/movable";
 import { FOG } from "../../../engine/components/fog";
@@ -14,6 +16,7 @@ import CoveredLight, { LightingContext } from "./CoveredLight";
 import { useWorld } from "../../interface/hooks";
 import {
   getLayerCount,
+  getRenderedLoot,
   getSegments,
   lootHeight,
   oreHeight,
@@ -27,17 +30,16 @@ import { PARTICLE } from "../../../engine/components/particle";
 import Swimming from "./Swimming";
 import Bar from "./Bar";
 import { LayerProps } from "./Layer";
-import { INVENTORY } from "../../../engine/components/inventory";
+import { getBrightness } from "../../../engine/presentation";
 import { isCollecting, isLootable } from "../../../engine/systems/collect";
 import { ITEM } from "../../../engine/components/item";
 import { TypedEntity } from "../../../engine/entities";
-import { getParticles } from "../../../engine/systems/sequence";
+import { getParticles, getSequence } from "../../../engine/systems/sequence";
 import Dots from "./Dots";
 import { hasHealthBar, SceneEntity } from "../../interface/scene";
 import { getOpaqueOrientation } from "../../../game/math/tracing";
 import { FOCUSABLE } from "../../../engine/components/focusable";
 import { PROJECTILE } from "../../../engine/components/projectile";
-import { LAYER } from "../../../engine/components/layer";
 import FogOfWar from "./FogOfWar";
 import { LIQUID } from "../../../engine/components/liquid";
 import { BUMPABLE } from "../../../engine/components/bumpable";
@@ -77,7 +79,7 @@ function Entity({
   const isFloat = entity[FOG]?.type === "float";
   const isObject = entity[FOG]?.type === "object";
   const isUnit = entity[FOG]?.type === "unit" || !!entity[PROJECTILE];
-  const isInside = !!entity[LAYER]?.structure;
+  const isInside = !!entity?.LAYER?.structure;
   const isFocusable = !!entity[FOCUSABLE];
   const isFixed = !!entity[FOG]?.fixed && visibility === "visible";
   const isVisible = visibility === "visible" || !!entity[PROJECTILE];
@@ -86,10 +88,11 @@ function Entity({
   const isOpaque = !!entity[LIGHT] && entity[LIGHT].darkness > 0;
   const opaqueOrientation =
     isOpaque && ecs ? getOpaqueOrientation(ecs, entity) : undefined;
-  // Keeping the player's light mounted avoids recompiling the scene's
-  // shaders and reallocating the shadow map at every doorway.
-  const isBright = !!entity[LIGHT] && entity[LIGHT].brightness > 0;
-  const isSwimming = !!entity[SWIMMABLE]?.swimming;
+  // Each player has a personal light and darkness mask.
+  const brightness = getBrightness(ecs, entity) ?? 0;
+  const isBright = brightness > 0 &&
+    (!entity[PLAYER] || (ecs && entity === getLocalPlayer(ecs, [])));
+  const isSwimming = inWater ?? !!entity[SWIMMABLE]?.swimming;
   const isLiquid = !!entity[LIQUID];
   const isFlying = !!entity[MOVABLE]?.flying;
 
@@ -123,8 +126,7 @@ function Entity({
 
   const [opacity, setOpacity] = useState(layerProps.isTransparent ? 0 : 1);
 
-  // A regional correction can retire the entity between scene collection and paint.
-  if (!ecs || (ecs.metadata.controlled && !ecs.getEntityId(entity))) return null;
+  if (!ecs) return null;
 
   const containerProps = Container === Animated
     ? { entity }
@@ -155,6 +157,8 @@ function Entity({
     !isUnit &&
     !isObject &&
     !isFocusable &&
+    // Weather is drawn at the falling drop, not at the invisible anchor.
+    !getSequence(ecs, entity, "weather") &&
     !health
   )
     return castsShadow ? (
@@ -174,7 +178,7 @@ function Entity({
   const lootSegments: Segment[] = [];
   let lootAmountOverride: number | undefined;
   if (hasLoot) {
-    for (const itemId of entity[INVENTORY]!.items) {
+    for (const itemId of getRenderedLoot(ecs, entity)) {
       const item = ecs.getEntityByIdAndComponents(itemId, [SPRITE, ITEM]);
 
       // skip if item has just been collected
@@ -240,8 +244,8 @@ function Entity({
         <Stack segments={particleSegments} layerCount={lootLayers} />
       )}
 
-      {shadows && isBright && (!inside || (ecs.metadata.controlled && entity.PLAYER)) && (
-        <CoveredLight brightness={entity[LIGHT]!.brightness} active={!inside} />
+      {shadows && isBright && (
+        <CoveredLight brightness={brightness} inside={inside} />
       )}
 
       {!!entity[SWIMMABLE] && !isFlying && (

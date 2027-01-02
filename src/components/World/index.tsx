@@ -1,4 +1,6 @@
 import { createDialog } from "../../game/assets/ui";
+import { createServerSession, getResumeError } from "../../engine/network/servers";
+import { connectServer, ConnectionStatus } from "../../engine/network/client";
 import {
   Fragment,
   useCallback,
@@ -46,12 +48,6 @@ import { TEST_MODE } from "../../engine/utils";
 import { PLAYER } from "../../engine/components/player";
 import { POSITION } from "../../engine/components/position";
 import { isDead } from "../../engine/systems/damage";
-import {
-  addServer,
-  eraseServer,
-  hasServerPlayer,
-  listServers,
-} from "../../multiplayer/servers";
 import { submitChat } from "../../engine/systems/popup";
 
 declare global {
@@ -67,6 +63,7 @@ const initialLevel: LevelName = "LEVEL_MENU";
 export default function World({
   createInitialWorld,
   preset,
+  serverStorage,
   persistent = !createInitialWorld,
   children,
 }: React.PropsWithChildren<{
@@ -76,18 +73,21 @@ export default function World({
     seed: number;
     prepare: (world: WorldType) => void;
   };
+  serverStorage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   persistent?: boolean;
 }>) {
   const dimensions = useDimensions();
-  const leaveRoom = useRef<() => void>();
   const [paused, setPaused] = useState(true);
   const [loading, setLoading] = useState(() => soundsLoading());
   const [suspended, setSuspended] = useState(!createInitialWorld);
   const [initial, setInitial] = useState(!createInitialWorld && !preset);
   const [flipped, setFlipped] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>();
+  const [serverStatus, setServerStatus] = useState<ConnectionStatus>();
+  const serverStatusRef = useRef<ConnectionStatus>();
   const pauseRef = useRef(paused);
-  const pendingSave = useRef<() => void>();
+  const pendingSave = useRef<(clean?: boolean) => void>();
+  const saveNumber = useRef(0);
   const suspendedRef = useRef(suspended);
   const generation = useRef<AbortController>();
   const activeWorld = useRef<WorldType>();
@@ -106,16 +106,14 @@ export default function World({
         fadeBackingForWarp(portalDuration / 1000);
         setLoading(line);
       };
+      world.metadata.connectServer = joinServer;
+      world.metadata.listServers = servers.list;
+      world.metadata.eraseServer = servers.erase;
+      world.metadata.cancelServerJoin = servers.cancelJoin;
+      world.metadata.leaveServer = openMenu;
+      world.metadata.hasServerPlayer = servers.hasPlayer;
       world.metadata.setFlipped = setFlipped;
       world.metadata.loadGame = loadGame;
-      world.metadata.listServers = listServers;
-      world.metadata.eraseServer = eraseServer;
-      world.metadata.hasServerPlayer = hasServerPlayer;
-      world.metadata.joinServer = joinServer;
-      world.metadata.cancelServerJoin = () => {
-        leaveRoom.current?.();
-        leaveRoom.current = undefined;
-      };
       world.metadata.readOnlySaves = !persistent;
       world.metadata.eraseGame = (saveId) => {
         if (!persistent) return;
@@ -127,12 +125,13 @@ export default function World({
     };
 
     // switching worlds remounts all children to drop old entity references
-    const showWorld = (world: WorldType, boot = false) =>
+    const showWorld = (world: WorldType, boot = false) => {
       setCurrent((previous) => ({
         ecs: world,
         key: previous.key + 1,
         boot,
       }));
+    };
 
     const createMenu = () => {
       const world = createWorld();
@@ -145,6 +144,7 @@ export default function World({
 
     const openMenu = () => {
       fadeBackingForWarp();
+      servers.disconnect();
       setLoading(worldLoading(levelConfig[initialLevel].name));
       setSuspended(true);
       setSaveStatus(undefined);
@@ -173,6 +173,7 @@ export default function World({
       destination: LevelDestination,
       preview?: typeof preset
     ) => {
+      servers.disconnect();
       fadeBackingForWarp();
       setSuspended(true);
       generation.current?.abort();
@@ -222,6 +223,7 @@ export default function World({
     };
 
     const loadGame = async (saveId: string) => {
+      servers.disconnect();
       fadeBackingForWarp();
       setSuspended(true);
       try {
@@ -234,47 +236,38 @@ export default function World({
       }
     };
 
-    const enterRoom = (room: WorldType) => {
-      if (activeWorld.current === room) {
+    let startedPaused = false;
+    const servers = createServerSession(serverStorage || localStorage, connectServer, {
+      status(value) {
+        serverStatusRef.current = value;
+        setServerStatus(value);
+      },
+      pause() {
+        pauseRef.current = true;
+        setPaused(true);
+      },
+      ready(world) {
+        connectWorld(world);
+        showWorld(world);
         setSuspended(false);
-        for (const listener of Object.values(room.metadata.listeners)) listener(true);
-        return;
-      }
-      connectWorld(room);
-      room.metadata.readOnlySaves = true;
-      showWorld(room);
-      setInitial(false);
-      setSuspended(false);
-      setPaused(false);
-      pauseRef.current = false;
-    };
-
-    const joinServer = async (address: string, username?: string) => {
-      if (leaveRoom.current) return;
-      const status = (text: string) => {
-        const world = activeWorld.current;
-        if (!world) return;
-        if (!world.metadata.multiplayer) {
-          world.metadata.serverError = text;
-          leaveRoom.current = undefined;
-          return;
+        setInitial(false);
+        setSaveStatus(undefined);
+        // An embedded preview starts paused. A pause during the handshake
+        // belongs to the player and must carry over to the new connection.
+        if (!startedPaused && pauseRef.current) world.metadata.network?.pause(true);
+        else {
+          pauseRef.current = false;
+          setPaused(false);
         }
-        setLoading(createDialog(text));
-        setSuspended(true);
-      };
-      let cancelled = false;
-      leaveRoom.current = () => { cancelled = true; };
-      try {
-        addServer(address);
-        const { startRoom } = await import("../../multiplayer/client");
-        if (!cancelled)
-          leaveRoom.current = startRoom(address, username, enterRoom, status);
-      } catch {
-        if (!cancelled) status("Join failed!");
-      }
+      },
+    });
+    const joinServer = (address: string, username?: string) => {
+      if (!activeWorld.current) return;
+      startedPaused = pauseRef.current;
+      ensureAudio();
+      servers.join(activeWorld.current, address, username);
     };
-
-    return { connectWorld, createMenu, openMenu, generate };
+    return { connectWorld, createMenu, openMenu, generate, joinServer, disconnectServer: servers.disconnect };
   });
 
   const [current, setCurrent] = useState(() => {
@@ -322,8 +315,6 @@ export default function World({
 
   useEffect(
     () => () => {
-      leaveRoom.current?.();
-      if (activeWorld.current?.metadata.multiplayer) setAudioActive(true);
       stopMusic();
       activeWorld.current = undefined;
       generation.current?.abort();
@@ -334,50 +325,68 @@ export default function World({
     activeWorld.current = ecs;
   }, [ecs]);
 
-  const saveGame = useCallback((afterPaint = true, delay = 0) => {
+  useEffect(() => {
+    if (!persistent || paused || suspended || ecs.metadata.network) return;
+    const timer = setInterval(() => {
+      if (activeWorld.current !== ecs || pauseRef.current || suspendedRef.current ||
+          ecs.metadata.network || !canSave(ecs)) return;
+      void storeGame(ecs).catch(error => console.error("Saving failed:", error));
+    }, 10000);
+    return () => clearInterval(timer);
+  }, [ecs, paused, persistent, suspended]);
+
+  const saveGame = useCallback((afterPaint = true, delay = 0, clean = true) => {
     if (pendingSave.current) {
-      if (!afterPaint) pendingSave.current();
+      if (!afterPaint || clean) pendingSave.current(clean);
       return;
     }
-    if (suspendedRef.current || !canSave(ecs)) return;
+    if (ecs.metadata.network || suspendedRef.current || !canSave(ecs)) return;
 
     setSaveStatus({ saving: true });
-    const write = () => {
+    const request = ++saveNumber.current;
+    const write = (upgrade = false) => {
       if (pendingSave.current !== write) return;
       pendingSave.current = undefined;
-      storeGame(ecs).then(
+      storeGame(ecs, clean || upgrade).then(
         (save) => {
-          if (activeWorld.current === ecs) setSaveStatus({ saving: false, name: save.name });
+          if (activeWorld.current === ecs && request === saveNumber.current) setSaveStatus({ saving: false, name: save.name });
         },
         (error) => {
           console.error("Saving failed:", error);
-          if (activeWorld.current === ecs) setSaveStatus({ saving: false, failed: true });
+          if (activeWorld.current === ecs && request === saveNumber.current) setSaveStatus({ saving: false, failed: true });
         }
       );
     };
     pendingSave.current = write;
-    // Snapshotting can occupy a whole frame on a large island.
+    // Let the existing saving indicator paint before starting the handoff.
     if (afterPaint && !document.hidden) requestAnimationFrame(() => setTimeout(write, delay));
     else write();
   }, [ecs]);
+
+  // Leave the transport running under the multiplayer overlay.
+  useEffect(() => {
+    if (!paused || !ecs.metadata.network) return;
+    setAudioActive(false, "overlay");
+    return () => setAudioActive(true, "overlay");
+  }, [ecs, paused]);
 
   const handlePause = useCallback(
     (action: React.SetStateAction<boolean>, background = false) => {
       const newPause =
         typeof action === "function" ? action(pauseRef.current) : action;
 
-      if (!newPause && suspendedRef.current) return;
+      if (!newPause && (
+        suspendedRef.current || getResumeError(activeWorld.current, serverStatusRef.current)
+      )) return;
       ecs.metadata.initial = false;
+      activeWorld.current?.metadata.network?.pause(newPause);
 
       // toggle sound and save when pausing
       if (newPause) {
-        ecs.metadata.controller?.stop();
-        if (ecs.metadata.multiplayer) setAudioActive(false);
-        else suspendAudio();
-        if (!pauseRef.current || (background && pendingSave.current)) saveGame(!background, pauseSaveDelay);
+        if (!ecs.metadata.network) suspendAudio();
+        if (!pauseRef.current || (background && pendingSave.current)) saveGame(!background, pauseSaveDelay, false);
       } else {
         pendingSave.current?.();
-        if (ecs.metadata.multiplayer) setAudioActive(true);
         ensureAudio();
       }
 
@@ -388,11 +397,7 @@ export default function World({
   );
 
   const openMenu = useCallback(() => {
-    saveGame(false);
-    if (leaveRoom.current) {
-      leaveRoom.current();
-      leaveRoom.current = undefined;
-    }
+    saveGame(false, 0, false);
     actions.openMenu();
     handlePause(false);
   }, [saveGame, actions, handlePause]);
@@ -411,7 +416,8 @@ export default function World({
       saveStatus,
       saveGame,
       openMenu,
-      cancelConnection: suspended && leaveRoom.current ? openMenu : undefined,
+      joinServer: persistent ? actions.joinServer : undefined,
+      serverStatus,
     }),
     [
       ecs,
@@ -424,13 +430,16 @@ export default function World({
       saveStatus,
       saveGame,
       openMenu,
+      actions.joinServer,
+      persistent,
+      serverStatus,
     ]
   );
 
   useEffect(() => {
     if (
       (process.env.REACT_APP_ALIVE_CHEATS !== "true" && process.env.NODE_ENV !== "test") ||
-      !TEST_MODE
+      !TEST_MODE || ecs.metadata.network
     ) return;
     const aliveChat = (line = "") => {
       const hero = ecs.getEntities([PLAYER, POSITION])[0];
@@ -442,6 +451,13 @@ export default function World({
     };
   }, [ecs]);
 
+  useEffect(
+    () => () => {
+      actions.disconnectServer();
+    },
+    [actions]
+  );
+
   // expose utilities to world metadata
   useEffect(() => {
     ecs.metadata.dimensions = dimensions;
@@ -449,7 +465,7 @@ export default function World({
 
   return (
     <WorldProvider value={context}>
-      <LoadingContext.Provider value={loading}>
+      <LoadingContext.Provider value={suspended ? loading : undefined}>
         <Fragment key={current.key}>{children}</Fragment>
       </LoadingContext.Provider>
     </WorldProvider>

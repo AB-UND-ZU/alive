@@ -8,7 +8,8 @@ import { customSprite, spriteRef } from "../../game/assets/spriteIds";
 import { enemySpawner, none, tombstone2 } from "../../game/assets/sprites";
 import { giantFountainSites, giantRingCells, giantRingSites } from "../../game/levels/glacier/giant";
 import { giantRingRadii, giantSize } from "../../game/levels/glacier/rooms";
-import { add, choice, copy, range, shuffle } from "../../game/math/std";
+import { add, copy, range } from "../../game/math/std";
+import { choice, shuffle } from "../decisions";
 import { entities } from "..";
 import { getEmptyCastable } from "../components/castable";
 import { orientations, orientationPoints } from "../components/orientable";
@@ -22,7 +23,7 @@ import { shootHoming } from "./homing";
 import { largeGiantWidth, startLargeGiantFight } from "./giantFinal";
 import { disposeEntity, getCellEntities, moveEntity, registerEntity } from "./map";
 import { rerenderEntity } from "./renderer";
-import { createScratchParticle, createSequence, hitScratchDuration } from "./sequence";
+import { Scratches, updateScratches, createSequence, hitScratchDuration } from "./sequence";
 import { removeFromInventory } from "./trigger";
 
 const at = (a: Position, b: Position) => a.x === b.x && a.y === b.y;
@@ -60,7 +61,6 @@ type AscensionMemory = {
   since: number;
   debris: { tiles: Debris[]; applied: number }[];
   vents: number[];
-  scratches: Record<string, number>;
   rings: Ring[];
   ring: number;
   ringStep: number;
@@ -75,6 +75,7 @@ type AscensionMemory = {
 export type GiantAscensionSequence = {
   step: "wait" | "quake" | "settle" | "rings" | "build";
   memory: AscensionMemory;
+  scratches: Scratches;
 };
 
 export const giantBody = (center: Position): Block[] =>
@@ -95,7 +96,7 @@ function makeRing(center: Position, cells: Position[], spawners: Position[]): Ri
       const gap = Math.abs(index - start);
       return Math.min(gap, circle.length - gap);
     }));
-    (steps[step] ??= []).push(point);
+    writing((writing(steps)[step] ??= [])).push(point);
   });
   return { steps, tiles: [] };
 }
@@ -136,9 +137,9 @@ export function startGiantAscension(world: World, giant: TypedEntity<"POSITION">
   writing(rings).push(makeRing(center, inner, inner.filter(point => isIglooCorner(center, point))));
   writing(rings).push({ steps: [[center]], tiles: [] });
   createSequence<"npc", GiantAscensionSequence>(world, anchor, "npc", "giantAscension", {
-    step: "wait",
+    step: "wait", scratches: {},
     memory: {
-      center, grave: copy(grave), since: 0, debris: [], vents: [], scratches: {},
+      center, grave: copy(grave), since: 0, debris: [], vents: [],
       rings, ring: 0, ringStep: 0, queue: shuffle(giantBody(center).filter(tile => !at(tile.position, grave))),
       built: [], shots: [],
     },
@@ -163,6 +164,7 @@ function startGiantQuake(world: World, memory: AscensionMemory) {
     .filter(({ POSITION, HARVESTABLE }) => HARVESTABLE.resource === "stump" &&
       Math.abs(POSITION.x - center.x) < giantSize.x / 2 && Math.abs(POSITION.y - center.y) < giantSize.y / 2)
     .map(({ POSITION }): Debris => ({ position: copy(POSITION), kind: "stump" }));
+  writing(memory);
   memory.debris = [
     shuffle(iglooFloor(center).filter(point => !at(point, center))
       .map((position): Debris => ({ position, kind: "igloo" }))),
@@ -193,8 +195,8 @@ function replaceDebris(world: World, memory: AscensionMemory, { position, kind }
 }
 
 function moveOffBlock(world: World, position: Position) {
-  const hero = world.getEntity(["PLAYER", "POSITION"]);
-  if (hero && at(hero.POSITION, position)) {
+  for (const hero of getCellEntities(world, position)) {
+    if (!hero.PLAYER || !hero.POSITION || hero.PLAYER.connected === false) continue;
     const step = findNearbyDroppable(world, position);
     if (!at(step, position)) moveEntity(world, hero, step);
   }
@@ -260,18 +262,14 @@ export const giantAscension: Sequence<GiantAscensionSequence, "POSITION" | "CAST
   const tick = world.metadata.gameEntity.REFERENCE.tick;
   const age = state.elapsed - memory.since;
   const advance = (next: GiantAscensionSequence["step"]) => {
+    writing(state.args);
     state.args.step = next;
+    writing(memory);
     memory.since = state.elapsed;
     return { finished: false, updated: true };
   };
-  const idle = { finished: false, updated: false };
-  for (const [name, end] of Object.entries(memory.scratches)) {
-    if (state.elapsed < end) continue;
-    disposeEntity(world, world.assertById(state.particles[name]));
-    delete state.particles[name];
-    delete memory.scratches[name];
-    idle.updated = true;
-  }
+  const idle = { finished: false, updated: updateScratches(world, state) };
+  if (world.metadata.presentation) return idle;
   if (step === "wait") {
     if (age < 3 * tick) return idle;
     startGiantQuake(world, memory);
@@ -287,14 +285,13 @@ export const giantAscension: Sequence<GiantAscensionSequence, "POSITION" | "CAST
         const offset = { x: debris.position.x - anchor.POSITION.x, y: debris.position.y - anchor.POSITION.y };
         if (debris.kind === "igloo") for (const side of orientations) {
           const name = `rubble-${offset.x}-${offset.y}-${side}`;
-          const particle = createScratchParticle(world, offset, orientationPoints[side], colors.aqua, hitScratchDuration);
-          state.particles[name] = world.getEntityId(particle);
-          memory.scratches[name] = state.elapsed + hitScratchDuration;
+          writing(state.args.scratches)[name] = { offset, side, color: colors.aqua, end: state.elapsed + hitScratchDuration };
         }
         updated = true;
       }
       writing(batch).applied = index;
     }
+    if (updated && !world.metadata.headless) updateScratches(world, state);
     if (age < duration) return { finished: false, updated };
     return advance("settle");
   }
@@ -304,11 +301,13 @@ export const giantAscension: Sequence<GiantAscensionSequence, "POSITION" | "CAST
   }
   if (step === "rings") {
     if (age < tick / 5) return idle;
+    writing(memory);
     memory.since += tick / 5;
     const ring = memory.rings[memory.ring];
     writing(ring.tiles).push(...ring.steps[memory.ringStep].map(point => laySpawner(world, point)));
     memory.ringStep += 1;
     if (memory.ringStep >= ring.steps.length) {
+      writing(memory);
       memory.ring += 1;
       memory.ringStep = 0;
       if (memory.ring >= memory.rings.length) {
@@ -342,10 +341,12 @@ export const giantAscension: Sequence<GiantAscensionSequence, "POSITION" | "CAST
         rerenderEntity(world, tile);
       }
     });
+    writing(memory);
     memory.pulse = pulse;
     writing(idle).updated = true;
   }
 
+  writing(memory);
   memory.shots = memory.shots.filter(shot => {
     const disc = world.getEntityByIdAndComponents(shot.id, ["POSITION"]);
     if (disc && at(disc.POSITION, shot.target.position)) {
@@ -360,6 +361,7 @@ export const giantAscension: Sequence<GiantAscensionSequence, "POSITION" | "CAST
   if (memory.finishing !== undefined &&
       (!finalShot || (finalShot.HOMING.positions.length === 1 && at(finalShot.POSITION, memory.grave)))) {
     for (const vent of memory.vents) disposeEntity(world, world.assertById(vent));
+    writing(memory);
     memory.vents = [];
     awakenLargeGiant(world, memory);
     const caster = world.getEntityId(anchor);
@@ -385,6 +387,7 @@ export const giantAscension: Sequence<GiantAscensionSequence, "POSITION" | "CAST
     const disc = shootHoming(world, anchor, { type: "giantBlock", positions, ttl: 40 }, memory.grave, side === "left");
     const id = world.getEntityId(disc);
     if (target) writing(memory.shots).push({ id, target });
+    writing(memory);
     if (last && side === "right") memory.finishing = id;
   }
   return { finished: false, updated: true };
