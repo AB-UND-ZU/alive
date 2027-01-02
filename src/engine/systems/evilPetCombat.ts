@@ -11,7 +11,8 @@ import { getItemBaseSprite } from "../../game/assets/utils";
 import { getAbilityStats } from "../../game/balancing/abilities";
 import { roomSize } from "../../game/levels/tutorial/areas";
 import { findPath, relativeOrientations } from "../../game/math/path";
-import { choice, combine, random, shuffle, signedDistance } from "../../game/math/std";
+import { combine, signedDistance } from "../../game/math/std";
+import { choice, random, shuffle } from "../decisions";
 import { play } from "../../game/sound";
 import { entities } from "..";
 import { Position } from "../components/position";
@@ -112,6 +113,7 @@ function fishAttack(world: World, pet: CombatPet, hero: Position, center: Positi
     writing(pet.TOOLTIP).changed = true;
     const wave = castSpell(world, pet, { ITEM: { spell: "wave", material: "iron", amount: 1 } });
     registerEntity(world, wave);
+    writing(state);
     state.targets = fishTargets(world, pet, center, hero);
     for (const position of state.targets) {
       const marker = entities.createGround(world, {
@@ -124,6 +126,7 @@ function fishAttack(world: World, pet: CombatPet, hero: Position, center: Positi
     }
   }
   if (tick === 10) {
+    writing(state);
     state.fish = state.targets!.map(position => {
       const spell = castSpell(world, pet, { ITEM: { spell: "wave", material: "iron", carrier: -1, bound: true, amount: 1 } });
       registerEntity(world, spell);
@@ -145,6 +148,7 @@ function fishAttack(world: World, pet: CombatPet, hero: Position, center: Positi
     const meal = world.getEntityByIdAndComponents(state.meal, ["ITEM"]);
     const food = meal && getItemConsumption(meal);
     if (food) consumeItem(world, pet, { ...food, countable: "hp", amount: food.amount * 4 });
+    writing(state);
     delete state.meal;
   }
   const steps = (p: Position) => Math.abs(signedDistance(p.x, pet.POSITION.x, size)) +
@@ -158,6 +162,7 @@ function fishAttack(world: World, pet: CombatPet, hero: Position, center: Positi
     if (steps(drop.POSITION) <= 1) {
       writing(item.ITEM).bound = false;
       if (collectItem(world, pet, drop, undefined, id)) {
+        writing(state);
         state.meal = getSequence(world, pet, "collect")!.args.itemId;
         if (!drop.INVENTORY.items.length) disposeEntity(world, drop);
       } else writing(item.ITEM).bound = true;
@@ -176,6 +181,7 @@ function discAttack(world: World, pet: CombatPet, center: Position, state: EvilP
     play(world, pet, "block", { variant: 1 });
   }
   if (tick <= 17 && (tick - 1) % 4 === 0) {
+    writing(state);
     state.discs ??= [];
     for (const x of [-1, 1]) for (const y of [-1, 1]) {
       const target = combine(size, center, {
@@ -226,12 +232,15 @@ export function updateEvilPetCombat(
       moveEvilPet(world, pet, center, hero.POSITION, true);
       return;
     }
+    writing(state);
     state.phase = choice(...phases.filter(phase => phase !== state.previous));
   }
+  writing(state);
   const tick = state.ticks = (state.ticks ?? 0) + 1;
   const finished = state.phase === "fish" ? fishAttack(world, pet, hero.POSITION, center, state, tick) :
     state.phase === "discs" ? discAttack(world, pet, center, state, tick) : hunt(world, pet, hero.POSITION, tick);
   if (finished) {
+    writing(state);
     state.previous = state.phase;
     delete state.phase;
     delete state.ticks;

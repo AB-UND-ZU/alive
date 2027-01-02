@@ -294,6 +294,7 @@ export function addKeyChest(world: World, p: Point) {
     { consume: "key", material: "iron", amount: 1 },
   ]);
   registerEntity(world, chest);
+  return chest;
 }
 
 function placeDiscTowers(world: World, room: GlacierRoom, side: Orientation) {

@@ -1,6 +1,6 @@
 # Giant Boss
 
-Crossing the inner ring starts the Giant’s shout and a room-wide freeze. The Giant steps outside for one sword hit, then returns to summon [towers](giantTowers.md) and bandits.
+The entrance stays clear until a player reaches the inner ring. The arena then seals as the Giant shouts and freezes the room. The Giant steps outside for one sword hit, then returns to summon [towers](giantTowers.md) and bandits.
 
 The eight outer spawners and the center spawner count down together. A mage, an archer, and a priest leave the igloo. Each fallen bandit is replaced by the next in that rotation. A knight is the tenth and final bandit. The door closes after each release.
 

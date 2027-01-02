@@ -1,16 +1,18 @@
 import { writing } from "../changes";
 import { createShout, rage } from "../../game/assets/ui";
 import { createCell } from "../../bindings/creation";
-import { giantRatio, giantRingRadii, giantSize } from "../../game/levels/glacier/rooms";
+import { giantRatio, giantRingRadii, giantSize, isInsideGiantArena } from "../../game/levels/glacier/rooms";
 import { createRoomBarrier } from "../../game/levels/tutorial/barrier";
 import { findPath, relativeOrientations } from "../../game/math/path";
-import { add, choice, getDistance, range, random, signedDistance } from "../../game/math/std";
+import { add, getDistance, range, signedDistance } from "../../game/math/std";
+import { choice, random } from "../decisions";
 import { beamSpeed, waveSpeed } from "../../game/balancing/abilities";
 import { Orientation, orientations, orientationPoints } from "../components/orientable";
 import { Pattern } from "../components/behaviour";
 import { Position } from "../components/position";
 import { World } from "../ecs";
 import { TypedEntity } from "../entities";
+import { getClosestPlayer } from "../players";
 import { getIdentifierAndComponents, getIdentifiers, setIdentifier } from "../utils";
 import { getLootable } from "./collect";
 import { isDead, knockEntity } from "./damage";
@@ -83,6 +85,7 @@ function updateMinions(
       const spawner = getIdentifierAndComponents(world, "giant_spawner_center", ["POSITION"]);
       if (!spawner) return false;
       const generation = world.metadata.gameEntity.RENDERABLE.generation;
+      writing(memory);
       memory.countdown ??= generation + spawnerCountdownTicks;
       const remaining = Math.max(0, memory.countdown - generation);
       showSpawnerCountdown(world, spawner, remaining);
@@ -94,9 +97,11 @@ function updateMinions(
       memory.direction ??= choice(-1, 1);
       if (!memory.towersSpawned) {
         spawnGiantTowers(world, center, world.getEntityId(boss), memory.direction);
+        writing(memory);
         memory.towersSpawned = true;
       }
     }
+    writing(memory);
     memory.remaining = released ? 1 : 3;
   }
 
@@ -124,8 +129,10 @@ function updateMinions(
     }
     return;
   }
+  writing(memory);
   delete memory.exiting;
   if (!memory.remaining) {
+    writing(memory);
     delete memory.remaining;
     return;
   }
@@ -174,14 +181,12 @@ function clearGiantPassage(world: World, center: Position, door: Position, outsi
   }
 }
 
-const arenaContains = (center: Position, p: Position) =>
-  Math.abs(p.x - center.x) <= halfX && Math.abs(p.y - center.y) <= halfY;
-
 type Giant = TypedEntity<"POSITION" | "BEHAVIOUR" | "MOVABLE">;
 
 function clearGiantShot(world: World, memory: GiantMemory) {
   const shot = world.getEntityByIdAndComponents(memory.shot, ["HOMING"]);
   if (shot && isHomingActive(world, shot)) decayHoming(world, shot);
+  writing(memory);
   delete memory.shot;
 }
 
@@ -204,6 +209,7 @@ function updateGiantPursuit(world: World, boss: Giant, hero: TypedEntity<"POSITI
       const arrived = at(boss.POSITION, stance) ||
         (adjacent && getDistance(stance, boss.POSITION, level.size, 1, false) <= 1);
       if (!arrived && !(isPathable(world, stance) && walk(stance))) continue;
+      writing(memory);
       memory.stance = stance;
       return arrived;
     }
@@ -214,10 +220,12 @@ function updateGiantPursuit(world: World, boss: Giant, hero: TypedEntity<"POSITI
       if (generation < memory.chargeUntil!) return;
       setCharge(world, boss, false);
       if (hero.AFFECTABLE?.freeze) {
+        writing(memory);
         delete memory.chase;
         return;
       }
       const shot = shootHoming(world, boss, { type: "giantFreeze", target: world.getEntityId(hero), positions: [], ttl: 240 });
+      writing(memory);
       memory.shot = world.getEntityId(shot);
       memory.chase = "shot";
       return;
@@ -225,10 +233,12 @@ function updateGiantPursuit(world: World, boss: Giant, hero: TypedEntity<"POSITI
     case "shot": {
       const shot = world.getEntityByIdAndComponents(memory.shot, ["HOMING", "CASTABLE"]);
       if (shot?.CASTABLE.affected[world.getEntityId(hero)] && hero.AFFECTABLE?.freeze) {
+        writing(memory);
         memory.hits = boss.MELEE!.hits;
         memory.chase = "slap";
         walk(hero.POSITION, true);
       } else if (!shot || !isHomingActive(world, shot)) {
+        writing(memory);
         delete memory.chase;
       } else takeStance();
       return;
@@ -238,14 +248,17 @@ function updateGiantPursuit(world: World, boss: Giant, hero: TypedEntity<"POSITI
         walk(hero.POSITION, true);
         return;
       }
+      writing(memory);
       memory.chase = "return";
       if (takeStance()) delete memory.chase;
       return;
     case "return":
+      writing(memory);
       if (takeStance()) delete memory.chase;
       return;
     default:
       if (hero.AFFECTABLE?.freeze) return;
+      writing(memory);
       memory.aimSince ??= generation;
       if (generation - memory.aimSince < 10 && !takeStance(true)) return;
       delete memory.aimSince;
@@ -269,6 +282,7 @@ function updateGiantBeam(world: World, boss: Giant, hero: TypedEntity<"POSITION"
     if (beam) disposeGiantCast(world, beam);
   }
   if (nearby && memory.beam && !memory.beam.slash) {
+    writing(memory);
     delete memory.beam;
     setCharge(world, boss, false, rage);
   }
@@ -280,25 +294,29 @@ function updateGiantBeam(world: World, boss: Giant, hero: TypedEntity<"POSITION"
     const { facing, range, slash, freeze } = memory.beam;
     if (slash) {
       chargeSlash(world, boss, { ITEM: { carrier, bound: true, amount: 1, skill: "slash", material: "iron" } }, false);
+      writing(memory);
       memory.slashNext = tick + random(7, 12) - slashWindup;
     } else if (freeze) {
       castSpell(world, boss, { ITEM: { carrier, bound: true, amount: 1, spell: "wave", material: "iron", element: "water" } }, undefined, { volume: 0.65 });
     } else {
       const beam = castSpell(world, boss, { ITEM: { carrier, bound: true, amount: 1, spell: "beam", material: "diamond" } }, facing);
-      getSequence(world, beam, "spell")!.args.range = range;
+      writing(getSequence(world, beam, "spell")!.args).range = range;
     }
+    writing(memory);
     delete memory.beam;
     setCharge(world, boss, false, rage);
     return;
   }
   if (nearby) {
     if (tick < (memory.slashNext ?? 0)) return;
+    writing(memory);
     memory.beam = { facing: "down", range: 0, ready: tick + slashWindup, slash: true };
     setCharge(world, boss, true, rage);
     return;
   }
   if (active) return;
   if (Math.abs(x) + Math.abs(y) <= 6 && random(1, 3) === 1) {
+    writing(memory);
     memory.beam = { facing: "up", range: 0, ready: tick + windup, freeze: true };
     setCharge(world, boss, true, rage);
     return;
@@ -320,6 +338,7 @@ function updateGiantBeam(world: World, boss: Giant, hero: TypedEntity<"POSITION"
     const lead = Math.ceil((windup * game.REFERENCE.tick + along * beamSpeed) / heroTick);
     if (across && (!step || across * (step.x * axis.y - step.y * axis.x) >= 0 || Math.abs(across) > lead)) continue;
     if (boss.ORIENTABLE) writing(boss.ORIENTABLE).facing = facing;
+    writing(memory);
     memory.beam = { facing, range, ready: tick + windup };
     setCharge(world, boss, true, rage);
     break;
@@ -348,6 +367,7 @@ function endGiantMaze(world: World, boss: Giant, memory: GiantMemory, letDiscsFi
   for (const cast of [...world.getEntities(["CASTABLE"])])
     if (cast.CASTABLE.caster === caster && world.getEntityId(cast) !== caster) disposeGiantCast(world, cast);
   setCharge(world, boss, false);
+  writing(memory);
   delete memory.beam;
   delete memory.maze;
   delete memory.mazeWave;
@@ -363,12 +383,15 @@ export function finishGiantFight(world: World, boss: Giant) {
 }
 
 export function resetGiantAfterHaloLeaves(world: World, boss: Giant, hero?: TypedEntity<"PLAYER" | "POSITION">) {
-  if (!hero?.PLAYER.ghost || isDead(world, boss)) return false;
+  if ((!world.metadata.warpPlayer && !hero?.PLAYER.ghost) || isDead(world, boss)) return false;
   const door = getIdentifierAndComponents(world, "giant_door", ["POSITION", "LOCKABLE"]);
   const memory: GiantMemory | undefined = boss.BEHAVIOUR.patterns.find(p => p.name === "giant_boss")?.memory;
   if (!door || !memory?.phase) return false;
   const center = add(door.POSITION, { x: 0, y: -1 });
-  if (arenaContains(center, hero.POSITION)) return false;
+  if (world.metadata.warpPlayer
+    ? world.getEntities(["PLAYER", "POSITION"]).some(player =>
+        player.PLAYER.connected !== false && isInsideGiantArena(center, player.POSITION))
+    : hero && isInsideGiantArena(center, hero.POSITION)) return false;
 
   clearGiantHazards(world, memory.hazards);
   clearGiantMaze(world, memory.maze);
@@ -410,15 +433,25 @@ export function resetGiantAfterHaloLeaves(world: World, boss: Giant, hero?: Type
 export function updateGiant(
   world: World, boss: TypedEntity<"POSITION" | "BEHAVIOUR" | "MOVABLE">, memory: GiantMemory
 ) {
-  const hero = world.getEntity(["PLAYER", "POSITION"]);
   const level = world.metadata.gameEntity.LEVEL;
   const door = getIdentifierAndComponents(world, "giant_door", ["POSITION", "LOCKABLE"]);
   if (!door) return;
   const center = add(door.POSITION, { x: 0, y: -1 });
-  const inRoom = (p: Position) => arenaContains(center, p);
+  const inRoom = (p: Position) => isInsideGiantArena(center, p);
+  const hero = world.metadata.warpPlayer
+    ? getClosestPlayer(world, center, [], inRoom)
+    : world.getEntity(["PLAYER", "POSITION"]);
   const inside = hero && !isDead(world, hero) && inRoom(hero.POSITION);
   const queue = boss.BEHAVIOUR.patterns;
   const outside = add(center, { x: 0, y: 2 });
+  const clearExit = () => {
+    const occupants = world.metadata.warpPlayer
+      ? getCellEntities(world, outside)
+      : hero && at(hero.POSITION, outside) ? [hero] : [];
+    for (const player of occupants)
+      if (player.PLAYER && player.PLAYER.connected !== false)
+        knockEntity(world, player, "down", 1);
+  };
   const walk = (target: Position) => {
     const next = findPath(level.walkable, boss.POSITION, target, false, true)[0];
     if (next) writing(boss.MOVABLE).orientations = relativeOrientations(world, boss.POSITION, next, 1);
@@ -436,7 +469,10 @@ export function updateGiant(
     return true;
   };
   const distance = (p: Position, target: Position) => getDistance(p, target, level.size, 1);
-  if (inside && !memory.barrier) {
+  const waking = inside && memory.phase === "watch" &&
+    getDistance(center, hero.POSITION, level.size, giantRatio) <= giantRingRadii[0];
+  if (inside && (waking || (memory.phase && memory.phase !== "watch")) && !memory.barrier) {
+    writing(memory);
     memory.barrier = createRoomBarrier(world, center, {
       x: giantSize.x + 1, y: giantSize.y + 1,
     }).map(world.getEntityId);
@@ -445,6 +481,7 @@ export function updateGiant(
       const barrier = world.getEntityById(id);
       if (barrier) disposeEntity(world, barrier);
     }
+    writing(memory);
     delete memory.barrier;
   }
   // A vacant beat keeps the outer lap passable where a lane meets the wall.
@@ -453,12 +490,14 @@ export function updateGiant(
   switch (memory.phase) {
     case undefined: {
       if (!inside) return;
+      writing(memory);
       memory.phase = "watch";
       return;
     }
     case "watch":
-      if (!inside || getDistance(center, hero.POSITION, level.size, giantRatio) > giantRingRadii[0]) return;
+      if (!waking) return;
       queue.unshift(...shout(choice("Intruder\u0112", "Go away\u0112", "Leave me alone\u0112", "An enemy\u0112")), move(center));
+      writing(memory);
       memory.phase = "freeze";
       return;
     case "freeze": {
@@ -468,12 +507,13 @@ export function updateGiant(
       const spell = getSequence(world, wave, "spell")!;
       writing(spell.args.memory).double = true;
       queue.unshift(wait(3));
+      writing(memory);
       memory.phase = "leave";
       return;
     }
     case "leave":
-      if (hero && !distance(hero.POSITION, outside))
-        knockEntity(world, hero, "down", 1);
+      clearExit();
+      writing(memory);
       if (passDoor(true)) memory.phase = "align";
       return;
     case "align": {
@@ -489,6 +529,7 @@ export function updateGiant(
         .sort((a, b) => distance(boss.POSITION, a) - distance(boss.POSITION, b)));
       for (const stance of stances) {
         if (!distance(boss.POSITION, stance)) {
+          writing(memory);
           memory.stance = stance;
           memory.hits = boss.MELEE!.hits;
           queue.unshift(...shout(choice("You have no chance.", "I will crush you.", "Say goodbye.")));
@@ -507,6 +548,7 @@ export function updateGiant(
     case "strike": {
       if (boss.MELEE!.hits !== memory.hits) {
         queue.unshift(move(memory.stance!));
+        writing(memory);
         memory.phase = "summon";
         return;
       }
@@ -517,38 +559,44 @@ export function updateGiant(
     }
     case "summon":
       queue.unshift(...shout("Minions, fight\u0112"));
+      writing(memory);
       memory.phase = "return";
       return;
     case "return":
     case "maze_return":
       clearGiantPassage(world, center, door.POSITION, outside);
-      if (hero && at(hero.POSITION, outside)) knockEntity(world, hero, "down", 1);
+      clearExit();
       if (passDoor(false)) {
         queue.splice(2, 0, move(add(center, { x: 1, y: 0 })));
+        writing(memory);
         memory.phase = memory.phase === "return" ? "minions" : memory.retry;
       }
       return;
     case "minions":
       if (inside && updateMinions(world, boss, memory, hero, door, center)) {
         if (!memory.retry) queue.unshift(...shout(choice("Hmm?", "Huh?", "What?")));
+        writing(memory);
         memory.phase = memory.retry ? "maze_intro" : "flee_exit";
       }
       return;
     case "flee_exit":
       if (!inside) return;
       clearGiantPassage(world, center, door.POSITION, outside);
-      if (at(hero.POSITION, outside)) knockEntity(world, hero, "down", 1);
+      clearExit();
+      writing(memory);
       if (passDoor(true)) memory.phase = "flee";
       return;
     case "flee":
       if (!memory.hazards) {
         if (!inside) return;
+        writing(memory);
         memory.hazards = startGiantHazards(world, !!memory.retry);
       }
       if (updateGiantHazards(world, boss, center, memory.hazards, memory.direction ?? 1)) {
         clearGiantHazards(world, memory.hazards);
         clearGiantShot(world, memory);
         setCharge(world, boss, false);
+        writing(memory);
         delete memory.chase;
         delete memory.aimSince;
         memory.phase = "maze_intro";
@@ -559,13 +607,14 @@ export function updateGiant(
       if (!inside) return;
       if (boss.POSITION.y === center.y && Math.abs(boss.POSITION.x - center.x) <= 1) {
         clearGiantPassage(world, center, door.POSITION, outside);
-        if (at(hero.POSITION, outside)) knockEntity(world, hero, "down", 1);
+        clearExit();
         passDoor(true);
         return;
       }
       const stance = add(door.POSITION, { x: 0, y: 2 });
       if (at(boss.POSITION, stance)) {
         queue.unshift(...shout(choice("Still here?", "Come on...", "I'll show you!")));
+        writing(memory);
         memory.phase = "maze_charge";
         return;
       }
@@ -579,15 +628,18 @@ export function updateGiant(
       if (!inside) return;
       const tick = world.metadata.gameEntity.RENDERABLE.generation;
       if (memory.chargeUntil === undefined) {
+        writing(memory);
         memory.chargeUntil = tick + 3;
         setCharge(world, boss, true);
         return;
       }
       if (tick < memory.chargeUntil) return;
+      writing(memory);
       delete memory.chargeUntil;
       setCharge(world, boss, false);
       if (!memory.maze) {
         const duration = mazeDuration * 1.1 ** (memory.mazeRounds ?? 0);
+        writing(memory);
         memory.mazeUntil = tick + Math.ceil(duration / world.metadata.gameEntity.REFERENCE.tick);
         memory.mazeRounds = (memory.mazeRounds ?? 0) + 1;
         queue.unshift({ name: "vulnerable", memory: {} });
@@ -604,7 +656,9 @@ export function updateGiant(
     case "maze_wave": {
       const cast = world.getEntityById(memory.mazeWave);
       const wave = cast && getSequence(world, cast, "spell");
+      writing(memory);
       if ((memory.waves ?? 0) < mazeWaves) {
+        writing(memory);
         if (!wave || wave.elapsed >= (wave.args.duration - 2) * waveSpeed)
           memory.phase = "maze_charge";
       } else if (!wave) memory.phase = "maze";
@@ -614,6 +668,7 @@ export function updateGiant(
       if (world.metadata.gameEntity.RENDERABLE.generation >= (memory.mazeUntil ?? Infinity)) {
         endGiantMaze(world, boss, memory);
         queue.unshift({ name: "invincible", memory: {} });
+        writing(memory);
         memory.retry = !memory.retry ? choice("minions", "flee_exit") :
           memory.retry === "minions" ? "flee_exit" : "minions";
         delete memory.released;

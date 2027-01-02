@@ -6,10 +6,11 @@ import { bolt, waveSide } from "../../game/assets/templates/particles";
 import { addBackground, createDialog, getFacingLayers, rage } from "../../game/assets/ui";
 import { blastSpeed } from "../../game/balancing/abilities";
 import { giantFountainSites, giantRingCells, placeGiantSpawners } from "../../game/levels/glacier/giant";
-import { giantRingRadii, giantSize } from "../../game/levels/glacier/rooms";
+import { giantRingRadii, giantSize, isInsideGiantArena } from "../../game/levels/glacier/rooms";
 import { invertOrientation } from "../../game/math/path";
 import { getObstruction } from "../../game/math/tracing";
-import { add, choice, clamp, distribution, random, range, shuffle } from "../../game/math/std";
+import { add, clamp, range } from "../../game/math/std";
+import { choice, random, distribution, shuffle } from "../decisions";
 import { play } from "../../game/sound";
 import { particleHeight } from "../../renderers/interface/segments";
 import { entities } from "..";
@@ -20,6 +21,7 @@ import { Sequence, SequenceState, SpellSequence, WeatherSequence } from "../comp
 import { SpriteRef } from "../components/sprite";
 import { World } from "../ecs";
 import { TypedEntity } from "../entities";
+import { getClosestPlayer } from "../players";
 import { bumpEntity, getMotion, sampleMotion, setParticleMotion } from "../motion";
 import { setIdentifier } from "../utils";
 import { shootArrow } from "./ballistics";
@@ -106,7 +108,9 @@ function moveWaveParticles(
   world: World, state: SequenceState<SpellSequence>, cells: PictureCell[]
 ) {
   const { center } = state.args.memory as MegaMemory;
+  const now = world.metadata.presentation ? world.metadata.renderTime : world.metadata.elapsed;
   const previous = state.particles;
+  writing(state);
   state.particles = {};
   for (const { offset, sprite } of cells) {
     const step = orientationPoints[direction(offset)];
@@ -116,11 +120,11 @@ function moveWaveParticles(
     if (particle) {
       delete writing(previous)[key];
       const motion = getMotion(particle);
-      const from = motion ? sampleMotion(motion, world.metadata.elapsed) : origin;
+      const from = motion ? sampleMotion(motion, now) : origin;
       writing(particle.PARTICLE).offsetX = offset.x;
       writing(particle.PARTICLE).offsetY = offset.y;
       writing(particle.PARTICLE).animatedOrigin = from;
-      setParticleMotion(particle, from.x, from.y, world.metadata.elapsed, megaWaveStep);
+      setParticleMotion(particle, from.x, from.y, now, megaWaveStep);
       writing(state.particles)[offsetKey(offset)] = world.getEntityId(particle);
     } else {
       writing(state.particles)[offsetKey(offset)] = world.getEntityId(entities.createParticle(world, {
@@ -141,7 +145,8 @@ function paint(world: World, cast: TypedEntity<"POSITION" | "CASTABLE">, state: 
   const old = (state.args.memory as MegaMemory).tiles ?? {};
   const tiles: NonNullable<MegaMemory["tiles"]> = {};
   const id = world.getEntityId(cast);
-  if (kind === "wave") moveWaveParticles(world, state, cells);
+  if (kind === "wave" && !world.metadata.headless) moveWaveParticles(world, state, cells);
+  if (world.metadata.presentation ? kind !== "warn" : world.metadata.headless && kind === "warn") return;
   for (const { offset, sprite } of cells) {
     const key = offsetKey(offset);
     if (old[key]) {
@@ -183,6 +188,7 @@ function paint(world: World, cast: TypedEntity<"POSITION" | "CASTABLE">, state: 
     if (area) disposeEntity(world, area);
   }
   writing(state.args.memory).tiles = tiles;
+  writing(state.args);
   state.args.areas = [...activeAreas];
 }
 
@@ -243,10 +249,12 @@ export const giantMegaSpell: Sequence<SpellSequence, "POSITION" | "CASTABLE"> = 
   const releasing = kind === "bolt" && !memory.moving && flight >= 0;
   const moved = kind === "bolt" && (state.args.progress === -1 || releasing);
   if (moved) {
-    moveMegaBlast(world, state, memory);
+    if (!world.metadata.headless) moveMegaBlast(world, state, memory);
+    writing(memory);
     memory.moving = releasing;
   }
   if (!releasing && progress === state.args.progress) return { finished: false, updated: moved };
+  writing(state.args);
   state.args.progress = progress;
   if (kind === "bolt" && memory.hold !== undefined && flight < 0)
     return { finished: false, updated: moved };
@@ -301,9 +309,11 @@ function launch(
       x: clamp(origin.x, -edge.x - offset.x, edge.x - offset.x - warningWidth + 1),
       y: clamp(origin.y, -edge.y - offset.y, edge.y - offset.y - warningHeight + 1),
     });
+    writing(memory);
     memory.picture = cells.map(({ offset, sprites }) => ({ offset, sprite: sprites[0] }));
     memory.other = cells.map(({ offset, sprites }) => ({ offset, sprite: sprites[1] }));
   } else if (kind === "bolt") {
+    writing(memory);
     memory.picture = boltPicture();
     memory.hold = boltHoldTicks * world.metadata.gameEntity.REFERENCE.tick;
     Object.assign(writing(cast.CASTABLE), { true: 3, knock: 2, retrigger: 1, reproc: 1 });
@@ -349,9 +359,10 @@ export type LargeGiantFight = {
 
 export function startLargeGiantFight(world: World, giant: TypedEntity<"POSITION">, center: Position) {
   const generation = world.metadata.gameEntity.RENDERABLE.generation;
-  const hero = world.getEntity(["PLAYER", "POSITION"]);
-  if (hero && !isDead(world, hero) && hero.POSITION.x >= center.x - 2 && hero.POSITION.x <= center.x + 1 &&
-      hero.POSITION.y >= center.y - 3 && hero.POSITION.y <= center.y) {
+  for (const hero of world.getEntities(["PLAYER", "POSITION"])) {
+    if (hero.PLAYER.connected === false || isDead(world, hero) ||
+        hero.POSITION.x < center.x - 2 || hero.POSITION.x > center.x + 1 ||
+        hero.POSITION.y < center.y - 3 || hero.POSITION.y > center.y) continue;
     // The eye opening is enclosed once the last body cells arrive.
     moveEntity(world, hero, findNearbyDroppable(world, { x: hero.POSITION.x, y: center.y - 6 }));
   }
@@ -387,6 +398,7 @@ function advanceAttack(world: World, giant: TypedEntity<"POSITION" | "BELONGABLE
     const tornadoLength = tornadoMaxRadius * tornadoGrowStep + tornadoHoldTicks +
       Math.ceil((tornadoMaxRadius * 2 + 1) ** 2 * giantGustStep / tick);
     const type = attacks[distribution(...[boltLength, waveLength, tornadoLength, stompLength].map(phaseWeight))];
+    writing(memory);
     memory.tactic = { type, start: generation };
     if (type === "bolt") {
       const target = hero?.POSITION ?? memory.center;
@@ -460,6 +472,7 @@ function advanceAttack(world: World, giant: TypedEntity<"POSITION" | "BELONGABLE
     finished = elapsed >= stompLength;
   }
   if (finished) {
+    writing(memory);
     delete memory.tactic;
     memory.nextAttack = generation + attackPause;
   }
@@ -504,6 +517,7 @@ function floodEdge(world: World, memory: LargeGiantFight) {
   for (let count = 0; count < 3 && frontier.length; count++) {
     const index = distribution(...frontier.map(cell => cell.weight));
     const [{ point }] = writing(frontier).splice(index, 1);
+    writing(memory);
     const flood = memory.flood ??= {};
     for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) {
       const target = add(point, { x: dx, y: dy });
@@ -543,17 +557,21 @@ function advanceRoom(world: World, giant: TypedEntity<"POSITION" | "BELONGABLE">
     const type = hazards[distribution(
       ...[averageArrowDuration, weatherDuration, quietDuration, weatherDuration, discDuration].map(phaseWeight)
     )];
+    writing(memory);
     memory.room = { type, start: generation };
     if (type === "arrows") {
       const facing = choice(...orientations);
       const across = orientationPoints[facing].x ? edge.y : edge.x;
+      writing(memory.room);
       Object.assign(memory.room, {
         facing, lanes: shuffle(range(-across, across)),
         flight: orientationPoints[facing].x ? edge.x : edge.y,
       });
     } else if (type === "snow" || type === "rain") {
+      writing(memory.room);
       memory.room.weather = startWeather(world, memory.center, type, generation, weatherDuration);
-      (memory.weather ??= []).push(memory.room.weather);
+      writing(memory);
+      writing((memory.weather ??= [])).push(memory.room.weather);
     }
   }
   const room = memory.room;
@@ -567,6 +585,7 @@ function advanceRoom(world: World, giant: TypedEntity<"POSITION" | "BELONGABLE">
       const position = add(memory.center, { x: side.x * edge.x, y: side.y * edge.y });
       const across = side.x ? edge.y : edge.x;
       for (let shot = 0; shot < 7; shot++) {
+        writing(room);
         if (!room.lanes?.length) room.lanes = shuffle(range(-across, across));
         const lane = writing(room.lanes).pop()!;
         shootArrow(world, giant, { ITEM: {
@@ -582,9 +601,11 @@ function advanceRoom(world: World, giant: TypedEntity<"POSITION" | "BELONGABLE">
     const lines = room.discLines ?? [];
     for (const { facing, lane } of lines)
       fireDisc(world, giant, memory.center, facing, lane, false);
+    writing(room);
     room.discLines = lines.filter(line => elapsed < line.last);
 
     if (elapsed >= 0 && elapsed < discFiringTicks) {
+      writing(room);
       const sides = room.discSides ??= shuffle([...orientations]);
       const pair = elapsed % 2;
       for (let index = 0; index < 2; index++) {
@@ -618,6 +639,7 @@ function advanceRoom(world: World, giant: TypedEntity<"POSITION" | "BELONGABLE">
     }
   }
   if (elapsed >= duration) {
+    writing(memory);
     delete memory.room;
     memory.nextHazard = generation + roomPause;
   }
@@ -636,6 +658,7 @@ function restoreArenaFloor(world: World, memory: LargeGiantFight) {
     if (cell !== "air") registerEntity(world, createCell(world, point, cell, "visible", false).cell);
     if (snow && !isSnowy(world, point)) registerEntity(world, applySnow(world, point));
   }
+  writing(memory);
   memory.flood = {};
   const spawners = getGiantSpawners(world);
   if (!spawners.length) writing(spawners).push(...placeGiantSpawners(world, memory.center));
@@ -656,6 +679,7 @@ function stopLargePhases(world: World, giant: TypedEntity<"POSITION">, memory: L
     const entity = world.getEntityById(id);
     if (entity) disposeEntity(world, entity);
   }
+  writing(memory);
   memory.fires = [];
   memory.weather = [];
   delete memory.tactic;
@@ -679,7 +703,10 @@ function stopLargePhases(world: World, giant: TypedEntity<"POSITION">, memory: L
 
 export const largeGiantFight: Sequence<{ step: "fight"; memory: LargeGiantFight }, "POSITION" | "BELONGABLE"> = (world, giant, state) => {
   const { memory } = state.args;
-  const hero = world.getEntity(["PLAYER", "POSITION"]);
+  const inRoom = (position: Position) => isInsideGiantArena(memory.center, position);
+  const hero = world.metadata.warpPlayer
+    ? getClosestPlayer(world, giant.POSITION, [], inRoom)
+    : world.getEntity(["PLAYER", "POSITION"]);
   const generation = world.metadata.gameEntity.RENDERABLE.generation;
   if (isDead(world, giant)) {
     stopLargePhases(world, giant, memory);
@@ -688,20 +715,24 @@ export const largeGiantFight: Sequence<{ step: "fight"; memory: LargeGiantFight 
   if (!hero || isDead(world, hero)) {
     if (!memory.interrupted) {
       stopLargePhases(world, giant, memory);
+      writing(memory);
       memory.interrupted = true;
     }
-    if (!memory.resetFlood && hero?.PLAYER.ghost && !inside({
-      x: hero.POSITION.x - memory.center.x, y: hero.POSITION.y - memory.center.y,
-    })) {
+    if (!memory.resetFlood && (world.metadata.warpPlayer
+      ? !world.getEntities(["PLAYER", "POSITION"]).some(player =>
+          player.PLAYER.connected !== false && inRoom(player.POSITION))
+      : hero?.PLAYER.ghost && !inRoom(hero.POSITION))) {
       restoreArenaFloor(world, memory);
+      writing(memory);
       memory.resetFlood = true;
     }
     return { finished: false, updated: false };
   }
   if (memory.interrupted) {
-    if (!inside({ x: hero.POSITION.x - memory.center.x, y: hero.POSITION.y - memory.center.y })) {
+    if (!inRoom(hero.POSITION)) {
       return { finished: false, updated: false };
     }
+    writing(memory);
     delete memory.interrupted;
     delete memory.resetFlood;
     memory.nextAttack = generation + attackPause;
@@ -712,11 +743,13 @@ export const largeGiantFight: Sequence<{ step: "fight"; memory: LargeGiantFight 
     const cast = world.getEntityById(tactic.id);
     const progress = cast && getSequence(world, cast, "spell")?.args.progress;
     if (progress === undefined || progress >= (tactic.type === "bolt" ? boltRelease : waveRelease)) {
+      writing(memory);
       delete memory.tactic;
       memory.nextAttack = generation + attackPause;
     }
   }
   if (memory.last === generation) return { finished: false, updated: false };
+  writing(memory);
   memory.last = generation;
   if (memory.weather) memory.weather = memory.weather.filter(id => world.getEntityById(id));
   memory.fires = memory.fires.filter(({ id, end }) => {

@@ -1,3 +1,4 @@
+import * as simulation from "../../engine/simulation";
 import { EvilPetCombat } from "../../engine/systems/evilPetCombat";
 import { getItemConsumption } from "../../engine/systems/consume";
 import { collectItem } from "../../engine/systems/collect";
@@ -80,7 +81,7 @@ it.each([false, true])("warns on each fish impact and heals only for its own fis
 
 it("casts the knocking wave before fish land when fish is the first phase", () => {
   const { world, pet, state } = fight(undefined, 5);
-  const random = jest.spyOn(Math, "random").mockReturnValue(0);
+  const random = jest.spyOn(simulation, "decisionDraw").mockReturnValue(0);
   try {
     advanceUntil(world, () => !!getActiveSpell(world, pet, "castWave1"));
     expect(state.phase).toBe("fish");
@@ -157,6 +158,8 @@ it("can hit the hero without spending the Evil Pet's shield at launch", () => {
 
 it("alternates chasing and vulnerable sleep three times, dealing melee damage on contact", () => {
   const { world, hero, pet, state } = fight("hunt");
+  // Isolate the walk and sleep cadence from the separate dash phase.
+  moveEntity(world, hero, { x: pet.POSITION.x, y: pet.POSITION.y + 1 });
   let hit = false;
   const expression: (string | undefined)[] = [];
   const movementWhileAsleep: typeof pet.POSITION[] = [];

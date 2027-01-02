@@ -9,16 +9,19 @@ import { customSprite, spriteRef } from "../../game/assets/spriteIds";
 import { none, spikes, warnOff, warnOn } from "../../game/assets/sprites";
 import { getFacingLayers, rage } from "../../game/assets/ui";
 import { giantRingCells, giantRingSites } from "../../game/levels/glacier/giant";
-import { giantRingRadii } from "../../game/levels/glacier/rooms";
+import { giantRingRadii, isInsideGiantArena } from "../../game/levels/glacier/rooms";
 import { findPath, relativeOrientations } from "../../game/math/path";
-import { choice, combine, random, range, signedDistance } from "../../game/math/std";
+import { combine, range, signedDistance } from "../../game/math/std";
+import { choice, random } from "../decisions";
 import { entities } from "..";
 import { getEmptyCastable } from "../components/castable";
 import { Orientation, orientations, orientationPoints } from "../components/orientable";
 import { Position } from "../components/position";
 import { Sequence, SlashSequence, SlashSweep, SpellSequence } from "../components/sequencable";
 import { World } from "../ecs";
+import { presentationSprites } from "../presentation";
 import { TypedEntity } from "../entities";
+import { getClosestPlayer } from "../players";
 import { getLimbs, isDead } from "./damage";
 import { setGiantCharge } from "./giantTowers";
 import { shootHoming } from "./homing";
@@ -91,17 +94,29 @@ export const giantRingSpikes: Sequence<SpellSequence, "CASTABLE"> = (world, cast
   const raised = state.elapsed - (4.25 * tick);
   const duration = state.args.duration * tick;
   const giant = world.getEntityById(cast.CASTABLE.caster);
-  if (raised >= duration || !giant || isDead(world, giant)) {
+  if (!world.metadata.presentation && (raised >= duration || !giant || isDead(world, giant))) {
     for (const id of state.args.areas) disposeEntity(world, world.assertById(id));
+    writing(state.args);
     state.args.areas = [];
     return { finished: true, updated: true };
   }
 
+  if (world.metadata.headless) {
+    if (raised >= 0 && state.args.progress < 0) {
+      writing(state.args);
+      state.args.progress = 0;
+      const castable = world.getEntityId(cast);
+      for (const id of state.args.areas)
+        world.addComponentToEntity(world.assertById(id), "EXERTABLE", { castable });
+    }
+    return { finished: false, updated: false };
+  }
   const frame = Math.floor(raised / (tick / 4));
   const pose = raised >= 0
     ? Math.min(frame, 2, state.args.duration * 4 - 1 - frame)
     : state.elapsed >= 4 * tick ? -3 : -1 - Math.floor(state.elapsed / getWarningStep(world)) % 2;
-  if (pose === state.args.progress) return { finished: false, updated: false };
+  if (!world.metadata.presentation && pose === state.args.progress) return { finished: false, updated: false };
+  writing(state.args);
   state.args.progress = pose;
   const sprite: SpriteRef = pose >= 0
     ? { id: spikes.id, amount: pose + 1 }
@@ -109,11 +124,16 @@ export const giantRingSpikes: Sequence<SpellSequence, "CASTABLE"> = (world, cast
   const castable = world.getEntityId(cast);
   const tiles: number[] = raised >= 0 ? state.args.areas : state.args.memory.warnings;
   for (const id of tiles) {
-    const tile = world.assertByIdAndComponents(id, ["SPRITE", "RENDERABLE"]);
-    if (tile.SPRITE.id === sprite.id && tile.SPRITE.amount === sprite.amount) continue;
-    tile.SPRITE = sprite;
-    if (raised >= 0 && !tile.EXERTABLE)
-      world.addComponentToEntity(tile, "EXERTABLE", { castable });
+    const tile = world.getEntityByIdAndComponents(id, ["SPRITE", "RENDERABLE"]);
+    if (!tile) continue;
+    const previous = presentationSprites.get(tile) ?? tile.SPRITE;
+    if (previous.id === sprite.id && previous.amount === sprite.amount) continue;
+    if (world.metadata.presentation) presentationSprites.set(tile, sprite);
+    else {
+      writing(tile).SPRITE = sprite;
+      if (raised >= 0 && !tile.EXERTABLE)
+        world.addComponentToEntity(tile, "EXERTABLE", { castable });
+    }
     rerenderEntity(world, tile);
   }
   return { finished: false, updated: false };
@@ -209,18 +229,22 @@ function giantSlashSweep(origin: Position, limbs: TypedEntity[]): SlashSweep[] {
       return !!(slashColumns[xInset] || slashRows[yInset]);
     };
     const halves = Number(pixel(0)) + 2 * Number(pixel(1));
+    writing(sweep);
     if (halves) sweep.push({ offset, sprite: slashHalves[halves - 1], areas: [], order: nearest(offset, edges) });
   }
+  writing(sweep);
   sweep.sort((a, b) => a.order - b.order);
   const offsets = sweep.map(part => part.offset);
-  for (const point of exposed) sweep[nearest(point, offsets)].areas.push(point);
+  for (const point of exposed) writing(sweep[nearest(point, offsets)].areas).push(point);
   return sweep;
 }
 
 export function updateRevivedGiant(
   world: World, giant: TypedEntity<"POSITION" | "MOVABLE">, memory: RevivedFight, generation: number
 ) {
-  const hero = world.getEntity(["POSITION", "PLAYER"]);
+  const hero = world.metadata.warpPlayer
+    ? getClosestPlayer(world, giant.POSITION, [], position => isInsideGiantArena(memory.center, position))
+    : world.getEntity(["POSITION", "PLAYER"]);
   if (!hero || isDead(world, hero)) return;
   const game = world.metadata.gameEntity;
   const level = game.LEVEL;
@@ -230,6 +254,7 @@ export function updateRevivedGiant(
 
   if (generation >= memory.nextSpikes) {
     warnGiantRing(world, giant, memory.center, choice(...giantRingRadii));
+    writing(memory);
     memory.nextSpikes = generation + random(20, 30);
   }
   if (giant.STATS!.hp < giant.STATS!.maxHp) {
@@ -247,10 +272,12 @@ export function updateRevivedGiant(
   if (memory.slash !== undefined) {
     if (memory.chargeAt !== undefined && generation >= memory.chargeAt) {
       setGiantCharge(world, giant, false);
+      writing(memory);
       delete memory.chargeAt;
     }
     const attack = world.getEntityById(memory.slash);
     if (attack && getSequence(world, attack, "slash")) return;
+    writing(memory);
     delete memory.slash;
     memory.walkAt = generation + 3;
     setGiantCharge(world, giant, true, rage);
@@ -258,6 +285,7 @@ export function updateRevivedGiant(
   }
   if (memory.walkAt !== undefined) {
     if (generation < memory.walkAt) return;
+    writing(memory);
     delete memory.walkAt;
     setGiantCharge(world, giant, false);
   }
@@ -265,6 +293,7 @@ export function updateRevivedGiant(
   if (memory.chargeAt !== undefined) {
     if (generation < memory.chargeAt) return;
     if (memory.blasts === 2) {
+      writing(memory);
       delete memory.chargeAt;
       delete memory.blasts;
       memory.nextBlast = generation + random(12, 18);
@@ -279,9 +308,11 @@ export function updateRevivedGiant(
       carrier, bound: true, amount: 1, spell: "blast", material: "diamond",
     } }, aim, { origin: mouth });
     const { args } = getSequence(world, blast, "spell")!;
+    writing(args);
     args.range *= 2;
     args.duration *= 2;
     writing(args.memory).speed = 3;
+    writing(memory);
     memory.blasts = (memory.blasts ?? 0) + 1;
     memory.chargeAt = generation + (memory.blasts === 1 ? 3 : 2);
     return;
@@ -300,6 +331,7 @@ export function updateRevivedGiant(
       windup: 7 * game.REFERENCE.tick,
     });
     if (cast) {
+      writing(memory);
       memory.slash = world.getEntityId(cast);
       memory.chargeAt = generation + 7;
       memory.nextSlash = generation + random(50, 65);
@@ -308,12 +340,14 @@ export function updateRevivedGiant(
     }
   }
   if (generation >= memory.nextBlast) {
+    writing(memory);
     memory.chargeAt = generation + 3;
     setGiantCharge(world, giant, true, rage);
     return;
   }
 
   if (generation < (memory.nextStep ?? 0)) return;
+  writing(memory);
   memory.nextStep = generation + 3;
   const target = hero.POSITION;
   const stepFrom = (position: Position, facing: Orientation) =>

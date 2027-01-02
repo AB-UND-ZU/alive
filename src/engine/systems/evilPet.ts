@@ -6,7 +6,8 @@ import { addBackground, createDialog, createShout, recolorSprite, sleep1, sleep2
 import { getItemSprite } from "../../game/assets/utils";
 import { getItemSellPrice } from "../../game/balancing/trading";
 import { roomSize } from "../../game/levels/tutorial/areas";
-import { choice, combine, getDistance, shuffle, signedDistance } from "../../game/math/std";
+import { combine, getDistance, signedDistance } from "../../game/math/std";
+import { choice, shuffle } from "../decisions";
 import { Item } from "../components/item";
 import { Position } from "../components/position";
 import { orientations, orientationPoints } from "../components/orientable";
@@ -16,7 +17,7 @@ import { World } from "../ecs";
 import { TypedEntity } from "../entities";
 import { collectItem } from "./collect";
 import { EvilPetCombat, moveEvilPet, updateEvilPetCombat } from "./evilPetCombat";
-import { isDead } from "./damage";
+import { getClosestPlayer } from "../players";
 import { dropBagItem, findAdjacentDroppable } from "./drop";
 import { getItemConsumption } from "./consume";
 import { disposeSequence } from "./map";
@@ -83,6 +84,7 @@ function updateEvilPetRequests(
       sleepPet(world, pet);
       return;
     }
+    writing(state);
     state.home = { ...pet.POSITION };
     state.stage = 0;
     state.rewards = pet.INVENTORY.items.flatMap(id => {
@@ -121,12 +123,14 @@ function updateEvilPetRequests(
       return;
     }
     expression(world, pet, heart);
+    writing(state);
     state.heartUntil = now + 3000;
     return;
   }
   const due = now >= (state.nextAsk ?? 0);
   const expired = due && state.attempts === 3;
   if (due && !expired) {
+    writing(state);
     state.wanted ??= chooseRequest(world, hero, state.stage!);
     state.attempts = (state.attempts ?? 0) + 1;
     const red = state.attempts === 3;
@@ -143,7 +147,7 @@ function updateEvilPetRequests(
   if (!state.wanted) return;
   const home = state.home;
   for (const drop of world.getEntities(["LOOTABLE", "INVENTORY", "POSITION"])) {
-    if (drop.LOOTABLE.droppedBy !== world.getEntityId(hero) ||
+    if (!world.getEntityByIdAndComponents(drop.LOOTABLE.droppedBy, ["PLAYER"]) ||
       Math.abs(signedDistance(home.x, drop.POSITION.x, size)) >= roomSize.x / 2 ||
       Math.abs(signedDistance(home.y, drop.POSITION.y, size)) >= roomSize.y / 2) continue;
     const item = drop.INVENTORY.items.map(id => world.getEntityByIdAndComponents(id, ["ITEM"]))
@@ -162,11 +166,14 @@ function updateEvilPetRequests(
     if (!collectItem(world, pet, drop, undefined, world.getEntityId(gift))) return;
     expression(world, pet);
     if (state.stage === 3) {
+      writing(state);
       state.fetch = { step: 0, playing: true };
     } else {
       state.stage!++;
+      writing(state);
       state.attempts = 0;
     }
+    writing(state);
     delete state.wanted;
     return;
   }
@@ -186,12 +193,12 @@ export function updateEvilPet(
   pet: TypedEntity<"INVENTORY" | "MOVABLE" | "POSITION" | "TOOLTIP" | "STATS" | "BELONGABLE">,
   memory: EvilPetMemory
 ) {
-  const hero = world.getEntity(["PLAYER", "POSITION", "INVENTORY"]);
-  if (!hero || isDead(world, hero)) return;
   const center = memory.home ?? pet.POSITION;
   const { size } = world.metadata.gameEntity.LEVEL;
-  if (Math.abs(signedDistance(center.x, hero.POSITION.x, size)) >= roomSize.x / 2 ||
-      Math.abs(signedDistance(center.y, hero.POSITION.y, size)) >= roomSize.y / 2) return;
+  const hero = getClosestPlayer(world, pet.POSITION, ["INVENTORY"], point =>
+    Math.abs(signedDistance(center.x, point.x, size)) < roomSize.x / 2 &&
+    Math.abs(signedDistance(center.y, point.y, size)) < roomSize.y / 2);
+  if (!hero) return;
 
   if (!memory.combat) {
     const attacked = pet.STATS.hp < pet.STATS.maxHp || pet.AFFECTABLE?.burn || pet.AFFECTABLE?.freeze;
@@ -206,12 +213,14 @@ export function updateEvilPet(
     }
     const result = attacked ? "hostile" : updateEvilPetRequests(world, pet, hero, memory);
     if (result !== "hostile") {
+      writing(memory);
       if (result === "peaceful") memory.peaceful = true;
       return;
     }
     writing(pet.BELONGABLE).faction = "hostile";
     writing(pet.TOOLTIP).enemy = true;
     expression(world, pet, undefined, createShout("..."));
+    writing(memory);
     memory.home ??= { ...center };
     delete memory.peaceful;
     memory.combat = {};

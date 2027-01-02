@@ -4,7 +4,7 @@ import { World } from "../../../engine";
 import { TypedEntity } from "../../../engine/entities";
 import { chickenEmote, growChicken, layEgg } from "../../../engine/systems/ai";
 import { consumeChickenFeed } from "../../../engine/systems/collect";
-import { hatchEgg } from "../../../engine/systems/drop";
+import { dropBagItem, hatchEgg } from "../../../engine/systems/drop";
 import { getCellEntities, registerEntity } from "../../../engine/systems/map";
 import { isWalkable } from "../../../engine/systems/movement";
 import { getIdentifiersAndComponents, setIdentifier } from "../../../engine/utils";
@@ -21,7 +21,6 @@ export type ChickenRoomState = {
   peaceful?: { hp: number; hit?: number }[];
   target?: number;
   done?: boolean;
-  rewarded?: boolean;
   tick?: number;
   egg?: number;
   at?: number;
@@ -53,22 +52,26 @@ function wounds(bird: TypedEntity<"STATS">) {
   return { hp: bird.STATS.hp, hit: marker?.args.type !== "heal" ? marker?.reference : undefined };
 }
 
-export function updateChickenRoom(world: World, room: GlacierRoom, state: ChickenRoomState): boolean {
+export function updateChickenRoom(world: World, room: GlacierRoom, state: ChickenRoomState, target: number): boolean {
   if (state.done) return true;
   const clock = world.metadata.gameEntity;
   const tick = clock.RENDERABLE.generation;
   if (state.spawners) {
     if (state.tick !== tick) {
+      writing(state);
       state.tick = tick;
-      const hero = world.getEntity(["PLAYER"]);
-      if (hero && state.target !== world.getEntityId(hero)) {
+      if (state.target !== target) {
         const flock = getIdentifiersAndComponents(world, waveName + ":mob", ["BEHAVIOUR"]);
         if (flock.length) {
-          state.target = world.getEntityId(hero);
           for (const rooster of flock) {
-            const chase = rooster.BEHAVIOUR.patterns.findIndex(p => p.name === "chase");
-            if (chase >= 0) rooster.BEHAVIOUR.patterns.splice(chase, 0, { name: "kill", memory: { target: state.target } });
+            const patterns = rooster.BEHAVIOUR.patterns;
+            const attack = patterns.find(p => p.name === "kill" && p.memory.target === state.target);
+            const chase = patterns.findIndex(p => p.name === "chase");
+            if (attack) writing(attack.memory).target = target;
+            else if (chase >= 0) writing(patterns).splice(chase, 0, { name: "kill", memory: { target } });
           }
+          writing(state);
+          state.target = target;
         }
       }
       state.done = state.spawners.every(id => !world.getEntityById(id));
@@ -76,6 +79,7 @@ export function updateChickenRoom(world: World, room: GlacierRoom, state: Chicke
     return !!state.done;
   }
 
+  writing(state);
   state.family ??= getIdentifiersAndComponents(world, familyName, ["NPC"]).map(world.getEntityId);
   const family = state.family.flatMap(id => {
     const bird = world.getEntityByIdAndComponents(id, ["NPC", "STATS", "BEHAVIOUR", "TOOLTIP", "POSITION", "INVENTORY"]);
@@ -94,6 +98,7 @@ export function updateChickenRoom(world: World, room: GlacierRoom, state: Chicke
       if (item) writing(item.ITEM).bound = false;
       world.addComponentToEntity(nest, "HOOKABLE", { escaping: false });
     }
+    writing(state);
     delete state.peaceful;
     state.spawners = startRoosters(world, room);
     return false;
@@ -107,10 +112,19 @@ export function updateChickenRoom(world: World, room: GlacierRoom, state: Chicke
       const chick = hatchEgg(world, nest, true);
       if (chick) {
         setIdentifier(world, chick, familyName);
+        // Use the same keys the parents would drop on death.
+        for (const parent of family) {
+          const key = parent.INVENTORY.items
+            .map(id => world.getEntityByIdAndComponents(id, ["ITEM", "SPRITE"]))
+            .find(item => item?.ITEM.consume === "key");
+          if (key) dropBagItem(world, parent, key);
+        }
         writing(state.family).push(world.getEntityId(chick));
+        writing(state);
         state.peaceful = [...family, world.assertComponents(chick, ["STATS"])].map(wounds);
       }
     }
+    writing(state);
     state.tick = tick;
     return !!state.peaceful;
   }
@@ -124,6 +138,7 @@ export function updateChickenRoom(world: World, room: GlacierRoom, state: Chicke
   const growing = family[0].NPC.type === "chick";
   if (!state.at) {
     const ticks = waitTicks();
+    writing(state);
     state.at = tick + ticks;
     for (const bird of family) {
       writing(bird.BEHAVIOUR.patterns).unshift({ name: "wait", memory: { ticks } });
@@ -151,6 +166,7 @@ export function updateChickenRoom(world: World, room: GlacierRoom, state: Chicke
     // The hen broods this egg until its three crack frames finish.
     writing(egg.ITEM).bound = true;
     if (nest.HOOKABLE) world.removeComponentFromEntity(world.assertComponents(nest, ["HOOKABLE"]), "HOOKABLE", false);
+    writing(state);
     state.egg = world.getEntityId(nest);
     state.at = tick + waitTicks() - 3;
   }
