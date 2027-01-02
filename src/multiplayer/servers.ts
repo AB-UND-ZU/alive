@@ -1,3 +1,5 @@
+export const connectionTimeout = 5000;
+
 export const serverUrl = (value: string, secure = globalThis.location?.protocol === "https:") => {
   const host = value.trim();
   if (!/^(?:[\w.-]+|\[[\da-f:]+\])(?::\d+)?$/i.test(host))

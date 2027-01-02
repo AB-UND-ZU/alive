@@ -234,6 +234,11 @@ export default function World({
     };
 
     const enterRoom = (room: WorldType) => {
+      if (activeWorld.current === room) {
+        setSuspended(false);
+        for (const listener of Object.values(room.metadata.listeners)) listener(true);
+        return;
+      }
       connectWorld(room);
       room.metadata.readOnlySaves = true;
       showWorld(room);

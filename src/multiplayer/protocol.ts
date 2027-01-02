@@ -5,7 +5,7 @@ import { World } from "../engine/ecs";
 import { normalize, signedDistance } from "../game/math/std";
 import { createMatrix } from "../game/math/matrix";
 import { isPathable } from "../engine/systems/movement";
-import { moveMotion, updateCameraMotion } from "../engine/motion";
+import { bumpEntity, moveMotion, updateCameraMotion, updateParticleMotion } from "../engine/motion";
 import { invalidateOcclusion, registerEntity, unregisterEntity, updateWalkable } from "../engine/systems/map";
 import { size } from "./room";
 import { orientations } from "../engine/components/orientable";
@@ -274,6 +274,11 @@ function visibleEntity(world: World, entity: TypedEntity, player: number) {
   if (entity.PLAYER && id !== player) {
     // Nearby players can be hit and drawn, but their controls, bag and menus are private.
     const { weapon, tool, spell } = entity.EQUIPPABLE ?? {};
+    const { melee, marker, condition } = entity.SEQUENCABLE?.states ?? {};
+    const states: Entity["SEQUENCABLE"]["states"] = {};
+    if (melee) states.melee = melee;
+    if (marker) states.marker = marker;
+    if (condition?.name === "toolCondition") states.condition = condition;
     return {
       ...entity,
       PLAYER: {
@@ -291,7 +296,7 @@ function visibleEntity(world: World, entity: TypedEntity, player: number) {
       EQUIPPABLE: { weapon, tool, spell },
       ACTIONABLE: undefined,
       COLLECTABLE: undefined,
-      SEQUENCABLE: { states: {} },
+      SEQUENCABLE: { states },
       MOVABLE: entity.MOVABLE && {
         ...entity.MOVABLE,
         orientations: [],
@@ -577,7 +582,10 @@ function updateCoverage(world: World, region: Rectangle) {
 // Keep the live entity objects and the local reader's animations across corrections.
 export function restore(world: World, frame: Frame) {
   const { local, localParticles } = presentation(world, frame);
-  world.metadata.elapsed = world.metadata.renderTime = world.metadata.playtime = frame.t;
+  world.metadata.elapsed = world.metadata.playtime = frame.t;
+  world.metadata.renderTime = world.metadata.controller?.replaying
+    ? Math.max(world.metadata.renderTime, frame.t)
+    : frame.t;
   for (const entity of world.getEntities(["POPUP", "SEQUENCABLE"])) {
     const current = entity.SEQUENCABLE.states.popup;
     const incoming = frame.rows
@@ -606,6 +614,7 @@ export function restore(world: World, frame: Frame) {
     const current = encode(entity, states);
     const changed = (name: keyof Entity) => current.get(codes.get(name)!) !== row.get(codes.get(name)!);
     const moved = changed("POSITION");
+    const bumped = entity.BUMPABLE && changed("BUMPABLE");
     if (moved && entity.POSITION) unregisterEntity(world, entity);
     if (states) current.delete(codes.get("SEQUENCABLE_ACTIVE")!);
     for (const code of current.keys())
@@ -644,6 +653,9 @@ export function restore(world: World, frame: Frame) {
       else world.addComponentToEntity(entity, name, data);
     }
     if (states && entity.SEQUENCABLE) Object.assign(entity.SEQUENCABLE.states, states);
+    if (bumped && entity.BUMPABLE && id !== frame.player)
+      bumpEntity(world, entity, entity.BUMPABLE.orientation, entity.BUMPABLE.generation);
+    if (entity.PARTICLE && changed("PARTICLE")) updateParticleMotion(world, entity);
     if (moved && entity.POSITION) registerEntity(world, entity);
     else if (entity.POSITION) {
       if (changed("LIGHT")) invalidateOcclusion(world);

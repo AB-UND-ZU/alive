@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { networkInterfaces } from "node:os";
 import WebSocket from "ws";
 import { buildVersion } from "../game/assets/version";
-import { isUsername } from "./servers";
+import { registerEntity, unregisterEntity } from "../engine/systems/map";
+import { closePopup } from "../engine/systems/popup";
+import { connectionTimeout, isUsername } from "./servers";
 import { createRoom, joinRoom } from "./room";
 import { difference, Frame, project } from "./protocol";
 import { advanceTo, Command, nextDeadline, perform, readyIn, validInput } from "./simulation";
@@ -19,16 +21,17 @@ const server = new WebSocket.Server({
   perMessageDeflate: { threshold: 512 },
 });
 
-type Peer = {
+type Character = { uuid: string; player: number; username: string };
+
+type Peer = Character & {
   socket: WebSocket;
-  player: number;
   view: number;
   seq: number;
   queue: { command: Command; order: number }[];
   frame?: Frame;
 };
 const connected = new Set<Peer>();
-const characters = new Map<string, number>();
+const characters = new Map<string, Character>();
 let order = 0;
 let view = 0;
 let origin = 0;
@@ -73,10 +76,22 @@ function run() {
   timer = setTimeout(run, Math.max(1, time + wait - now()));
 }
 
+function leave(peer: Peer) {
+  if (!connected.delete(peer)) return;
+  console.log(peer.uuid, peer.username, "left");
+  const hero = world.assertByIdAndComponents(peer.player, ["PLAYER", "LEVEL_TUTORIAL"]);
+  const popup = world.getEntityById(hero.PLAYER.popup);
+  if (popup) closePopup(world, hero, popup);
+  unregisterEntity(world, hero);
+  world.removeComponentFromEntity(hero, "LEVEL_TUTORIAL", false);
+}
+
 server.on("connection", (socket) => {
+  const timeout = setTimeout(() => socket.terminate(), connectionTimeout);
   let peer: Peer | undefined;
   socket.on("error", () => socket.terminate());
   socket.on("message", (data) => {
+    timeout.refresh();
     let input;
     try {
       input = JSON.parse(data.toString());
@@ -88,32 +103,36 @@ server.on("connection", (socket) => {
       const token = characters.has(input.resume) ? input.resume : randomUUID();
       if (!connected.size) origin = performance.now() - world.metadata.elapsed;
       else run();
-      let player = characters.get(token);
-      if (!player) {
+      let character = characters.get(token);
+      if (!character) {
         const { username } = input;
         if (!isUsername(username)) return socket.close(4005);
-        for (const id of characters.values()) {
-          const other = world.assertByIdAndComponents(id, ["PLAYER"]);
-          if (other.PLAYER.username?.toLowerCase() === username.toLowerCase())
+        for (const other of characters.values()) {
+          if (other.username.toLowerCase() === username.toLowerCase())
             return socket.close(4003, "Name in use!");
         }
         if (characters.size >= 2) return socket.close(4002, "Room full");
-        player = joinRoom(room, characters.size);
+        const player = joinRoom(room, characters.size);
         world.assertByIdAndComponents(player, ["PLAYER"]).PLAYER.username = username;
-        characters.set(token, player);
-      }
-      for (const current of connected) {
-        if (current.player === player) {
-          connected.delete(current);
+        character = { uuid: randomUUID(), player, username };
+        characters.set(token, character);
+      } else {
+        for (const current of connected) {
+          if (current.player !== character.player) continue;
+          leave(current);
           current.socket.close(4003);
-        } else publish(current);
+        }
+        const hero = world.assertById(character.player);
+        world.addComponentToEntity(hero, "LEVEL_TUTORIAL", {});
+        registerEntity(world, hero);
       }
-      peer = { socket, player, view: ++view, seq: 0, queue: [] };
+      for (const current of connected) publish(current);
+      peer = { socket, ...character, view: ++view, seq: 0, queue: [] };
       connected.add(peer);
       socket.send(JSON.stringify({ resume: token }));
       publish(peer);
       run();
-      console.log("Joined", player, "view", view);
+      console.log(peer.uuid, peer.username, "joined");
       return;
     }
     if (!connected.has(peer)) return;
@@ -133,8 +152,10 @@ server.on("connection", (socket) => {
     run();
   });
   socket.on("close", () => {
+    clearTimeout(timeout);
     if (!peer || !connected.has(peer)) return;
-    connected.delete(peer);
+    leave(peer);
+    for (const current of connected) publish(current);
     if (!connected.size) {
       clearTimeout(timer);
       advanceTo(world, now());

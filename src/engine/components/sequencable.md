@@ -85,6 +85,7 @@ export type PointerSequence = {
 
 ```ts src/engine/components/sequencable.ts
 export type MarkerSequence = {
+  player?: number;
   amount: number;
   type: MarkerType;
   orientation?: Orientation;

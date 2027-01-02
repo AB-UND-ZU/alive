@@ -179,8 +179,17 @@ export default function setupSequence(world: World) {
           sequenceType === "dialog" ||
           sequenceType === "interact" ||
           (sequenceType === "message" && world.getEntityId(entity) === world.metadata.controlled);
-        if (local && world.metadata.controller?.replaying) continue;
         const sequenceState = states[sequenceType]!;
+        // A peer's strike first becomes visible on receipt. Catching up the
+        // world must not consume the swing or the target's impact animation.
+        if (world.metadata.controller?.replaying) {
+          const player = sequenceType === "marker"
+            ? states.marker?.args.player
+            : entity.PLAYER && (sequenceType === "melee" || sequenceState.name === "toolCondition")
+            ? world.getEntityId(entity)
+            : undefined;
+          if (local || (player && player !== world.metadata.controlled)) continue;
+        }
         const sequenceEntity = world.assertByIdAndComponents(
           sequenceState.reference,
           [RENDERABLE]

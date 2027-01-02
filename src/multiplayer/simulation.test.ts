@@ -1,13 +1,13 @@
 import createWorld, { World } from "../engine/ecs";
-import { getCameraMotion, updateCameraMotion } from "../engine/motion";
+import { getBumpMotion, getCameraMotion, getMotion, updateCameraMotion } from "../engine/motion";
 import { getCell, moveEntity } from "../engine/systems/map";
 import { isPassable } from "../engine/systems/movement";
 import { selectTarget } from "../engine/systems/target";
 import { countItems, findEntityAt, getMessages } from "../testing/harness";
 import { sleep1, sleep2 } from "../game/assets/ui";
 import { playedSounds } from "../testing/env";
-import { serverUrl } from "./servers";
-import { simulate, solo } from "./client";
+import { serverKey, serverUrl } from "./servers";
+import { simulate, solo, startRoom } from "./client";
 import { applyUpdate, checkpoint, difference, project, restore, Update } from "./protocol";
 import { createRoom, joinRoom, prepareRoom } from "./room";
 import { Action, advanceTo, choiceOf, Command, nextDeadline, perform, readyIn, targetOf } from "./simulation";
@@ -63,6 +63,135 @@ function client(w: World, id: number) {
   }
   return { c, clock, sent, local, publish };
 }
+
+it("plays a peer's full swing and impact without restarting the attacker's hit", () => {
+  const { w, a, b, move, elapse } = pair();
+  elapse(1400);
+  move(a, 50, 31);
+  move(b, 48, 31);
+  const sender = client(w, a);
+  const observer = client(w, b);
+  const { c } = observer;
+  const attacker = c.assertByIdAndComponents(a, ["EQUIPPABLE", "SEQUENCABLE"]);
+  const target = findEntityAt(c, { x: 51, y: 31 }, ["NPC", "SEQUENCABLE", "STATS"])!;
+  const weapon = c.assertByIdAndComponents(attacker.EQUIPPABLE.weapon!, ["ORIENTABLE"]);
+  const advance = (ms: number) => {
+    for (const peer of [sender, observer]) {
+      peer.clock.now += ms;
+      peer.local.controller.advance();
+    }
+  };
+  sender.local.controller.act({ move: "right" });
+  expect(perform(w, a, sender.sent[0])).toBe(true);
+  advance(130);
+  sender.publish({ ok: [1] });
+  observer.publish();
+  const bump = getBumpMotion(attacker);
+  expect(bump?.startedAt).toBe(observer.clock.now);
+  expect(getBumpMotion(sender.c.assertById(a))?.startedAt).toBe(1400);
+  expect(weapon.ORIENTABLE.facing).toBe("right");
+  expect(target.STATS.hp).toBe(0);
+  expect(attacker.ACTIONABLE).toBeUndefined();
+  expect(attacker.INVENTORY?.items).toEqual([]);
+  const scratch = c.assertById(target.SEQUENCABLE.states.marker!.particles.scratch);
+  expect(getMotion(scratch)?.startedAt).toBe(observer.clock.now);
+
+  elapse(100);
+  advance(100);
+  sender.publish();
+  observer.publish();
+  expect(sender.c.assertById(a).SEQUENCABLE?.states.melee).toBeUndefined();
+  expect(sender.c.assertById(c.getEntityId(target)).SEQUENCABLE?.states.marker).toBeUndefined();
+  expect(getBumpMotion(attacker)).toBe(bump);
+  expect(weapon.ORIENTABLE.facing).toBe("right");
+  expect(c.assertById(target.SEQUENCABLE.states.marker!.particles.scratch)).toBe(scratch);
+  advance(100);
+  expect(target.SEQUENCABLE.states.marker).toBeUndefined();
+  expect(weapon.ORIENTABLE.facing).toBeUndefined();
+});
+
+it("plays a nearby player's axe swing and tree impact without harvesting twice", () => {
+  const { w, a, b, move, elapse } = pair();
+  elapse(1400);
+  move(a, 31, 36);
+  move(b, 32, 36);
+  expect(perform(w, a, { action: "skill" })).toBe(true);
+  elapse();
+  const { c, clock, local, publish } = client(w, b);
+  const peer = c.assertByIdAndComponents(a, ["SEQUENCABLE"]);
+  const tree = findEntityAt(c, { x: 30, y: 36 }, ["HARVESTABLE", "BUMPABLE"])!;
+  const tool = c.assertById(peer.SEQUENCABLE.states.condition!.particles.tool);
+  expect(perform(w, a, { move: "left" })).toBe(true);
+  clock.now += 130;
+  local.controller.advance();
+  publish();
+  expect(tool.PARTICLE?.offsetX).toBe(-1);
+  expect(getMotion(tool)?.startedAt).toBe(clock.now);
+  expect(tree.HARVESTABLE.amount).toBe(5);
+  clock.now += 200;
+  local.controller.advance();
+  expect(tool.PARTICLE?.offsetX).toBe(0);
+  expect(tree.HARVESTABLE.amount).toBe(4);
+  const bump = getBumpMotion(tree);
+  expect(bump).toBeDefined();
+  elapse(200);
+  publish();
+  expect(getBumpMotion(tree)).toBe(bump);
+  expect(tree.HARVESTABLE.amount).toBe(4);
+});
+
+it("reconnects a silent socket without waiting for close or replacing the world", () => {
+  const { w, a } = pair();
+  const url = "ws://localhost:3198/";
+  const sockets: Socket[] = [];
+  class Socket {
+    static OPEN = 1;
+    readyState = Socket.OPEN;
+    send = jest.fn();
+    close = jest.fn();
+    onopen?: () => void;
+    onmessage?: (event: { data: string }) => void;
+    onclose?: (event: { code: number }) => void;
+    constructor() { sockets.push(this); }
+    join(view: number) {
+      this.onopen!();
+      this.onmessage!({ data: JSON.stringify({ resume: "token" }) });
+      const reset = { player: a, level: 1, view };
+      this.onmessage!({ data: JSON.stringify({ ...difference(project(w, a)), reset }) });
+    }
+  }
+  const original = globalThis.WebSocket;
+  globalThis.WebSocket = Socket as unknown as typeof WebSocket;
+  jest.useFakeTimers();
+  const show = jest.fn();
+  const status = jest.fn();
+  const stop = startRoom(url, "Alice", show, status);
+  try {
+    sockets[0].join(1);
+    const world: World = show.mock.calls[0][0];
+    const actor = world.assertById(a);
+    jest.advanceTimersByTime(4999);
+    expect(status).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+    expect(sockets[0].close).toHaveBeenCalledTimes(1);
+    expect(status).toHaveBeenCalledWith("Reconnecting...");
+    jest.advanceTimersByTime(250);
+    sockets[1].join(2);
+    expect(JSON.parse(sockets[1].send.mock.calls[0][0])).toMatchObject({ resume: "token" });
+    expect(show.mock.calls[1][0]).toBe(world);
+    expect(world.assertById(a)).toBe(actor);
+    sockets[0].onclose!({ code: 4003 });
+    expect(status).toHaveBeenCalledTimes(1);
+    stop();
+    jest.advanceTimersByTime(6000);
+    expect(sockets).toHaveLength(2);
+  } finally {
+    stop();
+    globalThis.WebSocket = original;
+    sessionStorage.removeItem(serverKey(url));
+    jest.useRealTimers();
+  }
+});
 
 const coins = (world: World, id: number) =>
   countItems(world, world.assertByIdAndComponents(id, ["INVENTORY"]), { stackable: "coin" });

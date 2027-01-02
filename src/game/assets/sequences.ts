@@ -825,7 +825,7 @@ export const blockCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITI
   return { finished, updated };
 };
 
-export const toolCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITIONABLE" | "EQUIPPABLE" | "POSITION"> = (
+export const toolCondition: Sequence<ConditionSequence, "CONDITIONABLE" | "EQUIPPABLE" | "POSITION"> = (
   world,
   entity,
   state
@@ -848,7 +848,7 @@ export const toolCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITIO
     !toolEntity ||
     !condition ||
     !conditionName ||
-    !entity[ACTIONABLE].toolEquipped ||
+    entity[ACTIONABLE]?.toolEquipped === false ||
     !tick ||
     (toolEntity?.[ITEM].tool !== "axe" &&
       toolEntity?.[ITEM].tool !== "pickaxe" &&

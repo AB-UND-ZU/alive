@@ -55,6 +55,7 @@ export type PointerSequence = {
   lastOrientation?: Orientation;
 };
 export type MarkerSequence = {
+  player?: number;
   amount: number;
   type: MarkerType;
   orientation?: Orientation;

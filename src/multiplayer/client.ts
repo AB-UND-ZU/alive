@@ -1,4 +1,4 @@
-import { serverKey } from "./servers";
+import { connectionTimeout, serverKey } from "./servers";
 import { moveMotion, updateCameraMotion } from "../engine/motion";
 import { getDistance } from "../game/math/std";
 import { queueMessage } from "../game/assets/utils";
@@ -216,41 +216,73 @@ export function startRoom(
   show: (world: World) => void,
   status: (text: string) => void
 ) {
-  let joined = false;
+  let room: World | undefined;
+  let attempts = 0;
   let closed = false;
-  let socket: WebSocket;
+  let cancel: () => void;
   let reconnect: ReturnType<typeof setTimeout>;
   const sessionKey = serverKey(url);
   let resume = sessionStorage.getItem(sessionKey) ?? undefined;
 
   function connect() {
     const ws = new WebSocket(url);
-    socket = ws;
+    let ended = false;
     let simulation: ReturnType<typeof simulate> | undefined;
     let origin = 0;
     const inbox: Update[] = [];
     let paint = 0;
     function flush() {
       paint = 0;
-      if (ws !== socket || closed || !inbox.length) return;
+      if (ended || closed || !inbox.length) return;
       try {
         simulation?.receive(...inbox);
         inbox.length = 0;
       } catch (error) {
         console.error("Installing room state failed", error);
-        ws.close();
+        end();
       }
     }
     const send = (message: unknown) => {
-      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
+      if (!ended && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
     };
-    const ping = setInterval(() => send({ ping: performance.now() }), 3000);
+    const ping = setInterval(() => {
+      if (simulation) send({ ping: performance.now() });
+    }, 2000);
+    let timeout = setTimeout(end, connectionTimeout);
+
+    function end(event?: CloseEvent) {
+      if (ended) return;
+      ended = true;
+      clearTimeout(timeout);
+      clearInterval(ping);
+      cancelAnimationFrame(paint);
+      // A half-open socket may never deliver a close event.
+      if (!event) ws.close();
+      if (closed) return;
+      simulation?.controller.stop();
+      simulation?.disconnect();
+      if (event?.code === 4005) {
+        sessionStorage.removeItem(sessionKey);
+        return status("Enter a username!");
+      }
+      if (event && [4001, 4002, 4003].includes(event.code))
+        return status(event.reason || "Room closed");
+      if (!room) return status("Join failed!");
+      status("Reconnecting...");
+      reconnect = setTimeout(connect, Math.min(connectionTimeout, 250 * ++attempts));
+    }
+
+    cancel = end;
+    ws.onclose = end;
     ws.onopen = () => send({ join: buildVersion, username, resume });
     ws.onmessage = (event) => {
-      if (ws !== socket || closed || ws.readyState !== WebSocket.OPEN) return;
+      if (ended || closed || ws.readyState !== WebSocket.OPEN) return;
       try {
+        clearTimeout(timeout);
+        timeout = setTimeout(end, connectionTimeout);
         const update = JSON.parse(event.data);
         if (update.resume) {
+          if (resume !== update.resume) room = undefined;
           resume = update.resume;
           sessionStorage.setItem(sessionKey, update.resume);
           return;
@@ -265,18 +297,20 @@ export function startRoom(
         }
         if (update.reset) {
           origin = performance.now() - update.t;
-          const world = createWorld();
-          world.metadata.controlled = update.reset.player;
-          prepareRoom(world, false);
+          if (!room) {
+            room = createWorld();
+            room.metadata.controlled = update.reset.player;
+            prepareRoom(room, false);
+          }
           simulation = simulate(
-            world,
+            room,
             applyUpdate(update),
             update.reset.view,
             send,
             () => performance.now() - origin
           );
-          joined = true;
-          show(world);
+          attempts = 0;
+          show(room);
           send({ ping: performance.now() });
         } else {
           inbox.push(update);
@@ -287,28 +321,14 @@ export function startRoom(
         }
       } catch (error) {
         console.error("Installing room state failed", error);
-        ws.close();
+        end();
       }
-    };
-    ws.onclose = (event) => {
-      clearInterval(ping);
-      cancelAnimationFrame(paint);
-      if (closed) return;
-      simulation?.disconnect();
-      if (event.code === 4005) {
-        sessionStorage.removeItem(sessionKey);
-        return status("Enter a username!");
-      }
-      if ([4001, 4002, 4003].includes(event.code)) return status(event.reason || "Room closed");
-      if (!joined) return status("Join failed!");
-      status("Reconnecting...");
-      reconnect = setTimeout(connect, 500);
     };
   }
   connect();
   return () => {
     closed = true;
     clearTimeout(reconnect);
-    socket.close();
+    cancel();
   };
 }

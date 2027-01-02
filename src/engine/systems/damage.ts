@@ -817,7 +817,8 @@ export const createAmountMarker = (
   amount: number,
   orientation: Orientation,
   type: MarkerType,
-  delay = 0
+  delay = 0,
+  player?: number
 ) => {
   if (!hasComponent(entity, SEQUENCABLE)) {
     const rootEntity = getRoot(world, entity);
@@ -837,6 +838,7 @@ export const createAmountMarker = (
       "marker",
       "amountMarker",
       {
+        player,
         amount,
         type,
         orientation,
@@ -1062,7 +1064,9 @@ export default function setupDamage(world: World) {
               ? "true"
               : weaponStats.magic > 0
               ? "magic"
-              : "melee"
+              : "melee",
+            0,
+            entity[PLAYER] ? world.getEntityId(entity) : undefined
           );
         }
         rerenderEntity(world, targetEntity);
