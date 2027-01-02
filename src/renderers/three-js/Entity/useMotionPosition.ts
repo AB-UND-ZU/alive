@@ -34,15 +34,17 @@ export const useMotionPosition = (
       nextY = -entityParticle.offsetY;
     } else if (entity[POSITION]) {
       const size = ecs.metadata.gameEntity[LEVEL].size;
+      const position = ecs.assertComponents(entity, [POSITION]).POSITION;
       nextX +=
-        signedDistance(x / aspectRatio, entity[POSITION].x, size) * aspectRatio;
-      nextY -= signedDistance(-y, entity[POSITION].y, size);
+        signedDistance(x / aspectRatio, position.x, size) *
+        aspectRatio;
+      nextY -= signedDistance(-y, position.y, size);
     }
 
     if (motion) {
       sampleMotion(motion, time, sample.current);
-      nextX += (sample.current.x - motion.x) * aspectRatio;
-      nextY -= sample.current.y - motion.y;
+      nextX += (sample.current.x - (entity.PLAYER ? Math.round(motion.x) : motion.x)) * aspectRatio;
+      nextY -= sample.current.y - (entity.PLAYER ? Math.round(motion.y) : motion.y);
     }
     if (!particle) {
       const bump = getBumpMotion(entity);

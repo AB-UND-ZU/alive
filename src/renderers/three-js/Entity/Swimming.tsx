@@ -1,12 +1,11 @@
 import { lightSprite } from "./CoveredLight";
 import { colors } from "../../../game/assets/colors";
-import { requireComponent, TypedEntity } from "../../../engine/entities";
+import { TypedEntity } from "../../../engine/entities";
 import { useDimensions } from "../../../components/Dimensions";
 import { useEffect, useRef, useState } from "react";
 import { animated, useSpring } from "@react-spring/three";
 import { immersibleHeight, stack, stackHeight } from "../../interface/segments";
 import { ORIENTABLE } from "../../../engine/components/orientable";
-import { POSITION } from "../../../engine/components/position";
 import { MOVABLE } from "../../../engine/components/movable";
 
 export default function Swimming({
@@ -15,12 +14,12 @@ export default function Swimming({
   isVisible,
 }: {
   active: boolean;
-  entity: TypedEntity;
+  entity: TypedEntity<"POSITION">;
   isVisible: boolean;
 }) {
   const dimensions = useDimensions();
   const facing = entity[ORIENTABLE]?.facing;
-  const { x, y } = requireComponent(entity, POSITION);
+  const { x, y } = entity.POSITION;
   const lastWaterCell = useRef({ x, y });
   const moved = lastWaterCell.current.x !== x || lastWaterCell.current.y !== y;
   const activeRef = useRef(false);
@@ -41,7 +40,7 @@ export default function Swimming({
         (!active && moved && facing === "down") || !entity[MOVABLE]
           ? { duration: 0 }
           : entity[MOVABLE].spring,
-      delay: active ? 100 : 0,
+      delay: active && !entity.LOOTABLE ? 100 : 0,
       onRest: (result) => {
         setBlack(result.value.opacity === 0 || result.value.scaleY === 0);
       },

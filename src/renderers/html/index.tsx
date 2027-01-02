@@ -1,3 +1,5 @@
+import { isRemote } from "../../engine/mode";
+import { getLocalPlayer } from "../../engine/players";
 import { CSSProperties, useEffect, useReducer, useMemo, useRef } from "react";
 import { RendererProps } from "../interface/types";
 import { Cell } from "../../components/Row";
@@ -13,7 +15,7 @@ import {
 import { getActiveViewable, useWorld } from "../interface/hooks";
 import { PLAYER } from "../../engine/components/player";
 import { POSITION } from "../../engine/components/position";
-import { RENDERABLE } from "../../engine/components/renderable";
+import { displayTurn } from "../../engine/presentation";
 import { VIEWABLE } from "../../engine/components/viewable";
 import { random } from "../../game/math/std";
 import { getSequence } from "../../engine/systems/sequence";
@@ -30,15 +32,19 @@ export default function HtmlRenderer({
   rows,
   cellWidth,
   cellHeight,
-  paused,
+  paused: pause,
   onReady,
 }: RendererProps) {
+  const paused = pause && !isRemote(world);
   const { suspended } = useWorld();
   useEffect(() => {
     if (!suspended) onReady?.();
   }, [onReady, suspended]);
   const [, render] = useReducer((value) => value + 1, 0);
   const clock = useMemo(() => createGameClock(world), [world]);
+  useEffect(() => {
+    if (!paused && !suspended) return clock?.start();
+  }, [clock, paused, suspended]);
   const pausedRef = useRef(paused);
   pausedRef.current = paused || suspended;
   useEffect(() => {
@@ -46,6 +52,12 @@ export default function HtmlRenderer({
   }, [clock, paused, suspended]);
   useEffect(() => {
     updateCameraMotion(world, true);
+    return () => {
+      releaseCameraMotion(world);
+    };
+  }, [world]);
+  useEffect(() => {
+    if (suspended) return;
     let frame: number;
     let previous = performance.now();
     const update = (time: number) => {
@@ -55,11 +67,8 @@ export default function HtmlRenderer({
       frame = requestAnimationFrame(update);
     };
     frame = requestAnimationFrame(update);
-    return () => {
-      cancelAnimationFrame(frame);
-      releaseCameraMotion(world);
-    };
-  }, [world, clock]);
+    return () => cancelAnimationFrame(frame);
+  }, [clock, suspended]);
   const sceneState = useMemo(() => ({ world, castableQuadrants: {} }), [world]);
   const loot = useMemo(
     () => ({
@@ -79,13 +88,16 @@ export default function HtmlRenderer({
     }),
     [world]
   );
-  const viewpoint = getActiveViewable(world.getEntities([VIEWABLE, POSITION]));
+  const viewpoint = getActiveViewable(
+    world.getEntities([VIEWABLE, POSITION]),
+    world
+  );
   const quake = viewpoint?.[VIEWABLE].quake;
   if (
     !paused &&
     !suspended &&
     quake !== undefined &&
-    quake > world.metadata.gameEntity[RENDERABLE].generation &&
+    quake > displayTurn(world) &&
     world.metadata.renderTime - shake.started >= shake.delay + 100
   ) {
     shake.started = world.metadata.renderTime;
@@ -93,7 +105,7 @@ export default function HtmlRenderer({
     shake.x = random(-3, 3) * 0.1;
     shake.y = -random(-3, 3) * 0.1;
   }
-  const hero = world.getEntities([PLAYER])[0];
+  const hero = getLocalPlayer(world, []);
   if (hero) {
     const received =
       (hero[PLAYER].receivedStats.melee || 0) +

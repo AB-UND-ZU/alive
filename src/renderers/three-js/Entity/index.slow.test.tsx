@@ -40,6 +40,10 @@ import { thawTerrain, freezeTerrain } from "../../../engine/systems/freeze";
 import { getImmersible } from "../../../engine/systems/immersion";
 import { moveEntity, registerEntity } from "../../../engine/systems/map";
 import { saveAndLoad } from "../../../testing/saves";
+import { createHero } from "../../../engine/systems/fate";
+import { createHost } from "../../../engine/network/host";
+import { createReplica } from "../../../engine/network/replica";
+import { collectScene } from "../../interface/scene";
 
 // the font is loaded over the network, provide it from disk instead.
 // glyphs are tagged with their char to be found in the scene
@@ -225,6 +229,45 @@ describe("Entity", () => {
     }
   });
 
+  it("renders the replica's confirmed rain glyph with an off-screen anchor", async () => {
+    const host = createHost(), id = host.join("rain");
+    host.identify("rain", "Rain", false);
+    const world = host.world;
+    const view = { x: 8, y: 8 };
+    moveEntity(world, world.assertById(id), view);
+    const position = { x: 20, y: 4 };
+    const storm = entities.createAnchor(world, {
+      POSITION: position, SPRITE: none, RENDERABLE: { generation: 0 }, SEQUENCABLE: { states: {} },
+    });
+    registerEntity(world, storm);
+    createSequence<"weather", WeatherSequence>(world, storm, "weather", "weatherStorm", {
+      position, local: { targets: [{ x: 10, y: 14 }], perTick: 1 },
+      generation: -1, intensity: 1, drops: [], type: "rain", start: 0, end: Infinity,
+    });
+    for (let i = 0; i < 12; i++) host.step();
+    const replica = createReplica();
+    replica.world.metadata.localPlayerId = id;
+    replica.install(host.frame("rain"));
+    replica.render(100);
+    const anchorId = world.getEntityId(storm);
+    const copy = collectScene(replica.world, {
+      position: view, columns: 15, rows: 13, fraction: { x: 0, y: 0 }, overscan: { x: 0, y: 0 },
+    }, {}).find(([, , , , entity]) => replica.world.getEntityId(entity) === anchorId);
+    expect(copy).toBeDefined();
+    const [x, y] = copy!;
+    const anchor = replica.world.assertByIdAndComponents(anchorId, [POSITION, SPRITE, RENDERABLE]);
+    const { renderer } = await renderScene(replica.world, <Entity
+      entity={anchor} x={x} y={y} generation={getEntityGeneration(replica.world, anchor)}
+      inRadius inside={false} outside
+    />);
+    try {
+      const rainGlyphs = getGlyphs(renderer.scene).filter((glyph) => glyph === "│" || glyph === "|");
+      expect(rainGlyphs).toHaveLength(1);
+    } finally {
+      await renderer.unmount();
+    }
+  });
+
   describe("particles", () => {
     // animate springs on a clock advanced by rendered frames
     let clock = 0;
@@ -341,6 +384,21 @@ describe("Entity", () => {
   });
 });
 
+it("only mounts a personal shadow light for the local player", async () => {
+  const world = createAreaWorld(area);
+  registerEntity(world, createHero(world, assertHero(world)));
+  const players = world.getEntities(["PLAYER", LIGHT, POSITION, SPRITE, RENDERABLE]);
+  expect(players).toHaveLength(2);
+  world.metadata.localPlayerId = world.getEntityId(players[1]);
+  for (const player of players) {
+    player[LIGHT].brightness = 5;
+    const { renderer } = await renderEntity(world, player);
+    const lights = renderer.scene.findAll(node => node.instance instanceof THREE.PointLight);
+    expect(lights).toHaveLength(player === players[1] ? 1 : 0);
+    await renderer.unmount();
+  }
+});
+
 it("can hide circular lighting without changing unit glyphs or fog visibility", async () => {
   const { LightingContext } = await import("./CoveredLight");
   const world = createAreaWorld(area);
@@ -354,7 +412,7 @@ it("can hide circular lighting without changing unit glyphs or fog visibility", 
   const visibility = world
     .getEntities(["FOG"])
     .map((entity) => entity.FOG.visibility);
-  const scene = (enabled: boolean) => (
+  const scene = (enabled: boolean, inside = false) => (
     <LightingContext.Provider value={enabled}>
       <Entity
         entity={hero}
@@ -362,21 +420,32 @@ it("can hide circular lighting without changing unit glyphs or fog visibility", 
         y={hero.POSITION.y}
         generation={getEntityGeneration(world, hero)}
         inRadius
-        inside={false}
+        inside={inside}
         outside={false}
       />
     </LightingContext.Provider>
   );
   const { renderer } = await renderScene(world, scene(true));
-  expect(
-    renderer.scene.findAll((node) => node.instance instanceof THREE.PointLight)
-  ).toHaveLength(1);
-  const before = getGlyphs(renderer.scene);
-  await renderer.update(
+  const update = (enabled: boolean, inside = false) => renderer.update(
     <WorldProvider value={createWorldContext(world)}>
-      {scene(false)}
+      {scene(enabled, inside)}
     </WorldProvider>
   );
+  const light = () => renderer.scene.find(
+    node => node.instance instanceof THREE.PointLight
+  ).instance as THREE.PointLight;
+  const before = getGlyphs(renderer.scene);
+  const original = light();
+  const intensity = original.intensity;
+  await update(true, true);
+  expect(light()).toBe(original);
+  expect(light().intensity).toBe(0);
+  expect(light().shadow.autoUpdate).toBe(false);
+  await update(true);
+  expect(light()).toBe(original);
+  expect(light().intensity).toBe(intensity);
+  expect(light().shadow.autoUpdate).toBe(true);
+  await update(false);
   expect(
     renderer.scene.findAll((node) => node.instance instanceof THREE.PointLight)
   ).toHaveLength(0);

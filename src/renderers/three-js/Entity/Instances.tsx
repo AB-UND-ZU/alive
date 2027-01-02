@@ -141,11 +141,14 @@ export function InstanceRoot() {
 
   useLayoutEffect(() => {
     scene.add(root);
-    // matrices are updated once per frame below, before copying
+    // A dirty scene forces every static glyph to recompute its world matrix.
+    const { matrixAutoUpdate, matrixWorldAutoUpdate } = scene;
+    scene.matrixAutoUpdate = false;
     scene.matrixWorldAutoUpdate = false;
     return () => {
       scene.remove(root);
-      scene.matrixWorldAutoUpdate = true;
+      scene.matrixAutoUpdate = matrixAutoUpdate;
+      scene.matrixWorldAutoUpdate = matrixWorldAutoUpdate;
     };
   }, [scene]);
 

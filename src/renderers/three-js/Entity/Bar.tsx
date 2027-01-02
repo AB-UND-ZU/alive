@@ -46,7 +46,7 @@ export default function Bar({
   const offsetX = entity[STATS]?.offsetX
     ? entity[STATS].offsetX * dimensions.aspectRatio
     : 0;
-  const offsetY = entity[STATS]?.offsetY ? -entity[STATS].offsetY : 0;
+  const offsetY = -(entity[STATS]?.offsetY ?? 0);
   const offsetZ = player ? 2 / stack : 0;
   const width = (dimensions.aspectRatio - 1 / pixels) * scale;
   const center = offsetX - (0.5 / pixels) * scale;

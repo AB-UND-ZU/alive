@@ -70,7 +70,7 @@ it("advances the supplied world, pauses without catchup, and releases its animat
     <HtmlRenderer world={world} {...dimensions} paused={false} />
   );
 
-  advanceFrame(systemsFrame);
+  advanceFrame(world.nextDelay());
   expect(update).toHaveBeenCalled();
   const runningElapsed = world.metadata.elapsed;
 
@@ -79,16 +79,28 @@ it("advances the supplied world, pauses without catchup, and releases its animat
   expect(world.metadata.elapsed).toBe(runningElapsed);
 
   rerender(<HtmlRenderer world={world} {...dimensions} paused={false} />);
-  advanceFrame(systemsFrame + 1);
-  expect(world.metadata.elapsed - runningElapsed).toBeCloseTo(systemsFrame);
+  const due = world.nextDelay();
+  advanceFrame(due);
+  expect(world.metadata.elapsed - runningElapsed).toBeCloseTo(due);
 
   const previousElapsed = world.metadata.elapsed;
   const otherElapsed = otherWorld.metadata.elapsed;
   rerender(<HtmlRenderer world={otherWorld} {...dimensions} paused={false} />);
-  advanceFrame(systemsFrame);
+  advanceFrame(otherWorld.nextDelay());
   expect(otherWorld.metadata.elapsed).toBeGreaterThan(otherElapsed);
   expect(world.metadata.elapsed).toBe(previousElapsed);
 
+  unmount();
+  expect(frames.size).toBe(0);
+});
+
+it("continues drawing remote motion behind pause", () => {
+  const world = createWorld();
+  const present = jest.fn();
+  world.metadata.network = { render: present, move: jest.fn(), action: jest.fn(), pause: jest.fn() };
+  const { unmount } = render(<HtmlRenderer world={world} {...dimensions} paused />);
+  advanceFrame(systemsFrame);
+  expect(present).toHaveBeenCalledTimes(1);
   unmount();
   expect(frames.size).toBe(0);
 });

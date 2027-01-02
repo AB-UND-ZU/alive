@@ -1,8 +1,10 @@
+import { isRemote } from "../../engine/mode";
 import { WorldProvider, useWorld } from "../interface/hooks";
 import { DimensionsContext } from "../../components/Dimensions/sizing";
 import { pixels } from "../interface/dimensions";
 import { shadowFactor } from "../interface/segments";
 import { Canvas } from "@react-three/fiber";
+import { useEffect, useState } from "react";
 import Camera from "./Camera";
 import Systems from "./Systems";
 import { InstanceRoot } from "./Entity/Instances";
@@ -18,11 +20,20 @@ export default function ThreeJsRenderer({
   rows,
   cellWidth,
   cellHeight,
-  paused,
+  paused: pause,
   shadows = true,
   onReady,
 }: RendererProps) {
   const context = useWorld();
+  const remote = isRemote(world);
+  const paused = pause && !remote;
+  const [hidden, setHidden] = useState(() => document.hidden);
+  useEffect(() => {
+    const update = () => setHidden(document.hidden);
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => document.removeEventListener("visibilitychange", update);
+  }, []);
   const aspectRatio = cellWidth / cellHeight;
   const dimensions = {
     ...world.metadata.dimensions,
@@ -38,7 +49,12 @@ export default function ThreeJsRenderer({
   return (
     <WorldProvider value={{ ...context, ecs: world, paused }}>
       <DimensionsContext.Provider value={dimensions}>
-        <Canvas shadows={shadows ? "basic" : false} flat>
+        {/* Frames drive the solo host even when a visible game lacks keyboard focus. */}
+        <Canvas
+          shadows={shadows ? "basic" : false}
+          flat
+          frameloop={paused || context.suspended || hidden ? "demand" : "always"}
+        >
           <LightingContext.Provider value={shadows}>
             <InstanceRoot />
             <ShadowCache />

@@ -19,6 +19,10 @@ import { LAYER } from "../../engine/components/layer";
 import { getEnterable, isOutside } from "../../engine/systems/enter";
 import { normalize, signedDistance } from "../../game/math/std";
 import { getClosestQuadrant } from "../../game/math/path";
+import { SEQUENCABLE } from "../../engine/components/sequencable";
+import { PARTICLE } from "../../engine/components/particle";
+import { completedPresentations } from "../../engine/presentation";
+import { getSequence } from "../../engine/systems/sequence";
 
 export type SceneEntity = [
   x: number,
@@ -93,8 +97,14 @@ export const collectScene = (
         // A companion under a closed facade is hidden along with its bar and particles.
         if (entity[TAMEABLE] && entity[LAYER]?.structure && !inside) continue;
 
+        // A snapshot can retain an expired effect or corpse until the host publishes its removal.
+        if (entity.LIQUID && completedPresentations.has(getSequence(world, entity, "splash")!)) continue;
+        if (entity.SEQUENCABLE?.states.decay?.name === "creatureDecay" &&
+            completedPresentations.has(getSequence(world, entity, "decay")!)) continue;
+
         // render anchored spells separately
         if (
+          entity.PLAYER?.connected === false ||
           !hasComponent(entity, RENDERABLE) ||
           !hasComponent(entity, SPRITE) ||
           isAnchoredSpell(entity, Number(entityId))
@@ -132,7 +142,7 @@ export const collectScene = (
   for (const entity of castableEntities) {
     const entityId = world.getEntityId(entity);
 
-    const tornado = entity.SEQUENCABLE?.states.tornado;
+    const tornado = getSequence(world, entity, "tornado");
     if (tornado) {
       // Gusts keep their original radius while the eye shrinks or moves.
       const reach = 1 + tornado.args.gusts.reduce(
@@ -181,6 +191,33 @@ export const collectScene = (
       entityId,
       entity,
     ]);
+  }
+
+  // Host-targeted and local presentation weather can cross into the viewport
+  // even when the storm's invisible anchor is outside the grid scan.
+  for (const entity of world.getEntities([POSITION, RENDERABLE, SPRITE, SEQUENCABLE])) {
+    const weather = getSequence(world, entity, "weather");
+    if (!weather || (!weather.args.local && weather === entity[SEQUENCABLE].states.weather))
+      continue;
+    const id = world.getEntityId(entity);
+    const copies = new Set<string>();
+    for (const particleId of Object.values(weather.particles)) {
+      const particle = world.getEntityById(particleId)?.[PARTICLE];
+      if (!particle) continue;
+      const { offsetX, offsetY } = particle;
+      const minX = Math.ceil(left - offsetX), minY = Math.ceil(top - offsetY);
+      const firstX = minX + normalize(entity[POSITION].x - minX, size);
+      const firstY = minY + normalize(entity[POSITION].y - minY, size);
+      for (let x = firstX; x + offsetX < right; x += size) {
+        for (let y = firstY; y + offsetY < bottom; y += size) {
+          if (x >= left && x < right && y >= top && y < bottom) continue;
+          const key = `${id}:${x}:${y}`;
+          if (copies.has(key)) continue;
+          copies.add(key);
+          renderableEntities.push([x, y, false, key, entity]);
+        }
+      }
+    }
   }
 
   if (fragmentBars?.size) {
