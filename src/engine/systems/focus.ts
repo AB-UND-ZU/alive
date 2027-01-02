@@ -14,9 +14,9 @@ import { getIdentifierAndComponents } from "../utils";
 
 export default function setupFocus(world: World) {
   let referenceGenerations = -1;
+  if (world.metadata.regional) world.metadata.restoreClocks.push(() => { referenceGenerations = -1; });
 
   const onUpdate = (delta: number) => {
-    const heroEntity = world.getEntity([PLAYER, POSITION]);
     const generation = world
       .getEntities([RENDERABLE, REFERENCE])
       .reduce((total, entity) => entity[RENDERABLE].generation + total, 0);
@@ -26,21 +26,25 @@ export default function setupFocus(world: World) {
     const firstUpdate = referenceGenerations === -1;
     referenceGenerations = generation;
 
+    const compassEntity = getIdentifierAndComponents(world, "compass", [ITEM]);
+    const carrierEntity =
+      compassEntity && world.getEntityById(compassEntity[ITEM].carrier);
+
     // handle focus highlights and trigger on any reference frame changes for simplicity
     for (const entity of world.getEntities([FOCUSABLE, RENDERABLE, POSITION])) {
+      const owner = entity[FOCUSABLE].owner;
+      const heroEntity =
+        owner === undefined
+          ? world.getEntity([PLAYER, POSITION])
+          : world.getEntityByIdAndComponents(owner, [PLAYER, POSITION]);
+      if (world.metadata.warpPlayer && owner === undefined) continue;
       if (firstUpdate && heroEntity) {
         moveEntity(world, entity, heroEntity[POSITION], false);
       }
       let targetId = entity[FOCUSABLE].target;
       let pendingId = entity[FOCUSABLE].pendingTarget;
 
-      // focus compass on inital drop
-      const compassEntity = getIdentifierAndComponents(world, "compass", [
-        ITEM,
-      ]);
-      const carrierEntity =
-        compassEntity && world.getEntityById(compassEntity[ITEM].carrier);
-
+      // focus compass on initial drop
       if (
         !targetId &&
         !pendingId &&

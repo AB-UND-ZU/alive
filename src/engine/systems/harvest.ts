@@ -1,5 +1,6 @@
-import { writing } from "../changes";
 import { trackTurns } from "./tick";
+import { play } from "../../game/sound";
+import { writing } from "../changes";
 import { resolveSprite, spriteRef } from "../../game/assets/spriteIds";
 import { bumpEntity } from "../motion";
 import { requireComponent, hasComponent, TypedEntity } from "../entities";
@@ -7,7 +8,8 @@ import { LIQUID } from "../components/liquid";
 import { World } from "../ecs";
 import { Position, POSITION } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
-import { add, combine, copy, random } from "../../game/math/std";
+import { createRng } from "../../game/math/rng";
+import { add, combine, copy } from "../../game/math/std";
 import { REFERENCE } from "../components/reference";
 import { MOVABLE } from "../components/movable";
 import { disposeEntity, getCellEntities, registerEntity } from "./map";
@@ -17,11 +19,12 @@ import {
   orientationPoints,
   orientations,
 } from "../components/orientable";
+import { orderNativeAttempts, reportNativeMotion } from "../nativeOrder";
 import { isControllable, isSnowy } from "./freeze";
 import { Harvestable, HARVESTABLE, Resource } from "../components/harvestable";
 import { addToInventory, getLootable } from "./collect";
 import { Element, Item, ITEM, Stackable, Tool } from "../components/item";
-import { getSequence, replaceSequence } from "./sequence";
+import { getSequence } from "./sequence";
 import { EQUIPPABLE } from "../components/equippable";
 import { CONDITIONABLE } from "../components/conditionable";
 import { isLimbWalkable } from "./movement";
@@ -152,7 +155,7 @@ export const getHarvestTarget = (
     ? add(entity[POSITION], orientationPoints[orientation])
     : entity[POSITION];
   const harvestable = getHarvestable(world, target);
-  const lootable = getLootable(world, target);
+  const lootable = getLootable(world, target, entity);
 
   const toolName =
     harvestable &&
@@ -170,6 +173,13 @@ export const getHarvestTarget = (
 
   return harvestable;
 };
+
+// With an active cutting tool, even a spent or incompatible resource can
+// consume the turn. Walking, collection and spike contact still run.
+export const blocksTool = (world: World, entity: TypedEntity, position: Position) =>
+  !isLimbWalkable(world, entity, position) &&
+  !getLootable(world, position, entity) &&
+  !getSpikable(world, position);
 
 export const getBuildables = (world: World, position: Position) => {
   const buildables: TypedEntity[] = [];
@@ -225,6 +235,12 @@ export const getBuildTarget = (
   }
 };
 
+export function playHarvest(world: World, actor: TypedEntity, target: TypedEntity, tool?: Tool) {
+  play(world, target, "harvest", {
+    actor, variant: tool === "hammer" ? 3 : tool === "pickaxe" ? 2 : 1,
+  });
+}
+
 export const triggerTool = (world: World, entity: TypedEntity<"CONDITIONABLE" | "ORIENTABLE" | "POSITION">, tool: TypedEntity<"ITEM">) => {
   const orientation = entity[ORIENTABLE].facing || "up";
   const harvestable =
@@ -238,9 +254,8 @@ export const triggerTool = (world: World, entity: TypedEntity<"CONDITIONABLE" | 
   const condition = conditionName && entity[CONDITIONABLE][conditionName];
   if (!harvestable || toolCondition?.name !== "toolCondition" || !condition) return;
 
-  const tick = world.getEntityById(entity[MOVABLE]?.reference)?.[REFERENCE]?.tick;
-  if (!tick) return;
-  replaceSequence(world, entity, "swing", "toolSwing", { facing: orientation, tick });
+  writing(condition);
+  condition.target = world.getEntityId(harvestable);
   condition.modifier = toolCondition.elapsed;
   condition.orientation = orientation;
 };
@@ -265,7 +280,10 @@ export const performDig = (
     (!adjacentWater ||
       !trenchResources.includes(harvestable[HARVESTABLE].resource))
   ) {
-    performHarvest(world, entity, toolEntity, harvestable, "down");
+    const facing = entity[ORIENTABLE]?.facing || "down";
+    for (const target of performHarvest(world, entity, toolEntity, harvestable, facing)) {
+      if (target.HARVESTABLE?.amount === 0) writing(target.HARVESTABLE).dropFacing = facing;
+    }
   } else if (harvestable && adjacentWater) {
     performTrench(world, entity, toolEntity, entity[POSITION]);
   } else {
@@ -280,7 +298,13 @@ export const harvestResource = (
 ) => {
   const harvestable = requireComponent(target, HARVESTABLE);
   writing(harvestable).amount = Math.max(0, harvestable.amount - amount);
-  if (!harvestable.amount) world.addComponentToEntity(target, DROPPABLE_PENDING, true);
+  if (!harvestable.amount) {
+    if (target.BREWABLE && target.INVENTORY) {
+      writing(target.BREWABLE.queue).length = 0;
+      for (const id of writing(target.INVENTORY.items).splice(0)) disposeEntity(world, world.assertById(id));
+    }
+    world.addComponentToEntity(target, DROPPABLE_PENDING, true);
+  }
   rerenderEntity(world, target);
 
   const farmable = getFarmable(world, requireComponent(target, POSITION));
@@ -367,13 +391,13 @@ export const getRefillElement = (world: World, position: Position) => {
 };
 
 export const canPlant = (world: World, entity: TypedEntity<"POSITION">) => {
-  const farmable = getFarmable(world, entity[POSITION]);
   const toolEntity = world.getEntityByIdAndComponents(
     entity[EQUIPPABLE]?.tool,
     [ITEM]
   );
+  if (toolEntity?.[ITEM].tool !== "shovel") return false;
+  const farmable = getFarmable(world, entity[POSITION]);
   return (
-    toolEntity?.[ITEM].tool === "shovel" &&
     !!farmable &&
     !farmable[FARMABLE].planted &&
     !isInPopup(world, entity)
@@ -385,7 +409,7 @@ export const isCell = (world: World, entity: TypedEntity) =>
 
 export const canPlow = (world: World, entity: TypedEntity, position: Position) =>
   !getCellEntities(world, position).some(
-    (cell) => isCell(world, cell) && !cell[LIQUID] && cell !== entity
+    (cell) => isCell(world, cell) && cell[FOG]?.type !== "air" && !cell[LIQUID] && cell !== entity
   );
 
 export const canTrench = (world: World, entity: TypedEntity, position: Position) => {
@@ -532,6 +556,10 @@ export const placeTrenchWater = (world: World, position: Position) => {
   updateShoreline(world, position);
 };
 
+export const nearWater = (world: World, position: Position) =>
+  !!iterateMatrixFromCenter(world.metadata.gameEntity[LEVEL].initialized, position,
+    (x, y) => isImmersible(world, { x, y }), soilWaterDistance);
+
 export const plantSoil = (world: World, position: Position) => {
   const farmable = getFarmable(world, position);
   if (farmable) {
@@ -539,24 +567,13 @@ export const plantSoil = (world: World, position: Position) => {
     return;
   }
 
-  let nearbyWater = false;
-  iterateMatrixFromCenter(
-    world.metadata.gameEntity[LEVEL].cells,
-    position,
-    (x, y) => {
-      if (isImmersible(world, { x, y })) {
-        nearbyWater = true;
-        return true;
-      }
-    },
-    soilWaterDistance
-  );
-
+  const nearbyWater = nearWater(world, position);
   createCell(
     world,
     copy(position),
     nearbyWater ? "soil_wet" : "soil",
-    "hidden"
+    "hidden",
+    false
   );
 };
 
@@ -648,8 +665,8 @@ export const queueBrew = (
     spendItem(world, entity, priceItem);
   }
 
-  (brewing[BREWABLE] as Brewable).queue.push({
-    item: deal.item,
+  writing((brewing[BREWABLE] as Brewable).queue).push({
+    item: { ...deal.item, brewer: entity.PLAYER?.accountId },
     duration: recipe.duration,
   });
 
@@ -661,7 +678,7 @@ export const queueBrew = (
   });
 };
 
-const saplings = [sapling1, sapling2, sapling3, sapling4, sapling5];
+export const saplings = [sapling1, sapling2, sapling3, sapling4, sapling5];
 
 export default function setupHarvest(world: World) {
   let referenceGenerations = -1;
@@ -718,6 +735,7 @@ export default function setupHarvest(world: World) {
 
         // prevent growth if covered by snow
         if (!isSnowy(world, entity[POSITION])) {
+          writing(entity[FARMABLE]);
           entity[FARMABLE].progress += 1;
         }
 
@@ -748,13 +766,12 @@ export default function setupHarvest(world: World) {
         }
       }
 
+      // The same crop planted on the same turn grows at the same rate,
+      // independent of random draws made by other players and particles.
+      const rng = createRng(worldGeneration * 31 + plantConfig.duration);
+      const duration = plantConfig.duration * harvestDurationFactor / saplings.length;
       writing(entity[FARMABLE]).nextGeneration =
-        worldGeneration +
-        Math.floor(
-          (((plantConfig.duration * harvestDurationFactor) / saplings.length) *
-            random(7, 13)) /
-            10
-        );
+        worldGeneration + Math.floor(duration * (7 + Math.floor(rng() * 7)) / 10);
     }
 
     // handle kettle brewing
@@ -816,13 +833,14 @@ export default function setupHarvest(world: World) {
     }
 
     // handle player harvesting entities or refilling land
-    for (const entity of world.getEntities([
+    const harvesters = world.getEntities([
       POSITION,
       MOVABLE,
       EQUIPPABLE,
       CONDITIONABLE,
       ORIENTABLE,
-    ])) {
+    ]);
+    for (const entity of orderNativeAttempts(world, harvesters, "movement")) {
       const entityId = world.getEntityId(entity);
       const entityReference = world.assertByIdAndComponents(
         entity[MOVABLE].reference,
@@ -918,18 +936,12 @@ export default function setupHarvest(world: World) {
         harvestItem,
         targetOrientation
       );
-      const walkable = isLimbWalkable(world, entity, targetPosition);
-      const lootable = getLootable(world, targetPosition);
-      const spikable = getSpikable(world, targetPosition);
-
       if (targetEntity) {
         triggerTool(world, entity, harvestItem);
-      } else if (walkable || lootable || spikable) {
-        // prevent all actions except walking and looting
-        continue;
-      }
+      } else if (!blocksTool(world, entity, targetPosition)) continue;
 
       writing(entity[MOVABLE]).lastInteraction = entityReference;
+      reportNativeMotion(world, entity, entityReference, targetEntity ? "idle" : "blocked");
     }
   };
 

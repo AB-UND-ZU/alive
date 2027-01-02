@@ -1,3 +1,5 @@
+import * as simulation from "../../engine/simulation";
+import { saveAndLoad } from "../../testing/saves";
 import { TAMEABLE } from "../../engine/components/tameable";
 import { BELONGABLE } from "../../engine/components/belongable";
 import {
@@ -58,6 +60,28 @@ const cast = (world: World) => {
 };
 
 describe("hook", () => {
+  it("keeps the recovery turn of an empty habitat across a reload", () => {
+    const { world } = setupTools(lake, []);
+    addHabitat(world, { x: 4, y: 5 });
+    const [habitat] = world.getEntities(["FISHABLE"]);
+    habitat.FISHABLE.population = 0;
+    const roll = jest.spyOn(simulation, "decisionDraw").mockReturnValue(0.012);
+    try {
+      const generation = world.metadata.gameEntity.RENDERABLE.generation;
+      advanceUntil(world, () => world.metadata.gameEntity.RENDERABLE.generation > generation);
+      const loaded = saveAndLoad(world);
+      const [stock] = loaded.getEntities(["FISHABLE"]);
+      roll.mockReturnValue(0);
+      const turn = () => loaded.metadata.gameEntity.RENDERABLE.generation;
+      advanceUntil(loaded, () => turn() === generation + 2);
+      expect(stock.FISHABLE.population).toBe(0);
+      advanceUntil(loaded, () => turn() === generation + 3);
+      expect(stock.FISHABLE.population).toBeGreaterThan(0);
+    } finally {
+      roll.mockRestore();
+    }
+  });
+
   it.each([[0, 1], [0.8, 2], [0.95, 3]])(
     "starts a habitat at the weighted population %s → %s",
     (roll, population) => {

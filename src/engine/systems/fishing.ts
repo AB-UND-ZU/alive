@@ -1,5 +1,6 @@
-import { writing } from "../changes";
 import { trackTurns } from "./tick";
+import { writing } from "../changes";
+import { reportNativeMotion } from "../nativeOrder";
 import { bumpEntity } from "../motion";
 import { hasComponent, TypedEntity } from "../entities";
 import { World } from "../ecs";
@@ -23,7 +24,7 @@ import { isSubmerged } from "./immersion";
 import { BUMPABLE } from "../components/bumpable";
 import { BAITABLE } from "../components/baitable";
 import { attemptBubbleAbsorb } from "./magic";
-import { add, getDistance } from "../../game/math/std";
+import { add, combine, getDistance } from "../../game/math/std";
 import { LEVEL } from "../components/level";
 import { play } from "../../game/sound";
 
@@ -47,6 +48,20 @@ export const isWireTossable = (world: World, position: Position) =>
   isWalkable(world, position) ||
   getHookable(world, position) ||
   isSubmerged(world, position);
+
+export function canExtendLine(world: World, origin: Position, facing: Orientation, length: number) {
+  const size = world.metadata.gameEntity.LEVEL.size;
+  const offset = orientationPoints[facing];
+  const from = combine(size, origin, { x: offset.x * length, y: offset.y * length });
+  const next = combine(size, from, offset);
+  return !getHookable(world, from) && !!isWireTossable(world, next);
+}
+
+export const aimedHook = (world: World, entity: TypedEntity, origin: Position, direction: Orientation) => {
+  const hook = entity[CONDITIONABLE]?.hook;
+  if (hook && isControllable(world, entity) && !isSnowy(world, add(origin, orientationPoints[direction])))
+    return hook;
+};
 
 export default function setupFishing(world: World) {
   let referenceGenerations = -1;
@@ -82,22 +97,22 @@ export default function setupFishing(world: World) {
 
       entityReferences[entityId] = entityReference;
 
-      // skip if not fishing or already tossing
-      const condition = entity[CONDITIONABLE].hook;
-      if (!isControllable(world, entity) || !condition) continue;
-
       const targetOrientation: Orientation | null =
         entity[MOVABLE].pendingOrientation || entity[MOVABLE].orientations[0];
 
-      if (!targetOrientation || isSnowy(world, add(entity[POSITION], orientationPoints[targetOrientation]))) continue;
+      if (!targetOrientation) continue;
+      const condition = aimedHook(world, entity, entity[POSITION], targetOrientation);
+      if (!condition) continue;
 
       if (!condition.orientation) {
+        writing(condition);
         condition.orientation = targetOrientation;
         rerenderEntity(world, entity);
       }
 
       // mark as interacted but keep pending movement
       writing(entity[MOVABLE]).lastInteraction = entityReference;
+      reportNativeMotion(world, entity, entityReference, "idle");
     }
 
     // handle catching targets in baits

@@ -1,5 +1,4 @@
 import { writing } from "../changes";
-import { trackTurns } from "./tick";
 import { changeSoundLayer } from "../../game/sound/spatial";
 import { hasComponent, TypedEntity } from "../entities";
 import { World } from "../ecs";
@@ -52,14 +51,22 @@ export const getOpaque = (world: World, position: Position) =>
 export { isInside };
 
 export const isOutside = (world: World, entity: TypedEntity, structure?: number) =>
-  !!structure && entity[LAYER]?.structure !== structure;
+  !!structure && entity?.LAYER?.structure !== structure;
 
 export const onSameLayer = (world: World, first: TypedEntity, second: TypedEntity) =>
   first[LAYER]?.structure === second[LAYER]?.structure;
 
+export const structureAt = (world: World, entity: TypedEntity, position: Position) => {
+  const fragment = getFragment(world, position);
+  if (!fragment || entity[MOVABLE]?.flying || (entity[LAYER]?.structure && getLockable(world, position))) return;
+  const id = fragment[FRAGMENT].structure;
+  if (world.getEntityByIdAndComponents(id, [STRUCTURABLE])?.[VIEWABLE]) return id;
+};
+
 export default function setupEnter(world: World) {
   let referenceGenerations = -1;
-  const entityReferences = trackTurns(world, () => { referenceGenerations = -1; });
+  if (world.metadata.regional) world.metadata.restoreClocks.push(() => { referenceGenerations = -1; });
+  const entityReferences: Record<string, number | string> = {};
 
   const onUpdate = (delta: number) => {
     const generation = world
@@ -79,23 +86,15 @@ export default function setupEnter(world: World) {
           ])[RENDERABLE].generation
         : entity[RENDERABLE].generation;
 
-      // skip if reference frame is unchanged
-      if (entityReferences[entityId] === entityReference) continue;
+      // A teleport or knockback can move a player while their clock is idle.
+      const key = entity[PLAYER]
+        ? `${entityReference}:${entity[POSITION].x},${entity[POSITION].y}`
+        : entityReference;
+      if (entityReferences[entityId] === key) continue;
+      entityReferences[entityId] = key;
 
-      entityReferences[entityId] = entityReference;
-
-      const fragment = getFragment(world, entity[POSITION]);
-      const lockable = getLockable(world, entity[POSITION]);
       const previousStructure = entity[LAYER].structure;
-      const currentStructure =
-        !entity[MOVABLE]?.flying &&
-        fragment &&
-        world.getEntityByIdAndComponents(fragment[FRAGMENT].structure, [
-          STRUCTURABLE,
-        ])?.[VIEWABLE] &&
-        !(previousStructure && lockable)
-          ? fragment[FRAGMENT].structure
-          : undefined;
+      const currentStructure = structureAt(world, entity, entity[POSITION]);
 
       if (currentStructure !== previousStructure) {
         writing(entity[LAYER]).structure = currentStructure;
@@ -103,7 +102,7 @@ export default function setupEnter(world: World) {
         rerenderEntity(world, entity);
 
         // trigger rerender for enterables
-        if (entity[PLAYER] && (!world.metadata.controlled || world.metadata.controlled === entityId)) {
+        if (entity[PLAYER]) {
           const enterableEntities = world
             .getEntities([ENTERABLE, RENDERABLE, FRAGMENT, LAYER])
             .filter(

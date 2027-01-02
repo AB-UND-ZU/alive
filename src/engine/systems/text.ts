@@ -1,12 +1,13 @@
 import { writing } from "../changes";
 import { shoutStart } from "../../game/assets/sprites";
 import { resolveSprite } from "../../game/assets/spriteIds";
+import { getInteraction } from "../players";
 import { World } from "../ecs";
 import { Position, POSITION } from "../components/position";
 import { LEVEL } from "../components/level";
 import { RENDERABLE } from "../components/renderable";
 import { add, getDistance, signedDistance } from "../../game/math/std";
-import { localPlayer } from "../components/player";
+import { PLAYER } from "../components/player";
 import { REFERENCE } from "../components/reference";
 import { getCellEntities } from "./map";
 import { rerenderEntity } from "./renderer";
@@ -30,28 +31,17 @@ export const getTooltip = (world: World, position: Position) =>
     | TypedEntity
     | undefined;
 
-const tooltipCooldown = 15;
-const persistentCooldown = 30;
+export const tooltipCooldown = (persistent: boolean) => persistent ? 30 : 15;
 
 export default function setupText(world: World) {
   let referencesGeneration = -1;
 
-  const onUpdate = (delta: number) => {
-    if (world.metadata.multiplayer && (!world.metadata.controller || world.metadata.controller.replaying)) return;
-    const player = localPlayer(world);
-    const hero = player && world.getEntityComponents(player, [LIGHT, SPAWNABLE]);
+  const updateTooltips = (
+    hero: TypedEntity<"PLAYER" | "POSITION" | "LIGHT" | "SPAWNABLE"> | undefined,
+    globalTooltips: TypedEntity<"TOOLTIP" | "SEQUENCABLE" | "POSITION">[]
+  ) => {
     const size = world.metadata.gameEntity[LEVEL].size;
     const worldGeneration = world.metadata.gameEntity[RENDERABLE].generation;
-
-    if (!world.metadata.gameEntity[LEVEL].initialized) return;
-
-    const generation = world
-      .getEntities([RENDERABLE, REFERENCE])
-      .reduce((total, entity) => entity[RENDERABLE].generation + total, 0);
-
-    if (referencesGeneration === generation) return;
-
-    referencesGeneration = generation;
 
     let pendingTooltip: TypedEntity | undefined = undefined;
     let activeTooltips: TypedEntity<
@@ -93,11 +83,10 @@ export default function setupText(world: World) {
     }
 
     // add global tooltips
-    for (const tooltipEntity of world.getEntities([
-      TOOLTIP,
-      SEQUENCABLE,
-      POSITION,
-    ])) {
+    for (const tooltipEntity of globalTooltips) {
+      const pending = getSequence(world, tooltipEntity, "dialog");
+      if (pending && (!pending.args.isIdle || tooltipEntity[TOOLTIP].idle))
+        continue;
       const inRange =
         !hero ||
         getDistance(hero[POSITION], tooltipEntity[POSITION], size) <
@@ -110,35 +99,7 @@ export default function setupText(world: World) {
       )
         continue;
 
-      const delta = hero && {
-        x: signedDistance(hero[POSITION].x, tooltipEntity[POSITION].x, size),
-        y: signedDistance(hero[POSITION].y, tooltipEntity[POSITION].y, size),
-      };
-
-      const isAdjacent =
-        delta && Math.abs(delta.x) <= 1 && Math.abs(delta.y) <= 1;
-
-      const isVisible = tooltipEntity[TOOLTIP].override === "visible";
-      const hasIdle = !!tooltipEntity[TOOLTIP].idle;
-      const isIdle = !!tooltipEntity[SEQUENCABLE].states.dialog?.args.isIdle;
-      const isAdded = activeTooltips.some(
-        (tooltip) => tooltip === tooltipEntity
-      );
-
-      // check pending tooltip
-      const isPending = !!getSequence(world, tooltipEntity, "dialog");
-
-      if (!pendingTooltip && isPending && !isVisible && !isIdle) {
-        pendingTooltip = tooltipEntity;
-      }
-
-      if (
-        isAdded ||
-        !(isVisible || hasIdle) ||
-        (isAdjacent && hasIdle && isPending)
-      )
-        continue;
-
+      if (activeTooltips[0] === tooltipEntity) continue;
       activeTooltips.push(
         world.assertComponents(tooltipEntity, [
           POSITION,
@@ -163,12 +124,16 @@ export default function setupText(world: World) {
       const isChanged = isIdle && isAdjacent;
       const needsUpdate =
         !isPending || (!tooltipEntity[TOOLTIP].changed && isChanged);
+      if (!needsUpdate) return false;
       const showingPopup = isShowingPopup(world, tooltipEntity);
       const interactSequence = getSequence(world, tooltipEntity, "interact");
 
+      const interaction = hero ? getInteraction(world, hero) : world.metadata.interact;
+      const id = world.getEntityId(tooltipEntity);
       const isDone =
         interactSequence ||
-        world.metadata.interact.last === world.getEntityId(tooltipEntity) ||
+        interaction.active === id ||
+        interaction.last === id ||
         (tooltipEntity[TOOLTIP].override !== "idle" &&
           tooltipEntity[TOOLTIP].lastTooltip &&
           !isIdle &&
@@ -177,16 +142,14 @@ export default function setupText(world: World) {
             tooltipEntity[TOOLTIP].dialogs.length === 0
           ) &&
           tooltipEntity[TOOLTIP].lastTooltip +
-            (tooltipEntity[TOOLTIP].persistent
-              ? persistentCooldown
-              : tooltipCooldown) >
+            tooltipCooldown(tooltipEntity[TOOLTIP].persistent) >
             worldGeneration) ||
         (isDead(world, tooltipEntity) && !tooltipEntity[TAMEABLE]?.ghost) ||
         (hero && isInPopup(world, hero)) ||
         isUnlocked(world, tooltipEntity) ||
         showingPopup;
 
-      return needsUpdate && !isDone;
+      return !isDone;
     });
 
     for (const tooltipEntity of updatedTooltips) {
@@ -271,12 +234,43 @@ export default function setupText(world: World) {
               : 1,
           });
         }
-
-        pendingTooltip = tooltipEntity;
       }
 
       rerenderEntity(world, tooltipEntity);
     }
+  };
+
+  const onUpdate = () => {
+    if (!world.metadata.gameEntity[LEVEL].initialized) return;
+    const generation = world
+      .getEntities([RENDERABLE, REFERENCE])
+      .reduce((total, entity) => entity[RENDERABLE].generation + total, 0);
+    if (
+      referencesGeneration === generation &&
+      !world
+        .getEntities([PLAYER, TOOLTIP])
+        .some(
+          (player) =>
+            player[TOOLTIP].override === "visible" && player[TOOLTIP].changed
+        )
+    )
+      return;
+    referencesGeneration = generation;
+    const players = world.metadata.warpPlayer
+      ? world
+          .getEntities([PLAYER, POSITION, LIGHT, SPAWNABLE])
+          .filter(
+            (player) =>
+              (!world.metadata.regional || world.getEntityId(player) === world.metadata.localPlayerId) &&
+              player[PLAYER].connected !== false &&
+              !player[PLAYER].ghost &&
+              !isDead(world, player)
+          )
+      : [world.getEntity([PLAYER, POSITION, LIGHT, SPAWNABLE])];
+    const globalTooltips = world
+      .getEntities([TOOLTIP, SEQUENCABLE, POSITION])
+      .filter((entity) => entity[TOOLTIP].override === "visible" || entity[TOOLTIP].idle);
+    for (const player of players) updateTooltips(player, globalTooltips);
   };
 
   return { onUpdate };
