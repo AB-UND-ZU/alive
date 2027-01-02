@@ -1,5 +1,8 @@
 import { orientationPoints } from "../../engine/components/orientable";
 import type { GiantAscensionSequence } from "../../engine/systems/giantAscension";
+import * as simulation from "../../engine/simulation";
+import { createHost } from "../../engine/network/host";
+import { createReplica } from "../../engine/network/replica";
 import { LargeGiantFight, startLargeGiantFight } from "../../engine/systems/giantFinal";
 import { hasWater } from "../../engine/systems/immersion";
 import { applySnow, isSnowy } from "../../engine/systems/freeze";
@@ -15,6 +18,7 @@ import { resolveSprite } from "../../game/assets/spriteIds";
 import { createCell, createNpc, populateItems } from "../../bindings/creation";
 import { getCellEntities, moveEntity, registerEntity } from "../../engine/systems/map";
 import { openDoor } from "../../engine/systems/trigger";
+import { createHero } from "../../engine/systems/fate";
 import { isUnlockable } from "../../engine/systems/action";
 import { assertIdentifierAndComponents } from "../../engine/utils";
 import { getAttackables, getLimbs, isFriendlyFire, knockEntity } from "../../engine/systems/damage";
@@ -23,7 +27,7 @@ import { spawnGiantTowers } from "../../engine/systems/giantTowers";
 import { getSequence } from "../../engine/systems/sequence";
 import { giantWarningCells } from "../../engine/systems/giantCombat";
 import { getExertables, glacierWarningStep } from "../../engine/systems/magic";
-import { saveAndLoad } from "../../testing/saves";
+import { saveAndLoad, saveProbe } from "../../testing/saves";
 import { addBackground, createDialog, createShout, getFacingLayers, rage, rage2 } from "../../game/assets/ui";
 import { giantFountainSites, giantRingCells, giantRingSites, giantWallRockSites, placeGiantArena } from "../../game/levels/glacier/giant";
 import { glacierSize, giantRatio, giantRingRadii } from "../../game/levels/glacier/rooms";
@@ -59,11 +63,7 @@ it("keeps the unlocked Water entrance open and waits for the hero to reach the i
   advanceTicks(world, 8);
   expect(entry.LOCKABLE).toMatchObject({ locked: false, element: "water" });
   const edge = (x: number, y: number) => getCellEntities(world, { x, y }).find(e => e.BLOCKABLE)?.SPRITE?.id;
-  for (const x of [28, 68]) {
-    for (const y of [36, 60]) expect(edge(x, y)).toBe("barrier_corner");
-    expect(edge(x, 48)).toBe("barrier_side");
-  }
-  expect(edge(48, 60)).toBe("barrier_side");
+  expect(edge(48, 60)).toBeUndefined();
   for (const [side, position] of Object.entries({
     up: { x: 48, y: 38 }, right: { x: 65, y: 48 },
     down: { x: 48, y: 58 }, left: { x: 31, y: 48 },
@@ -74,10 +74,29 @@ it("keeps the unlocked Water entrance open and waits for the hero to reach the i
   expect(boss.POSITION).toEqual({ x: 49, y: 48 });
   moveEntity(world, hero, { x: 48, y: 51 });
   advanceUntil(world, () => boss.TOOLTIP.dialogs.length > 0);
+  for (const x of [28, 68]) {
+    for (const y of [36, 60]) expect(edge(x, y)).toBe("barrier_corner");
+    expect(edge(x, 48)).toBe("barrier_side");
+  }
+  expect(edge(48, 60)).toBe("barrier_side");
   expect(["Intruder\u0112", "Go away\u0112", "Leave me alone\u0112", "An enemy\u0112"].map(createShout))
     .toContainEqual(boss.TOOLTIP.dialogs[0]);
   expect(boss.TOOLTIP.enemy).toBe(true);
   expect(boss.POSITION).toEqual({ x: 49, y: 48 });
+});
+
+it("starts the Small Giant fight for a teammate while the first player waits outside", () => {
+  const { world, hero, boss } = arena();
+  world.metadata.warpPlayer = () => {};
+  const teammate = createHero(world, hero);
+  teammate.PLAYER.connected = true;
+  registerEntity(world, teammate);
+  moveEntity(world, teammate, { x: 48, y: 58 });
+  advanceTicks(world, 3);
+  expect(getCellEntities(world, { x: 48, y: 60 }).some(entity => entity.BLOCKABLE)).toBe(false);
+  moveEntity(world, teammate, { x: 48, y: 51 });
+  advanceUntil(world, () => boss.TOOLTIP.dialogs.length > 0, 3000);
+  expect(getCellEntities(world, { x: 48, y: 60 }).some(entity => entity.BLOCKABLE)).toBe(true);
 });
 
 it("has three flat rings, 25 spawners on clear ground, and four symmetric fountains", () => {
@@ -213,9 +232,10 @@ it.each([[29, 37], [29, 59], [67, 37], [67, 59]])("taunts and strikes a cornered
 
 it("resumes the Giant’s warning from a save and casts a full wave after loading", () => {
   const start = arena();
+  const probe = saveProbe(start.world);
   moveEntity(start.world, start.hero, { x: 44, y: 47 });
   advanceUntil(start.world, () => start.boss.TOOLTIP.dialogs.length > 0);
-  const world = saveAndLoad(start.world);
+  const world = saveAndLoad(start.world, undefined, probe);
   const boss = assertIdentifierAndComponents(world, "giantBoss", ["POSITION", "MELEE"]);
   const atCorner = (x: number, y: number) => getExertables(world, { x, y }).some(cell => {
     const cast = world.getEntityById(cell.EXERTABLE.castable)?.CASTABLE;
@@ -1365,7 +1385,7 @@ function finalArena(size = 110, center = { x: 48, y: 48 }) {
   memory.nextAttack = Infinity;
   const start = (roll: number) => {
     memory.nextAttack = getGeneration(world) + 1;
-    const choice = jest.spyOn(Math, "random").mockReturnValue(roll);
+    const choice = jest.spyOn(simulation, "decisionDraw").mockReturnValue(roll);
     try {
       advanceUntil(world, () => !!memory.tactic);
     } finally {
@@ -1376,6 +1396,52 @@ function finalArena(size = 110, center = { x: 48, y: 48 }) {
     .find(cast => getSequence(world, cast, "spell")?.args.memory?.kind === kind);
   return { world, hero, giant, memory, start, spell, center };
 }
+
+it("predicts the same Giant attack on every client without using local randomness", () => {
+  const { world, giant, memory } = finalArena();
+  const host = createHost(undefined, world);
+  host.join("first");
+  const id = world.getEntityId(giant);
+  for (let i = 0; i < 24; i++) host.step();
+  memory.nextAttack = getGeneration(world) + 1;
+  const frame = host.frame("first");
+  const predict = (roll: number) => {
+    const client = createReplica();
+    client.install(frame);
+    const local = jest.spyOn(Math, "random").mockReturnValue(roll);
+    try {
+      client.render(370);
+      return getSequence(client.world, client.world.assertById(id), "npc")!.args.memory.tactic;
+    } finally {
+      local.mockRestore();
+    }
+  };
+  const first = predict(0.01);
+  const second = predict(0.95);
+  for (let i = 0; i < 11; i++) host.step();
+  expect(memory.tactic).toBeDefined();
+  expect(first).toMatchObject({ type: memory.tactic!.type, start: memory.tactic!.start });
+  expect(second).toEqual(first);
+});
+
+it("keeps the Large Giant fighting when the first player dies and a teammate stays", () => {
+  const { world, hero, memory, start, center } = finalArena();
+  world.metadata.warpPlayer = () => {};
+  const teammate = createHero(world, hero);
+  teammate.PLAYER.connected = true;
+  registerEntity(world, teammate);
+  moveEntity(world, teammate, { x: center.x, y: center.y + 8 });
+  hero.PLAYER.ghost = true;
+  expect(world.getEntity(["PLAYER", "POSITION"])).toBe(hero);
+  start(0);
+  expect(memory.interrupted).toBeUndefined();
+  moveEntity(world, teammate, { x: center.x, y: center.y + 13 });
+  advanceTicks(world, 1);
+  expect(memory.interrupted).toBe(true);
+  moveEntity(world, teammate, { x: center.x, y: center.y + 8 });
+  advanceTicks(world, 1);
+  expect(memory.interrupted).toBeUndefined();
+});
 
 it("warns in one direction, holds the ruby bolt for two ticks, and only hits the cells it draws", () => {
   const play = jest.spyOn(sound, "play");
@@ -1639,7 +1705,7 @@ it("uses native snowfall and grows connected water inwards from the room walls",
   const { world, memory, center } = finalArena();
   const startRoom = (roll: number) => {
     memory.nextHazard = getGeneration(world) + 1;
-    const choice = jest.spyOn(Math, "random").mockReturnValue(roll);
+    const choice = jest.spyOn(simulation, "decisionDraw").mockReturnValue(roll);
     try {
       advanceUntil(world, () => !!memory.room);
     } finally {
@@ -1661,7 +1727,7 @@ it("uses native snowfall and grows connected water inwards from the room walls",
   registerEntity(world, createCell(world, rock, "rock", "visible", false).cell);
   startRoom(0.8);
   expect(memory.room?.type).toBe("rain");
-  const random = jest.spyOn(Math, "random").mockImplementation(createRng(42));
+  const random = jest.spyOn(simulation, "decisionDraw").mockImplementation(createRng(42));
   try {
     advanceUntil(world, () => !memory.room);
   } finally {
@@ -1693,7 +1759,7 @@ it("uses native snowfall and grows connected water inwards from the room walls",
 it("stops the Large Giant’s phases on death and restores rain terrain and spawners when the halo leaves", () => {
   const { world, hero, giant, memory } = finalArena();
   memory.nextHazard = getGeneration(world) + 1;
-  const choice = jest.spyOn(Math, "random").mockReturnValue(0.8);
+  const choice = jest.spyOn(simulation, "decisionDraw").mockReturnValue(0.8);
   try {
     advanceUntil(world, () => memory.room?.type === "rain");
   } finally {

@@ -1,0 +1,39 @@
+import type { createHost } from "../engine/network/host";
+import type { Orientation } from "../engine/components/orientable";
+import type { NativeVerb } from "../engine/network/input";
+import { createCommandLedger } from "../engine/network/commandLedger";
+
+type Host = ReturnType<typeof createHost>;
+
+const drivers = new WeakMap<Host, ReturnType<typeof hostCommands>>();
+export const sendHostCommand = (host: Host, ...args: Parameters<ReturnType<typeof hostCommands>>) => {
+  let send = drivers.get(host);
+  if (!send) {
+    send = hostCommands(host);
+    drivers.set(host, send);
+  }
+  return send(...args);
+};
+
+/** Drive the same command session as a socket without running a transport. */
+const hostCommands = (host: Host) => {
+  const seats = new Map<string, { session: ReturnType<Host["openCommands"]>; seq: number }>();
+  const command = (account: string, verb: NativeVerb | Orientation[], now = performance.now()) => {
+    if (host.actorId(account) === undefined) return false;
+    let seat = seats.get(account);
+    if (!seat) {
+      const session = host.openCommands(account, seats.size + 1, createCommandLedger(), () => {});
+      session.setReady(true);
+      seat = { session, seq: 0 };
+      seats.set(account, seat);
+    }
+    const current = seat;
+    const { session } = current;
+    const send = (verb: Parameters<typeof session.receive>[0]["verb"]) => session.receive({
+      type: "cmd", scope: session.scope, seq: current.seq++, verb,
+    }, now);
+    if (!Array.isArray(verb)) return send(verb);
+    return verb.length > 0 && send({ kind: "axes", dirs: verb });
+  };
+  return command;
+};

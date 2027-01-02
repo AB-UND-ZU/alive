@@ -13,7 +13,8 @@ import { moveEntity } from "../../engine/systems/map";
 import { createGameClock } from "../music/clock";
 import { musicLayerCount } from "../music/player";
 import * as synthesis from "./synthesis";
-import { ensureAudio, getMusicOutput } from "./resumable";
+import { createReplica } from "../../engine/network/replica";
+import { ensureAudio, getMusicOutput, muteAudio, unmuteAudio } from "./resumable";
 import { getMusicRoom, setMusicRoom, updateSoundPositions } from "./spatial";
 
 jest.mock("./createWorker", () => ({ createSoundWorker: () => undefined }));
@@ -275,6 +276,28 @@ describe("sound", () => {
     play(world, hero, "hit", { ...options });
     play(world, emitter, "harvest", { ...options, actor: hero });
     expect(starts).toEqual([0.1, 0.1, 0.1125, 0.1625, 0.2125, 0.1405, 0, 0.1, 0.1]);
+  });
+
+  it("cancels just the notes that have not started when a predicted action is rejected", () => {
+    const controller = new AbortController();
+    play(undefined, undefined, "trap", { notes: 3, spacing: 70 }, controller.signal);
+    expect(starts).toEqual([0, 0.07, 0.14]);
+    const stops = sources.map(source => jest.spyOn(source, "stop"));
+    controller.abort();
+    expect(stops.map(stop => stop.mock.calls.length)).toEqual([0, 1, 1]);
+  });
+
+  it("cancels future animation notes on transfer and unowned notes on mute", () => {
+    const sounds = createReplica();
+    const { world } = sounds;
+    play(world, undefined, "unlock", { notes: 2, spacing: 80 });
+    play(undefined, undefined, "open", { delay: 100 });
+    const stops = sources.map(source => jest.spyOn(source, "stop"));
+    sounds.close();
+    expect(stops.map(stop => stop.mock.calls.length)).toEqual([0, 1, 0]);
+    muteAudio();
+    unmuteAudio();
+    expect(stops.map(stop => stop.mock.calls.length)).toEqual([0, 1, 1]);
   });
 
   it("detunes each cue in five-cent steps and keeps harmonic sounds in tune", () => {

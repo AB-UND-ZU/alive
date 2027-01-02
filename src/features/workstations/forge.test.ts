@@ -1,4 +1,13 @@
+import { popupTarget } from "../../engine/systems/popupInput";
+import { createHost } from "../../engine/network/host";
+import { createReplica } from "../../engine/network/replica";
 import { resolveSprite } from "../../game/assets/spriteIds";
+import { POSITION } from "../../engine/components/position";
+import { SEQUENCABLE } from "../../engine/components/sequencable";
+import { ensurePlayerInterface } from "../../bindings/interface";
+import { createHero } from "../../engine/systems/fate";
+import { moveEntity, registerEntity } from "../../engine/systems/map";
+import { PLAYER } from "../../engine/components/player";
 import { spendItem } from "../../engine/systems/trigger";
 import { SPRITE } from "../../engine/components/sprite";
 import { composeCharacterPixels } from "../../components/Row/characters";
@@ -25,7 +34,6 @@ import { playedSounds } from "../../testing/env";
 import { World } from "../../engine";
 import { ACTIONABLE } from "../../engine/components/actionable";
 import { PARTICLE } from "../../engine/components/particle";
-import { PLAYER } from "../../engine/components/player";
 import { INVENTORY } from "../../engine/components/inventory";
 import { EQUIPPABLE } from "../../engine/components/equippable";
 import { FORGABLE } from "../../engine/components/forgable";
@@ -162,6 +170,40 @@ describe("forging at an anvil", () => {
       element: "fire",
     });
     advanceUntil(world, () => hero[STATS].xp === before + 3);
+  });
+
+  it("times the hammer after a delayed opening and restores a rejected swing", () => {
+    const { world, anvil } = setup([ironSword, materialUpgrade.add]);
+    openStation(world);
+    selectItems(world, anvil, [0, 1]);
+    act(world, "right");
+    const host = createHost(undefined, world);
+    const replica = createReplica(() => 1);
+    replica.world.metadata.localPlayerId = host.join("local");
+    replica.install(host.frame("local"));
+    replica.render(0);
+    const view = replica.world.assertByIdAndComponents(world.getEntityId(anvil), [SEQUENCABLE, POPUP, FORGABLE]);
+    const popup = getSequence(replica.world, view, "popup")!;
+    replica.render(440);
+    const hammer = replica.world.assertById(popup.particles.hammer);
+    const position = sampleMotion(getMotion(hammer)!, replica.world.metadata.renderTime).x;
+    const elapsed = world.metadata.elapsed;
+    const nativeHammer = world.assertById(getSequence(world, anvil, "popup")!.particles.hammer);
+    const expected = sampleMotion(getMotion(nativeHammer)!, elapsed + 440).x;
+    expect(Math.abs(position - expected)).toBeLessThan(1);
+    const actor = replica.world.assertById(replica.world.metadata.localPlayerId!);
+    const target = popupTarget(replica.world, actor, view);
+    replica.world.metadata.network!.action({ kind: "right", target });
+    expect(view.FORGABLE.lastAction).toBe("trigger");
+    replica.render(20);
+    replica.render(200);
+    const held = sampleMotion(getMotion(hammer)!, replica.world.metadata.renderTime);
+    expect(held.x).toBeCloseTo(Math.round(position));
+    replica.install(host.frame("local"), [], [1]);
+    replica.render(50);
+    expect(getMotion(hammer)?.pingPong).toBe(true);
+    expect(world.metadata.elapsed).toBe(elapsed);
+    expect(anvil.FORGABLE.hitIndex).toBeUndefined();
   });
 
   it("shows strike feedback at impact until the hammer resets", () => {
@@ -783,4 +825,34 @@ describe("forging selections after inventory changes", () => {
       0
     );
   });
+});
+
+it("hurts only the player using the anvil when a teammate is present", () => {
+  const { world, hero } = setup([]);
+  const smith = createHero(world, hero);
+  smith[STATS].maxHp = 10;
+  smith[STATS].hp = 10;
+  registerEntity(world, smith);
+  hero.IDENTIFIABLE!.name = "bystander";
+  hero[PLAYER].accountId = "bystander";
+  smith[PLAYER].accountId = "smith";
+  ensurePlayerInterface(world, hero);
+  ensurePlayerInterface(world, smith);
+  world.metadata.warpPlayer = () => {};
+  moveEntity(world, hero, { x: 20, y: 20 });
+  giveItems(world, smith, [ironSword, fireUpgrade.add]);
+  openStation(world);
+  const anvil = world.assertByIdAndComponents(smith[PLAYER].popup, [
+    POPUP,
+    FORGABLE,
+    POSITION,
+    SEQUENCABLE,
+  ]);
+  selectItems(world, anvil, [0, 1]);
+  act(world, "right");
+  const hp = smith[STATS].hp;
+  const teammateHp = hero[STATS].hp;
+  hitAt(world, anvil, [0, 1]);
+  expect(smith[STATS].hp).toBe(hp - 1);
+  expect(hero[STATS].hp).toBe(teammateHp);
 });
