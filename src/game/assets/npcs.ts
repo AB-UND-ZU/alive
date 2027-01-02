@@ -1,7 +1,11 @@
 import { writing } from "../../engine/changes";
+import { unitDefinitions } from "../balancing/units";
+import { hasPendingPopup } from "../../engine/systems/cooperation";
 import { bringPetsToHero, createRoomBarrier } from "../levels/tutorial/barrier";
-import { revealRoom } from "../../engine/systems/visibility";
+import { forgetCell, revealRoom } from "../../engine/systems/visibility";
 import { resolveSprite, spriteRef } from "./spriteIds";
+import { ensurePlayerInterface } from "../../bindings/interface";
+import { getClosestPlayer, getScriptPlayer } from "../../engine/players";
 import { entities } from "../../engine";
 import { TAMEABLE } from "../../engine/components/tameable";
 import { BEHAVIOUR, Pattern } from "../../engine/components/behaviour";
@@ -21,6 +25,7 @@ import { getLockable } from "../../engine/systems/action";
 import { collectItem } from "../../engine/systems/collect";
 import {
   disposeEntity,
+  disposeSequence,
   getCell,
   getCellEntities,
   moveEntity,
@@ -61,6 +66,7 @@ import {
   popupBlocked,
   none,
   leverOn,
+  enemySpawner,
   leverOff,
   barrierCorner,
   barrierSide,
@@ -123,6 +129,8 @@ import {
   getIdentifierAndComponents,
   setIdentifier,
   setNeedle,
+  getPlayerFocus,
+  setHighlight,
 } from "../../engine/utils";
 import { INVENTORY } from "../../engine/components/inventory";
 import { PLAYER } from "../../engine/components/player";
@@ -141,20 +149,17 @@ import {
 } from "../../bindings/creation";
 import { SOUL } from "../../engine/components/soul";
 import { matrixFactory } from "../math/matrix";
-import { getSequence } from "../../engine/systems/sequence";
+import { drawArtilleryTrail, getSequence } from "../../engine/systems/sequence";
+import { presentationSprites } from "../../engine/presentation";
 import { IDENTIFIABLE } from "../../engine/components/identifiable";
-import { roomSize, tutorialRooms } from "../levels/tutorial/areas";
+import { getTutorialRoom, roomSize, tutorialRooms } from "../levels/tutorial/areas";
 import { isGhost, isRespawning } from "../../engine/systems/fate";
 import { MOVABLE } from "../../engine/components/movable";
-import { requireComponent, hasComponent, TypedEntity } from "../../engine/entities";
+import { requireComponent, hasComponent } from "../../engine/entities";
 import { COLLIDABLE } from "../../engine/components/collidable";
 import { centerLayer, centerSprites, getCircleOrientations } from "./pixels";
 import { colors } from "./colors";
-import {
-  ORIENTABLE,
-  Orientation,
-  orientationPoints,
-} from "../../engine/components/orientable";
+import { ORIENTABLE, orientationPoints } from "../../engine/components/orientable";
 import { CLICKABLE } from "../../engine/components/clickable";
 import { pixelCircle } from "../math/tracing";
 import { getClickables } from "../../engine/systems/click";
@@ -192,7 +197,9 @@ import {
 import { BLOCKABLE } from "../../engine/components/blockable";
 import { boots, bow, sword, waveSpell } from "./templates/equipments";
 import { spirit } from "./templates/items";
-import { getBiome, isFlyable, isWalkable } from "../../engine/systems/movement";
+import { actorRandom } from "../../engine/decisions";
+import { tornadoRoute, tornadoStep } from "../../engine/systems/tornado";
+import { isWalkable } from "../../engine/systems/movement";
 import { relativeOrientations, rotateOrientation } from "../math/path";
 import { brewingRecipes } from "../balancing/brewing";
 import { dotted, shaded } from "./ui";
@@ -287,138 +294,12 @@ type ContactCircle = {
 const shade = shaded([none], colors.grey)[0];
 const dots = dotted([none], colors.red)[0];
 
-export const menuNpc: Sequence<NpcSequence> = (world, entity, state) => {
-  const stage: QuestStage<NpcSequence> = {
-    world,
-    entity,
-    state,
-    finished: false,
-    updated: false,
-  };
+const settingLabels: Record<string, Sprite[]> = {};
 
-  const size = world.metadata.gameEntity[LEVEL].size;
-  const heroEntity = getIdentifierAndComponents(world, "hero", [
-    MOVABLE,
-    POSITION,
-  ]);
-  const heroPosition =
-    heroEntity && !isDead(world, heroEntity)
-      ? heroEntity[POSITION]
-      : { x: 0, y: 0 };
-
-  if (!state.args.memory.circles) {
-    // initialize circles
-    state.args.memory.circles = [];
-
-    // create moving arrow
-    const frameEntity = entities.createFrame(world, {
-      [REFERENCE]: {
-        tick: -1,
-        delta: 0,
-        suspended: true,
-        suspensionCounter: -1,
-      },
-      [RENDERABLE]: { generation: 0 },
-    });
-    const arrowEntity = entities.createTransient(world, {
-      [FOG]: {
-        visibility: "visible",
-        type: "terrain",
-      },
-      [MOVABLE]: {
-        orientations: [],
-        reference: world.getEntityId(frameEntity),
-        spring: {
-          duration: 200,
-        },
-        lastInteraction: 0,
-        flying: false,
-        swimming: false,
-      },
-      [POSITION]: add(menuOffset, { x: -1, y: 1 }),
-      [RENDERABLE]: { generation: 0 },
-      [SPRITE]: none,
-    });
-    state.args.memory.arrow = world.getEntityId(arrowEntity);
-
-    // set controlled discovery
-    world.getEntities([SEQUENCABLE]).forEach((entity) => {
-      const discovery = getSequence(world, entity, "discovery");
-      if (!discovery) return;
-      discovery.args.force = false;
-    });
-  }
-
-  const arrowEntity = world.assertByIdAndComponents(state.args.memory.arrow, [
-    SPRITE,
-    POSITION,
-  ]);
-
+const updateTitle = (stage: QuestStage<NpcSequence>) => {
+  const { world, state } = stage;
   const circles = state.args.memory.circles as ContactCircle[];
   const circleGeneration = Math.floor(state.elapsed / circleTime);
-
-  // handle settings
-  const soundLever = assertIdentifierAndComponents(world, "settings_sound", [
-    CLICKABLE,
-    SPRITE,
-    TOOLTIP,
-  ]);
-  const controlsLever = assertIdentifierAndComponents(
-    world,
-    "settings_controls",
-    [CLICKABLE, SPRITE, TOOLTIP]
-  );
-
-  const musicLever = assertIdentifierAndComponents(world, "settings_music", [CLICKABLE, SPRITE, TOOLTIP]);
-  if (musicLever[CLICKABLE].clicked) {
-    setMusicEnabled(!isMusicEnabled());
-    musicLever[CLICKABLE].clicked = false;
-    play(world, undefined, "lever", { intensity: 1 });
-  }
-  // The menu is generated in a worker, while the preference lives with playback.
-  if ((musicLever[SPRITE].id === leverOn.id) !== isMusicEnabled()) {
-    musicLever[SPRITE] = spriteRef(isMusicEnabled() ? leverOn : leverOff);
-    musicLever[TOOLTIP].dialogs = [createDialog(isMusicEnabled() ? "Music on" : "Music off")];
-    musicLever[TOOLTIP].changed = true;
-    rerenderEntity(world, musicLever);
-  }
-
-  if (soundLever[CLICKABLE].clicked) {
-    if (soundLever[SPRITE].id === leverOn.id) {
-      muteAudio();
-      soundLever[SPRITE] = spriteRef(leverOff);
-      soundLever[TOOLTIP].dialogs = [createDialog("Sound off")];
-      soundLever[TOOLTIP].changed = true;
-    } else {
-      unmuteAudio();
-      play(world, undefined, "lever", { intensity: 1 });
-      soundLever[SPRITE] = spriteRef(leverOn);
-      soundLever[TOOLTIP].dialogs = [createDialog("Sound on")];
-      soundLever[TOOLTIP].changed = true;
-    }
-
-    rerenderEntity(world, soundLever);
-    soundLever[CLICKABLE].clicked = false;
-  }
-
-  if (controlsLever[CLICKABLE].clicked) {
-    if (controlsLever[SPRITE].id === leverOn.id) {
-      world.metadata.setFlipped(true);
-      play(world, undefined, "lever", { intensity: 2 });
-      controlsLever[SPRITE] = spriteRef(leverOff);
-      controlsLever[TOOLTIP].dialogs = [createDialog("Right side")];
-      controlsLever[TOOLTIP].changed = true;
-    } else {
-      world.metadata.setFlipped(false);
-      play(world, undefined, "lever", { intensity: 1 });
-      controlsLever[SPRITE] = spriteRef(leverOn);
-      controlsLever[TOOLTIP].dialogs = [createDialog("Left side")];
-      controlsLever[TOOLTIP].changed = true;
-    }
-
-    rerenderEntity(world, controlsLever);
-    controlsLever[CLICKABLE].clicked = false;
-  }
 
   // handle clicks on blocks
   world
@@ -505,8 +386,139 @@ export const menuNpc: Sequence<NpcSequence> = (world, entity, state) => {
     if (discovery) writing(discovery.args).force = false;
 
     // enter current menu item again to update it
+    writing(state.args);
     state.args.lastStep = undefined;
   }
+};
+
+export const menuNpc: Sequence<NpcSequence> = (world, entity, state) => {
+  const stage: QuestStage<NpcSequence> = {
+    world,
+    entity,
+    state,
+    finished: false,
+    updated: false,
+  };
+
+  const size = world.metadata.gameEntity[LEVEL].size;
+  const heroEntity = getScriptPlayer(world, entity, [MOVABLE, POSITION]);
+  const heroPosition =
+    heroEntity && !isDead(world, heroEntity)
+      ? heroEntity.POSITION
+      : { x: 0, y: 0 };
+
+  if (world.metadata.headless) {
+    writing(state.args.memory).circles ??= [];
+    updateTitle(stage);
+    return { finished: false, updated: stage.updated };
+  }
+
+  if (!state.args.memory.circles) {
+    // initialize circles
+    writing(state.args.memory).circles = [];
+
+    // create moving arrow
+    const frameEntity = entities.createFrame(world, {
+      [REFERENCE]: {
+        tick: -1,
+        delta: 0,
+        suspended: true,
+        suspensionCounter: -1,
+      },
+      [RENDERABLE]: { generation: 0 },
+    });
+    const arrowEntity = entities.createTransient(world, {
+      [FOG]: {
+        visibility: "visible",
+        type: "terrain",
+      },
+      [MOVABLE]: {
+        orientations: [],
+        reference: world.getEntityId(frameEntity),
+        spring: {
+          duration: 200,
+        },
+        lastInteraction: 0,
+        flying: false,
+        swimming: false,
+      },
+      [POSITION]: add(menuOffset, { x: -1, y: 1 }),
+      [RENDERABLE]: { generation: 0 },
+      [SPRITE]: none,
+    });
+    if (world.metadata.presentation) registerEntity(world, arrowEntity);
+    writing(state.args.memory).arrow = world.getEntityId(arrowEntity);
+
+    // set controlled discovery
+    world.getEntities([SEQUENCABLE]).forEach((entity) => {
+      const discovery = getSequence(world, entity, "discovery");
+      if (!discovery) return;
+      writing(discovery.args).force = false;
+    });
+  }
+
+  const arrowEntity = world.assertByIdAndComponents(state.args.memory.arrow, [
+    SPRITE,
+    POSITION,
+  ]);
+
+  if (!world.metadata.presentation) updateTitle(stage);
+
+  const { memory } = state.args;
+  const lever = (name: string) =>
+    assertIdentifierAndComponents(world, name, [CLICKABLE, SPRITE, TOOLTIP]);
+  const music = lever("settings_music");
+  const sound = lever("settings_sound");
+  const controls = lever("settings_controls");
+
+  // A hosted lever belongs to the device that bumped it. A snapshot can
+  // repeat the last bump, including the one present when joining.
+  if (world.metadata.presentation) {
+    const bump = heroEntity?.BUMPABLE;
+    if (heroEntity && bump?.orientation && memory.bump !== undefined &&
+        memory.bump !== bump.generation) {
+      const target = add(heroEntity[POSITION], orientationPoints[bump.orientation]);
+      for (const cell of getCellEntities(world, target)) {
+        if (cell === music || cell === sound || cell === controls) writing(cell[CLICKABLE]!).clicked = true;
+      }
+    }
+    writing(memory);
+    memory.bump = bump?.generation;
+  }
+
+  if (music[CLICKABLE].clicked) {
+    setMusicEnabled(!isMusicEnabled());
+    play(world, undefined, "lever", { intensity: 1 });
+  }
+  if (sound[CLICKABLE].clicked) {
+    writing(memory);
+    memory.muted = !memory.muted;
+    if (memory.muted) muteAudio();
+    else {
+      unmuteAudio();
+      play(world, undefined, "lever", { intensity: 1 });
+    }
+  }
+  if (controls[CLICKABLE].clicked) {
+    writing(memory);
+    memory.flipped = !memory.flipped;
+    world.metadata.setFlipped(memory.flipped);
+    play(world, undefined, "lever", { intensity: memory.flipped ? 2 : 1 });
+  }
+
+  const showSetting = (target: typeof music, on: boolean, text: string) => {
+    writing(target[CLICKABLE]).clicked = false;
+    const sprite = on ? leverOn : leverOff;
+    const label = (writing(settingLabels)[text] ??= createDialog(text));
+    if (target[SPRITE].id === sprite.id && target[TOOLTIP].dialogs[0] === label) return;
+    if (!world.metadata.presentation && target[SPRITE].id !== sprite.id) writing(target[TOOLTIP]).changed = true;
+    writing(target)[SPRITE] = spriteRef(sprite);
+    writing(target[TOOLTIP]).dialogs = [label];
+    rerenderEntity(world, target);
+  };
+  showSetting(music, isMusicEnabled(), isMusicEnabled() ? "Music on" : "Music off");
+  showSetting(sound, !memory.muted, memory.muted ? "Sound off" : "Sound on");
+  showSetting(controls, !memory.flipped, memory.flipped ? "Right side" : "Left side");
 
   // select and deselect menu items
   menuItems.forEach(({ name, disabled }, menuIndex) => {
@@ -524,13 +536,14 @@ export const menuNpc: Sequence<NpcSequence> = (world, entity, state) => {
       name,
       forceEnter: () => within(topLeft, bottomRight, heroPosition, size),
       onEnter: () => {
-        const blocked = !!disabled?.();
+        const blocked = !!disabled && (world.metadata.presentation || disabled());
         const position = add(topLeft, { x: menuPadding - 1, y: 1 });
         if (arrowEntity[SPRITE].id === none.id || arrowEntity[POSITION].y !== position.y) {
           play(world, undefined, "select", {
             variant: heroEntity?.[ORIENTABLE]?.facing === "up" ? 2 : 1,
           });
         }
+        stage.updated = true;
         deselectItem(stage);
         writing(arrowEntity)[SPRITE] = spriteRef(
           blocked ? popupBlocked : popupSelection
@@ -613,13 +626,15 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
   };
 
   const size = world.metadata.gameEntity[LEVEL].size;
-  const heroEntity = world.getEntity([
-    PLAYER,
-    POSITION,
-    VIEWABLE,
-    LIGHT,
-    SPAWNABLE,
-  ]);
+  let heroEntity = world.metadata.warpPlayer
+    ? getScriptPlayer(world, entity, [
+        PLAYER,
+        POSITION,
+        VIEWABLE,
+        LIGHT,
+        SPAWNABLE,
+      ])
+    : world.getEntity([PLAYER, POSITION, VIEWABLE, LIGHT, SPAWNABLE]);
 
   // unlock final room when lever is activated
   const unlockLever = assertIdentifierAndComponents(world, "unlock_lever", [
@@ -653,6 +668,83 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
     },
   });
 
+  if (world.metadata.warpPlayer) {
+    for (const player of world.getEntities([PLAYER, POSITION])) {
+      if (player[PLAYER].connected === false || isDead(world, player)) continue;
+      const playerId = world.getEntityId(player);
+      if (world.metadata.regional && playerId !== world.metadata.localPlayerId) continue;
+      const ui = player[PLAYER].interface ?? ensurePlayerInterface(world, player);
+      const previous = ui.room;
+      const last = previous?.actor === playerId ? previous : undefined;
+      const position = player[POSITION];
+      const room = last && last.x === position.x && last.y === position.y
+        ? tutorialRooms.find(room => room.name === last.name)
+        : getTutorialRoom(position, size, last);
+      const camera = world.assertByIdAndComponents(
+        ui.camera,
+        [VIEWABLE, POSITION]
+      );
+      writing(camera[VIEWABLE]).active = !!room;
+      if (
+        room &&
+        (camera[POSITION].x !== room.offsetX ||
+          camera[POSITION].y !== room.offsetY)
+      ) {
+        moveEntity(world, camera, { x: room.offsetX, y: room.offsetY });
+        rerenderEntity(world, camera);
+      }
+      if (!room) continue;
+      if (last?.x !== position.x || last?.y !== position.y)
+        writing(ui).room = { ...position, name: room.name, actor: playerId };
+      if (last?.name !== room.name) {
+        revealRoom(world,
+          { x: room.offsetX - roomSize.x / 2, y: room.offsetY - roomSize.y / 2 },
+          { x: room.offsetX + roomSize.x / 2, y: room.offsetY + roomSize.y / 2 },
+          player, room.name);
+        if (room.quest) questSequence(world, player, room.quest, {});
+        else if (player.SEQUENCABLE?.states.quest) disposeSequence(world, player, "quest");
+      }
+      // Quests end when a teammate opens the door. Keep the exit marked
+      // until this player actually leaves, including on a later visit.
+      if (player.SEQUENCABLE?.states.quest || player.PLAYER.popup) continue;
+      const waveKey = room.waves && world.getEntityById(state.args.memory.waveKey);
+      const boss = room.name === "north4" ? world.getEntityById(state.args.memory.boss) : undefined;
+      const fighting = state.args.step === "fight" && state.args.memory.room?.name === room.name;
+      const enemy = boss && !isDead(world, boss) ? boss : undefined;
+      let target = enemy;
+      if (waveKey?.INVENTORY?.items.length) target = waveKey;
+      else if (room.name === "north5") target = world.getEntity(["WARPABLE", POSITION]);
+      else if (!fighting && !enemy) target = getIdentifier(world, room.name + ":door");
+      const focus = getPlayerFocus(world, player);
+      if (focus && focus.FOCUSABLE.pendingTarget !== (target && world.getEntityId(target)))
+        setHighlight(world, enemy ? "enemy" : target ? "quest" : undefined, target, undefined, player);
+    }
+  }
+
+  if (world.metadata.warpPlayer && state.args.step === "fight") {
+    const room = state.args.memory.room;
+    heroEntity =
+      room &&
+      world
+        .getEntities([PLAYER, POSITION, VIEWABLE, LIGHT, SPAWNABLE])
+        .find(
+          (player) =>
+            player[PLAYER].connected !== false &&
+            !isDead(world, player) &&
+            within(
+              {
+                x: room.offsetX - roomSize.x / 2,
+                y: room.offsetY - roomSize.y / 2,
+              },
+              {
+                x: room.offsetX + roomSize.x / 2,
+                y: room.offsetY + roomSize.y / 2,
+              },
+              player[POSITION],
+              size
+            )
+        );
+  }
   tutorialRooms.forEach(({ name, offsetX, offsetY, quest, waves }) => {
     const topLeft = {
       x: offsetX - roomSize.x * 0.5,
@@ -662,72 +754,56 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
       x: offsetX + roomSize.x * 0.5,
       y: offsetY + roomSize.y * 0.5,
     };
-    const availableSpawners = (waves || [])
-      .map((wave) => getCellEntities(world, wave.position))
-      .flat()
-      .filter(
-        (spawner) => spawner && spawner[BEHAVIOUR]?.patterns.length === 0
-      );
-    const shouldSpawn = waves && availableSpawners.length > 0;
-
     step({
       stage,
       name,
-      forceEnter: () =>
-        ![name, "fight", "death"].includes(state.args.step) &&
-        !state.args.memory.changed &&
-        !!heroEntity &&
-        !isDead(world, heroEntity) &&
-        within(topLeft, bottomRight, heroEntity[POSITION], size),
+      forceEnter: () => {
+        if (
+          [name, "fight", "death"].includes(state.args.step) ||
+          state.args.memory.changed
+        )
+          return false;
+        if (world.metadata.warpPlayer) {
+          if (state.args.memory.visitedRooms?.includes(name))
+            return false;
+          const candidate = world
+            .getEntities([PLAYER, POSITION, VIEWABLE, LIGHT, SPAWNABLE])
+            .find(
+              (player) =>
+                player[PLAYER].connected !== false &&
+                !isDead(world, player) &&
+                within(topLeft, bottomRight, player[POSITION], size)
+            );
+          if (!candidate) return false;
+          heroEntity = candidate;
+          return true;
+        }
+        return (
+          !!heroEntity &&
+          !isDead(world, heroEntity) &&
+          within(topLeft, bottomRight, heroEntity[POSITION], size)
+        );
+      },
       onEnter: () => {
         writing(state.args.memory).changed = true;
+        if (
+          world.metadata.warpPlayer &&
+          !state.args.memory.visitedRooms?.includes(name)
+        )
+          writing((writing(state.args.memory).visitedRooms ||= [])).push(name);
 
         writing(entity[VIEWABLE]).active = true;
 
-        revealRoom(world, topLeft, bottomRight);
+        if (!world.metadata.warpPlayer) {
+          revealRoom(world, topLeft, bottomRight);
+          world
+            .getEntities([IDENTIFIABLE])
+            .filter((entity) => entity[IDENTIFIABLE].name === `${name}:float`)
+            .forEach((entity) => disposeEntity(world, entity));
+        }
 
-        // clear float
-        world
-          .getEntities([IDENTIFIABLE])
-          .filter((entity) => entity[IDENTIFIABLE].name === `${name}:float`)
-          .forEach((entity) => {
-            disposeEntity(world, entity);
-          });
-
-        if (heroEntity && quest) {
+        if (heroEntity && quest && !world.metadata.warpPlayer)
           questSequence(world, heroEntity, quest, {});
-        }
-
-        if (shouldSpawn) {
-          // close entrances
-          [-0.5, 0.5].forEach((y) => {
-            const mountainEntity = createCell(
-              world,
-              { x: offsetX, y: roomSize.y * y + offsetY },
-              "mountain",
-              "visible"
-            ).cell;
-            setIdentifier(world, mountainEntity, `${name}:blocker`);
-          });
-
-          for (const barrier of createRoomBarrier(world, { x: offsetX, y: offsetY })) {
-            setIdentifier(world, barrier, `${name}:barrier`);
-          }
-
-          // activate spawners
-          waves.forEach(({ position, types }) => {
-            const spawnerEntity = getCellEntities(world, position).find(
-              (entity) => entity[BEHAVIOUR]
-            ) as TypedEntity<"BEHAVIOUR">;
-            spawnerEntity[BEHAVIOUR].patterns = [
-              {
-                name: "spawner",
-                memory: { types: [...types], name },
-              },
-            ];
-            setIdentifier(world, spawnerEntity, `${name}:spawner`);
-          });
-        }
 
         moveEntity(world, entity, {
           x: offsetX,
@@ -741,20 +817,57 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
         stage.state.args.step === name,
       onLeave: () => {
         writing(state.args.memory).changed = false;
-        state.args.memory.room = { name, offsetX, offsetY };
-        if (getIdentifier(world, `${name}:spawner`)) return "fight";
         return "wait";
       },
     });
+
+    // Revealing the room and starting its encounter are separate events.
+    // Either player can start it, even after another player has visited.
+    if (state.args.step !== "wait" || (!waves && name !== "north4")) return;
+    const center = { x: offsetX, y: offsetY };
+    const player = getClosestPlayer(world, center, [VIEWABLE, LIGHT, SPAWNABLE], position =>
+      within(add(topLeft, { x: 1, y: 1 }), add(bottomRight, { x: -1, y: -1 }), position, size));
+    if (!player) return;
+    if (waves) {
+      if (world.getEntityById(state.args.memory.waveKey)?.INVENTORY?.items.length) return;
+      let started = false;
+      for (const { position, types } of waves) {
+        const spawner = getCellEntities(world, position).find(
+          e => e.SPRITE?.id === enemySpawner.id && e.BEHAVIOUR?.patterns.length === 0
+        );
+        if (!spawner?.BEHAVIOUR) continue;
+        writing(spawner.BEHAVIOUR).patterns = [{ name: "spawner", memory: { types: [...types], name } }];
+        if (!spawner.IDENTIFIABLE) setIdentifier(world, spawner, `${name}:spawner`);
+        started = true;
+      }
+      if (!started) return;
+    } else {
+      const boss = world.getEntityById(state.args.memory.boss);
+      if (!boss || isDead(world, boss) ||
+          !boss.BEHAVIOUR?.patterns.some(p => p.name === "bandit_camp" && p.memory.engaged)) return;
+    }
+    for (const y of [-0.5, 0.5]) {
+      const blocker = createCell(world, { x: offsetX, y: roomSize.y * y + offsetY }, "mountain", "visible").cell;
+      setIdentifier(world, blocker, `${name}:blocker`);
+    }
+    for (const barrier of createRoomBarrier(world, center))
+      setIdentifier(world, barrier, `${name}:barrier`);
+    heroEntity = player;
+    writing(state.args.memory).room = { name, offsetX, offsetY };
+    writing(state.args);
+    state.args.step = "fight";
   });
 
   step({
     stage,
     name: "fight",
-    isCompleted: () =>
-      !getIdentifier(world, `${state.args.memory.room?.name}:spawner`) ||
-      !heroEntity ||
-      isRespawning(world, heroEntity),
+    isCompleted: () => {
+      if (!heroEntity || isRespawning(world, heroEntity)) return true;
+      if (state.args.memory.room.name !== "north4")
+        return !getIdentifier(world, `${state.args.memory.room.name}:spawner`);
+      const boss = world.getEntityById(state.args.memory.boss);
+      return !boss || isDead(world, boss);
+    },
     onLeave: () => {
       // despawn previous mobs
       world
@@ -769,7 +882,7 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
 
       // deactivate spawners
       world.getEntities([BEHAVIOUR]).forEach((entity) => {
-        if (entity[BEHAVIOUR].patterns[0]?.name === "spawner") {
+        if (entity[IDENTIFIABLE]?.name === `${state.args.memory.room.name}:spawner`) {
           writing(entity[BEHAVIOUR]).patterns = [];
         }
       });
@@ -823,7 +936,7 @@ export const earthTownNpc: Sequence<NpcSequence> = (world, entity, state) => {
   const size = world.metadata.gameEntity[LEVEL].size;
   const { topLeft, bottomRight, spawn } = state.args.memory;
 
-  const heroEntity = getIdentifierAndComponents(world, "hero", [
+  const heroEntity = getScriptPlayer(world, entity, [
     POSITION,
     VIEWABLE,
     LIGHT,
@@ -1087,11 +1200,12 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
             createText("of your screen."),
           ],
         ],
+        questId: "compass",
         tabs: ["quest"],
       });
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => "wood",
   });
 
@@ -1156,6 +1270,7 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
             ...toolGuide(),
           ],
         ],
+        questId: "wood",
         tabs: ["quest"],
       });
 
@@ -1250,6 +1365,7 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
               createText("next to me."),
             ],
           ],
+          questId: "earthDruid",
           tabs: ["quest"],
         });
         npcSequence(world, druidEntity, "earthDruidNpc", {});
@@ -1257,7 +1373,7 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
 
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => "plants",
   });
 
@@ -1322,12 +1438,13 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
             ],
           ],
         ],
+        questId: "plants",
         tabs: ["quest"],
       });
 
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => "ilex",
   });
 
@@ -1405,6 +1522,7 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
             ],
           ],
         ],
+        questId: "ilex",
         tabs: ["quest"],
       });
 
@@ -1466,13 +1584,14 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
               [...createItemText(questItem), ...createText(".")],
             ],
           ],
+          questId: "earthSmith",
           tabs: ["quest"],
         });
         npcSequence(world, smithEntity, "earthSmithNpc", {});
       }
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => "oak",
   });
 
@@ -1564,11 +1683,12 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
             [...createText("Good luck! "), parseSprite("\x0a\u0102")],
           ],
         ],
+        questId: "oak",
         tabs: ["quest"],
       });
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => "haven",
   });
 
@@ -1600,6 +1720,7 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
             createText("report the news."),
           ],
         ],
+        questId: "haven",
         tabs: ["quest"],
       });
       return true;
@@ -1612,9 +1733,9 @@ export const earthChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
   step({
     stage,
     name: "guard",
-    isCompleted: () => !fireGateGuardEntity || !fireGateGuardEntity[POPUP],
+    isCompleted: () => !hasPendingPopup(fireGateGuardEntity),
     onLeave: () => {
-      removePopup(world, entity);
+      if (!world.metadata.warpPlayer) removePopup(world, entity);
       return END_STEP;
     },
   });
@@ -1651,7 +1772,7 @@ export const earthDruidNpc: Sequence<NpcSequence> = (world, entity, state) => {
   step({
     stage,
     name: "quest",
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => {
       createPopup(world, entity, {
         lines: [
@@ -1825,7 +1946,7 @@ export const earthSmithNpc: Sequence<NpcSequence> = (world, entity, state) => {
   step({
     stage,
     name: START_STEP,
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => {
       if (anvilEntity) {
         createPopup(world, anvilEntity, {
@@ -1937,7 +2058,7 @@ export const earthSmithNpc: Sequence<NpcSequence> = (world, entity, state) => {
 
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => END_STEP,
   });
 
@@ -1955,7 +2076,7 @@ export const fireHavenNpc: Sequence<NpcSequence> = (world, entity, state) => {
   const size = world.metadata.gameEntity[LEVEL].size;
   const { spawn, center, radius, ratio } = state.args.memory;
 
-  const heroEntity = getIdentifierAndComponents(world, "hero", [
+  const heroEntity = getScriptPlayer(world, entity, [
     POSITION,
     VIEWABLE,
     LIGHT,
@@ -1999,6 +2120,7 @@ export const waterChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
     name: START_STEP,
     onEnter: () => {
       createPopup(world, entity, {
+        questId: "welcome",
         tabs: ["quest"],
         deals: questRewards(5, [{ stackable: "letter", amount: 1 }], false),
         choices: [
@@ -2021,7 +2143,7 @@ export const waterChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
       });
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => "books",
   });
   step({
@@ -2029,6 +2151,7 @@ export const waterChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
     name: "books",
     onEnter: () => {
       createPopup(world, entity, {
+        questId: "books",
         tabs: ["quest"],
         deals: questRewards(10, [{ stackable: "book", amount: 3 }]),
         choices: [
@@ -2072,7 +2195,7 @@ export const waterChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
       });
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => "walls",
   });
   step({
@@ -2080,6 +2203,7 @@ export const waterChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
     name: "walls",
     onEnter: () => {
       createPopup(world, entity, {
+        questId: "walls",
         tabs: ["quest"],
         deals: [
           ...questRewards(10, [
@@ -2116,7 +2240,7 @@ export const waterChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
       });
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => {
       startGiantQuest(world, entity);
       return END_STEP;
@@ -2126,7 +2250,7 @@ export const waterChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
 };
 
 export const waterTraderNpc: Sequence<NpcSequence> = (world, entity, state) => {
-  if (entity[POPUP]) return { finished: false, updated: false };
+  if (hasPendingPopup(entity)) return { finished: false, updated: false };
   createPopup(world, entity, {
     tabs: ["buy", "sell"],
     deals: state.args.memory.traderDeals ?? getTraderDeals(),
@@ -2228,12 +2352,13 @@ export const fireChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
             ],
           ],
         ],
+        questId: "golem",
         tabs: ["quest"],
       });
 
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => "nomad",
   });
 
@@ -2302,12 +2427,13 @@ export const fireChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
             createText("welcoming though."),
           ],
         ],
+        questId: "nomad",
         tabs: ["quest"],
       });
 
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => "worm",
   });
 
@@ -2360,11 +2486,12 @@ export const fireChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
             createText("this monster!"),
           ],
         ],
+        questId: "worm",
         tabs: ["quest"],
       });
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => "boat",
   });
 
@@ -2421,11 +2548,12 @@ export const fireChiefNpc: Sequence<NpcSequence> = (world, entity, state) => {
             [...createUnitName("waterChief"), ...createText(".")],
           ],
         ],
+        questId: "boat",
         tabs: ["quest"],
       });
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => {
       return END_STEP;
     },
@@ -2439,9 +2567,10 @@ export const fireJettyGuardNpc: Sequence<NpcSequence, "BEHAVIOUR" | "POSITION"> 
   entity,
   state
 ) => {
-  const hero = getIdentifierAndComponents(world, "hero", [POSITION]);
+  const hero = getScriptPlayer(world, entity, [POSITION]);
   const size = world.metadata.gameEntity[LEVEL].size;
   const memory = state.args.memory;
+  writing(memory);
   memory.origin ||= copy(entity[POSITION]);
   if (
     entity[BEHAVIOUR].patterns.some(
@@ -2475,10 +2604,14 @@ export const fireJettyGuardNpc: Sequence<NpcSequence, "BEHAVIOUR" | "POSITION"> 
       const free = sides.filter((position) =>
         isWalkable(world, position, entity)
       );
-      memory.side = free.length ? choice(...free) : undefined;
+      writing(memory);
+      memory.side = free.length
+        ? free[random(0, free.length - 1, actorRandom(world, entity, "guard.side"))]
+        : undefined;
     }
     target = memory.side;
   } else if (getDistance(entity[POSITION], memory.origin, size) === 0) {
+    writing(memory);
     delete memory.side;
   }
   if (
@@ -2558,12 +2691,13 @@ export const fireGateGuardNpc: Sequence<NpcSequence> = (
             createText("help us too?"),
           ],
         ],
+        questId: "fireGateGuard",
         tabs: ["quest"],
       });
 
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => END_STEP,
   });
 
@@ -2644,12 +2778,13 @@ export const fireSmithNpc: Sequence<NpcSequence> = (world, entity, state) => {
             createText("claim the reward."),
           ],
         ],
+        questId: "fireSmith",
         tabs: ["quest"],
       });
 
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => END_STEP,
   });
 
@@ -2776,12 +2911,13 @@ export const fireDruidNpc: Sequence<NpcSequence> = (world, entity, state) => {
                 ]),
           ],
         ],
+        questId: "fireDruid",
         tabs: ["quest"],
       });
 
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => END_STEP,
   });
 
@@ -2800,7 +2936,28 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
   const size = world.metadata.gameEntity[LEVEL].size;
   const generation = world.metadata.gameEntity[RENDERABLE].generation;
   const nomadChest = getIdentifierAndComponents(world, "nomadChest", [STATS]);
-  const heroEntity = getIdentifierAndComponents(world, "hero", [POSITION]);
+  // A hostile or dead Nomad can no longer take deliveries. Leave his
+  // original request at home, including a crop already chosen for this world.
+  const memory = state.args.memory;
+  if (world.metadata.warpPlayer && !memory.orders && (!nomadChest || isDead(world, entity))) {
+    const orders = entities.createFloor(world, {
+      FOG: { type: "object", visibility: "hidden" },
+      LAYER: {},
+      POSITION: copy(memory.origin),
+      RENDERABLE: { generation: 0 },
+      SPRITE: unitDefinitions.sign.sprite,
+    });
+    world.addComponentToEntity(orders, SEQUENCABLE, { states: {} });
+    registerEntity(world, orders);
+    writing(memory);
+    memory.orders = world.getEntityId(orders);
+    npcSequence(world, orders, "nomadOrdersNpc", {
+      crop: memory.crop,
+      previous: entity.POPUP?.previousQuests,
+    });
+    removePopup(world, entity);
+  }
+  const heroEntity = getScriptPlayer(world, entity, [POSITION]);
   const inArea =
     !!heroEntity &&
     !isDead(world, heroEntity) &&
@@ -2834,7 +2991,7 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
     onEnter: () => {
       if (!heroEntity) return false;
 
-      if (entity[POPUP]) {
+      if (!world.metadata.warpPlayer && entity[POPUP]) {
         removePopup(world, entity);
       }
       writing(state.args.memory).warned = true;
@@ -2887,7 +3044,7 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
     onEnter: () => {
       if (!heroEntity) return false;
 
-      if (entity[POPUP]) {
+      if (!world.metadata.warpPlayer && entity[POPUP]) {
         removePopup(world, entity);
       }
       writing(state.args.memory).chasing = true;
@@ -2965,11 +3122,37 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
     },
   });
 
+  if (!memory.orders) nomadOrders(stage);
+
+  step({
+    stage,
+    name: "wait",
+  });
+
+  return { finished: stage.finished, updated: stage.updated };
+};
+
+export const nomadOrdersNpc: Sequence<NpcSequence> = (world, entity, state) => {
+  const stage = { world, entity, state, finished: false, updated: false };
+  const previous = state.args.memory.previous;
+  writing(state.args);
+  if (state.args.step === START_STEP) state.args.step = previous?.length ? "schema" : "farm";
+  nomadOrders(stage);
+  if (previous && entity.POPUP) {
+    writing(entity.POPUP).previousQuests = previous;
+    delete writing(state.args.memory).previous;
+  }
+  return { finished: state.args.step === "wait", updated: stage.updated };
+};
+
+function nomadOrders(stage: QuestStage<NpcSequence>) {
+  const { world, entity, state } = stage;
   step({
     stage,
     name: "farm",
     onEnter: () => {
-      const questItem: Omit<Item, "carrier" | "bound"> = choice(
+      if (entity.POPUP?.questId === "farm") return true;
+      const questItem: Omit<Item, "carrier" | "bound"> = writing(state.args.memory).crop ??= choice(
         { stackable: "berry", amount: 16 },
         { stackable: "flower", amount: 16 },
         { stackable: "spore", amount: 16 }
@@ -3013,12 +3196,13 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
             createText("farm."),
           ],
         ],
+        questId: "farm",
         tabs: ["quest"],
       });
 
       return true;
     },
-    isCompleted: () => !entity[POPUP] && !isEnemy(world, entity),
+    isCompleted: () => !hasPendingPopup(entity) && (!entity.BELONGABLE || !isEnemy(world, entity)),
     onLeave: () => {
       writing(state.args.memory).nextStep = "schema";
       return "schema";
@@ -3029,6 +3213,8 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
     stage,
     name: "schema",
     onEnter: () => {
+      if (entity.POPUP?.questId === "schema") return true;
+      const nomadChest = getIdentifierAndComponents(world, "nomadChest", [STATS]);
       createPopup(world, entity, {
         deals: [
           {
@@ -3038,7 +3224,7 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
             },
             stock: 1,
             prices: [nomadSchemaPrice],
-            carrier: nomadChest && world.getEntityId(nomadChest),
+            carrier: !world.metadata.warpPlayer && nomadChest ? world.getEntityId(nomadChest) : undefined,
           },
           {
             item: {
@@ -3063,25 +3249,19 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
             ...nomadSchemaRequest(),
           ],
         ],
+        questId: "schema",
         tabs: ["quest"],
       });
 
       return true;
     },
-    isCompleted: () => !entity[POPUP],
+    isCompleted: () => !hasPendingPopup(entity),
     onLeave: () => {
       writing(state.args.memory).nextStep = "wait";
       return "wait";
     },
   });
-
-  step({
-    stage,
-    name: "wait",
-  });
-
-  return { finished: stage.finished, updated: stage.updated };
-};
+}
 
 export const worldNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state) => {
   const stage: QuestStage<NpcSequence> = {
@@ -3094,7 +3274,7 @@ export const worldNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
   const size = world.metadata.gameEntity[LEVEL].size;
   const { townPosition, townWidth, townHeight } = state.args.memory;
 
-  const heroEntity = getIdentifierAndComponents(world, "hero", [
+  const heroEntity = getScriptPlayer(world, entity, [
     POSITION,
     VIEWABLE,
     LIGHT,
@@ -3166,6 +3346,7 @@ export const worldNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
           const y = normalize(rowIndex - (menuRows.length - 1) / 2, size);
           const cell = getCell(world, { x, y });
           const shouldDiscard = (y < 5 || y > 152) && (x < 11 || x > 149);
+          forgetCell(world, x * size + y);
           let hasAir = false;
           Object.values(cell).forEach((cellEntity) => {
             // don't remove player and focus, and any unrelated entities
@@ -3259,6 +3440,7 @@ export const worldNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
       moveEntity(world, entity, { x: 0, y: -2 });
       writing(entity[VIEWABLE]).active = true;
       writing(entity[VIEWABLE]).fraction = undefined;
+      writing(entity[VIEWABLE]).radius = 5.43;
 
       // lock door again
       lockDoor(world, doorEntity);
@@ -3311,13 +3493,16 @@ export const worldNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
         )
           return;
 
-        getCellEntities(world, { x, y }).forEach((cellEntity) => {
+        forgetCell(world, x * size + y);
+        const cells = getCellEntities(world, { x, y });
+        cells.forEach((cellEntity) => {
           if (!cellEntity[FOG]) return;
 
           writing(cellEntity[FOG]).visibility = "hidden";
           rerenderEntity(world, cellEntity);
         });
 
+        if (cells.some(cell => cell.FOG?.type === "air")) return;
         entities.createGround(world, {
           [FOG]: { visibility: "hidden", type: "air" },
           [POSITION]: { x, y },
@@ -3400,7 +3585,7 @@ export const oakRoom: Sequence<NpcSequence, "POSITION"> = (world, entity, state)
     BELONGABLE,
     POSITION,
   ]);
-  const heroEntity = getIdentifierAndComponents(world, "hero", [
+  const heroEntity = getScriptPlayer(world, entity, [
     LIGHT,
     POSITION,
     EQUIPPABLE,
@@ -3409,7 +3594,40 @@ export const oakRoom: Sequence<NpcSequence, "POSITION"> = (world, entity, state)
     INVENTORY,
   ]);
 
+  writing(roomEntity[VIEWABLE]).radius = 5.43;
+  const dimmedPlayers: number[] = state.args.memory.dimmedPlayers || [];
+  const insidePlayers: number[] = [];
+  for (const player of world.getEntities([PLAYER, POSITION, LIGHT, STATS])) {
+    const id = world.getEntityId(player);
+    const inside =
+      player[PLAYER].connected !== false &&
+      !isDead(world, player) &&
+      !player[PLAYER].ghost &&
+      getDistance(entity[POSITION], player[POSITION], size) < 5.43;
+    if (inside) insidePlayers.push(id);
+    if (!inside && !dimmedPlayers.includes(id)) continue;
+    const brightness = inside ? 0 : player[LIGHT].visibility;
+    if (player[LIGHT].brightness !== brightness) {
+      writing(player[LIGHT]).brightness = brightness;
+      rerenderEntity(world, player);
+    }
+  }
+  writing(state.args.memory).dimmedPlayers = insidePlayers;
+  if (world.metadata.warpPlayer) writing(roomEntity[LIGHT]).viewers = insidePlayers;
   if (!heroEntity) {
+    if (world.metadata.warpPlayer) {
+      if (roomEntity[VIEWABLE].active || roomEntity[LIGHT].visibility > 0) {
+        writing(roomEntity[VIEWABLE]).active = false;
+        writing(roomEntity[LIGHT]).brightness = 0;
+        writing(roomEntity[LIGHT]).visibility = 0;
+        rerenderEntity(world, roomEntity);
+      }
+      for (const barrier of world.getEntities([IDENTIFIABLE]))
+        if (barrier[IDENTIFIABLE].name === "oak:barrier")
+          disposeEntity(world, barrier);
+      writing(state.args);
+      state.args.step = "wait";
+    }
     return { finished: stage.finished, updated: stage.updated };
   }
 
@@ -3460,9 +3678,6 @@ export const oakRoom: Sequence<NpcSequence, "POSITION"> = (world, entity, state)
     forceEnter: () => state.args.step !== "wait" && !inRoom,
     isCompleted: () => true,
     onLeave: () => {
-      heroEntity[LIGHT].brightness = heroEntity[LIGHT].visibility;
-      rerenderEntity(world, heroEntity);
-
       writing(roomEntity[LIGHT]).brightness = 0;
       writing(roomEntity[LIGHT]).visibility = 0;
       writing(roomEntity[VIEWABLE]).active = false;
@@ -3476,9 +3691,6 @@ export const oakRoom: Sequence<NpcSequence, "POSITION"> = (world, entity, state)
     stage,
     name: "enter",
     onEnter: () => {
-      heroEntity[LIGHT].brightness = 0;
-      rerenderEntity(world, heroEntity);
-
       writing(roomEntity[LIGHT]).brightness = 7.2;
       writing(roomEntity[LIGHT]).visibility = 7;
       writing(roomEntity[VIEWABLE]).active = true;
@@ -3495,8 +3707,9 @@ export const oakRoom: Sequence<NpcSequence, "POSITION"> = (world, entity, state)
     stage,
     name: "fight",
     onEnter: () => {
+      const center = entity[POSITION];
       for (const oakBarrier of oakBarriers) {
-        const target = combine(size, oakBarrier);
+        const target = combine(size, center, oakBarrier);
         const barrierEntity = entities.createBarrier(world, {
           [BLOCKABLE]: {},
           [COLLIDABLE]: {},
@@ -3508,7 +3721,7 @@ export const oakRoom: Sequence<NpcSequence, "POSITION"> = (world, entity, state)
         });
         setIdentifier(world, barrierEntity, "oak:barrier");
       }
-      bringPetsToHero(world, { x: 0, y: 0 }, oakBarriers);
+      bringPetsToHero(world, center, oakBarriers.map(barrier => combine(size, center, barrier)));
       return true;
     },
   });
@@ -3525,7 +3738,7 @@ export const chestNpc: Sequence<NpcSequence, "BEHAVIOUR" | "BELONGABLE" | "POSIT
     updated: false,
   };
 
-  const heroEntity = getIdentifierAndComponents(world, "hero", [
+  const heroEntity = getScriptPlayer(world, entity, [
     POSITION,
     EQUIPPABLE,
     STATS,
@@ -3649,6 +3862,7 @@ export const chestNpc: Sequence<NpcSequence, "BEHAVIOUR" | "BELONGABLE" | "POSIT
     onEnter: () => {
       // restore boss to normal state
       writing(entity[STATS]).hp = entity[STATS].maxHp;
+      writing(entity);
       entity[SPRITE] = spriteRef(woodChest);
       writing(entity[BELONGABLE]).faction = "unit";
       writing(entity[BEHAVIOUR]).patterns = [
@@ -3767,8 +3981,6 @@ export const wanderingTornadoNpc: Sequence<NpcSequence, "POSITION"> = (
     maximum,
     lastMove,
     lastGrow,
-    orientation,
-    biome,
     center,
     angle,
     radius,
@@ -3786,13 +3998,16 @@ export const wanderingTornadoNpc: Sequence<NpcSequence, "POSITION"> = (
   const growTicks = generation - lastGrow;
 
   // move or shrink tornado
-  if (moveTicks >= 3 && tornadoSequence.args.radius > 0 && orientation) {
-    const delta = orientationPoints[orientation as Orientation];
-    const target = combine(size, entity[POSITION], delta);
-    if (isFlyable(world, target) && getBiome(world, target) === biome) {
+  const route = state.args.memory;
+  if (route.withinBiome === undefined)
+    writing(route).withinBiome = tornadoRoute(world, entity[POSITION], route);
+  const target = tornadoStep(world, entity[POSITION], route, generation);
+  if (target !== undefined && tornadoSequence.args.radius > 0) {
+    if (target) {
       moveEntity(world, entity, target);
+      writing(route).withinBiome = tornadoRoute(world, target, route);
       writing(state.args.memory).growing = true;
-    } else if (tornadoSequence.args.radius > 0) {
+    } else {
       writing(state.args.memory).growing = false;
       writing(tornadoSequence.args).radius -= 1;
     }
@@ -3816,11 +4031,12 @@ export const wanderingTornadoNpc: Sequence<NpcSequence, "POSITION"> = (
     tornadoSequence.args.radius === 0 &&
     moveTicks >= 11
   ) {
+    const draw = actorRandom(world, entity, "tornado.spawn");
     const spawnPoint = angledOffset(
       size,
       center,
-      angle + random(-90, 90),
-      random(10, Math.ceil(radius)),
+      angle + random(-90, 90, draw),
+      random(10, Math.ceil(radius), draw),
       ratio
     );
 
@@ -3831,20 +4047,47 @@ export const wanderingTornadoNpc: Sequence<NpcSequence, "POSITION"> = (
       entity[POSITION]
     )[0];
     moveEntity(world, entity, spawnPoint);
+    writing(route).withinBiome = tornadoRoute(world, spawnPoint, route);
   }
 
   return { finished: stage.finished, updated: stage.updated };
 };
 
 export const wormRoom: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state) => {
+  const shot = state.args.artillery;
+  let updated = false;
+  if (shot && !world.metadata.headless) {
+    const marker = world.getEntityByIdAndComponents(shot.marker, [SPRITE]);
+    const blink = Math.floor((state.elapsed - shot.started) / (world.metadata.gameEntity[REFERENCE].tick / 2));
+    const sprite = blink % 2 ? warnOff : warnOn;
+    if (marker && (presentationSprites.get(marker) ?? marker[SPRITE]).id !== sprite.id) {
+      if (world.metadata.presentation) presentationSprites.set(marker, spriteRef(sprite));
+      else writing(marker)[SPRITE] = spriteRef(sprite);
+      rerenderEntity(world, marker);
+      updated = true;
+    }
+  }
+  if (!world.metadata.headless && state.args.rising !== shot?.rising) {
+    for (const id of Object.values(state.particles)) disposeEntity(world, world.assertById(id));
+    writing(state);
+    state.particles = {};
+    writing(state.args);
+    state.args.rising = shot?.rising;
+    if (shot?.offset) {
+      const launch = shot.started + (shot.rising ? 3 : 4) * world.metadata.gameEntity.REFERENCE.tick;
+      drawArtilleryTrail(world, state.particles, shot.offset, !!shot.rising, Math.max(0, state.elapsed - launch));
+    }
+    updated = true;
+  }
+  if (world.metadata.presentation) return { finished: false, updated };
   const stage: QuestStage<NpcSequence> = {
     world,
     entity,
     state,
     finished: false,
-    updated: false,
+    updated,
   };
-  const hero = getIdentifierAndComponents(world, "hero", [POSITION, VIEWABLE]);
+  const hero = getScriptPlayer(world, entity, [POSITION, VIEWABLE]);
   if (!hero) return { finished: false, updated: false };
   const size = world.metadata.gameEntity[LEVEL].size;
   const center = requireComponent(entity, POSITION);
@@ -3853,23 +4096,9 @@ export const wormRoom: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
     Math.abs(signedDistance(center.y, hero[POSITION].y, size)) < wormSize.y;
   const boss = getIdentifier(world, "worm_boss");
   const bait = getIdentifier(world, "worm_bait");
-  const bossMemory = boss?.[BEHAVIOUR]?.patterns.find(
-    (pattern) => pattern.name === "worm_boss"
-  )?.memory;
-  const marker =
-    bossMemory && world.getEntityByIdAndComponents(bossMemory.marker, [SPRITE]);
-  if (marker) {
-    const blink = Math.floor(
-      (state.elapsed - bossMemory.warningStarted) /
-        (world.metadata.gameEntity[REFERENCE].tick / 2)
-    );
-    const sprite = blink % 2 ? warnOff : warnOn;
-    if (marker[SPRITE]?.id !== sprite.id) {
-      marker[SPRITE] = spriteRef(sprite);
-      rerenderEntity(world, marker);
-    }
-  }
   const cleanup = () => {
+    writing(state.args);
+    delete state.args.artillery;
     for (const candidate of world.getEntities([IDENTIFIABLE, POSITION])) {
       if (candidate[IDENTIFIABLE].name.startsWith("worm:"))
         disposeEntity(world, candidate);
@@ -3966,6 +4195,16 @@ export const wormRoom: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
       writing(state.args.memory).start =
         world.metadata.gameEntity[RENDERABLE].generation;
       writing(hero[VIEWABLE]).quake = state.args.memory.start + 8;
+      if (world.metadata.warpPlayer)
+        for (const player of world.getEntities([PLAYER, POSITION, VIEWABLE])) {
+          if (
+            Math.abs(signedDistance(center.x, player[POSITION].x, size)) <
+              wormSize.x &&
+            Math.abs(signedDistance(center.y, player[POSITION].y, size)) <
+              wormSize.y
+          )
+            writing(player[VIEWABLE]).quake = state.args.memory.start + 8;
+        }
       rerenderEntity(world, hero);
       return true;
     },

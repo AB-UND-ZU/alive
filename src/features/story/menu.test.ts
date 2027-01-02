@@ -1,4 +1,3 @@
-import { getCellEntities } from "../../engine/systems/map";
 import { sceneMusic } from "../../game/music/mix";
 import { colors as palette } from "../../game/assets/colors";
 import { resolveSprite } from "../../game/assets/spriteIds";
@@ -23,6 +22,7 @@ import { TOOLTIP } from "../../engine/components/tooltip";
 import { WARPABLE } from "../../engine/components/warpable";
 import { TypedEntity } from "../../engine/entities";
 import { getSequence } from "../../engine/systems/sequence";
+import { getCellEntities } from "../../engine/systems/map";
 import { assertIdentifierAndComponents } from "../../engine/utils";
 import {
   leverOff,

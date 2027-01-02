@@ -1,3 +1,7 @@
+import { ensurePlayerInterface } from "../../bindings/interface";
+import { createHero } from "../../engine/systems/fate";
+import { registerEntity } from "../../engine/systems/map";
+import { closePopup, openPopup } from "../../engine/systems/popup";
 import { POSITION } from "../../engine/components/position";
 import { getSequence } from "../../engine/systems/sequence";
 import { assertIdentifierAndComponents } from "../../engine/utils";
@@ -37,6 +41,26 @@ const setupSpawn = () => {
 };
 
 describe("island arrival quest", () => {
+  it("advances only the reader from the sign to the chief through private dialogs", () => {
+    const { world, hero, sign, chief } = setupSpawn();
+    world.metadata.warpPlayer = () => {};
+    const other = createHero(world, hero);
+    registerEntity(world, other);
+    ensurePlayerInterface(world, hero);
+    ensurePlayerInterface(world, other);
+    questSequence(world, other, "spawnQuest", {});
+    openPopup(world, hero, sign);
+    step(world, 10);
+    expect(getStep(world, hero, "quest")).toBe("town");
+    expect(getStep(world, other, "quest")).toBe("START_STEP");
+    closePopup(world, hero, world.assertById(hero.PLAYER.popup!));
+    teleport(world, hero, { x: 25, y: 1 });
+    refresh(world);
+    openPopup(world, hero, chief);
+    advanceUntil(world, () => !getSequence(world, hero, "quest"), 2000);
+    expect(getStep(world, other, "quest")).toBe("START_STEP");
+  });
+
   it("points to the sign next to the spawn", () => {
     const { world, hero, sign } = setupSpawn();
 

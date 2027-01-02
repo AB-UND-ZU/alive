@@ -133,6 +133,22 @@ describe("fire chief", () => {
 });
 
 describe("jetty guard", () => {
+  it("chooses the same open side in a replay with unrelated ambient draws", () => {
+    const approach = (roll: number) => {
+      const world = createAreaWorld("|         |\n|    ♀    |\n|         |");
+      const guard = addNpc(world, "fireJettyGuard", { x: 5, y: 2 }, "fireJettyGuardNpc", {
+        orientation: "up",
+      });
+      const rng = jest.spyOn(Math, "random").mockReturnValue(roll);
+      try {
+        advanceUntil(world, () => guard.POSITION.x !== 5);
+        return guard.POSITION;
+      } finally {
+        rng.mockRestore();
+      }
+    };
+    expect(approach(0)).toEqual(approach(0.99));
+  });
   it("waits for a trailing pet, including when it approaches without the hero", () => {
     const world = createAreaWorld("| ♀        |\n|      P   |\n|          |", {
       size: 32,

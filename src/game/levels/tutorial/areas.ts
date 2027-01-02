@@ -1,3 +1,4 @@
+import { within } from "../../math/std";
 import type * as questTypes from "../../assets/quests";
 import { Position } from "../../../engine/components/position";
 import { UnitKey } from "../../balancing/units";
@@ -96,7 +97,7 @@ export const up4Area = `\
 █                   █
 █    ,,       ,,    █
 █   ,ττ,     ,ττ,   █
-█   ,ττ,  ÷  ,ττ,   █
+█   ,ττ,     ,ττ,   █
 █    ,,       ,,    █
 █                   █
 █    ,,       ,,    █
@@ -176,7 +177,19 @@ export const tutorialRooms: {
     offsetX: 0,
     offsetY: roomSize.y * -4,
     area: up4Area,
-    waves: [{ types: ["tutorialBoss"], position: up4Center }],
   },
   { name: "north5", offsetX: 0, offsetY: roomSize.y * -5, area: up5Area },
 ];
+
+export const getTutorialRoom = (position: Position, size: number, from?: Position) => {
+  let current;
+  for (const room of tutorialRooms) {
+    const start = { x: room.offsetX - roomSize.x / 2, y: room.offsetY - roomSize.y / 2 };
+    const end = { x: room.offsetX + roomSize.x / 2, y: room.offsetY + roomSize.y / 2 };
+    if (!within(start, end, position, size)) continue;
+    // Doorways belong to both rooms. Prefer the one we just entered.
+    if (!from || !within(start, end, from, size)) return room;
+    current = room;
+  }
+  return current;
+};

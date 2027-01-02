@@ -5,20 +5,20 @@ import { Inventory, INVENTORY } from "../../engine/components/inventory";
 import { ITEM } from "../../engine/components/item";
 import { LEVEL } from "../../engine/components/level";
 import { LOCKABLE } from "../../engine/components/lockable";
-import { PLAYER } from "../../engine/components/player";
 import { POSITION } from "../../engine/components/position";
 import { QuestSequence, Sequence } from "../../engine/components/sequencable";
 import { Spawnable, SPAWNABLE } from "../../engine/components/spawnable";
 import { TOOLTIP } from "../../engine/components/tooltip";
 import { WARPABLE } from "../../engine/components/warpable";
+import { collectedDrop } from "../../engine/systems/collect";
 import { getLockable, isUnlocked } from "../../engine/systems/action";
 import { disposeSequence, getCell, getCellEntities } from "../../engine/systems/map";
-import { isInPopup } from "../../engine/systems/popup";
-import { getSequence } from "../../engine/systems/sequence";
+import { getActivePopup, hasReadSign, isInPopup } from "../../engine/systems/popup";
 import { isSpikable } from "../../engine/systems/spike";
 import {
   assertIdentifierAndComponents,
   getIdentifierAndComponents,
+  getPlayerFocus,
   getIdentifiersAndComponents,
   setHighlight,
 } from "../../engine/utils";
@@ -89,13 +89,13 @@ export const menuQuest: Sequence<QuestSequence, "POSITION" | "TOOLTIP"> = (world
     stage,
     name: "sign",
     onEnter: () => {
-      setHighlight(world, "quest", menuSign);
+      setHighlight(world, "quest", menuSign, undefined, entity);
       return true;
     },
     isCompleted: () =>
       !!menuSign &&
       !isInPopup(world, entity) &&
-      !getSequence(world, menuSign, "discovery"),
+      hasReadSign(world, entity, menuSign),
     onLeave: () => "warp",
   });
 
@@ -103,7 +103,7 @@ export const menuQuest: Sequence<QuestSequence, "POSITION" | "TOOLTIP"> = (world
     stage,
     name: "warp",
     onEnter: () => {
-      setHighlight(world, "quest", menuPortal);
+      setHighlight(world, "quest", menuPortal, undefined, entity);
       return true;
     },
     isCompleted: () => true,
@@ -126,7 +126,6 @@ export const centerQuest: Sequence<QuestSequence, "POSITION"> = (world, entity, 
     POSITION,
   ]);
   const spawnSign = getIdentifierAndComponents(world, "spawn_sign", [POSITION]);
-  const spawnKey = getIdentifierAndComponents(world, "spawn_key", [POSITION]);
 
   // save hero position to update highlight
   if (!state.args.memory.savedPosition) {
@@ -154,7 +153,7 @@ export const centerQuest: Sequence<QuestSequence, "POSITION"> = (world, entity, 
       (state.args.step !== START_STEP && inEntrance) ||
       (!spawnSign && state.args.step === "sign"),
     onEnter: () => {
-      setHighlight(world);
+      setHighlight(world, undefined, undefined, undefined, entity);
       return true;
     },
     isCompleted: () => true,
@@ -164,7 +163,7 @@ export const centerQuest: Sequence<QuestSequence, "POSITION"> = (world, entity, 
   step({
     stage,
     name: "move",
-    isCompleted: () => hasMoved,
+    isCompleted: () => hasMoved || !!world.metadata.warpPlayer,
     onLeave: () => "sign",
   });
 
@@ -172,21 +171,24 @@ export const centerQuest: Sequence<QuestSequence, "POSITION"> = (world, entity, 
     stage,
     name: "sign",
     onEnter: () => {
-      setHighlight(world, "quest", spawnSign);
+      setHighlight(world, "quest", spawnSign, undefined, entity);
       return true;
     },
     isCompleted: () =>
       !!spawnSign &&
       !isInPopup(world, entity) &&
-      !getSequence(world, spawnSign, "discovery"),
+      hasReadSign(world, entity, spawnSign),
     onLeave: () => "key",
   });
 
+  const spawnKey = state.args.step === "key"
+    ? getIdentifierAndComponents(world, "spawn_key", [POSITION])
+    : undefined;
   step({
     stage,
     name: "key",
     onEnter: () => {
-      setHighlight(world, "quest", spawnKey);
+      setHighlight(world, "quest", spawnKey, undefined, entity);
       return true;
     },
     isCompleted: () => !spawnKey,
@@ -197,7 +199,7 @@ export const centerQuest: Sequence<QuestSequence, "POSITION"> = (world, entity, 
     stage,
     name: "door",
     onEnter: () => {
-      setHighlight(world, "quest", centerUpDoor);
+      setHighlight(world, "quest", centerUpDoor, undefined, entity);
       return true;
     },
   });
@@ -244,7 +246,7 @@ export const north1Quest: Sequence<QuestSequence, "EQUIPPABLE" | "POSITION"> = (
       (state.args.step !== START_STEP && inEntrance) ||
       (!guideSign && state.args.step === "sign"),
     onEnter: () => {
-      setHighlight(world);
+      setHighlight(world, undefined, undefined, undefined, entity);
       return true;
     },
     isCompleted: () => true,
@@ -255,13 +257,13 @@ export const north1Quest: Sequence<QuestSequence, "EQUIPPABLE" | "POSITION"> = (
     stage,
     name: "sign",
     onEnter: () => {
-      setHighlight(world, "quest", guideSign);
+      setHighlight(world, "quest", guideSign, undefined, entity);
       return true;
     },
     isCompleted: () =>
       !!guideSign &&
       !isInPopup(world, entity) &&
-      !getSequence(world, guideSign, "discovery"),
+      hasReadSign(world, entity, guideSign),
     onLeave: () => "stick",
   });
 
@@ -269,10 +271,10 @@ export const north1Quest: Sequence<QuestSequence, "EQUIPPABLE" | "POSITION"> = (
     stage,
     name: "stick",
     onEnter: () => {
-      setHighlight(world, "quest", woodOne);
+      setHighlight(world, "quest", woodOne, undefined, entity);
       return true;
     },
-    isCompleted: () => !!entity[EQUIPPABLE].weapon,
+    isCompleted: () => !!entity[EQUIPPABLE].weapon || (!!world.metadata.warpPlayer && !woodOne),
     onLeave: () => "dummy",
   });
 
@@ -280,7 +282,7 @@ export const north1Quest: Sequence<QuestSequence, "EQUIPPABLE" | "POSITION"> = (
     stage,
     name: "dummy",
     onEnter: () => {
-      setHighlight(world, "enemy", dummy);
+      setHighlight(world, "enemy", dummy, undefined, entity);
       return true;
     },
     isCompleted: () => !dummy && !!coinDrop,
@@ -295,10 +297,11 @@ export const north1Quest: Sequence<QuestSequence, "EQUIPPABLE" | "POSITION"> = (
         coinDrop?.[ITEM].carrier,
         [POSITION]
       );
-      setHighlight(world, "quest", carrierEntity);
+      setHighlight(world, "quest", carrierEntity, undefined, entity);
       return true;
     },
-    isCompleted: () => coinDrop?.[ITEM].carrier === entityId,
+    isCompleted: () => coinDrop?.[ITEM].carrier === entityId ||
+      (!!coinDrop?.ITEM.carrier && collectedDrop(world, entity, coinDrop.ITEM.carrier)),
     onLeave: () => "shop",
   });
 
@@ -306,7 +309,7 @@ export const north1Quest: Sequence<QuestSequence, "EQUIPPABLE" | "POSITION"> = (
     stage,
     name: "shop",
     onEnter: () => {
-      setHighlight(world, "quest", guideEntity);
+      setHighlight(world, "quest", guideEntity, undefined, entity);
       return true;
     },
     isCompleted: () =>
@@ -324,7 +327,7 @@ export const north1Quest: Sequence<QuestSequence, "EQUIPPABLE" | "POSITION"> = (
     stage,
     name: "door",
     onEnter: () => {
-      setHighlight(world, "quest", north1UpDoor);
+      setHighlight(world, "quest", north1UpDoor, undefined, entity);
       return true;
     },
   });
@@ -371,7 +374,7 @@ export const north2Quest: Sequence<QuestSequence, "POSITION"> = (world, entity, 
       (state.args.step !== START_STEP && inEntrance) ||
       (!fruitSign && state.args.step === "sign"),
     onEnter: () => {
-      setHighlight(world);
+      setHighlight(world, undefined, undefined, undefined, entity);
       return true;
     },
     isCompleted: () => true,
@@ -389,7 +392,7 @@ export const north2Quest: Sequence<QuestSequence, "POSITION"> = (world, entity, 
     stage,
     name: "cactus",
     onEnter: () => {
-      setHighlight(world, "enemy", cactusEntities[1]);
+      setHighlight(world, "enemy", cactusEntities[1], undefined, entity);
       return true;
     },
     isCompleted: () => cactusEntities.length < 3,
@@ -400,13 +403,13 @@ export const north2Quest: Sequence<QuestSequence, "POSITION"> = (world, entity, 
     stage,
     name: "sign",
     onEnter: () => {
-      setHighlight(world, "quest", fruitSign);
+      setHighlight(world, "quest", fruitSign, undefined, entity);
       return true;
     },
     isCompleted: () =>
       !!fruitSign &&
       !isInPopup(world, entity) &&
-      !getSequence(world, fruitSign, "discovery"),
+      hasReadSign(world, entity, fruitSign),
     onLeave: () => "chest",
   });
 
@@ -414,7 +417,7 @@ export const north2Quest: Sequence<QuestSequence, "POSITION"> = (world, entity, 
     stage,
     name: "chest",
     onEnter: () => {
-      setHighlight(world, "enemy", fruitChest);
+      setHighlight(world, "enemy", fruitChest, undefined, entity);
       return true;
     },
     isCompleted: () => !fruitChest,
@@ -425,10 +428,12 @@ export const north2Quest: Sequence<QuestSequence, "POSITION"> = (world, entity, 
     stage,
     name: "gold_door",
     onEnter: () => {
-      setHighlight(world, "quest", north2RightDoor);
+      setHighlight(world, "quest", north2RightDoor, undefined, entity);
       return true;
     },
     isCompleted: () =>
+      (!!world.metadata.warpPlayer && isUnlocked(world, north2RightDoor) &&
+        !getIdentifierAndComponents(world, "potion_chest", [POSITION])) ||
       !!(entity[INVENTORY] as Inventory).items.find((item) => {
         const itemEntity = world.assertByIdAndComponents(item, [ITEM]);
         return (
@@ -439,11 +444,20 @@ export const north2Quest: Sequence<QuestSequence, "POSITION"> = (world, entity, 
     onLeave: () => "iron_door",
   });
 
+  if (world.metadata.warpPlayer && state.args.step === "gold_door") {
+    const key = getIdentifiersAndComponents(world, "fruit_chest:drop", [ITEM])
+      .find(item => item.ITEM.consume === "key");
+    const ground = world.getEntityByIdAndComponents(key?.ITEM.carrier, ["LOOTABLE", POSITION]);
+    const target = ground?.INVENTORY?.items.length ? ground : north2RightDoor;
+    if (getPlayerFocus(world, entity)?.FOCUSABLE.pendingTarget !== world.getEntityId(target))
+      setHighlight(world, "quest", target, undefined, entity);
+  }
+
   step({
     stage,
     name: "iron_door",
     onEnter: () => {
-      setHighlight(world, "quest", north2UpDoor);
+      setHighlight(world, "quest", north2UpDoor, undefined, entity);
       return true;
     },
   });
@@ -492,9 +506,9 @@ export const north2East1Quest: Sequence<QuestSequence, "POSITION"> = (
       (state.args.step !== START_STEP && inEntrance) || !potionChest,
     onEnter: () => {
       if (isUnlocked(world, north2UpDoor)) {
-        setHighlight(world);
+        setHighlight(world, undefined, undefined, undefined, entity);
       } else {
-        setHighlight(world, "quest", north2RightDoor);
+        setHighlight(world, "quest", north2RightDoor, undefined, entity);
       }
       return true;
     },
@@ -506,7 +520,7 @@ export const north2East1Quest: Sequence<QuestSequence, "POSITION"> = (
     stage,
     name: "chest",
     onEnter: () => {
-      setHighlight(world, "enemy", potionChest);
+      setHighlight(world, "enemy", potionChest, undefined, entity);
       return true;
     },
   });
@@ -528,6 +542,8 @@ export const spawnQuest: Sequence<QuestSequence, "PLAYER" | "POSITION"> = (world
     POSITION,
   ]);
 
+  const popup = getActivePopup(world, entity);
+  const source = popup?.POPUP?.source ?? (popup && world.getEntityId(popup));
   const townDistance = earthChief
     ? getDistance(entity[POSITION], earthChief[POSITION], size)
     : Infinity;
@@ -536,15 +552,14 @@ export const spawnQuest: Sequence<QuestSequence, "PLAYER" | "POSITION"> = (world
     stage,
     name: START_STEP,
     onEnter: () => {
-      setHighlight(world, "quest", spawnSign);
+      setHighlight(world, "quest", spawnSign, undefined, entity);
       return true;
     },
     isCompleted: () =>
       townDistance < 10 ||
       !spawnSign ||
-      !getSequence(world, spawnSign, "discovery") ||
-      (!!isInPopup(world, entity) &&
-        world.getEntityById(entity[PLAYER].popup) === spawnSign),
+      hasReadSign(world, entity, spawnSign) ||
+      source === world.getEntityId(spawnSign),
     onLeave: () => "town",
   });
 
@@ -552,15 +567,20 @@ export const spawnQuest: Sequence<QuestSequence, "PLAYER" | "POSITION"> = (world
     stage,
     name: "town",
     onEnter: () => {
-      setHighlight(world, "quest", earthChief, earthChief && { x: 0, y: 0 });
+      setHighlight(
+        world,
+        "quest",
+        earthChief,
+        earthChief && { x: 0, y: 0 },
+        entity
+      );
       return true;
     },
     isCompleted: () =>
       !earthChief ||
-      (!!isInPopup(world, entity) &&
-        entity[PLAYER].popup === world.getEntityId(earthChief)),
+      source === world.getEntityId(earthChief),
     onLeave: () => {
-      setHighlight(world);
+      setHighlight(world, undefined, undefined, undefined, entity);
       return END_STEP;
     },
   });
@@ -603,14 +623,14 @@ export const waypointQuest: Sequence<QuestSequence, "POSITION"> = (
     stage,
     name: "search",
     onEnter: () => {
-      setHighlight(world, highlight || "quest", targetEntity, quadrant);
+      setHighlight(world, highlight || "quest", targetEntity, quadrant, entity);
       return true;
     },
     isCompleted: () =>
       !!targetEntity &&
       getDistance(entity[POSITION], targetEntity[POSITION], size) <= distance,
     onLeave: () => {
-      setHighlight(world);
+      setHighlight(world, undefined, undefined, undefined, entity);
       return END_STEP;
     },
   });
@@ -648,7 +668,7 @@ export const tombstoneQuest: Sequence<QuestSequence, "POSITION" | "SPAWNABLE"> =
     stage,
     name: "search",
     onEnter: () => {
-      setHighlight(world, "tombstone", tombstoneEntity);
+      setHighlight(world, "tombstone", tombstoneEntity, undefined, entity);
       return true;
     },
     isCompleted: () =>
@@ -656,7 +676,7 @@ export const tombstoneQuest: Sequence<QuestSequence, "POSITION" | "SPAWNABLE"> =
       getDistance(entity[POSITION], tombstoneEntity[POSITION], size) <=
         tombstoneDistance,
     onLeave: () => {
-      setHighlight(world);
+      setHighlight(world, undefined, undefined, undefined, entity);
 
       // restart existing quest
       const currentQuest = (entity[SPAWNABLE] as Spawnable).quest;

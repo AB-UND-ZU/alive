@@ -1,3 +1,4 @@
+import { ensurePlayerInterface } from "../../bindings/interface";
 import { LOCKABLE } from "../../engine/components/lockable";
 import { POSITION } from "../../engine/components/position";
 import { getSequence } from "../../engine/systems/sequence";
@@ -75,6 +76,16 @@ describe("first room quest", () => {
       target: world.getEntityId(key),
       highlight: "quest",
     });
+  });
+
+  it("keeps the sign available to others while advancing the reader to the key", () => {
+    const { world, hero, sign } = setupCenter();
+    world.metadata.warpPlayer = () => {};
+    ensurePlayerInterface(world, hero);
+    walk(world, "down");
+    readSign(world);
+    expect(getStep(world, hero, "quest")).toBe("key");
+    expect(getSequence(world, sign, "discovery")).toBeDefined();
   });
 
   it("points to the door once the key is picked up", () => {

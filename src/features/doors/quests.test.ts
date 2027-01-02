@@ -10,6 +10,7 @@ import {
 } from "../../testing/harness";
 import { detailsHeight, frameHeight, frameWidth } from "../../game/assets/utils";
 import { popupCenter } from "../../game/assets/sprites";
+import { createFrameClock } from "../../renderers/interface/clock";
 import { playedSounds } from "../../testing/env";
 import { World } from "../../engine";
 import { ACTIONABLE } from "../../engine/components/actionable";
@@ -51,6 +52,25 @@ const getPrism = (world: World) =>
 const sound = jest.requireMock<typeof import("../../game/sound")>("../../game/sound");
 
 describe("quests", () => {
+  it("reveals the quest marker as soon as it finishes rising", () => {
+    const nearby = `
+|           |
+|  ♀  Q     |
+|           |
+`;
+    const { world } = setup(nearby);
+    const giver = createSign(world, findInArea(nearby, "Q"), []);
+    createPopup(world, giver, { tabs: ["quest"], lines: [[]] });
+    world.update(0);
+    const hint = getSequence(world, giver, "discovery")!;
+    const marker = world.assertByIdAndComponents(hint.particles.discovery, ["SPRITE"]);
+    const clock = createFrameClock(world);
+    clock.advance(199);
+    expect(marker.SPRITE.id).not.toBe(hint.args.idle.id);
+    clock.advance(1);
+    expect(marker.SPRITE.id).toBe(hint.args.idle.id);
+  });
+
   it("refuses an unfinished quest", () => {
     const { world, hero, giver } = setupQuest({
       targets: [{ unit: "prism", amount: 1 }],

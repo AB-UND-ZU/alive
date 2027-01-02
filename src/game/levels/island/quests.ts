@@ -62,6 +62,7 @@ export const questRewards = (
 export function startGiantQuest(world: World, chief: TypedEntity) {
   const wall = iglooWall;
   createPopup(world, chief, {
+    questId: "giant",
     tabs: ["quest"],
     targets: [{ unit: "giantBoss", amount: 1 }],
     focuses: [{ identifier: "glacier_port", highlight: "quest" }],
@@ -133,6 +134,7 @@ export function startWorkshopQuest(
   const { component } = waterWorkshops[npc];
   const sprite = workstationSprites[component];
   createPopup(world, entity, {
+    questId: npc,
     tabs: ["quest"],
     builds: { component, ...bounds },
     deals: questRewards(3),
