@@ -257,7 +257,7 @@ function encode(entity: TypedEntity, local?: Entity["SEQUENCABLE"]["states"]) {
     if (name === "SEQUENCABLE_ACTIVE" && !Object.keys(entity.SEQUENCABLE?.states ?? {}).length)
       continue;
     if (name === "TOOLTIP" && entity.TOOLTIP) {
-      const { changed, lastTooltip, ...tooltip } = entity.TOOLTIP;
+      const { changed, lastTooltip, nextDialog, ...tooltip } = entity.TOOLTIP;
       values.set(code, pack(name, tooltip));
     } else values.set(code, pack(name, entity[name]));
   }
@@ -619,10 +619,11 @@ export function restore(world: World, frame: Frame) {
       if (current.get(code) === value) continue;
       const name = components[code];
       const data = unpack(name, value) as Entity[typeof name];
-      if (name === "TOOLTIP" && entity.TOOLTIP) {
+      if (name === "TOOLTIP") {
         const tooltip = data as Entity["TOOLTIP"];
-        tooltip.lastTooltip = entity.TOOLTIP.lastTooltip;
-        tooltip.changed = true;
+        tooltip.nextDialog = entity.TOOLTIP?.nextDialog ?? 0;
+        tooltip.lastTooltip = entity.TOOLTIP?.lastTooltip;
+        tooltip.changed = !!entity.TOOLTIP;
       }
       if (name === "SEQUENCABLE") {
         const popup = (data as Entity["SEQUENCABLE"]).states.popup;

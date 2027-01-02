@@ -4,12 +4,13 @@ import { getCell, moveEntity } from "../engine/systems/map";
 import { isPassable } from "../engine/systems/movement";
 import { selectTarget } from "../engine/systems/target";
 import { countItems, findEntityAt, getMessages } from "../testing/harness";
+import { sleep1, sleep2 } from "../game/assets/ui";
 import { playedSounds } from "../testing/env";
 import { serverUrl } from "./servers";
 import { simulate, solo } from "./client";
 import { applyUpdate, checkpoint, difference, project, restore, Update } from "./protocol";
 import { createRoom, joinRoom, prepareRoom } from "./room";
-import { Action, advanceTo, choiceOf, Command, perform, readyIn, targetOf } from "./simulation";
+import { Action, advanceTo, choiceOf, Command, nextDeadline, perform, readyIn, targetOf } from "./simulation";
 
 it("infers the WebSocket protocol for a host or IP with an optional port", () => {
   expect(serverUrl("localhost:3101", false)).toBe("ws://localhost:3101/");
@@ -282,6 +283,46 @@ it("reveals a nearby name on the local clock and keeps it across updates", () =>
   expect(other.SEQUENCABLE!.states.dialog).toBe(dialog);
   expect(c.assertById(dialog.particles["char-0"])).toBe(first);
   expect(first.SPRITE!.id).not.toBe(blank);
+});
+
+it("shows every pond bubble stage between server turns", () => {
+  const { w, a, elapse } = pair();
+  // The habitat at (35, 42) bubbles on world generation 13.
+  elapse(14 * 350);
+  const bubble = findEntityAt(w, { x: 35, y: 42 }, ["LIQUID", "SEQUENCABLE"])!;
+  const id = w.getEntityId(bubble);
+  expect(bubble.SEQUENCABLE.states.splash?.elapsed).toBe(0);
+  expect(nextDeadline(w)).toBe(350);
+  const { c, local, clock, publish } = client(w, a);
+  const start = clock.now;
+  for (const [time, stage] of [[200, 0], [290, 1], [540, 2], [790, 3], [1040, undefined]] as const) {
+    clock.now = start + time;
+    local.controller.advance();
+    if (time === 540 || time === 790) {
+      elapse();
+      publish();
+    }
+    expect(c.getEntityById(id)?.LIQUID?.amount).toBe(stage);
+  }
+});
+
+it("alternates the visible Eye sleep glyph across delayed confirmations", () => {
+  const { w, a, move, elapse } = pair();
+  move(a, 44, 31);
+  elapse(2450);
+  const { c, local, clock, publish } = client(w, a);
+  const eye = findEntityAt(c, { x: 51, y: 31 }, ["NPC", "SEQUENCABLE", "TOOLTIP"])!;
+  for (const sprite of [sleep2, sleep1, sleep2, sleep1]) {
+    elapse();
+    clock.now = w.metadata.elapsed + 130;
+    local.controller.advance();
+    publish();
+    clock.now += 100;
+    local.controller.advance();
+    const dialog = eye.SEQUENCABLE.states.dialog!;
+    expect(c.assertById(dialog.particles["char-0"]).SPRITE?.id).toBe(sprite.id);
+    expect(eye.TOOLTIP.nextDialog).toBe(0);
+  }
 });
 
 it("keeps two independent selections and settles the last offer once", () => {

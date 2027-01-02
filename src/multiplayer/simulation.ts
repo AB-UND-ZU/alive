@@ -4,6 +4,9 @@ import { getLootable } from "../engine/systems/collect";
 import { Orientation, orientations, orientationPoints } from "../engine/components/orientable";
 import { setMovementOrientations } from "../engine/systems/movement";
 import { createRng } from "../game/math/rng";
+import { systemsFrame } from "../renderers/interface/clock";
+
+const clientFrame = Math.round(systemsFrame);
 
 export const actions = [
   "spell",
@@ -177,22 +180,21 @@ export function nextDeadline(world: World) {
   for (const { REFERENCE: r } of world.getEntities(["REFERENCE"])) {
     if (r.tick > 0 && !r.suspended) wait = Math.min(wait, Math.max(1, Math.ceil(r.tick - r.delta)));
   }
-  // Cosmetic sequences can advance straight to their final phase during
-  // recovery. Keep gameplay deadlines such as spell impact and loot arrival.
-  const replaying = world.metadata.controller?.replaying;
+  // The live client draws every phase, including the gap between two
+  // sequences. Only the server and replay can skip cosmetic frames.
+  const controller = world.metadata.controller;
+  if (controller && !controller.replaying)
+    return Math.min(wait, clientFrame - (world.metadata.elapsed % clientFrame));
+
   for (const e of world.getEntities(["SEQUENCABLE_ACTIVE", "SEQUENCABLE"])) {
-    const { dialog } = e.SEQUENCABLE.states;
-    if (!replaying && dialog && !dialog.args.isIdle) {
-      wait = Math.min(wait, 33 - (world.metadata.elapsed % 33));
-    }
     if (
       Object.keys(e.SEQUENCABLE.states).some(
         (key) =>
           !["pointer", "focus", "discovery", "dialog", "splash"].includes(key) &&
-          !(replaying && ["interact", "message", "marker", "melee", "vision"].includes(key))
+          !(controller?.replaying && ["interact", "message", "marker", "melee", "vision"].includes(key))
       )
     ) {
-      wait = Math.min(wait, 50 - (world.metadata.elapsed % 50));
+      return Math.min(wait, 50 - (world.metadata.elapsed % 50));
     }
   }
   return wait;

@@ -185,7 +185,8 @@ export default function setupSequence(world: World) {
           sequenceState.reference,
           [RENDERABLE]
         );
-        sequenceState.elapsed += delta;
+        // A network step may span an entire turn before this effect was born.
+        if (sequenceState.reference < world.metadata.firstStepId) sequenceState.elapsed += delta;
         const sequence = sequences[sequenceState.name] as Sequence<unknown>;
         if (world.metadata.multiplayer)
           world.metadata.reader = local ? world.metadata.controlled : entity.POPUP?.owner ?? entity.IDENTIFIABLE?.owner;
