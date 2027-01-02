@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { getIdentifierAndComponents } from "../utils";
 import { boardPet } from "./vessel";
 import { isUnlockable } from "./action";
@@ -187,7 +188,7 @@ export function updatePet(
   };
   const steer = (direction: Orientation) => {
     wake();
-    pet[MOVABLE].orientations = [direction];
+    writing(pet[MOVABLE]).orientations = [direction];
   };
   const moveTo = (target: Position, following = false, mustReach = false, stopAt = 0) => {
     if (distance(position, target) === 0) return false;
@@ -313,7 +314,7 @@ export function updatePet(
     if (!hero) return false;
     const crossing = pet[MOVABLE].pendingOrientation;
     if (crossing) {
-      delete pet[MOVABLE].pendingOrientation;
+      delete writing(pet[MOVABLE]).pendingOrientation;
       if (openStep(crossing)) {
         steer(crossing);
         return true;
@@ -332,9 +333,9 @@ export function updatePet(
     }
     const idle = (tick - memory.sleeping) % 2 ? sleep2 : sleep1;
     if (showIdle && pet[TOOLTIP].idle !== idle) {
-      pet[TOOLTIP].idle = idle;
-      pet[TOOLTIP].override = "idle";
-      pet[TOOLTIP].changed = true;
+      writing(pet[TOOLTIP]).idle = idle;
+      writing(pet[TOOLTIP]).override = "idle";
+      writing(pet[TOOLTIP]).changed = true;
     }
     if (tick >= (memory.nextRecovery ?? tick + 3)) {
       memory.nextRecovery = tick + 3;
@@ -428,7 +429,7 @@ export function updatePet(
             return;
           }
           visited.add(key);
-          water.push({ point: next, first: direction });
+          writing(water).push({ point: next, first: direction });
         }
       }
     } else {
@@ -467,7 +468,7 @@ export function updatePet(
           ...createText(String(remaining)),
           getItemSprite(favourite.item),
         ]);
-        pet[TOOLTIP].override = "visible";
+        writing(pet[TOOLTIP]).override = "visible";
         memory.requested = remaining;
       }
     }
@@ -632,7 +633,7 @@ export function updatePet(
           .sort((a, b) => dangerAt(a) - dangerAt(b) || gap(a) - gap(b))[0];
         if (safest !== position) moveTo(safest);
       } else {
-        steps.sort((a, b) => getDistance(around(position, b), threat[POSITION], size, 1) -
+        writing(steps).sort((a, b) => getDistance(around(position, b), threat[POSITION], size, 1) -
           getDistance(around(position, a), threat[POSITION], size, 1));
         if (steps[0]) steer(steps[0]);
       }
@@ -686,10 +687,10 @@ export function updatePet(
     memory.walkSpots ??= visible.filter(p => distance(position, p) <= 5 && canStep(p));
     if (tick >= (memory.nextWalk ?? 0)) {
       const walk = patterns.findIndex(pattern => pattern.name === "move");
-      if (walk !== -1) patterns.splice(walk, 1);
+      if (walk !== -1) writing(patterns).splice(walk, 1);
       const spots = memory.walkSpots.filter(p => distance(position, p) > 1 && canStep(p) &&
         (!waterShy || dry(p)));
-      if (spots.length) patterns.push({ name: "move", memory: { targetPosition: choice(...spots) } });
+      if (spots.length) writing(patterns).push({ name: "move", memory: { targetPosition: choice(...spots) } });
       memory.nextWalk = tick + random(9, 20);
       return;
     }

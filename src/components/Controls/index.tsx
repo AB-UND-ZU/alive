@@ -1,3 +1,4 @@
+import { writing } from "../../engine/changes";
 import {
   useCallback,
   useEffect,
@@ -981,7 +982,7 @@ export default function Controls({
         releaseTouch();
         // Confirm the row shown when the player taps the button.
         if (popup && hero?.[MOVABLE] && target.closest(".PopupRight")) {
-          hero[MOVABLE].pendingOrientation = undefined;
+          writing(hero[MOVABLE]).pendingOrientation = undefined;
         }
       }
 

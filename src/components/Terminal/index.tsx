@@ -1,3 +1,4 @@
+import { writing } from "../../engine/changes";
 import "./index.css";
 import { useCallback, useState } from "react";
 import { LEVEL } from "../../engine/components/level";
@@ -72,7 +73,7 @@ export default function Terminal({
       !block.SEQUENCABLE &&
       !block.COVERABLE
     ) {
-      block.CLICKABLE.clicked = true;
+      writing(block.CLICKABLE).clicked = true;
     }
   };
 

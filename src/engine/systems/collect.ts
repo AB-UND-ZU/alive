@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { trackTurns } from "./tick";
 import { getEffectiveStatLimit } from "./consume";
 import { TAMEABLE } from "../components/tameable";
@@ -114,7 +115,7 @@ export const consumeChickenFeed = (world: World, bird: TypedEntity) => {
 const mergeStack = (world: World, entity: TypedEntity, item: TypedEntity<"ITEM">, amount: number) => {
   const stack = getStackable(world, entity, item[ITEM]);
   if (!stack) return;
-  stack[ITEM].amount += amount;
+  writing(stack[ITEM]).amount += amount;
   if (item[IDENTIFIABLE]) setIdentifier(world, stack, item[IDENTIFIABLE].name);
   return stack;
 };
@@ -328,7 +329,7 @@ export const equipItem = (
         );
         unequipItem(world, entity, existingItem);
       }
-      entity[EQUIPPABLE][equipment] = itemId;
+      writing(entity[EQUIPPABLE])[equipment] = itemId;
     }
 
     if (equipment === "tool" || equipment === "skill") {
@@ -385,7 +386,7 @@ export const unequipItem = (
   resetConditionables(world, entity, true);
 
   for (const slot of equipments) {
-    if (entity[EQUIPPABLE][slot] === itemId) entity[EQUIPPABLE][slot] = undefined;
+    if (entity[EQUIPPABLE][slot] === itemId) writing(entity[EQUIPPABLE])[slot] = undefined;
   }
 };
 
@@ -487,7 +488,7 @@ export const addToInventory = (
       (targetStat === "hp" || targetStat === "mp" || targetStat === "maxHp" || targetStat === "maxMp") &&
       !targetMaterial
     ) {
-      entity[PLAYER].receivedStats[targetStat] += displayAmount;
+      writing(entity[PLAYER].receivedStats)[targetStat] += displayAmount;
     }
   } else if (
     (targetStackable === "grain" || targetStackable === "worm") &&
@@ -496,11 +497,11 @@ export const addToInventory = (
   ) {
     consumeChickenFeed(world, entity);
     const { hp, healing } = calculateHealing(entity[STATS], targetStackable === "grain" ? 3 : 5);
-    entity[STATS].hp = hp;
+    writing(entity[STATS]).hp = hp;
     const bird = entity.BEHAVIOUR?.patterns.find(pattern => pattern.name === "chick");
-    if (bird) bird.memory.calmHp = hp;
+    if (bird) writing(bird.memory).calmHp = hp;
     showStatGain(world, entity, "hp", healing);
-    if (entity.BELONGABLE) entity.BELONGABLE.faction = "animal";
+    if (entity.BELONGABLE) writing(entity.BELONGABLE).faction = "animal";
     rerenderEntity(world, entity);
   } else if (targetStackable || targetConsume || (targetStat && entity[TAMEABLE])) {
     if (!mergeStack(world, entity, itemEntity, amount)) {
@@ -587,15 +588,15 @@ export default function setupCollect(world: World) {
 
       // perform bump animation
       if (collected && entity[ORIENTABLE]) {
-        entity[ORIENTABLE].facing = targetOrientation;
+        writing(entity[ORIENTABLE]).facing = targetOrientation;
       }
       if (collected && entity[BUMPABLE]) {
         bumpEntity(world, entity, targetOrientation);
       }
 
       // mark as interacted
-      entity[MOVABLE].pendingOrientation = undefined;
-      entity[MOVABLE].lastInteraction = entityReference;
+      writing(entity[MOVABLE]).pendingOrientation = undefined;
+      writing(entity[MOVABLE]).lastInteraction = entityReference;
     }
   };
 

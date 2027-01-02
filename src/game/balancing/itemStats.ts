@@ -1,3 +1,4 @@
+import { writing } from "../../engine/changes";
 import { Element, ItemStats } from "../../engine/components/item";
 
 export function addItemStats(stats: ItemStats, modifiers?: Partial<ItemStats>) {
@@ -5,7 +6,7 @@ export function addItemStats(stats: ItemStats, modifiers?: Partial<ItemStats>) {
   for (const stat of Object.keys(modifiers) as (keyof ItemStats)[]) {
     const amount = modifiers[stat];
     if (typeof amount === "number" && typeof stats[stat] === "number")
-      (stats[stat] as number) += amount;
+      (writing(stats)[stat] as number) += amount;
   }
 }
 

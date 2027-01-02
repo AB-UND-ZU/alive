@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { populateItems } from "../../bindings/creation";
 import { colors } from "../../game/assets/colors";
 import { heart, shoutEnd, shoutStart } from "../../game/assets/sprites";
@@ -58,12 +59,12 @@ function chooseRequest(world: World, hero: TypedEntity<"INVENTORY">, stage: numb
 
 function expression(world: World, pet: RequestPet, idle?: Sprite, dialog?: Sprite[]) {
   disposeSequence(world, pet, "dialog");
-  pet.TOOLTIP.idle = idle;
-  pet.TOOLTIP.dialogs = dialog ? [dialog] : [];
-  pet.TOOLTIP.override = dialog ? "visible" : idle ? "idle" : undefined;
-  pet.TOOLTIP.nextDialog = 0;
-  delete pet.TOOLTIP.lastTooltip;
-  pet.TOOLTIP.changed = true;
+  writing(pet.TOOLTIP).idle = idle;
+  writing(pet.TOOLTIP).dialogs = dialog ? [dialog] : [];
+  writing(pet.TOOLTIP).override = dialog ? "visible" : idle ? "idle" : undefined;
+  writing(pet.TOOLTIP).nextDialog = 0;
+  delete writing(pet.TOOLTIP).lastTooltip;
+  writing(pet.TOOLTIP).changed = true;
 }
 
 function sleepPet(world: World, pet: RequestPet) {
@@ -94,7 +95,7 @@ function updateEvilPetRequests(
       const side = shuffle([...orientations]).find(side =>
         isRoamable(world, pet, combine(size, pet.POSITION, orientationPoints[side]))
       );
-      if (side) pet.MOVABLE.orientations = [side];
+      if (side) writing(pet.MOVABLE).orientations = [side];
       return;
     }
     if (distance(state.home) > (isWalkable(world, state.home, pet) ? 0 : 1) &&
@@ -116,7 +117,7 @@ function updateEvilPetRequests(
         const space = findAdjacentDroppable(world, hero.POSITION, 2, false);
         dropBagItem(world, pet, reward, space, next.amount);
       }
-      if (!pet.INVENTORY.items.includes(next.id) || reward.ITEM.amount < before) state.rewards!.shift();
+      if (!pet.INVENTORY.items.includes(next.id) || reward.ITEM.amount < before) writing(state.rewards!).shift();
       return;
     }
     expression(world, pet, heart);
@@ -155,7 +156,7 @@ function updateEvilPetRequests(
     if (getSequence(world, pet, "collect")) return;
     let gift = item;
     if (item.ITEM.amount > 1) {
-      item.ITEM.amount--;
+      writing(item.ITEM).amount--;
       [gift] = populateItems(world, drop, [{ ...item.ITEM, amount: 1 }], false);
     }
     if (!collectItem(world, pet, drop, undefined, world.getEntityId(gift))) return;
@@ -208,13 +209,13 @@ export function updateEvilPet(
       if (result === "peaceful") memory.peaceful = true;
       return;
     }
-    pet.BELONGABLE.faction = "hostile";
-    pet.TOOLTIP.enemy = true;
+    writing(pet.BELONGABLE).faction = "hostile";
+    writing(pet.TOOLTIP).enemy = true;
     expression(world, pet, undefined, createShout("..."));
     memory.home ??= { ...center };
     delete memory.peaceful;
     memory.combat = {};
-    pet.BEHAVIOUR!.patterns.unshift(
+    writing(pet.BEHAVIOUR!.patterns).unshift(
       { name: "wait", memory: { ticks: 3 } },
       { name: "dialog", memory: { dialogs: [], override: undefined } }
     );

@@ -1,3 +1,4 @@
+import { writing } from "../../../engine/changes";
 import { entities, World } from "../../../engine";
 import { Position } from "../../../engine/components/position";
 import { isDead } from "../../../engine/systems/damage";
@@ -23,8 +24,8 @@ export function bringPetsToHero(world: World, center: Position, border?: Positio
         .map(point => signedDistance(center.x, point.x, size));
       if (Math.min(...row) < x && x < Math.max(...row) && !row.includes(x)) continue;
     }
-    pet.MOVABLE.orientations = [];
-    delete pet.MOVABLE.pendingOrientation;
+    writing(pet.MOVABLE).orientations = [];
+    delete writing(pet.MOVABLE).pendingOrientation;
     moveEntity(world, pet, hero.POSITION, false);
     rerenderEntity(world, pet);
   }

@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { trackTurns } from "./tick";
 import { HOMING } from "../components/homing";
 import { resolveSprite } from "../../game/assets/spriteIds";
@@ -318,9 +319,9 @@ export default function setupMovement(world: World) {
       entityReferences[entityId] = entityReference;
 
       const pushSound = entity[DISPLACABLE]?.pushSound;
-      delete entity[DISPLACABLE]?.pushSound;
+      delete writing(entity[DISPLACABLE])?.pushSound;
       const pendingOrientation = entity[MOVABLE].pendingOrientation;
-      entity[MOVABLE].pendingOrientation = undefined;
+      writing(entity[MOVABLE]).pendingOrientation = undefined;
 
       // skip if immovable or not sliding
       if (
@@ -338,11 +339,11 @@ export default function setupMovement(world: World) {
         pendingOrientation &&
         !attemptedOrientations.includes(pendingOrientation)
       ) {
-        attemptedOrientations.push(pendingOrientation);
+        writing(attemptedOrientations).push(pendingOrientation);
       }
 
       if (entity[MOVABLE].momentum) {
-        attemptedOrientations.unshift(entity[MOVABLE].momentum);
+        writing(attemptedOrientations).unshift(entity[MOVABLE].momentum);
       }
 
       // skip if no attempted movement
@@ -351,7 +352,7 @@ export default function setupMovement(world: World) {
       // set facing regardless of movement
       const rigid = entity[STRUCTURABLE]?.rigid;
       if (entity[ORIENTABLE] && !entity[MOVABLE].flying && !rigid)
-        entity[ORIENTABLE].facing = attemptedOrientations[0];
+        writing(entity[ORIENTABLE]).facing = attemptedOrientations[0];
 
       // skip if already interacted
       if (
@@ -416,13 +417,13 @@ export default function setupMovement(world: World) {
           isImmersible(world, entity[POSITION])
         ) {
           play(world, entity, "sail");
-          nextSail[entityId] = entityReference + 5;
+          writing(nextSail)[entityId] = entityReference + 5;
         }
 
         if (entity[PLAYER]) {
           const destination = getCellEntities(world, rootPosition);
           const pet = destination.find(other => other[TAMEABLE]?.owner === entityId);
-          if (pet?.[MOVABLE]) pet[MOVABLE].pendingOrientation = invertOrientation(movedOrientation);
+          if (pet?.[MOVABLE]) writing(pet[MOVABLE]).pendingOrientation = invertOrientation(movedOrientation);
           const variant = isImmersible(world, rootPosition)
             ? 3
             : getTempo(world, rootPosition) < 0
@@ -465,7 +466,7 @@ export default function setupMovement(world: World) {
 
           // set facing to actual movement
           if (!rigid && part[ORIENTABLE] && (!requireComponent(part, MOVABLE).flying || part[HOMING])) {
-            part[ORIENTABLE].facing = movedOrientation;
+            writing(part[ORIENTABLE]).facing = movedOrientation;
           }
 
           const limbPosition = combine(size, position, delta);
@@ -499,7 +500,7 @@ export default function setupMovement(world: World) {
       freezeMomentum(world, entity, movedOrientation);
 
       // mark as interacted but keep pending movement
-      entity[MOVABLE].lastInteraction = entityReference;
+      writing(entity[MOVABLE]).lastInteraction = entityReference;
     }
   };
 

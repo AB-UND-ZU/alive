@@ -1,3 +1,4 @@
+import { writing } from "../../../engine/changes";
 import { createCell } from "../../../bindings/creation";
 import { entities, World } from "../../../engine";
 import { Position } from "../../../engine/components/position";
@@ -89,7 +90,7 @@ export function placeGlacierCombat(world: World, room: GlacierRoom) {
     }
     if (room.kind === "golems") {
       const chase = result.cell.BEHAVIOUR?.patterns.find(pattern => pattern.name === "chase_slow");
-      if (chase) chase.memory.range = roomSize.x;
+      if (chase) writing(chase.memory).range = roomSize.x;
     }
     if (type === "full_bandit_camp") {
       for (const member of result.all)
@@ -125,7 +126,7 @@ export function placeGlacierCombat(world: World, room: GlacierRoom) {
           );
           for (const pattern of plant.BEHAVIOUR!.patterns) {
             if (["clover", "chase_slow", "violet"].includes(pattern.name))
-              pattern.memory.range = roomSize.x;
+              writing(pattern.memory).range = roomSize.x;
           }
         }
       );
@@ -165,7 +166,7 @@ function startWave(world: World, name: string, types?: string[]) {
       : dormant
       ? [world.getEntityId(dormant)]
       : [];
-    spawner.BEHAVIOUR.patterns = [
+    writing(spawner.BEHAVIOUR).patterns = [
       { name: "spawner", memory: { name, types: wave } },
     ];
   }
@@ -285,7 +286,7 @@ export function updateGlacierCombat(
           (a, b) => a.STATS.hp / a.STATS.maxHp - b.STATS.hp / b.STATS.maxHp
         )[0];
       if (wounded)
-        plant.BEHAVIOUR.patterns.unshift({
+        writing(plant.BEHAVIOUR.patterns).unshift({
           name: "heal",
           memory: { target: world.getEntityId(wounded), halfStep: true },
         });
@@ -309,9 +310,9 @@ export function updateGlacierCombat(
     };
     if (tick % 8 < 3) {
       for (const tower of living) {
-        const positions = paths[world.getEntityId(tower)] ??= aim(tower);
+        const positions = writing(paths)[world.getEntityId(tower)] ??= aim(tower);
         const disc = shootHoming(world, tower, { type: "ironDisc", positions: [...positions], ttl: positions.length + 1 });
-        disc.CASTABLE.magic = 2;
+        writing(disc.CASTABLE).magic = 2;
       }
     }
     if (state.spell) {
@@ -326,8 +327,8 @@ export function updateGlacierCombat(
     ]);
     if (pending && !isDead(world, pending)) {
       if (tick >= state.castAt!) {
-        pending.TOOLTIP.idle = undefined;
-        pending.TOOLTIP.changed = true;
+        writing(pending.TOOLTIP).idle = undefined;
+        writing(pending.TOOLTIP).changed = true;
         const spell = castSpell(world, pending, {
           ITEM: {
             spell: "wave",
@@ -349,10 +350,10 @@ export function updateGlacierCombat(
       if (candidates.length) {
         const tower = world.assertComponents(choice(...candidates), ["TOOLTIP"]);
         state.tower = world.getEntityId(tower);
-        paths[state.tower] = aim(tower, paths[state.tower]?.at(-1));
+        writing(paths)[state.tower] = aim(tower, paths[state.tower]?.at(-1));
         state.castAt = tick + 3;
-        tower.TOOLTIP.idle = rage2;
-        tower.TOOLTIP.changed = true;
+        writing(tower.TOOLTIP).idle = rage2;
+        writing(tower.TOOLTIP).changed = true;
         play(world, tower, "danger", { intensity: 2 });
       }
     }

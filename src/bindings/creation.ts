@@ -1,3 +1,4 @@
+import { writing } from "../engine/changes";
 import { customSprite, namedSprite, spriteRef } from "../game/assets/spriteIds";
 import { isTouch } from "../renderers/interface/platform";
 import { menuVersion } from "../game/assets/version";
@@ -565,7 +566,7 @@ export function stumpFossilTree(world: World, position: Position) {
   if (!tree) return;
   const level = world.metadata.gameEntity[LEVEL];
   if (level.cells[position.x][position.y] === "fossil_tree")
-    level.cells[position.x][position.y] = "fossil_stump";
+    writing(level.cells[position.x])[position.y] = "fossil_stump";
   const visibility = tree.FOG?.visibility ?? "hidden";
   disposeEntity(world, tree, false);
   const stump = createCell(world, position, "fossil_stump", visibility, false).cell;
@@ -683,7 +684,7 @@ export const smoothenSandColumn = (
     for (let dx = -1; dx <= 1; dx++) {
       for (let dy = -1; dy <= 1; dy++) {
         if (getOverlappingCell(cellMatrix, x + dx, y + dy) === "air")
-          cellMatrix[x][y] = biomeMatrix[x][y] === "glacier" ? "ice" : "sand";
+          writing(cellMatrix[x])[y] = biomeMatrix[x][y] === "glacier" ? "ice" : "sand";
       }
     }
   }
@@ -1056,7 +1057,7 @@ export const insertArea = (
       }
 
       // TODO: properly type all cells
-      matrix[x][y] = entity as CellType;
+      writing(matrix[x])[y] = entity as CellType;
     });
   });
 };
@@ -1097,30 +1098,30 @@ export const createWormBait = (
     .cell as TypedEntity<
     "STATS" | "SPRITE" | "BEHAVIOUR" | "BELONGABLE" | "POSITION"
   >;
-  wormEntity[SPRITE] = spriteRef(getItemBaseSprite({ stackable: "worm" }));
-  wormEntity[STATS].hp = 1;
-  wormEntity[STATS].maxHp = 1;
-  wormEntity[STATS].armor = 0;
-  wormEntity[STATS].scale = 0;
-  wormEntity[BEHAVIOUR].patterns = [{ name: "worm", memory: {} }];
+  writing(wormEntity)[SPRITE] = spriteRef(getItemBaseSprite({ stackable: "worm" }));
+  writing(wormEntity[STATS]).hp = 1;
+  writing(wormEntity[STATS]).maxHp = 1;
+  writing(wormEntity[STATS]).armor = 0;
+  writing(wormEntity[STATS]).scale = 0;
+  writing(wormEntity[BEHAVIOUR]).patterns = [{ name: "worm", memory: {} }];
   world.assertComponents(wormEntity, [MOVABLE])[MOVABLE].spring = {
     duration: 350,
   };
   world.assertComponents(wormEntity, [ORIENTABLE])[ORIENTABLE].facing =
     undefined;
-  wormEntity[BELONGABLE].faction = "wild";
+  writing(wormEntity[BELONGABLE]).faction = "wild";
   world.assertComponents(wormEntity, [IDENTIFIABLE])[IDENTIFIABLE].name =
     "worm_bait";
   world.removeComponentFromEntity(
     wormEntity as TypedEntity<"HARVESTABLE">,
     HARVESTABLE
   );
-  wormEntity[REMAINABLE] = {};
+  writing(wormEntity)[REMAINABLE] = {};
   for (const item of wormEntity[INVENTORY]?.items || []) {
     const drop = world.getEntityById(item);
     if (drop) world.removeEntity(drop);
   }
-  if (wormEntity[INVENTORY]) wormEntity[INVENTORY].items = [];
+  if (wormEntity[INVENTORY]) writing(wormEntity[INVENTORY]).items = [];
   return wormEntity;
 };
 
@@ -1266,7 +1267,7 @@ export const createCell = (
   const all: TypedEntity[] = [];
 
   // track distribution of cell types
-  world.metadata.gameEntity[LEVEL].cellPositions[cell] = (
+  writing(world.metadata.gameEntity[LEVEL].cellPositions)[cell] = (
     world.metadata.gameEntity[LEVEL].cellPositions[cell] || []
   ).concat([{ x, y }]);
 
@@ -1292,11 +1293,11 @@ export const createCell = (
     if (hero && !world.metadata.multiplayer) {
       all.push(hero);
       hero[POSITION] = { x, y };
-      hero[SPAWNABLE].position = { x, y };
-      hero[PLAYER].defeatedUnits = {};
+      writing(hero[SPAWNABLE]).position = { x, y };
+      writing(hero[PLAYER]).defeatedUnits = {};
       const spawnEntity = assertIdentifier(world, "spawn");
       all.push(spawnEntity);
-      spawnEntity[POSITION] = { x, y };
+      writing(spawnEntity)[POSITION] = { x, y };
       return { cell: hero, all };
     }
 
@@ -1798,7 +1799,7 @@ export const createCell = (
     });
     all.push(rootEntity);
     const rootId = world.getEntityId(rootEntity);
-    rootEntity[FRAGMENT].structure = rootId;
+    writing(rootEntity[FRAGMENT]).structure = rootId;
 
     const leavesEntity = entities.createLeaves(world, {
       [BUMPABLE]: { generation: 0 },
@@ -1852,7 +1853,7 @@ export const createCell = (
         x: normalize(x + offsetX + rottenX, size),
         y,
       });
-      rottenEntity[SPRITE] = spriteRef(rottenTiles.get(sprite)!);
+      writing(rottenEntity)[SPRITE] = spriteRef(rottenTiles.get(sprite)!);
       all.push(rottenEntity);
     });
     return { cell: all[0], all };
@@ -2553,7 +2554,7 @@ export const createCell = (
       const rubble = getCellEntities(world, { x, y }).find(
         (entity) => entity[HARVESTABLE]?.resource === "rubble"
       );
-      if (rubble?.[FOG]) rubble[FOG].type = "terrain";
+      if (rubble?.[FOG]) writing(rubble[FOG]).type = "terrain";
     }
     const sign = createSign(world, { x, y }, [], ["dialog"]);
     sign[POPUP].dialogs = cell === "help_sign" ? getHelpTopics() : getUpdates();
@@ -3518,9 +3519,9 @@ export const createCell = (
       eliteUnit.equipments
     );
     const eliteId = world.getEntityId(eliteEntity);
-    eliteEntity[FRAGMENT].structure = eliteId;
-    eliteEntity[CASTABLE].caster = eliteId;
-    eliteEntity[EXERTABLE].castable = eliteId;
+    writing(eliteEntity[FRAGMENT]).structure = eliteId;
+    writing(eliteEntity[CASTABLE]).caster = eliteId;
+    writing(eliteEntity[EXERTABLE]).castable = eliteId;
 
     // create stem and leaves
     const limbRock = cell === "goldGolem" ? goldLimbRock : rock1;
@@ -3714,14 +3715,14 @@ export const createCell = (
     }
 
     if (mobUnit.faction === "unit") {
-      mobEntity[FOG].type = "object";
+      writing(mobEntity[FOG]).type = "object";
     }
     if (cell === "banditPriest" || cell === "evilPet") {
       world.addComponentToEntity(mobEntity, CONDITIONABLE, {});
     }
     if (cell === "evilPet") {
-      mobEntity.TOOLTIP.idle = sleep1;
-      mobEntity.TOOLTIP.override = "idle";
+      writing(mobEntity.TOOLTIP).idle = sleep1;
+      writing(mobEntity.TOOLTIP).override = "idle";
     }
     if (cell === "pet") initializePet(world, mobEntity);
     if (cell === "dummy" || cell === "ilexTulip") {
@@ -4203,7 +4204,7 @@ export const createCell = (
     setIdentifier(world, eliteEntity, "ilex_elite");
     setPoi(world, eliteEntity, addBackground([ilex], colors.black)[0]);
     const eliteId = world.getEntityId(eliteEntity);
-    eliteEntity[FRAGMENT].structure = eliteId;
+    writing(eliteEntity[FRAGMENT]).structure = eliteId;
 
     // create stem and leaves
     const ilexLimbs: {
@@ -4315,7 +4316,7 @@ export const createCell = (
     setIdentifier(world, bossEntity, "oak_boss");
     setPoi(world, bossEntity, addBackground([oakBossUnit], colors.black)[0]);
     const bossId = world.getEntityId(bossEntity);
-    bossEntity[FRAGMENT].structure = bossId;
+    writing(bossEntity[FRAGMENT]).structure = bossId;
 
     // create stem and leaves
     const oakLimbs: {
@@ -4452,13 +4453,13 @@ export const createCell = (
     });
     all.push(bossEntity);
     populateInventory(world, bossEntity, bossUnit.items, bossUnit.equipments);
-    bossEntity[CASTABLE].caster = world.getEntityId(bossEntity);
-    bossEntity[EXERTABLE].castable = world.getEntityId(bossEntity);
+    writing(bossEntity[CASTABLE]).caster = world.getEntityId(bossEntity);
+    writing(bossEntity[EXERTABLE]).castable = world.getEntityId(bossEntity);
 
-    bossEntity[BELONGABLE].faction = "wild";
+    writing(bossEntity[BELONGABLE]).faction = "wild";
     setIdentifier(world, bossEntity, "worm_boss");
     const bossId = world.getEntityId(bossEntity);
-    bossEntity[FRAGMENT].structure = bossId;
+    writing(bossEntity[FRAGMENT]).structure = bossId;
     createSequence<"limb", LimbSequence>(
       world,
       bossEntity,
@@ -4722,7 +4723,7 @@ export const createCell = (
     });
     all.push(fountainEntity);
     const fountainId = world.getEntityId(fountainEntity);
-    fountainEntity[FRAGMENT].structure = fountainId;
+    writing(fountainEntity[FRAGMENT]).structure = fountainId;
 
     createSequence<"fountain", FountainSequence>(
       world,

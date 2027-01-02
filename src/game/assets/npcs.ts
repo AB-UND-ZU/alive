@@ -1,3 +1,4 @@
+import { writing } from "../../engine/changes";
 import { bringPetsToHero, createRoomBarrier } from "../levels/tutorial/barrier";
 import { revealRoom } from "../../engine/systems/visibility";
 import { resolveSprite, spriteRef } from "./spriteIds";
@@ -229,7 +230,7 @@ const circleColors = [
 
 const deselectItem = (stage: QuestStage<NpcSequence>) => {
   if (!stage.state.args.memory.grounds?.length) {
-    stage.state.args.memory.grounds = [];
+    writing(stage.state.args.memory).grounds = [];
     return;
   }
 
@@ -246,7 +247,7 @@ const deselectItem = (stage: QuestStage<NpcSequence>) => {
     ).find((entity) => entity[COLLIDABLE]);
 
     if (dotEntity) {
-      dotEntity[SPRITE] = spriteRef(
+      writing(dotEntity)[SPRITE] = spriteRef(
         menuArrows.includes(groundIndex)
           ? menuDot
           : recolorSprite(
@@ -271,9 +272,9 @@ const deselectItem = (stage: QuestStage<NpcSequence>) => {
     .find(Boolean);
 
   if (discoveryState) {
-    discoveryState.args.force = false;
+    writing(discoveryState.args).force = false;
   }
-  stage.state.args.memory.grounds = [];
+  writing(stage.state.args.memory).grounds = [];
 };
 
 type ContactCircle = {
@@ -438,7 +439,7 @@ export const menuNpc: Sequence<NpcSequence> = (world, entity, state) => {
         rendered: circleGeneration - 1,
         color,
       });
-      clickEntity[CLICKABLE].clicked = false;
+      writing(clickEntity[CLICKABLE]).clicked = false;
     });
 
   // render circles in reverse order to allow in-place splicing
@@ -478,7 +479,7 @@ export const menuNpc: Sequence<NpcSequence> = (world, entity, state) => {
         const half = pixel.y > 0 !== (fraction.y % 1 === 0) ? "▀" : "▄";
         const sprite = resolveSprite(requireComponent(clickable, SPRITE));
         if (pixel.y === 0 || sprite.layers[0].char === half) {
-          clickable[SPRITE] = spriteRef(
+          writing(clickable)[SPRITE] = spriteRef(
             recolorSprite(
               sprite,
               sprite.layers[0].color === colors.black
@@ -491,7 +492,7 @@ export const menuNpc: Sequence<NpcSequence> = (world, entity, state) => {
       });
     });
 
-    circle.rendered = circleGeneration;
+    writing(circle).rendered = circleGeneration;
   }
 
   // open continue portal when saves are listed and close it after erasing all
@@ -501,7 +502,7 @@ export const menuNpc: Sequence<NpcSequence> = (world, entity, state) => {
     setContinuePortal(world, continuePortal, loadable);
 
     const discovery = getSequence(world, continuePortal, "discovery");
-    if (discovery) discovery.args.force = false;
+    if (discovery) writing(discovery.args).force = false;
 
     // enter current menu item again to update it
     state.args.lastStep = undefined;
@@ -531,7 +532,7 @@ export const menuNpc: Sequence<NpcSequence> = (world, entity, state) => {
           });
         }
         deselectItem(stage);
-        arrowEntity[SPRITE] = spriteRef(
+        writing(arrowEntity)[SPRITE] = spriteRef(
           blocked ? popupBlocked : popupSelection
         );
         moveEntity(world, arrowEntity, position);
@@ -552,7 +553,7 @@ export const menuNpc: Sequence<NpcSequence> = (world, entity, state) => {
             [RENDERABLE]: { generation: 0 },
             [SPRITE]: blocked ? dots : shade,
           });
-          state.args.memory.grounds.push(groundEntity);
+          writing(state.args.memory.grounds).push(groundEntity);
           registerEntity(world, groundEntity);
 
           const dotEntity = getCellEntities(world, cellPosition).find(
@@ -560,7 +561,7 @@ export const menuNpc: Sequence<NpcSequence> = (world, entity, state) => {
           );
 
           if (dotEntity) {
-            dotEntity[SPRITE] = spriteRef(
+            writing(dotEntity)[SPRITE] = spriteRef(
               menuArrows.includes(cellIndex) && !blocked
                 ? menuArrow
                 : recolorSprite(
@@ -578,7 +579,7 @@ export const menuNpc: Sequence<NpcSequence> = (world, entity, state) => {
           .find(Boolean);
 
         if (discoveryState) {
-          discoveryState.args.force = true;
+          writing(discoveryState.args).force = true;
         }
 
         return true;
@@ -586,7 +587,7 @@ export const menuNpc: Sequence<NpcSequence> = (world, entity, state) => {
       isCompleted: () => !within(topLeft, bottomRight, heroPosition, size),
       onLeave: () => {
         deselectItem(stage);
-        arrowEntity[SPRITE] = spriteRef(none);
+        writing(arrowEntity)[SPRITE] = spriteRef(none);
         rerenderEntity(world, arrowEntity);
 
         return "wait";
@@ -637,7 +638,7 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
       disposeEntity(world, entity);
     });
 
-    unlockLever[SPRITE] = spriteRef(leverOn);
+    writing(unlockLever)[SPRITE] = spriteRef(leverOn);
     play(world, unlockLever, "lever", { intensity: 1 });
     rerenderEntity(world, unlockLever);
   }
@@ -647,7 +648,7 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
     name: START_STEP,
     isCompleted: () => !!heroEntity,
     onLeave: () => {
-      delete entity[VIEWABLE].spring;
+      delete writing(entity[VIEWABLE]).spring;
       return "center";
     },
   });
@@ -679,9 +680,9 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
         !isDead(world, heroEntity) &&
         within(topLeft, bottomRight, heroEntity[POSITION], size),
       onEnter: () => {
-        state.args.memory.changed = true;
+        writing(state.args.memory).changed = true;
 
-        entity[VIEWABLE].active = true;
+        writing(entity[VIEWABLE]).active = true;
 
         revealRoom(world, topLeft, bottomRight);
 
@@ -739,7 +740,7 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
         !getLockable(world, heroEntity[POSITION]) &&
         stage.state.args.step === name,
       onLeave: () => {
-        state.args.memory.changed = false;
+        writing(state.args.memory).changed = false;
         state.args.memory.room = { name, offsetX, offsetY };
         if (getIdentifier(world, `${name}:spawner`)) return "fight";
         return "wait";
@@ -769,7 +770,7 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
       // deactivate spawners
       world.getEntities([BEHAVIOUR]).forEach((entity) => {
         if (entity[BEHAVIOUR].patterns[0]?.name === "spawner") {
-          entity[BEHAVIOUR].patterns = [];
+          writing(entity[BEHAVIOUR]).patterns = [];
         }
       });
 
@@ -787,7 +788,7 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
           disposeEntity(world, entity);
         });
 
-      state.args.memory.room = undefined;
+      writing(state.args.memory).room = undefined;
       return "wait";
     },
   });
@@ -801,7 +802,7 @@ export const tutorialNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, st
       heroEntity[MOVABLE]?.flying &&
       state.args.step !== "death",
     onEnter: () => {
-      entity[VIEWABLE].active = false;
+      writing(entity[VIEWABLE]).active = false;
       return true;
     },
     isCompleted: () => !!heroEntity && !isDead(world, heroEntity),
@@ -836,7 +837,7 @@ export const earthTownNpc: Sequence<NpcSequence> = (world, entity, state) => {
       !!heroEntity && within(topLeft, bottomRight, heroEntity[POSITION], size),
     onLeave: () => {
       if (heroEntity) {
-        heroEntity[SPAWNABLE].position = { ...spawn };
+        writing(heroEntity[SPAWNABLE]).position = { ...spawn };
         const spawnEntity = getIdentifier(world, "spawn");
         if (spawnEntity) {
           moveEntity(world, spawnEntity, heroEntity[SPAWNABLE].position);
@@ -1969,7 +1970,7 @@ export const fireHavenNpc: Sequence<NpcSequence> = (world, entity, state) => {
       getDistance(center, heroEntity[POSITION], size, ratio) < radius,
     onLeave: () => {
       if (heroEntity) {
-        heroEntity[SPAWNABLE].position = { ...spawn };
+        writing(heroEntity[SPAWNABLE]).position = { ...spawn };
         const spawnEntity = getIdentifier(world, "spawn");
         if (spawnEntity) {
           moveEntity(world, spawnEntity, heroEntity[SPAWNABLE].position);
@@ -2486,7 +2487,7 @@ export const fireJettyGuardNpc: Sequence<NpcSequence, "BEHAVIOUR" | "POSITION"> 
     !isWalkable(world, target, entity)
   )
     return { finished: false, updated: false };
-  entity[BEHAVIOUR].patterns.push({
+  writing(entity[BEHAVIOUR].patterns).push({
     name: "move",
     memory: { targetPosition: copy(target) },
   });
@@ -2836,8 +2837,8 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
       if (entity[POPUP]) {
         removePopup(world, entity);
       }
-      state.args.memory.warned = true;
-      entity[BEHAVIOUR].patterns = [
+      writing(state.args.memory).warned = true;
+      writing(entity[BEHAVIOUR]).patterns = [
         {
           name: "enrage",
           memory: {
@@ -2861,8 +2862,8 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
     },
     isCompleted: () => entity[MELEE].hits > 0 || farAway,
     onLeave: () => {
-      state.args.memory.greetGeneration = generation;
-      entity[BEHAVIOUR].patterns = [
+      writing(state.args.memory).greetGeneration = generation;
+      writing(entity[BEHAVIOUR]).patterns = [
         {
           name: "soothe",
           memory: {
@@ -2889,11 +2890,11 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
       if (entity[POPUP]) {
         removePopup(world, entity);
       }
-      state.args.memory.chasing = true;
-      entity[TOOLTIP].dialogs = [];
-      entity[TOOLTIP].override = undefined;
-      entity[TOOLTIP].changed = true;
-      entity[BEHAVIOUR].patterns = [
+      writing(state.args.memory).chasing = true;
+      writing(entity[TOOLTIP]).dialogs = [];
+      writing(entity[TOOLTIP]).override = undefined;
+      writing(entity[TOOLTIP]).changed = true;
+      writing(entity[BEHAVIOUR]).patterns = [
         {
           name: "enrage",
           memory: {
@@ -2915,7 +2916,7 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
       ];
 
       if (!state.args.memory.raged) {
-        state.args.memory.raged = true;
+        writing(state.args.memory).raged = true;
       }
 
       return true;
@@ -2923,10 +2924,10 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
     isCompleted: () =>
       !heroEntity || isDead(world, heroEntity) || (farAway && !closeUp),
     onLeave: () => {
-      state.args.memory.chasing = false;
-      entity[TOOLTIP].override = undefined;
-      entity[TOOLTIP].changed = true;
-      entity[BEHAVIOUR].patterns = [
+      writing(state.args.memory).chasing = false;
+      writing(entity[TOOLTIP]).override = undefined;
+      writing(entity[TOOLTIP]).changed = true;
+      writing(entity[BEHAVIOUR]).patterns = [
         {
           name: "move",
           memory: { targetPosition: state.args.memory.origin },
@@ -2941,11 +2942,11 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
     name: "watch",
     isCompleted: () => inArea,
     onLeave: () => {
-      state.args.memory.greetGeneration = generation;
-      entity[TOOLTIP].dialogs = [createDialog("Who's there?")];
-      entity[TOOLTIP].override = "visible";
-      entity[TOOLTIP].changed = true;
-      state.args.memory.nextStep = "greet";
+      writing(state.args.memory).greetGeneration = generation;
+      writing(entity[TOOLTIP]).dialogs = [createDialog("Who's there?")];
+      writing(entity[TOOLTIP]).override = "visible";
+      writing(entity[TOOLTIP]).changed = true;
+      writing(state.args.memory).nextStep = "greet";
       return "greet";
     },
   });
@@ -2955,11 +2956,11 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
     name: "greet",
     isCompleted: () => generation > state.args.memory.greetGeneration + 8,
     onLeave: () => {
-      state.args.memory.greetGeneration = generation;
-      entity[TOOLTIP].dialogs = [];
-      entity[TOOLTIP].override = undefined;
-      entity[TOOLTIP].changed = true;
-      state.args.memory.nextStep = "farm";
+      writing(state.args.memory).greetGeneration = generation;
+      writing(entity[TOOLTIP]).dialogs = [];
+      writing(entity[TOOLTIP]).override = undefined;
+      writing(entity[TOOLTIP]).changed = true;
+      writing(state.args.memory).nextStep = "farm";
       return "farm";
     },
   });
@@ -3019,7 +3020,7 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
     },
     isCompleted: () => !entity[POPUP] && !isEnemy(world, entity),
     onLeave: () => {
-      state.args.memory.nextStep = "schema";
+      writing(state.args.memory).nextStep = "schema";
       return "schema";
     },
   });
@@ -3069,7 +3070,7 @@ export const fireNomadNpc: Sequence<NpcSequence, "BEHAVIOUR" | "MELEE" | "POSITI
     },
     isCompleted: () => !entity[POPUP],
     onLeave: () => {
-      state.args.memory.nextStep = "wait";
+      writing(state.args.memory).nextStep = "wait";
       return "wait";
     },
   });
@@ -3127,16 +3128,16 @@ export const worldNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
       if (!heroEntity) return "town";
 
       // set camera to player
-      entity[VIEWABLE].active = false;
-      heroEntity[VIEWABLE].active = true;
+      writing(entity[VIEWABLE]).active = false;
+      writing(heroEntity[VIEWABLE]).active = true;
 
       // close door
       lockDoor(world, doorEntity);
 
       // set player light and spawn
-      heroEntity[LIGHT] = { ...defaultLight };
-      heroEntity[SPAWNABLE].position = { x: 0, y: 9 };
-      heroEntity[SPAWNABLE].light = { ...defaultLight };
+      writing(heroEntity)[LIGHT] = { ...defaultLight };
+      writing(heroEntity[SPAWNABLE]).position = { x: 0, y: 9 };
+      writing(heroEntity[SPAWNABLE]).light = { ...defaultLight };
 
       const spawnEntity = getIdentifier(world, "spawn");
       if (spawnEntity) {
@@ -3187,7 +3188,7 @@ export const worldNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
               return;
             }
 
-            if (cellEntity[FOG]) cellEntity[FOG].visibility = "hidden";
+            if (cellEntity[FOG]) writing(cellEntity[FOG]).visibility = "hidden";
             rerenderEntity(world, cellEntity);
           });
 
@@ -3228,7 +3229,7 @@ export const worldNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
     onLeave: () => {
       if (!heroEntity) return "boss:wait";
 
-      heroEntity[SPAWNABLE].position = add(townPosition, {
+      writing(heroEntity[SPAWNABLE]).position = add(townPosition, {
         x: 0,
         y: 1,
       });
@@ -3256,15 +3257,15 @@ export const worldNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
 
       // set camera to room
       moveEntity(world, entity, { x: 0, y: -2 });
-      entity[VIEWABLE].active = true;
-      entity[VIEWABLE].fraction = undefined;
+      writing(entity[VIEWABLE]).active = true;
+      writing(entity[VIEWABLE]).fraction = undefined;
 
       // lock door again
       lockDoor(world, doorEntity);
 
       // set player light
-      heroEntity[VIEWABLE].active = false;
-      heroEntity[LIGHT] = { ...spawnLight };
+      writing(heroEntity[VIEWABLE]).active = false;
+      writing(heroEntity)[LIGHT] = { ...spawnLight };
       rerenderEntity(world, heroEntity);
 
       return true;
@@ -3281,9 +3282,9 @@ export const worldNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
       !!soulEntity && !!getSequence(world, soulEntity, "revive"),
     onLeave: () => {
       if (!soulEntity) return "reset";
-      entity[VIEWABLE].active = false;
-      soulEntity[VIEWABLE].active = true;
-      soulEntity[SPAWNABLE].viewable.active = true;
+      writing(entity[VIEWABLE]).active = false;
+      writing(soulEntity[VIEWABLE]).active = true;
+      writing(soulEntity[SPAWNABLE].viewable).active = true;
       return "reset";
     },
   });
@@ -3313,7 +3314,7 @@ export const worldNpc: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
         getCellEntities(world, { x, y }).forEach((cellEntity) => {
           if (!cellEntity[FOG]) return;
 
-          cellEntity[FOG].visibility = "hidden";
+          writing(cellEntity[FOG]).visibility = "hidden";
           rerenderEntity(world, cellEntity);
         });
 
@@ -3366,9 +3367,9 @@ export const tombstoneNpc: Sequence<NpcSequence, "TOOLTIP"> = (world, entity, st
     stage,
     name: "rip",
     onEnter: () => {
-      entity[TOOLTIP].dialogs = [createDialog("RIP")];
-      entity[TOOLTIP].override = "visible";
-      entity[TOOLTIP].changed = true;
+      writing(entity[TOOLTIP]).dialogs = [createDialog("RIP")];
+      writing(entity[TOOLTIP]).override = "visible";
+      writing(entity[TOOLTIP]).changed = true;
 
       return true;
     },
@@ -3462,9 +3463,9 @@ export const oakRoom: Sequence<NpcSequence, "POSITION"> = (world, entity, state)
       heroEntity[LIGHT].brightness = heroEntity[LIGHT].visibility;
       rerenderEntity(world, heroEntity);
 
-      roomEntity[LIGHT].brightness = 0;
-      roomEntity[LIGHT].visibility = 0;
-      roomEntity[VIEWABLE].active = false;
+      writing(roomEntity[LIGHT]).brightness = 0;
+      writing(roomEntity[LIGHT]).visibility = 0;
+      writing(roomEntity[VIEWABLE]).active = false;
       rerenderEntity(world, roomEntity);
 
       return "wait";
@@ -3478,9 +3479,9 @@ export const oakRoom: Sequence<NpcSequence, "POSITION"> = (world, entity, state)
       heroEntity[LIGHT].brightness = 0;
       rerenderEntity(world, heroEntity);
 
-      roomEntity[LIGHT].brightness = 7.2;
-      roomEntity[LIGHT].visibility = 7;
-      roomEntity[VIEWABLE].active = true;
+      writing(roomEntity[LIGHT]).brightness = 7.2;
+      writing(roomEntity[LIGHT]).visibility = 7;
+      writing(roomEntity[VIEWABLE]).active = true;
       rerenderEntity(world, roomEntity);
 
       return true;
@@ -3538,10 +3539,10 @@ export const chestNpc: Sequence<NpcSequence, "BEHAVIOUR" | "BELONGABLE" | "POSIT
 
   // remember initial chest and tower positions
   if (!state.args.memory.initialPosition) {
-    state.args.memory.initialPosition = copy(entity[POSITION]);
+    writing(state.args.memory).initialPosition = copy(entity[POSITION]);
   }
   if (!state.args.memory.towerPositions) {
-    state.args.memory.towerPositions = world
+    writing(state.args.memory).towerPositions = world
       .getEntities([IDENTIFIABLE, SPRITE, POSITION, BEHAVIOUR, STATS])
       .filter((tower) => tower[IDENTIFIABLE].name === "chest_tower_statue")
       .map((tower) => copy(tower[POSITION]));
@@ -3559,8 +3560,8 @@ export const chestNpc: Sequence<NpcSequence, "BEHAVIOUR" | "BELONGABLE" | "POSIT
     stage,
     name: "awaken",
     onEnter: () => {
-      state.args.memory.awakened = state.elapsed;
-      entity[BEHAVIOUR].patterns = [
+      writing(state.args.memory).awakened = state.elapsed;
+      writing(entity[BEHAVIOUR]).patterns = [
         { name: "invincible", memory: {} },
         {
           name: "dialog",
@@ -3647,10 +3648,10 @@ export const chestNpc: Sequence<NpcSequence, "BEHAVIOUR" | "BELONGABLE" | "POSIT
     isCompleted: () => !isDead(world, heroEntity),
     onEnter: () => {
       // restore boss to normal state
-      entity[STATS].hp = entity[STATS].maxHp;
+      writing(entity[STATS]).hp = entity[STATS].maxHp;
       entity[SPRITE] = spriteRef(woodChest);
-      entity[BELONGABLE].faction = "unit";
-      entity[BEHAVIOUR].patterns = [
+      writing(entity[BELONGABLE]).faction = "unit";
+      writing(entity[BEHAVIOUR]).patterns = [
         { name: "vulnerable", memory: {} },
         {
           name: "dialog",
@@ -3722,7 +3723,7 @@ export const oscillatingStormNpc: Sequence<NpcSequence> = (
   }
 
   if (!weatherSequence.args.end) {
-    weatherSequence.args.end = Infinity;
+    writing(weatherSequence.args).end = Infinity;
   }
 
   const tick = world.metadata.gameEntity[REFERENCE].tick;
@@ -3743,7 +3744,7 @@ export const oscillatingStormNpc: Sequence<NpcSequence> = (
     weatherSequence.args.position.x !== position.x ||
     weatherSequence.args.position.y !== position.y
   ) {
-    weatherSequence.args.position = position;
+    writing(weatherSequence.args).position = position;
   }
 
   return { finished: stage.finished, updated: stage.updated };
@@ -3790,12 +3791,12 @@ export const wanderingTornadoNpc: Sequence<NpcSequence, "POSITION"> = (
     const target = combine(size, entity[POSITION], delta);
     if (isFlyable(world, target) && getBiome(world, target) === biome) {
       moveEntity(world, entity, target);
-      state.args.memory.growing = true;
+      writing(state.args.memory).growing = true;
     } else if (tornadoSequence.args.radius > 0) {
-      state.args.memory.growing = false;
-      tornadoSequence.args.radius -= 1;
+      writing(state.args.memory).growing = false;
+      writing(tornadoSequence.args).radius -= 1;
     }
-    state.args.memory.lastMove = generation;
+    writing(state.args.memory).lastMove = generation;
   }
 
   // grow tornado
@@ -3804,9 +3805,9 @@ export const wanderingTornadoNpc: Sequence<NpcSequence, "POSITION"> = (
     growTicks >= 11 &&
     tornadoSequence.args.radius < maximum
   ) {
-    tornadoSequence.args.radius += 1;
-    state.args.memory.lastGrow = generation;
-    state.args.memory.lastMove = generation;
+    writing(tornadoSequence.args).radius += 1;
+    writing(state.args.memory).lastGrow = generation;
+    writing(state.args.memory).lastMove = generation;
   }
 
   // reposition tornado
@@ -3823,8 +3824,8 @@ export const wanderingTornadoNpc: Sequence<NpcSequence, "POSITION"> = (
       ratio
     );
 
-    state.args.memory.growing = true;
-    state.args.memory.orientation = relativeOrientations(
+    writing(state.args.memory).growing = true;
+    writing(state.args.memory).orientation = relativeOrientations(
       world,
       spawnPoint,
       entity[POSITION]
@@ -3876,9 +3877,9 @@ export const wormRoom: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
     for (const name of Object.keys(state.particles)) {
       const particle = world.getEntityById(state.particles[name]);
       if (particle) disposeEntity(world, particle);
-      delete state.particles[name];
+      delete writing(state.particles)[name];
     }
-    hero[VIEWABLE].quake = undefined;
+    writing(hero[VIEWABLE]).quake = undefined;
   };
   step({
     stage,
@@ -3890,7 +3891,7 @@ export const wormRoom: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
     stage,
     name: "wait",
     onEnter: () => {
-      entity[VIEWABLE].active = false;
+      writing(entity[VIEWABLE]).active = false;
       rerenderEntity(world, entity);
       rerenderEntity(world, hero);
       return true;
@@ -3907,7 +3908,7 @@ export const wormRoom: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
         combine(size, center, { x: -wormSize.x, y: -wormSize.y }),
         combine(size, center, wormSize)
       );
-      entity[VIEWABLE].active = false;
+      writing(entity[VIEWABLE]).active = false;
       rerenderEntity(world, entity);
       rerenderEntity(world, hero);
       return true;
@@ -3919,7 +3920,7 @@ export const wormRoom: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
     stage,
     name: "pause",
     onEnter: () => {
-      state.args.memory.start =
+      writing(state.args.memory).start =
         world.metadata.gameEntity[RENDERABLE].generation;
       return true;
     },
@@ -3932,9 +3933,9 @@ export const wormRoom: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
     stage,
     name: "block",
     onEnter: () => {
-      entity[VIEWABLE].active = false;
+      writing(entity[VIEWABLE]).active = false;
       rerenderEntity(world, entity);
-      state.args.memory.start =
+      writing(state.args.memory).start =
         world.metadata.gameEntity[RENDERABLE].generation;
       const wormBarriers = getCircleOrientations(wormRadius);
       for (const barrier of wormBarriers) {
@@ -3962,9 +3963,9 @@ export const wormRoom: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
     stage,
     name: "quake",
     onEnter: () => {
-      state.args.memory.start =
+      writing(state.args.memory).start =
         world.metadata.gameEntity[RENDERABLE].generation;
-      hero[VIEWABLE].quake = state.args.memory.start + 8;
+      writing(hero[VIEWABLE]).quake = state.args.memory.start + 8;
       rerenderEntity(world, hero);
       return true;
     },
@@ -4002,7 +4003,7 @@ export const wormRoom: Sequence<NpcSequence, "VIEWABLE"> = (world, entity, state
       for (const candidate of reward.all)
         if (candidate[POSITION]) registerEntity(world, candidate);
       setIdentifier(world, reward.cell, "worm_chest");
-      state.args.memory.cleared = true;
+      writing(state.args.memory).cleared = true;
       return "cleared";
     },
   });

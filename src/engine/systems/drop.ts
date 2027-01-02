@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { RENDERABLE } from "../components/renderable";
 import { World } from "../ecs";
 import { rewardPetKill } from "./petSkills";
@@ -353,14 +354,14 @@ export const createItemInInventory = <
   const targetStackable = itemEntity[ITEM].stackable;
 
   if (!equip) {
-    carrier[INVENTORY].items.push(itemId);
+    writing(carrier[INVENTORY].items).push(itemId);
   } else if (isEquipment) {
     attemptEquipItem(world, carrier, itemEntity);
-    carrier[INVENTORY].items.push(itemId);
+    writing(carrier[INVENTORY].items).push(itemId);
   } else if (targetConsume || targetStackable) {
-    carrier[INVENTORY].items.push(itemId);
+    writing(carrier[INVENTORY].items).push(itemId);
   } else {
-    carrier[INVENTORY].items.push(itemId);
+    writing(carrier[INVENTORY].items).push(itemId);
   }
   return itemEntity;
 };
@@ -383,14 +384,14 @@ export function dropBagItem(
   const item = { ...selected[ITEM], amount, bound: false };
   const position = destination || findAdjacentDroppable(world, carrier[POSITION], MAX_DROP_RADIUS, false);
   const drop = createGroundDrop(world, position, item, false, [], false);
-  drop[LOOTABLE].droppedBy = world.getEntityId(carrier);
+  writing(drop[LOOTABLE]).droppedBy = world.getEntityId(carrier);
   let dropped = selected;
   if (selected[ITEM].amount === amount) {
     removeFromInventory(world, carrier, selected);
-    selected[ITEM].bound = false;
-    selected[ITEM].carrier = world.getEntityId(drop);
+    writing(selected[ITEM]).bound = false;
+    writing(selected[ITEM]).carrier = world.getEntityId(drop);
   } else {
-    selected[ITEM].amount -= amount;
+    writing(selected[ITEM]).amount -= amount;
     dropped = entities.createItem(world, {
       [ITEM]: { ...item, carrier: world.getEntityId(drop) },
       [RENDERABLE]: { generation: 0 },
@@ -525,7 +526,7 @@ export const dropEntity = (
 
     // reset orientable e.g. from using sword
     if (itemEntity[ORIENTABLE]?.facing) {
-      itemEntity[ORIENTABLE].facing = undefined;
+      writing(itemEntity[ORIENTABLE]).facing = undefined;
     }
 
     // animate drop if not on center position
@@ -538,7 +539,7 @@ export const dropEntity = (
     }
 
     const containerId = world.getEntityId(containerEntity);
-    itemEntity[ITEM].carrier = containerId;
+    writing(itemEntity[ITEM]).carrier = containerId;
 
     registerEntity(world, containerEntity);
 
@@ -553,10 +554,10 @@ export function hatchEgg(world: World, drop: TypedEntity<"LOOTABLE" | "POSITION"
   const stage = drop[LOOTABLE].crack || 0;
   if (!stage && !start && Math.random() >= 0.001) return;
   if (stage < 3) {
-    drop[LOOTABLE].crack = stage + 1;
+    writing(drop[LOOTABLE]).crack = stage + 1;
     item[SPRITE] = { id: eggCrack.id, amount: stage + 1 };
   } else {
-    delete drop[LOOTABLE].crack;
+    delete writing(drop[LOOTABLE]).crack;
     item[SPRITE] = spriteRef(egg);
     spendItem(world, drop, { ...item[ITEM], amount: 1 }, item);
     const chick = createCell(world, drop[POSITION], "chick", drop[FOG]?.visibility || "fog", false).cell;
@@ -704,7 +705,7 @@ export default function setupDrop(world: World) {
             trenchResources.includes(harvestable.resource)
           ) {
             const { x, y } = entity[POSITION];
-            world.metadata.gameEntity[LEVEL].cells[x][y] = "air";
+            writing(world.metadata.gameEntity[LEVEL].cells[x])[y] = "air";
             updateShoreline(world, entity[POSITION]);
           }
         } else {

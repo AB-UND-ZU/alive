@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { play } from "../../game/sound";
 import { requireComponent, hasComponent, TypedEntity } from "../entities";
 import { World } from "../ecs";
@@ -46,7 +47,7 @@ export const isBurning = (world: World, entity: TypedEntity) =>
 
 export const convertPlantBurn = (world: World, entity: TypedEntity<"BURNABLE">) => {
   const affectable = entity[AFFECTABLE] ?? getEmptyAffectable();
-  if (entity[BURNABLE].burning) affectable.burn = Math.max(affectable.burn, 2);
+  if (entity[BURNABLE].burning) writing(affectable).burn = Math.max(affectable.burn, 2);
   if (!entity[AFFECTABLE]) addAffectable(world, entity, affectable);
   world.removeComponentFromEntity(entity, BURNABLE, false);
 };
@@ -62,10 +63,10 @@ export const extinguishEntity = (world: World, entity: TypedEntity) => {
     play(world, entity, "extinguish");
   }
   if (entity[AFFECTABLE]) {
-    entity[AFFECTABLE].burn = 0;
+    writing(entity[AFFECTABLE]).burn = 0;
   }
   if (entity[BURNABLE]) {
-    entity[BURNABLE].burning = false;
+    writing(entity[BURNABLE]).burning = false;
   }
 
   if (entity[BURNABLE]?.smokeless) return;
@@ -129,7 +130,7 @@ export default function setupBurn(world: World) {
 
         // light up all fragments
         fragmentEntities.forEach((fragmentEntity) => {
-          fragmentEntity[BURNABLE].burning = true;
+          writing(fragmentEntity[BURNABLE]).burning = true;
         });
 
         burningEntities.push(...fragmentEntities);

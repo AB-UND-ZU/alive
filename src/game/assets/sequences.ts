@@ -1,3 +1,4 @@
+import { writing } from "../../engine/changes";
 import { tornadoSpeed } from "../../engine/systems/tornado";
 import { beamSpeed, beamSpacing, blastSpeed, waveSpeed } from "../balancing/abilities";
 import { petLevels } from "../balancing/pets";
@@ -609,8 +610,8 @@ export const swordAttack: Sequence<MeleeSequence, "EQUIPPABLE" | "MELEE"> = (wor
   if (updated) weaponEntity[ORIENTABLE].facing = facing;
 
   if (finished) {
-    entity[MELEE].facing = undefined;
-    weaponEntity[ORIENTABLE].facing = undefined;
+    writing(entity[MELEE]).facing = undefined;
+    writing(weaponEntity[ORIENTABLE]).facing = undefined;
     rerenderEntity(world, entity);
   }
 
@@ -647,7 +648,7 @@ export const zapCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITION
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: weaponEntity ? zapSwordParticle : zapParticle,
     });
-    state.particles.condition = world.getEntityId(conditionParticle);
+    writing(state.particles).condition = world.getEntityId(conditionParticle);
 
     if (weaponEntity) {
       const swordParticle = entities.createParticle(world, {
@@ -660,7 +661,7 @@ export const zapCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITION
         [RENDERABLE]: { generation: 1 },
         [SPRITE]: weaponEntity[SPRITE],
       });
-      state.particles.sword = world.getEntityId(swordParticle);
+      writing(state.particles).sword = world.getEntityId(swordParticle);
     }
 
     updated = true;
@@ -675,7 +676,7 @@ export const zapCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITION
   );
 
   if (conditionParticle[PARTICLE].amount !== targetAmount) {
-    conditionParticle[PARTICLE].amount = targetAmount;
+    writing(conditionParticle[PARTICLE]).amount = targetAmount;
     rerenderEntity(world, conditionParticle);
     updated = true;
 
@@ -686,7 +687,7 @@ export const zapCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITION
     for (const particleName in state.particles) {
       const particleEntity = world.assertById(state.particles[particleName]);
       disposeEntity(world, particleEntity);
-      delete state.particles[particleName];
+      delete writing(state.particles)[particleName];
     }
 
     // clear condition from entity
@@ -741,7 +742,7 @@ export const blockCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITI
         [RENDERABLE]: { generation: 1 },
         [SPRITE]: sideSprite,
       });
-      state.particles[`side-${iteration.orientation}`] =
+      writing(state.particles)[`side-${iteration.orientation}`] =
         world.getEntityId(sideParticle);
 
       const cornerPosition = add(sidePosition, iteration.normal);
@@ -758,7 +759,7 @@ export const blockCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITI
         [RENDERABLE]: { generation: 1 },
         [SPRITE]: cornerSprite,
       });
-      state.particles[`corner-${iteration.orientation}`] =
+      writing(state.particles)[`corner-${iteration.orientation}`] =
         world.getEntityId(cornerParticle);
 
       updated = true;
@@ -779,8 +780,8 @@ export const blockCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITI
         state.particles[particleName],
         [PARTICLE, SPRITE]
       );
-      particleEntity[PARTICLE].amount = targetAmount;
-      particleEntity[SPRITE] = spriteRef(
+      writing(particleEntity[PARTICLE]).amount = targetAmount;
+      writing(particleEntity)[SPRITE] = spriteRef(
         particleName.startsWith("side-") ? sideSprite : cornerSprite
       );
       rerenderEntity(world, particleEntity);
@@ -815,7 +816,7 @@ export const blockCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITI
     for (const particleName in state.particles) {
       const particleEntity = world.assertById(state.particles[particleName]);
       disposeEntity(world, particleEntity);
-      delete state.particles[particleName];
+      delete writing(state.particles)[particleName];
     }
   }
 
@@ -1045,7 +1046,7 @@ export const shovelCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDIT
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: toolEntity[SPRITE],
     });
-    state.particles.tool = world.getEntityId(toolParticle);
+    writing(state.particles).tool = world.getEntityId(toolParticle);
 
     updated = true;
   }
@@ -1064,7 +1065,7 @@ export const shovelCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDIT
 
     disposeEntity(world, toolParticle);
     delete state.particles.tool;
-    delete entity[CONDITIONABLE][conditionName];
+    delete writing(entity[CONDITIONABLE])[conditionName];
   }
 
   return { finished, updated };
@@ -1116,7 +1117,7 @@ export const buildCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITI
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: none,
     });
-    state.particles.preview = world.getEntityId(previewParticle);
+    writing(state.particles).preview = world.getEntityId(previewParticle);
 
     updated = true;
   }
@@ -1134,28 +1135,28 @@ export const buildCondition: Sequence<ConditionSequence, "ACTIONABLE" | "CONDITI
     : 1;
 
   if (previewParticle[PARTICLE].amount !== targetAmount) {
-    previewParticle[SPRITE] = spriteRef(
+    writing(previewParticle)[SPRITE] = spriteRef(
       showPreview
         ? plottable
           ? getPlotPreview(world, construction, condition.modifier, target)
           : addBackground([blocked], colors.black)[0]
         : none
     );
-    previewParticle[PARTICLE].amount = targetAmount;
+    writing(previewParticle[PARTICLE]).amount = targetAmount;
     rerenderEntity(world, previewParticle);
     updated = true;
   }
 
   if (state.args.orientation !== orientation) {
-    previewParticle[PARTICLE].offsetX = delta.x;
-    previewParticle[PARTICLE].offsetY = delta.y;
+    writing(previewParticle[PARTICLE]).offsetX = delta.x;
+    writing(previewParticle[PARTICLE]).offsetY = delta.y;
     rerenderEntity(world, previewParticle);
     updated = true;
   }
 
   if (finished) {
     disposeEntity(world, previewParticle);
-    delete state.particles.preview;
+    delete writing(state.particles).preview;
     delete entity[CONDITIONABLE][conditionName];
   }
 
@@ -1205,7 +1206,7 @@ export const hookCondition: Sequence<ConditionSequence, "CONDITIONABLE" | "EQUIP
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: hookEntity[SPRITE],
     });
-    state.particles.tool = world.getEntityId(toolParticle);
+    writing(state.particles).tool = world.getEntityId(toolParticle);
 
     updated = true;
   }
@@ -1217,7 +1218,7 @@ export const hookCondition: Sequence<ConditionSequence, "CONDITIONABLE" | "EQUIP
 
   // toss bait
   if (!toolParticle[ORIENTABLE].facing && condition.orientation) {
-    toolParticle[ORIENTABLE].facing = condition.orientation;
+    writing(toolParticle[ORIENTABLE]).facing = condition.orientation;
     updated = true;
     play(world, entity, "fish", { variant: 1 });
 
@@ -1233,7 +1234,7 @@ export const hookCondition: Sequence<ConditionSequence, "CONDITIONABLE" | "EQUIP
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: bait,
     });
-    state.particles.bait = world.getEntityId(baitParticle);
+    writing(state.particles).bait = world.getEntityId(baitParticle);
 
     condition.generation = state.elapsed;
     condition.amount = -1;
@@ -1454,7 +1455,7 @@ export const arrowShot: Sequence<ArrowSequence, "MOVABLE" | "ORIENTABLE" | "POSI
 
     const targetPosition = add(entity[POSITION], delta);
     moveEntity(world, entity, targetPosition);
-    entity[PROJECTILE].moved = true;
+    writing(entity[PROJECTILE]).moved = true;
     currentDistance += 1;
     updated = true;
   }
@@ -1503,7 +1504,7 @@ export const tornadoSpin: Sequence<TornadoSequence, "CASTABLE" | "POSITION"> = (
       });
     }
     state.args.last = nextGeneration;
-    state.args.gusts.push(
+    writing(state.args.gusts).push(
       ...range(0, gustLength - 1).map((offset) => ({
         index: nextGeneration * gustLength + offset,
         generation: tornadoGeneration + gustLength + offset,
@@ -1517,7 +1518,7 @@ export const tornadoSpin: Sequence<TornadoSequence, "CASTABLE" | "POSITION"> = (
 
   // update knock intensity
   if (entity[CASTABLE].knock !== targetKnock) {
-    entity[CASTABLE].knock = targetKnock;
+    writing(entity[CASTABLE]).knock = targetKnock;
     rerenderEntity(world, entity);
     updated = true;
   }
@@ -1538,7 +1539,7 @@ export const tornadoSpin: Sequence<TornadoSequence, "CASTABLE" | "POSITION"> = (
         const key = position.y * size + position.x;
         const existing = previous.get(key);
         if (existing) {
-          state.args.exertables.push(existing);
+          writing(state.args.exertables).push(existing);
           previous.delete(key);
           continue;
         }
@@ -1566,7 +1567,7 @@ export const tornadoSpin: Sequence<TornadoSequence, "CASTABLE" | "POSITION"> = (
               [TEMPO]: { amount: -4 },
             });
         registerEntity(world, area);
-        state.args.exertables.push(world.getEntityId(area));
+        writing(state.args.exertables).push(world.getEntityId(area));
       }
     }
     for (const id of previous.values()) disposeEntity(world, world.assertById(id));
@@ -1618,7 +1619,7 @@ export const tornadoSpin: Sequence<TornadoSequence, "CASTABLE" | "POSITION"> = (
 
       // wait until gust becomes visible
       if (gustGeneration >= gustMaximum - 1) {
-        remainingGusts.push(gust);
+        writing(remainingGusts).push(gust);
         return;
       }
 
@@ -1636,7 +1637,7 @@ export const tornadoSpin: Sequence<TornadoSequence, "CASTABLE" | "POSITION"> = (
           [RENDERABLE]: { generation: 1 },
           [SPRITE]: none,
         });
-        state.particles[`gust-${index}`] = world.getEntityId(gustParticle);
+        writing(state.particles)[`gust-${index}`] = world.getEntityId(gustParticle);
       }
 
       const gustEntity = world.assertByIdAndComponents(
@@ -1652,37 +1653,37 @@ export const tornadoSpin: Sequence<TornadoSequence, "CASTABLE" | "POSITION"> = (
       // delete finished gusts
       if (gustGeneration < 0) {
         disposeEntity(world, gustEntity);
-        delete state.particles[gustName];
+        delete writing(state.particles)[gustName];
         return;
       }
 
-      remainingGusts.push(gust);
+      writing(remainingGusts).push(gust);
 
       // update particle position and sprite
       const iteration = iterations.find(
         (iter) => iter.orientation === gustOrientation
       )!;
-      gustEntity[PARTICLE].offsetX =
+      writing(gustEntity[PARTICLE]).offsetX =
         gustRing === 0
           ? 0
           : iteration.direction.x * gustRing +
             iteration.normal.x * (gustRing - sideLength + sideIndex);
-      gustEntity[PARTICLE].offsetY = Math.round((inward?.ratio ?? 1) * (
+      writing(gustEntity[PARTICLE]).offsetY = Math.round((inward?.ratio ?? 1) * (
         gustRing === 0
           ? 0
           : iteration.direction.y * gustRing +
             iteration.normal.y * (gustRing - sideLength + sideIndex)
       ));
       if (inward && gustRing > radius) {
-        gustEntity[SPRITE] = spriteRef(none);
+        writing(gustEntity)[SPRITE] = spriteRef(none);
         rerenderEntity(world, gustEntity);
         return;
       }
-      gustEntity[ORIENTABLE].facing = rotateOrientation(
+      writing(gustEntity[ORIENTABLE]).facing = rotateOrientation(
         gustOrientation,
         ringIndex === 0 && gustGeneration !== 0 ? 0 : 1
       );
-      gustEntity[SPRITE] = spriteRef(
+      writing(gustEntity)[SPRITE] = spriteRef(
         isCorner ? windCornerSprite : windSideSprite
       );
       rerenderEntity(world, gustEntity);
@@ -1698,7 +1699,7 @@ export const tornadoSpin: Sequence<TornadoSequence, "CASTABLE" | "POSITION"> = (
     for (const particleName in state.particles) {
       const particleEntity = world.assertById(state.particles[particleName]);
       disposeEntity(world, particleEntity);
-      delete state.particles[particleName];
+      delete writing(state.particles)[particleName];
     }
 
     for (const exertableId of state.args.exertables) {
@@ -1743,7 +1744,7 @@ export const chargeSlash: Sequence<SlashSequence> = (world, entity, state) => {
       const warning = world.getEntityByIdAndComponents(state.particles[name], [SPRITE]);
       if (warning) {
         if (warning[SPRITE].id === sprite.id) return;
-        warning[SPRITE] = sprite;
+        writing(warning)[SPRITE] = sprite;
         rerenderEntity(world, warning);
       } else {
         const marker = entities.createParticle(world, {
@@ -1751,7 +1752,7 @@ export const chargeSlash: Sequence<SlashSequence> = (world, entity, state) => {
           [RENDERABLE]: { generation: 1 },
           [SPRITE]: sprite,
         });
-        state.particles[name] = world.getEntityId(marker);
+        writing(state.particles)[name] = world.getEntityId(marker);
       }
       updated = true;
     });
@@ -1798,7 +1799,7 @@ export const chargeSlash: Sequence<SlashSequence> = (world, entity, state) => {
         [EXERTABLE]: { castable: state.args.castable },
         [POSITION]: combine(size, sidePosition, iteration.normal),
       });
-      state.args.exertables.push(
+      writing(state.args.exertables).push(
         world.getEntityId(sideExertable),
         world.getEntityId(cornerExertable)
       );
@@ -1838,7 +1839,7 @@ export const chargeSlash: Sequence<SlashSequence> = (world, entity, state) => {
           registerEntity(world, area);
           return world.getEntityId(area);
         });
-        state.args.exertables.push(...slice.exertables);
+        writing(state.args.exertables).push(...slice.exertables);
         continue;
       }
       const iterationIndex = Math.floor(particleIndex / 2);
@@ -1889,7 +1890,7 @@ export const chargeSlash: Sequence<SlashSequence> = (world, entity, state) => {
         [RENDERABLE]: { generation: 1 },
         [SPRITE]: isCorner ? slashCornerSprite : slashSideSprite,
       });
-      state.particles[`slash-${particleIndex}`] =
+      writing(state.particles)[`slash-${particleIndex}`] =
         world.getEntityId(slashParticle);
     }
 
@@ -1915,7 +1916,7 @@ export const chargeSlash: Sequence<SlashSequence> = (world, entity, state) => {
       delete state.particles[particleName];
       for (const id of sweep?.[particleIndex].exertables ?? []) {
         disposeEntity(world, world.assertById(id));
-        state.args.exertables.splice(state.args.exertables.indexOf(id), 1);
+        writing(state.args.exertables).splice(state.args.exertables.indexOf(id), 1);
       }
     }
     updated = true;
@@ -1971,7 +1972,7 @@ export const chargeSpear: Sequence<SlashSequence, "CASTABLE"> = (world, entity, 
   if (state.args.exertables.length === 0 && !finished) {
     // orient weapon
     if (heldSpear) {
-      heldSpear[ORIENTABLE].facing = orientation;
+      writing(heldSpear[ORIENTABLE]).facing = orientation;
       rerenderEntity(world, heldSpear);
     }
 
@@ -2004,7 +2005,7 @@ export const chargeSpear: Sequence<SlashSequence, "CASTABLE"> = (world, entity, 
           ? template.default[elemental]
           : template[material][rangeIndex === 0 ? element : "default"],
       });
-      state.particles[`spear-${rangeIndex}`] = world.getEntityId(spearParticle);
+      writing(state.particles)[`spear-${rangeIndex}`] = world.getEntityId(spearParticle);
     }
 
     updated = true;
@@ -2012,9 +2013,9 @@ export const chargeSpear: Sequence<SlashSequence, "CASTABLE"> = (world, entity, 
 
   if (finished) {
     // reset weapon
-    casterEntity[MELEE].facing = undefined;
+    writing(casterEntity[MELEE]).facing = undefined;
     if (heldSpear) {
-      heldSpear[ORIENTABLE].facing = undefined;
+      writing(heldSpear[ORIENTABLE]).facing = undefined;
       rerenderEntity(world, heldSpear);
     }
 
@@ -2032,7 +2033,7 @@ export const chargeSpear: Sequence<SlashSequence, "CASTABLE"> = (world, entity, 
       );
 
       disposeEntity(world, particleEntity);
-      delete state.particles[particleName];
+      delete writing(state.particles)[particleName];
     }
   }
 
@@ -2065,7 +2066,7 @@ export const castBeam1: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POS
 
   if (!abort && !finished && !state.args.memory?.heard && progress !== state.args.progress) {
     state.args.memory ??= {};
-    state.args.memory.heard = play(world, entity, "beam", {
+    writing(state.args.memory).heard = play(world, entity, "beam", {
       actor: casterEntity,
       variant: 3,
       offset: state.elapsed,
@@ -2088,7 +2089,7 @@ export const castBeam1: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POS
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: edge[material][element],
     });
-    state.particles.start = world.getEntityId(startParticle);
+    writing(state.particles).start = world.getEntityId(startParticle);
 
     const endParticle = entities.createFibre(world, {
       [ORIENTABLE]: { facing: invertOrientation(entity[ORIENTABLE].facing!) },
@@ -2102,7 +2103,7 @@ export const castBeam1: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POS
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: edge[material][element],
     });
-    state.particles.end = world.getEntityId(endParticle);
+    writing(state.particles).end = world.getEntityId(endParticle);
   }
 
   // create effect areas
@@ -2181,7 +2182,7 @@ export const castBeam1: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POS
       if (particleProgress >= state.args.range) {
         if (particleName.startsWith("bolt")) {
           disposeEntity(world, particleEntity);
-          delete state.particles[particleName];
+          delete writing(state.particles)[particleName];
           updated = true;
         }
         continue;
@@ -2193,9 +2194,9 @@ export const castBeam1: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POS
         progress > state.args.duration - state.args.range &&
         particleEntity[PARTICLE].duration === beamSpeed
       ) {
-        particleEntity[PARTICLE].offsetX = limit.x;
-        particleEntity[PARTICLE].offsetY = limit.y;
-        particleEntity[PARTICLE].duration = beamSpeed * (state.args.range - 1);
+        writing(particleEntity[PARTICLE]).offsetX = limit.x;
+        writing(particleEntity[PARTICLE]).offsetY = limit.y;
+        writing(particleEntity[PARTICLE]).duration = beamSpeed * (state.args.range - 1);
         updated = true;
       }
     }
@@ -2208,7 +2209,7 @@ export const castBeam1: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POS
     for (const particleName in state.particles) {
       const particleEntity = world.assertById(state.particles[particleName]);
       disposeEntity(world, particleEntity);
-      delete state.particles[particleName];
+      delete writing(state.particles)[particleName];
     }
 
     for (const aoeId of state.args.areas) {
@@ -2256,7 +2257,7 @@ export const trapAura: Sequence<AuraSequence, "CASTABLE" | "POSITION"> = (world,
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: sprite,
     });
-    state.particles[name] = world.getEntityId(particle);
+    writing(state.particles)[name] = world.getEntityId(particle);
     updated = true;
   };
 
@@ -2265,7 +2266,7 @@ export const trapAura: Sequence<AuraSequence, "CASTABLE" | "POSITION"> = (world,
       place("placement", rage2, { x: 0, y: -1 }, particleHeight);
   } else if (state.particles.placement) {
     disposeEntity(world, world.assertById(state.particles.placement));
-    delete state.particles.placement;
+    delete writing(state.particles).placement;
     updated = true;
   }
 
@@ -2285,7 +2286,7 @@ export const trapAura: Sequence<AuraSequence, "CASTABLE" | "POSITION"> = (world,
           [POSITION]: combine(size, entity[POSITION], { x, y }),
         });
         registerEntity(world, area);
-        state.args.areas.push(world.getEntityId(area));
+        writing(state.args.areas).push(world.getEntityId(area));
       }
     }
   }
@@ -2309,7 +2310,7 @@ export const trapAura: Sequence<AuraSequence, "CASTABLE" | "POSITION"> = (world,
         [RENDERABLE]: { generation: 1 },
         [SPRITE]: sprite[material][element],
       });
-      state.particles[`border-${index}`] = world.getEntityId(particle);
+      writing(state.particles)[`border-${index}`] = world.getEntityId(particle);
     });
     play(world, entity, "trap", { intensity: 2, notes: 2, spacing: 0 });
     updated = true;
@@ -2339,7 +2340,7 @@ export const trapAura: Sequence<AuraSequence, "CASTABLE" | "POSITION"> = (world,
     const sprite =
       Math.floor(state.elapsed / trapWarningStep) % 2 ? warnOff : warnOn;
     if (warning[SPRITE].id !== sprite.id) {
-      warning[SPRITE] = spriteRef(sprite);
+      writing(warning)[SPRITE] = spriteRef(sprite);
       rerenderEntity(world, warning);
       if (sprite.id === warnOn.id) play(world, entity, "prompt");
       updated = true;
@@ -2387,7 +2388,7 @@ export const castDash: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POSI
         [RENDERABLE]: { generation: 1 },
         [SPRITE]: dash[material][offset % 2 === 0 ? "default" : element],
       });
-      state.particles[`dash-${offset}`] = world.getEntityId(particleEntity);
+      writing(state.particles)[`dash-${offset}`] = world.getEntityId(particleEntity);
 
       position = add(position, delta);
       offset += 1;
@@ -2419,7 +2420,7 @@ export const castDash: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POSI
         },
       });
       registerEntity(world, teleportEntity);
-      state.args.memory.teleport = world.getEntityId(teleportEntity);
+      writing(state.args.memory).teleport = world.getEntityId(teleportEntity);
 
       // prevent movements
       if (
@@ -2427,7 +2428,7 @@ export const castDash: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POSI
         casterEntity[MOVABLE] &&
         !isDead(world, casterEntity)
       ) {
-        state.args.memory.movable = casterEntity[MOVABLE];
+        writing(state.args.memory).movable = casterEntity[MOVABLE];
         world.removeComponentFromEntity(
           casterEntity as TypedEntity<"MOVABLE">,
           MOVABLE
@@ -2442,7 +2443,7 @@ export const castDash: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POSI
     progress >= teleportTicks &&
     state.args.memory?.position
   ) {
-    delete state.args.memory.position;
+    delete writing(state.args.memory).position;
     const target = state.args.memory.target;
 
     let offset = 0;
@@ -2453,7 +2454,7 @@ export const castDash: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POSI
         [POSITION]: origin,
       });
       registerEntity(world, aoeEntity);
-      state.args.areas.push(world.getEntityId(aoeEntity));
+      writing(state.args.areas).push(world.getEntityId(aoeEntity));
 
       origin = combine(size, origin, delta);
       offset += 1;
@@ -2471,7 +2472,7 @@ export const castDash: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POSI
     rerenderEntity(world, casterEntity);
     const teleportEntity = world.assertById(state.args.memory.teleport);
     disposeEntity(world, teleportEntity);
-    delete state.args.memory.teleport;
+    delete writing(state.args.memory).teleport;
 
     updated = true;
   }
@@ -2502,7 +2503,7 @@ export const castDash: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POSI
       finished = Math.round(state.elapsed) >= release || isDead(world, casterEntity);
       if (finished) {
         // Start held movement on a fresh player tick when recovery ends.
-        if (casterEntity[PLAYER]) reference[REFERENCE].delta = tick;
+        if (casterEntity[PLAYER]) writing(reference[REFERENCE]).delta = tick;
         world.addComponentToEntity(casterEntity, MOVABLE, movable);
       }
     }
@@ -2546,7 +2547,7 @@ export const castBolt1: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POS
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: bolt[material][element],
     });
-    state.particles.bolt = world.getEntityId(boltParticle);
+    writing(state.particles).bolt = world.getEntityId(boltParticle);
   }
 
   // create effect areas
@@ -2564,7 +2565,7 @@ export const castBolt1: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POS
       [POSITION]: combine(size, entity[POSITION], offset),
     });
     registerEntity(world, aoeEntity);
-    state.args.areas.push(world.getEntityId(aoeEntity));
+    writing(state.args.areas).push(world.getEntityId(aoeEntity));
     updated = true;
   }
 
@@ -2574,7 +2575,7 @@ export const castBolt1: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POS
     clearProgress > 0 && clearProgress < progress - 1;
     clearProgress += 1
   ) {
-    const aoeId = state.args.areas.shift();
+    const aoeId = writing(state.args.areas).shift();
 
     if (!aoeId) break;
 
@@ -2588,7 +2589,7 @@ export const castBolt1: Sequence<SpellSequence, "CASTABLE" | "ORIENTABLE" | "POS
     for (const particleName in state.particles) {
       const particleEntity = world.assertById(state.particles[particleName]);
       disposeEntity(world, particleEntity);
-      delete state.particles[particleName];
+      delete writing(state.particles)[particleName];
     }
 
     for (const aoeId of state.args.areas) {
@@ -2715,7 +2716,7 @@ export const castBlast: Sequence<SpellSequence, "ORIENTABLE" | "POSITION"> = (wo
         [POSITION]: combine(size, entity[POSITION], position),
       });
       registerEntity(world, aoeEntity);
-      state.args.areas.push(world.getEntityId(aoeEntity));
+      writing(state.args.areas).push(world.getEntityId(aoeEntity));
     }
     updated = true;
   }
@@ -2748,7 +2749,7 @@ export const castBlast: Sequence<SpellSequence, "ORIENTABLE" | "POSITION"> = (wo
         if (aoeIndex === -1) {
           console.log("error", position);
         } else {
-          state.args.areas.splice(aoeIndex, 1);
+          writing(state.args.areas).splice(aoeIndex, 1);
         }
         disposeEntity(world, aoeEntity);
       }
@@ -2762,7 +2763,7 @@ export const castBlast: Sequence<SpellSequence, "ORIENTABLE" | "POSITION"> = (wo
     for (const particleName in state.particles) {
       const particleEntity = world.assertById(state.particles[particleName]);
       disposeEntity(world, particleEntity);
-      delete state.particles[particleName];
+      delete writing(state.particles)[particleName];
     }
 
     for (const aoeId of state.args.areas) {
@@ -2851,7 +2852,7 @@ export const totemAura: Sequence<AuraSequence, "POSITION" | "STATS"> = (world, e
 
   // reduce hp each tick
   if (!pet && state.args.progress !== generation) {
-    entity[STATS].hp = Math.max(entity[STATS].hp - 1, 0);
+    writing(entity[STATS]).hp = Math.max(entity[STATS].hp - 1, 0);
     rerenderEntity(world, entity);
     state.args.progress = generation;
   }
@@ -2870,7 +2871,7 @@ export const totemAura: Sequence<AuraSequence, "POSITION" | "STATS"> = (world, e
       }
     }
 
-    state.args.memory.position = copy(entity[POSITION]);
+    writing(state.args.memory).position = copy(entity[POSITION]);
     updated = true;
   }
 
@@ -2891,7 +2892,7 @@ export const totemAura: Sequence<AuraSequence, "POSITION" | "STATS"> = (world, e
           (auraIndex % 4 === 0 ? 2 : 0)
       );
       if (auraParticle[PARTICLE].amount !== amount) {
-        auraParticle[PARTICLE].amount = amount;
+        writing(auraParticle[PARTICLE]).amount = amount;
         rerenderEntity(world, auraParticle);
       }
     }
@@ -2905,7 +2906,7 @@ export const totemAura: Sequence<AuraSequence, "POSITION" | "STATS"> = (world, e
       play(world, entity, "totem", { variant: 2 });
     }
 
-    state.args.memory.generation = auraGeneration;
+    writing(state.args.memory).generation = auraGeneration;
     updated = true;
   }
 
@@ -2914,7 +2915,7 @@ export const totemAura: Sequence<AuraSequence, "POSITION" | "STATS"> = (world, e
     for (const particleName in state.particles) {
       const particleEntity = world.assertById(state.particles[particleName]);
       disposeEntity(world, particleEntity);
-      delete state.particles[particleName];
+      delete writing(state.particles)[particleName];
     }
 
     for (const aoeId of state.args.areas) {
@@ -2962,7 +2963,7 @@ export const amountMarker: Sequence<MarkerSequence> = (
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: markerType[state.args.type],
     });
-    state.particles.marker = world.getEntityId(markerParticle);
+    writing(state.particles).marker = world.getEntityId(markerParticle);
   }
 
   // create scratch
@@ -2978,14 +2979,14 @@ export const amountMarker: Sequence<MarkerSequence> = (
   ) {
     const delta = orientationPoints[orientation];
     const scratchParticle = createScratchParticle(world, { x: 0, y: 0 }, delta, scratchColor, markerTime);
-    state.particles.scratch = world.getEntityId(scratchParticle);
+    writing(state.particles).scratch = world.getEntityId(scratchParticle);
 
     updated = true;
   }
 
   if (state.elapsed > markerTime && state.particles.marker) {
     disposeEntity(world, world.assertById(state.particles.marker));
-    delete state.particles.marker;
+    delete writing(state.particles).marker;
   }
 
   return { finished, updated };
@@ -3013,7 +3014,7 @@ export const transientMessage: Sequence<MessageSequence> = (
       const inPopup = isInPopup(world, entity);
 
       // mark message as executing
-      message.stack = state.args.index;
+      writing(message).stack = state.args.index;
       state.args.index += 1;
 
       const line = inPopup
@@ -3035,7 +3036,7 @@ export const transientMessage: Sequence<MessageSequence> = (
           [RENDERABLE]: { generation: 1 },
           [SPRITE]: char,
         });
-        state.particles[`char-${message.stack}-${index}`] =
+        writing(state.particles)[`char-${message.stack}-${index}`] =
           world.getEntityId(charParticle);
       });
       updated = true;
@@ -3050,12 +3051,12 @@ export const transientMessage: Sequence<MessageSequence> = (
         );
 
         disposeEntity(world, particleEntity);
-        delete state.particles[particleName];
+        delete writing(state.particles)[particleName];
       }
       updated = true;
       return;
     }
-    remainingMessages.push(message);
+    writing(remainingMessages).push(message);
   });
 
   state.args.messages = remainingMessages;
@@ -3069,7 +3070,7 @@ export const transientMessage: Sequence<MessageSequence> = (
       );
 
       disposeEntity(world, particleEntity);
-      delete state.particles[particleName];
+      delete writing(state.particles)[particleName];
     }
     updated = true;
   }
@@ -3104,7 +3105,7 @@ export const creatureDecay: Sequence<DecaySequence> = (
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: decay,
     });
-    state.particles.decay = world.getEntityId(decayParticle);
+    writing(state.particles).decay = world.getEntityId(decayParticle);
     updated = true;
   }
 
@@ -3118,10 +3119,10 @@ export const creatureDecay: Sequence<DecaySequence> = (
     delete state.particles.decay;
 
     if (entity[DROPPABLE]) {
-      entity[DROPPABLE].decayed = true;
+      writing(entity[DROPPABLE]).decayed = true;
       world.addComponentToEntity(entity, DROPPABLE_PENDING, true);
     }
-    if (entity[BURNABLE]) entity[BURNABLE].decayed = true;
+    if (entity[BURNABLE]) writing(entity[BURNABLE]).decayed = true;
   }
 
   return { finished, updated };
@@ -3152,7 +3153,7 @@ export const creatureEvaporate: Sequence<EvaporateSequence> = (
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: state.args.sprite,
     });
-    state.particles.evaporate = world.getEntityId(evaporateParticle);
+    writing(state.particles).evaporate = world.getEntityId(evaporateParticle);
     updated = true;
   }
 
@@ -3164,7 +3165,7 @@ export const creatureEvaporate: Sequence<EvaporateSequence> = (
     );
 
     disposeEntity(world, evaporateParticle);
-    delete state.particles.evaporate;
+    delete writing(state.particles).evaporate;
   }
 
   return { finished, updated };
@@ -3593,7 +3594,7 @@ export const bubbleSplash: Sequence<Record<string, never>, "LIQUID"> = (
     return { finished: true, updated: true };
   }
   const updated = amount !== entity[LIQUID].amount;
-  entity[LIQUID].amount = amount;
+  writing(entity[LIQUID]).amount = amount;
   return { finished: false, updated };
 };
 
@@ -3633,7 +3634,7 @@ export const levelUp: Sequence<ProgressSequence, "STATS"> = (world, entity, stat
           [RENDERABLE]: { generation: 1 },
           [SPRITE]: sprite,
         });
-        state.particles[`progress-${i}-${orientation}`] =
+        writing(state.particles)[`progress-${i}-${orientation}`] =
           world.getEntityId(progressParticle);
         const inverseParticle = entities.createFibre(world, {
           [ORIENTABLE]: { facing: orientation },
@@ -3647,7 +3648,7 @@ export const levelUp: Sequence<ProgressSequence, "STATS"> = (world, entity, stat
           [RENDERABLE]: { generation: 1 },
           [SPRITE]: sprite,
         });
-        state.particles[`progress-${i}-${orientation}-inverse`] =
+        writing(state.particles)[`progress-${i}-${orientation}-inverse`] =
           world.getEntityId(inverseParticle);
       }
     }
@@ -3689,9 +3690,9 @@ export const levelUp: Sequence<ProgressSequence, "STATS"> = (world, entity, stat
               state.particles[name],
               [PARTICLE]
             );
-            crossParticle[PARTICLE].offsetX = target.x;
-            crossParticle[PARTICLE].offsetY = target.y;
-            crossParticle[PARTICLE].duration = crossTime * 3;
+            writing(crossParticle[PARTICLE]).offsetX = target.x;
+            writing(crossParticle[PARTICLE]).offsetY = target.y;
+            writing(crossParticle[PARTICLE]).duration = crossTime * 3;
           } else {
             const ringParticle = entities.createFibre(world, {
               [ORIENTABLE]: { facing: orientation },
@@ -3705,7 +3706,7 @@ export const levelUp: Sequence<ProgressSequence, "STATS"> = (world, entity, stat
               [RENDERABLE]: { generation: 1 },
               [SPRITE]: sprite,
             });
-            state.particles[`ring-${state.args.ring}-${name}`] =
+            writing(state.particles)[`ring-${state.args.ring}-${name}`] =
               world.getEntityId(ringParticle);
           }
         }
@@ -3733,29 +3734,29 @@ export const levelUp: Sequence<ProgressSequence, "STATS"> = (world, entity, stat
     state.args.note += 1;
 
     if (stat === "level") {
-      entity[STATS].xp = Math.max(entity[STATS].xp - state.args.xp, 0);
-      entity[STATS].level = state.args.level;
-      entity[STATS].maxXp = state.args.maxXp;
+      writing(entity[STATS]).xp = Math.max(entity[STATS].xp - state.args.xp, 0);
+      writing(entity[STATS]).level = state.args.level;
+      writing(entity[STATS]).maxXp = state.args.maxXp;
     } else if (stat === "maxHp") {
-      entity[STATS].maxHp = Math.min(
+      writing(entity[STATS]).maxHp = Math.min(
         getEffectiveStatLimit(entity, "maxHp"),
         entity[STATS].maxHp + state.args.maxHp
       );
-      entity[STATS].hp = Math.min(
+      writing(entity[STATS]).hp = Math.min(
         entity[STATS].maxHp,
         entity[STATS].hp + state.args.maxHp
       );
-      entity[PLAYER].receivedStats.maxHp += state.args.maxHp;
+      writing(entity[PLAYER].receivedStats).maxHp += state.args.maxHp;
     } else {
-      entity[STATS].maxMp = Math.min(
+      writing(entity[STATS]).maxMp = Math.min(
         getEffectiveStatLimit(entity, "maxMp"),
         entity[STATS].maxMp + state.args.maxMp
       );
-      entity[STATS].mp = Math.min(
+      writing(entity[STATS]).mp = Math.min(
         entity[STATS].maxMp,
         entity[STATS].mp + state.args.maxMp
       );
-      entity[PLAYER].receivedStats.maxMp += state.args.maxMp;
+      writing(entity[PLAYER].receivedStats).maxMp += state.args.maxMp;
     }
 
     rerenderEntity(world, entity);
@@ -3768,7 +3769,7 @@ export const levelUp: Sequence<ProgressSequence, "STATS"> = (world, entity, stat
     const bonuses: ["maxHp" | "power" | "armor" | "haste", number][] = [["maxHp", state.args.maxHp]];
     for (const stat of ["power", "armor", "haste"] as const) {
       const gain = petLevels[level][stat] - petLevels[level - 1][stat];
-      if (gain) bonuses.push([stat, gain]);
+      if (gain) writing(bonuses).push([stat, gain]);
     }
     const bonus = bonuses[statStep];
     if (bonus) finished = false;
@@ -3799,7 +3800,7 @@ export const levelUp: Sequence<ProgressSequence, "STATS"> = (world, entity, stat
     for (const particleName in state.particles) {
       if (!particleName.startsWith(prefix)) continue;
       disposeEntity(world, world.assertById(state.particles[particleName]));
-      delete state.particles[particleName];
+      delete writing(state.particles)[particleName];
     }
     updated = true;
   }
@@ -3990,7 +3991,7 @@ export const displayBuy = displayPopupView((world, entity, state) => {
               balance.length > digits
                 ? [...createText("9".repeat(digits - 1)), ninePlusWhite]
                 : createText(balance);
-            amountText.unshift(...held, ...createText("/", colors.silver));
+            writing(amountText).unshift(...held, ...createText("/", colors.silver));
           }
           const priceSprite =
             priceItem.stackable === "coin"
@@ -4099,7 +4100,7 @@ export const displaySell = displayPopupView((world, entity, state) => {
           : dotted(line, colors.red);
         if (selected && sellable && sellPrice.stackable === "coin") {
           const priceIndex = itemText.length + rewardText.length - 1;
-          displayed[priceIndex] = customSprite({
+          writing(displayed)[priceIndex] = customSprite({
             ...displayed[priceIndex],
             terminal: coin.terminal,
           });
@@ -4582,9 +4583,9 @@ export const displayBuild: Sequence<PopupSequence, "POPUP"> = (world, entity, st
     topSeparatorParticle[ORIENTABLE].facing !== separatorFacing &&
     selectedConstruction
   ) {
-    topSeparatorParticle[SPRITE] = spriteRef(buildCenterTop);
-    topSeparatorParticle[ORIENTABLE].facing = separatorFacing;
-    popupResult.updated = true;
+    writing(topSeparatorParticle)[SPRITE] = spriteRef(buildCenterTop);
+    writing(topSeparatorParticle[ORIENTABLE]).facing = separatorFacing;
+    writing(popupResult).updated = true;
   }
 
   return {
@@ -4761,7 +4762,7 @@ export const displayGear = displayPopupView((world, entity, state) => {
     const title = selected ? name : "─".repeat(name.length);
 
     if (!item) {
-      descriptions.push([
+      writing(descriptions).push([
         createText(`No ${title.toLowerCase()} item.`, colors.grey),
       ]);
 
@@ -4777,7 +4778,7 @@ export const displayGear = displayPopupView((world, entity, state) => {
     }
 
     if (duplicateSlot) {
-      descriptions.push([
+      writing(descriptions).push([
         createText(`${title} occupied`, colors.grey),
         [
           ...createText(`by `, colors.grey),
@@ -4807,7 +4808,7 @@ export const displayGear = displayPopupView((world, entity, state) => {
       ...repeat(none, frameWidth - 4 - gearTitle.length - 8),
     ];
 
-    descriptions.push(getItemDescription(item[ITEM]));
+    writing(descriptions).push(getItemDescription(item[ITEM]));
 
     return withPortrait([
       none,
@@ -4815,7 +4816,7 @@ export const displayGear = displayPopupView((world, entity, state) => {
       ...(selected ? shaded(line, colors.grey) : line),
     ], rowIndex);
   });
-  content.push(withPortrait([], content.length));
+  writing(content).push(withPortrait([], content.length));
   const gearSelected = heroEntity[EQUIPPABLE][gearSlots[verticalIndex]];
   const details = descriptions[verticalIndex];
   return {
@@ -4886,8 +4887,8 @@ export const displayMap = displayPopupView((world, entity, state) => {
   const content = cached.view.content.slice();
   const row = (frameHeight - 3) / 2 + zoom;
   const column = (frameWidth - 3) / 2;
-  content[row] = content[row].slice();
-  content[row][column] = mergeSprites(content[row][column], mapPlayer);
+  writing(content)[row] = content[row].slice();
+  writing(content[row])[column] = mergeSprites(content[row][column], mapPlayer);
   return { ...cached.view, content };
 });
 
@@ -4956,7 +4957,7 @@ const buildMapView = (world: World, entity: TypedEntity<"POPUP">): PopupView => 
                   if (!discovered) continue;
                   const cellColor = cellColorWeights[cell]?.[0] || colors.black;
                   const cellWeight = cellColorWeights[cell]?.[1] || 0.5;
-                  gridColors[cellColor] =
+                  writing(gridColors)[cellColor] =
                     (gridColors[cellColor] || 0) + cellWeight;
                 }
               }
@@ -4996,7 +4997,7 @@ const buildMapView = (world: World, entity: TypedEntity<"POPUP">): PopupView => 
             const mergedPairs = pixelPairs.map(([left, right]) =>
               Object.keys(left).reduce(
                 (sums, key) => {
-                  sums[key] = left[key] + (right[key] || 0);
+                  writing(sums)[key] = left[key] + (right[key] || 0);
                   return sums;
                 },
                 { ...right }
@@ -5020,7 +5021,7 @@ const buildMapView = (world: World, entity: TypedEntity<"POPUP">): PopupView => 
             )
               .concat(Object.entries(clockwisePixels[halfBlockIndex + 1]))
               .reduce((combined, [color, count]) => {
-                combined[color] = (combined[color] || 0) + count;
+                writing(combined)[color] = (combined[color] || 0) + count;
                 return combined;
               }, {} as Record<string, number>);
 
@@ -5077,11 +5078,11 @@ const buildMapView = (world: World, entity: TypedEntity<"POPUP">): PopupView => 
 
   // add padding to show scroll bar
   for (let i = 0; i < verticalIndex; i += 1) {
-    content.unshift([]);
+    writing(content).unshift([]);
   }
 
   for (let i = 0; i < mapScroll - verticalIndex - 1; i += 1) {
-    content.push([]);
+    writing(content).push([]);
   }
 
   return {
@@ -5484,7 +5485,7 @@ export const displayClass = displayPopupView((world, entity, state) => {
       ...(heroPixels[rowIndex - scrollIndex] || []),
     ];
   });
-  content.push([
+  writing(content).push([
     ...repeat(none, frameWidth - 2 - 7),
     ...(heroPixels[content.length - scrollIndex] || []),
   ]);
@@ -5572,7 +5573,7 @@ export const displayStyle = displayPopupView((world, entity, state) => {
     ];
   });
   for (let i = 0; i < Math.max(1, 7 - hairColors.length); i += 1) {
-    content.push([
+    writing(content).push([
       ...repeat(none, frameWidth - 2 - 7),
       ...(lines[content.length - scrollIndex] || []),
     ]);
@@ -5730,11 +5731,11 @@ export const displayLoad: Sequence<PopupSequence, "POPUP"> = (world, entity, sta
       clamp(selections[0], 0, Math.max(0, saves.length - 1))
     );
     popTabSelection(world, entity);
-    restorable.saveId = undefined;
+    writing(restorable).saveId = undefined;
     erasing = false;
   }
   if (restorable.saves !== saves) {
-    restorable.saves = saves;
+    writing(restorable).saves = saves;
     const hero = getIdentifierAndComponents(world, "hero", [INVENTORY]);
     if (hero) updatePopupSelection(world, hero, entity);
     rerenderEntity(world, entity);
@@ -5796,7 +5797,7 @@ export const displayLoad: Sequence<PopupSequence, "POPUP"> = (world, entity, sta
         const itemSprites = (selectedSave.items || [])
           .slice(0, frameWidth - 3 - className.length - (pet ? 1 : 0))
           .map((item) => getItemSprite(item, "display"));
-        if (pet) itemSprites.push(resolveSprite(pet));
+        if (pet) writing(itemSprites).push(resolveSprite(pet));
 
         details = [
           spreadText(className, itemSprites),
@@ -5905,7 +5906,7 @@ const updateForgeAnimation = (
           [RENDERABLE]: { generation: 1 },
           [SPRITE]: none,
         });
-        state.particles[key] = world.getEntityId(part);
+        writing(state.particles)[key] = world.getEntityId(part);
       }
       return [
         world.assertByIdAndComponents(state.particles[key], [PARTICLE]),
@@ -5929,17 +5930,17 @@ const updateForgeAnimation = (
       (isAnimating || (!isHitting && hammerParticle[SPRITE]?.id !== none.id)))
   ) {
     updated = true;
-    hammerParticle[PARTICLE].amount = hammerGeneration;
+    writing(hammerParticle[PARTICLE]).amount = hammerGeneration;
 
     if (animateHammer && entity[FORGABLE].lastAction === "swing") {
       particles.forEach(([particleEntity, sprite], index) => {
-        particleEntity[SPRITE] = spriteRef(sprite);
-        particleEntity[PARTICLE].offsetX =
+        writing(particleEntity)[SPRITE] = spriteRef(sprite);
+        writing(particleEntity[PARTICLE]).offsetX =
           hammerGeneration % (forgeTicks * 2) < forgeTicks
             ? hammerLeft + index
             : hammerRight + index;
-        particleEntity[PARTICLE].offsetY = hammerStart.y;
-        particleEntity[PARTICLE].duration = tick * forgeTicks;
+        writing(particleEntity[PARTICLE]).offsetY = hammerStart.y;
+        writing(particleEntity[PARTICLE]).duration = tick * forgeTicks;
         const duration = tick * forgeTicks;
         const offset =
           (state.elapsed - entity[FORGABLE].lastElapsed) % duration;
@@ -5994,9 +5995,9 @@ const updateForgeAnimation = (
       }
     } else {
       particles.forEach(([particleEntity, sprite], index) => {
-        particleEntity[SPRITE] = spriteRef(isHitting ? sprite : none);
-        particleEntity[PARTICLE].offsetX = hammerRight + index;
-        particleEntity[PARTICLE].duration = tick;
+        writing(particleEntity)[SPRITE] = spriteRef(isHitting ? sprite : none);
+        writing(particleEntity[PARTICLE]).offsetX = hammerRight + index;
+        writing(particleEntity[PARTICLE]).duration = tick;
         rerenderEntity(world, particleEntity);
       });
     }
@@ -6204,7 +6205,7 @@ export const displayForge: Sequence<PopupSequence, "FORGABLE" | "POPUP"> = (worl
       : [];
     if (isCompleted && entity[FORGABLE].completed) {
       const reward = [createItemName(entity[FORGABLE].completed)];
-      if (xp.length) reward.push(xp);
+      if (xp.length) writing(reward).push(xp);
       return {
         icon: forge,
         content: centerLayer(
@@ -6271,21 +6272,21 @@ export const displayForge: Sequence<PopupSequence, "FORGABLE" | "POPUP"> = (worl
       const ouchMark = recolorSprite(getStatSprite("xp"), colors.red);
       steps.forEach((recipeStep, index) => {
         for (const miss of recipeStep.misses ?? []) {
-          stepBar.push(
+          writing(stepBar).push(
             miss === "ouch" ? mergeSprites(forgeMiss, ouchMark) : forgeMiss
           );
         }
         const item = getItemSprite(recipeStep.item);
         if (recipeStep.result === "failed") {
-          stepBar.push(mergeSprites(item, lostMark));
+          writing(stepBar).push(mergeSprites(item, lostMark));
         } else if (index < progress || recipeStep.result) {
           const marked =
             recipeStep.result === "ace"
               ? mergeSprites(item, createText("^", colors.lime)[0])
               : item;
-          stepBar.push(...underline([marked], colors.lime, true));
+          writing(stepBar).push(...underline([marked], colors.lime, true));
         } else {
-          stepBar.push(
+          writing(stepBar).push(
             index === progress ? underline([item], colors.grey)[0] : item
           );
         }
@@ -6455,16 +6456,16 @@ export const displayForge: Sequence<PopupSequence, "FORGABLE" | "POPUP"> = (worl
     entity[POPUP].tabs.length === 1 &&
     leftSeparatorParticle[ORIENTABLE].facing
   ) {
-    leftSeparatorParticle[SPRITE] = spriteRef(popupCenterStart);
-    leftSeparatorParticle[ORIENTABLE].facing = undefined;
-    rightSeparatorParticle[SPRITE] = spriteRef(popupCenterEnd);
-    rightSeparatorParticle[ORIENTABLE].facing = undefined;
+    writing(leftSeparatorParticle)[SPRITE] = spriteRef(popupCenterStart);
+    writing(leftSeparatorParticle[ORIENTABLE]).facing = undefined;
+    writing(rightSeparatorParticle)[SPRITE] = spriteRef(popupCenterEnd);
+    writing(rightSeparatorParticle[ORIENTABLE]).facing = undefined;
     updated = true;
   } else if (!separatorVisible && !leftSeparatorParticle[ORIENTABLE].facing) {
-    leftSeparatorParticle[SPRITE] = spriteRef(popupSide);
-    leftSeparatorParticle[ORIENTABLE].facing = "left";
-    rightSeparatorParticle[SPRITE] = spriteRef(popupSide);
-    rightSeparatorParticle[ORIENTABLE].facing = "right";
+    writing(leftSeparatorParticle)[SPRITE] = spriteRef(popupSide);
+    writing(leftSeparatorParticle[ORIENTABLE]).facing = "left";
+    writing(rightSeparatorParticle)[SPRITE] = spriteRef(popupSide);
+    writing(rightSeparatorParticle[ORIENTABLE]).facing = "right";
     updated = true;
   }
 
@@ -6636,9 +6637,9 @@ export const displayCraft: Sequence<PopupSequence, "POPUP"> = (world, entity, st
     topSeparatorParticle[ORIENTABLE].facing !== separatorFacing &&
     selectedIngredients
   ) {
-    topSeparatorParticle[SPRITE] = spriteRef(craftCenterTop);
-    topSeparatorParticle[ORIENTABLE].facing = separatorFacing;
-    popupResult.updated = true;
+    writing(topSeparatorParticle)[SPRITE] = spriteRef(craftCenterTop);
+    writing(topSeparatorParticle[ORIENTABLE]).facing = separatorFacing;
+    writing(popupResult).updated = true;
   }
 
   return {
@@ -7392,7 +7393,7 @@ export const castWave1: Sequence<SpellSequence, "CASTABLE" | "POSITION"> = (worl
         [RENDERABLE]: { generation: 1 },
         [SPRITE]: sideTemplate[material][element],
       });
-      state.particles[`side-${orientation}`] = world.getEntityId(waveParticle);
+      writing(state.particles)[`side-${orientation}`] = world.getEntityId(waveParticle);
     }
 
     const aoeEntity = entities.createAoe(world, {
@@ -7603,7 +7604,7 @@ export const castWave1: Sequence<SpellSequence, "CASTABLE" | "POSITION"> = (worl
       });
       registerEntity(world, aoeSide);
       registerEntity(world, aoeCorner);
-      state.args.areas.push(
+      writing(state.args.areas).push(
         world.getEntityId(aoeSide),
         world.getEntityId(aoeCorner)
       );
@@ -7621,7 +7622,7 @@ export const castWave1: Sequence<SpellSequence, "CASTABLE" | "POSITION"> = (worl
           }),
         });
         registerEntity(world, aoeDiagonal);
-        state.args.areas.push(world.getEntityId(aoeDiagonal));
+        writing(state.args.areas).push(world.getEntityId(aoeDiagonal));
       }
     }
 
@@ -7636,7 +7637,7 @@ export const castWave1: Sequence<SpellSequence, "CASTABLE" | "POSITION"> = (worl
       if (
         !bounds[`${particle[PARTICLE].offsetX},${particle[PARTICLE].offsetY}`]
       ) {
-        particle[SPRITE] = spriteRef(none);
+        writing(particle)[SPRITE] = spriteRef(none);
         rerenderEntity(world, particle);
       }
     }
@@ -7687,7 +7688,7 @@ export const castWave1: Sequence<SpellSequence, "CASTABLE" | "POSITION"> = (worl
       );
 
       disposeEntity(world, particleEntity);
-      delete state.particles[particleName];
+      delete writing(state.particles)[particleName];
     }
 
     // clear AoE
@@ -7901,8 +7902,8 @@ export const fireBurn: Sequence<BurnSequence, "AFFECTABLE" | "BURNABLE" | "POSIT
         !state.args.igniter &&
         hasTriggered(world, state.args.lastAffected, burnTicks)
       ) {
-        entity[AFFECTABLE].dot += 1;
-        entity[AFFECTABLE].burn -= 1;
+        writing(entity[AFFECTABLE]).dot += 1;
+        writing(entity[AFFECTABLE]).burn -= 1;
         state.args.lastAffected = {
           generation: worldGeneration,
           delta: 0,
@@ -7956,7 +7957,7 @@ export const unitFreeze: Sequence<FreezeSequence> = (world, entity, state) => {
 
   // reduce freeze counter
   if (affectable.freeze > freezeFactor) {
-    affectable.freeze = freezeFactor;
+    writing(affectable).freeze = freezeFactor;
   }
   const isFrozen = affectable.freeze > 0;
 
@@ -7975,13 +7976,13 @@ export const unitFreeze: Sequence<FreezeSequence> = (world, entity, state) => {
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: freeze,
     });
-    state.particles.freeze = world.getEntityId(freezeParticle);
+    writing(state.particles).freeze = world.getEntityId(freezeParticle);
 
     updated = true;
   } else if (!isFrozen && state.particles.freeze) {
     // remove frozen particle
     disposeEntity(world, world.assertById(state.particles.freeze));
-    delete state.particles.freeze;
+    delete writing(state.particles).freeze;
     updated = true;
   }
 
@@ -7994,7 +7995,7 @@ export const unitFreeze: Sequence<FreezeSequence> = (world, entity, state) => {
     const amount = freezeParticle[PARTICLE].amount;
 
     if (amount !== particleAmount) {
-      freezeParticle[PARTICLE].amount = particleAmount;
+      writing(freezeParticle[PARTICLE]).amount = particleAmount;
       updated = true;
     }
   }
@@ -8058,9 +8059,9 @@ export const smokeWind: Sequence<SmokeSequence> = (world, entity, state) => {
         0
       ) {
         const { offsetX, offsetY } = smokeParticle[PARTICLE];
-        smokeParticle[PARTICLE].animatedOrigin = { x: offsetX, y: offsetY };
-        smokeParticle[PARTICLE].offsetY -= 1;
-        smokeParticle[PARTICLE].offsetX += wind;
+        writing(smokeParticle[PARTICLE]).animatedOrigin = { x: offsetX, y: offsetY };
+        writing(smokeParticle[PARTICLE]).offsetY -= 1;
+        writing(smokeParticle[PARTICLE]).offsetX += wind;
 
         const distance = smokeParticle[PARTICLE].offsetY * -1;
         const amount = smokeParticle[PARTICLE].amount || 1;
@@ -8069,7 +8070,7 @@ export const smokeWind: Sequence<SmokeSequence> = (world, entity, state) => {
         const simmerFade = state.args.simmer && distance > random(1, 2);
 
         if (smokeFade || simmerFade) {
-          smokeParticle[PARTICLE].amount = Math.max(
+          writing(smokeParticle[PARTICLE]).amount = Math.max(
             0,
             amount === 2 ? 0 : amount - random(1, 2)
           );
@@ -8078,7 +8079,7 @@ export const smokeWind: Sequence<SmokeSequence> = (world, entity, state) => {
         // remove depleted smoke
         if (smokeParticle[PARTICLE].amount === 0) {
           disposeEntity(world, smokeParticle);
-          delete state.particles[particleName];
+          delete writing(state.particles)[particleName];
         }
 
         updated = true;
@@ -8144,7 +8145,7 @@ export const lightningFlash: Sequence<FlashSequence, "POSITION"> = (
 
         // let flash go on sides if directly facing target
         if (targetOrientations.length === 1) {
-          targetOrientations.push(
+          writing(targetOrientations).push(
             rotateOrientation(targetOrientations[0], 1),
             rotateOrientation(targetOrientations[0], -1)
           );
@@ -8159,7 +8160,7 @@ export const lightningFlash: Sequence<FlashSequence, "POSITION"> = (
         );
         const delta = orientationPoints[nextOrientation];
 
-        particles.push([
+        writing(particles).push([
           currentOffset,
           nextOrientation === currentOrientation
             ? lightningSide
@@ -8183,10 +8184,10 @@ export const lightningFlash: Sequence<FlashSequence, "POSITION"> = (
     }
 
     // add final particle
-    particles.push([currentOffset, lightningSide, undefined]);
+    writing(particles).push([currentOffset, lightningSide, undefined]);
 
     // create lightning particles
-    if (blink) blink.sprites = [];
+    if (blink) writing(blink).sprites = [];
     for (
       let particleIndex = 0;
       particleIndex < particles.length;
@@ -8194,7 +8195,7 @@ export const lightningFlash: Sequence<FlashSequence, "POSITION"> = (
     ) {
       const [offset, sprite, orientation] = particles[particleIndex];
       const flashSprite = spriteRef(state.args.color ? recolorSprite(sprite, state.args.color) : sprite);
-      blink?.sprites?.push(flashSprite);
+      writing(blink?.sprites)?.push(flashSprite);
       const flashParticle = entities.createFibre(world, {
         [ORIENTABLE]: { facing: orientation },
         [PARTICLE]: {
@@ -8205,7 +8206,7 @@ export const lightningFlash: Sequence<FlashSequence, "POSITION"> = (
         [RENDERABLE]: { generation: 1 },
         [SPRITE]: flashSprite,
       });
-      state.particles[`flash-${particleIndex}`] =
+      writing(state.particles)[`flash-${particleIndex}`] =
         world.getEntityId(flashParticle);
     }
   }
@@ -8215,7 +8216,7 @@ export const lightningFlash: Sequence<FlashSequence, "POSITION"> = (
     if ((first[SPRITE].id !== none.id) !== visible) {
       blink.sprites.forEach((sprite, index) => {
         const particle = world.assertByIdAndComponents(state.particles[`flash-${index}`], [SPRITE]);
-        particle[SPRITE] = visible ? sprite : spriteRef(none);
+        writing(particle)[SPRITE] = visible ? sprite : spriteRef(none);
         rerenderEntity(world, particle);
       });
       updated = true;
@@ -8227,7 +8228,7 @@ export const lightningFlash: Sequence<FlashSequence, "POSITION"> = (
   if (finished) {
     for (const particleName in state.particles) {
       disposeEntity(world, world.assertById(state.particles[particleName]));
-      delete state.particles[particleName];
+      delete writing(state.particles)[particleName];
     }
   }
 
@@ -8260,13 +8261,13 @@ export const doorUnlock: Sequence<UnlockSequence, "POSITION"> = (world, entity, 
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: getItemBaseSprite(state.args.item),
     });
-    state.particles.key = world.getEntityId(keyParticle);
+    writing(state.particles).key = world.getEntityId(keyParticle);
     updated = true;
   }
 
   if (state.particles.key && (finished || state.elapsed > keyTime)) {
     disposeEntity(world, world.assertById(state.particles.key));
-    delete state.particles.key;
+    delete writing(state.particles).key;
     play(world, entity, "unlock", { notes: 2, spacing: 80 });
 
     const holeParticle = entities.createParticle(world, {
@@ -8278,7 +8279,7 @@ export const doorUnlock: Sequence<UnlockSequence, "POSITION"> = (world, entity, 
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: keyHole,
     });
-    state.particles.hole = world.getEntityId(holeParticle);
+    writing(state.particles).hole = world.getEntityId(holeParticle);
     updated = true;
   }
 
@@ -8335,15 +8336,15 @@ export const changeRadius: Sequence<VisionSequence, "LIGHT"> = (
     targetBrightness,
     ratio
   );
-  entity[LIGHT].visibility = lerp(
+  writing(entity[LIGHT]).visibility = lerp(
     state.args.previousLight?.visibility || MIN_LIGHT_RADIUS,
     targetVisibility,
     ratio
   );
 
   if (finished) {
-    entity[LIGHT].brightness = targetBrightness;
-    entity[LIGHT].visibility = targetVisibility;
+    writing(entity[LIGHT]).brightness = targetBrightness;
+    writing(entity[LIGHT]).visibility = targetVisibility;
   }
 
   return { finished, updated };
@@ -8358,17 +8359,17 @@ export const tragicDeath: Sequence<PerishSequence, "REVIVABLE" | "TOOLTIP"> = (w
   const finished = state.elapsed > spawnTime;
 
   if (state.elapsed > ripTime && !entity[TOOLTIP].dialogs.length) {
-    entity[TOOLTIP].dialogs = [createDialog("RIP")];
-    entity[TOOLTIP].changed = true;
-    entity[TOOLTIP].override = "visible";
+    writing(entity[TOOLTIP]).dialogs = [createDialog("RIP")];
+    writing(entity[TOOLTIP]).changed = true;
+    writing(entity[TOOLTIP]).override = "visible";
     updated = true;
   }
 
   if (finished) {
-    entity[REVIVABLE].available = true;
-    entity[TOOLTIP].dialogs = [];
-    entity[TOOLTIP].changed = true;
-    entity[TOOLTIP].override = undefined;
+    writing(entity[REVIVABLE]).available = true;
+    writing(entity[TOOLTIP]).dialogs = [];
+    writing(entity[TOOLTIP]).changed = true;
+    writing(entity[TOOLTIP]).override = undefined;
     updated = true;
   }
 
@@ -8385,13 +8386,13 @@ export const artilleryWarning: Sequence<DisposeSequence, "SPRITE" | "POSITION"> 
       const wave = castSpell(world, caster, { ITEM: {
         carrier: iceCaster!, bound: true, amount: 1, spell: "wave", material: "iron", element: "water",
       } }, undefined, { origin: marker.POSITION, silent: true });
-      Object.assign(wave.CASTABLE, { magic: 1, freeze: 3, retrigger: 0 });
+      Object.assign(writing(wave.CASTABLE), { magic: 1, freeze: 3, retrigger: 0 });
       const splash = getSequence(world, wave, "spell")!;
-      splash.args.range = artilleryImpact.range;
-      splash.args.duration = artilleryImpact.duration;
+      writing(splash.args).range = artilleryImpact.range;
+      writing(splash.args).duration = artilleryImpact.duration;
       // Skip the long swell so the wave peaks at the impact.
       play(world, marker, "wave", { intensity: splash.args.duration / 7, offset: 440, volume: 0.8 });
-      splash.args.memory.bounds = artilleryImpact.bounds;
+      writing(splash.args.memory).bounds = artilleryImpact.bounds;
     }
     disposeEntity(world, marker, false);
     return { finished: true, updated: true };
@@ -8448,7 +8449,7 @@ export const itemCollect: Sequence<CollectSequence, "INVENTORY" | "LOOTABLE" | "
     if (lootId) {
       const lootParticle = world.assertById(lootId);
       disposeEntity(world, lootParticle);
-      delete state.particles.loot;
+      delete writing(state.particles).loot;
     }
     return { updated, finished: true };
   }
@@ -8462,14 +8463,14 @@ export const itemCollect: Sequence<CollectSequence, "INVENTORY" | "LOOTABLE" | "
     if (lootId) {
       const lootParticle = world.assertById(lootId);
       disposeEntity(world, lootParticle);
-      delete state.particles.loot;
+      delete writing(state.particles).loot;
     }
 
     // set disposable if it is a dropped loot
     if (state.args.drop) {
-      entity[LOOTABLE].disposable = true;
-      itemEntity[ITEM].carrier = entityId;
-      entity[INVENTORY].items.push(itemId);
+      writing(entity[LOOTABLE]).disposable = true;
+      writing(itemEntity[ITEM]).carrier = entityId;
+      writing(entity[INVENTORY].items).push(itemId);
 
       world.addComponentToEntity(entity, SHADOWABLE, groundShadow);
       rerenderEntity(world, entity);
@@ -8499,7 +8500,7 @@ export const itemCollect: Sequence<CollectSequence, "INVENTORY" | "LOOTABLE" | "
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: getItemBaseSprite(itemEntity[ITEM]),
     });
-    state.particles.loot = world.getEntityId(lootParticle);
+    writing(state.particles).loot = world.getEntityId(lootParticle);
     updated = true;
   }
 
@@ -8714,7 +8715,7 @@ export const soulRespawn: Sequence<ReviveSequence, "MOVABLE" | "POSITION" | "SOU
     ) {
       moveEntity(world, entity, roundedLocation);
     }
-    entity[VIEWABLE].fraction = {
+    writing(entity[VIEWABLE]).fraction = {
       x: signedDistance(roundedLocation.x, flightLocation.x, size),
       y: signedDistance(roundedLocation.y, flightLocation.y, size),
     };
@@ -8724,7 +8725,7 @@ export const soulRespawn: Sequence<ReviveSequence, "MOVABLE" | "POSITION" | "SOU
 
   if ((state.elapsed > moveTime && entity[VIEWABLE].fraction) || finished) {
     moveEntity(world, entity, state.args.target);
-    entity[VIEWABLE].fraction = undefined;
+    writing(entity[VIEWABLE]).fraction = undefined;
   }
 
   // mark soul as ready to be spawned
@@ -8733,7 +8734,7 @@ export const soulRespawn: Sequence<ReviveSequence, "MOVABLE" | "POSITION" | "SOU
       const { offsetX, offsetY } = world.assertByIdAndComponents(state.particles.pet, [PARTICLE])[PARTICLE];
       landPets(world, entity, combine(size, state.args.target, { x: offsetX, y: offsetY }));
     }
-    entity[SOUL].ready = true;
+    writing(entity[SOUL]).ready = true;
   }
 
   return { finished, updated };
@@ -8775,8 +8776,8 @@ export const focusCircle: Sequence<FocusSequence, "FOCUSABLE"> = (world, entity,
         [RENDERABLE]: { generation: 1 },
         [SPRITE]: none,
       });
-      state.particles[`line-${i * 2}`] = world.getEntityId(sideParticle);
-      state.particles[`line-${i * 2 + 1}`] = world.getEntityId(cornerParticle);
+      writing(state.particles)[`line-${i * 2}`] = world.getEntityId(sideParticle);
+      writing(state.particles)[`line-${i * 2 + 1}`] = world.getEntityId(cornerParticle);
     }
     updated = true;
   }
@@ -8802,7 +8803,7 @@ export const focusCircle: Sequence<FocusSequence, "FOCUSABLE"> = (world, entity,
         state.particles[`line-${i}`],
         [SPRITE]
       );
-      particle[SPRITE] = spriteRef(none);
+      writing(particle)[SPRITE] = spriteRef(none);
     }
 
     updated = true;
@@ -8814,7 +8815,7 @@ export const focusCircle: Sequence<FocusSequence, "FOCUSABLE"> = (world, entity,
         [SPRITE]
       );
       const particleIndex = i % 4;
-      particle[SPRITE] = spriteRef(
+      writing(particle)[SPRITE] = spriteRef(
         particleIndex === focusIndex
           ? lineSprites[
               (entity[FOCUSABLE].highlight as Focusable["highlight"])!
@@ -8879,7 +8880,7 @@ export const popupInteract: Sequence<InteractSequence> = (
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: state.args.sprite,
     });
-    state.particles.discovery = world.getEntityId(discoveryParticle);
+    writing(state.particles).discovery = world.getEntityId(discoveryParticle);
 
     const innerBarParticle = entities.createFibre(world, {
       [ORIENTABLE]: { facing: orientation },
@@ -8892,7 +8893,7 @@ export const popupInteract: Sequence<InteractSequence> = (
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: interactBar,
     });
-    state.particles.inner = world.getEntityId(innerBarParticle);
+    writing(state.particles).inner = world.getEntityId(innerBarParticle);
   }
 
   // render bar extension after one tick
@@ -8912,7 +8913,7 @@ export const popupInteract: Sequence<InteractSequence> = (
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: interactBar,
     });
-    state.particles.outer = world.getEntityId(outerBarParticle);
+    writing(state.particles).outer = world.getEntityId(outerBarParticle);
     updated = true;
   }
 
@@ -8943,7 +8944,7 @@ export const popupInteract: Sequence<InteractSequence> = (
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: interactLeft,
     });
-    state.particles.left = world.getEntityId(barLeftParticle);
+    writing(state.particles).left = world.getEntityId(barLeftParticle);
 
     const barRightParticle = entities.createParticle(world, {
       [PARTICLE]: {
@@ -8967,7 +8968,7 @@ export const popupInteract: Sequence<InteractSequence> = (
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: interactRight,
     });
-    state.particles.right = world.getEntityId(barRightParticle);
+    writing(state.particles).right = world.getEntityId(barRightParticle);
 
     for (
       let columnIndex = 0;
@@ -9005,7 +9006,7 @@ export const popupInteract: Sequence<InteractSequence> = (
         [RENDERABLE]: { generation: 1 },
         [SPRITE]: interactButton[columnIndex],
       });
-      state.particles[`cell-${columnIndex}`] = world.getEntityId(cellParticle);
+      writing(state.particles)[`cell-${columnIndex}`] = world.getEntityId(cellParticle);
     }
   }
 
@@ -9033,7 +9034,7 @@ export const popupInteract: Sequence<InteractSequence> = (
         state.particles[`cell-${columnIndex}`],
         [PARTICLE, SPRITE]
       );
-      cellParticle[SPRITE] = spriteRef(interactButton[columnIndex]);
+      writing(cellParticle)[SPRITE] = spriteRef(interactButton[columnIndex]);
       rerenderEntity(world, cellParticle);
     }
   }
@@ -9074,7 +9075,7 @@ export const discoveryIdle: Sequence<DiscoverySequence, "POSITION"> = (
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: discovery,
     });
-    state.particles.discovery = world.getEntityId(discoveryParticle);
+    writing(state.particles).discovery = world.getEntityId(discoveryParticle);
   }
 
   // delay revealing from hidden to allow rotating text
@@ -9112,7 +9113,7 @@ export const discoveryIdle: Sequence<DiscoverySequence, "POSITION"> = (
   const active = (controlled ? !shouldHide : isAdjacent) && !isUp;
   if (active) {
     state.args.timestamp = state.elapsed + discoveryTime;
-    discoveryParticle[PARTICLE].offsetY = -1;
+    writing(discoveryParticle[PARTICLE]).offsetY = -1;
     rerenderEntity(world, discoveryParticle);
     updated = true;
   }
@@ -9120,7 +9121,7 @@ export const discoveryIdle: Sequence<DiscoverySequence, "POSITION"> = (
   // move down when distant
   const inactive = (controlled ? shouldHide : !isAdjacent) && isUp;
   if (inactive) {
-    discoveryParticle[PARTICLE].offsetY = 0;
+    writing(discoveryParticle[PARTICLE]).offsetY = 0;
     rerenderEntity(world, discoveryParticle);
     updated = true;
   }
@@ -9133,7 +9134,7 @@ export const discoveryIdle: Sequence<DiscoverySequence, "POSITION"> = (
 
   // hide or reveal
   if (visibleSprite.id !== discoveryParticle[SPRITE].id) {
-    discoveryParticle[SPRITE] = spriteRef(visibleSprite);
+    writing(discoveryParticle)[SPRITE] = spriteRef(visibleSprite);
     rerenderEntity(world, discoveryParticle);
     updated = true;
   }
@@ -9248,7 +9249,7 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
         [RENDERABLE]: { generation: 1 },
         [SPRITE]: none,
       });
-      state.particles[particleName] = world.getEntityId(charParticle);
+      writing(state.particles)[particleName] = world.getEntityId(charParticle);
     }
 
     // create bubble
@@ -9265,7 +9266,7 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: none,
     });
-    state.particles.bubble = world.getEntityId(bubbleParticle);
+    writing(state.particles).bubble = world.getEntityId(bubbleParticle);
   }
 
   const cursorIndex = Array.from({ length: totalLength }).findIndex((_, i) => {
@@ -9322,9 +9323,9 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
         state.particles[particleName],
         [PARTICLE, SPRITE]
       );
-      charParticle[PARTICLE].offsetX = charPosition.x;
-      charParticle[PARTICLE].offsetY = charPosition.y;
-      charParticle[SPRITE] = spriteRef(charSprite);
+      writing(charParticle[PARTICLE]).offsetX = charPosition.x;
+      writing(charParticle[PARTICLE]).offsetY = charPosition.y;
+      writing(charParticle)[SPRITE] = spriteRef(charSprite);
     }
   }
 
@@ -9347,7 +9348,7 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
     bubbleParticle &&
     bubbleSprite.id !== bubbleParticle[SPRITE].id
   ) {
-    bubbleParticle[SPRITE] = spriteRef(bubbleSprite);
+    writing(bubbleParticle)[SPRITE] = spriteRef(bubbleSprite);
     const bubbleOffset =
       orientationPoints[
         orientations[
@@ -9356,8 +9357,8 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
             4
         ]
       ];
-    bubbleParticle[PARTICLE].offsetX = bubbleOffset.x;
-    bubbleParticle[PARTICLE].offsetY = bubbleOffset.y;
+    writing(bubbleParticle[PARTICLE]).offsetX = bubbleOffset.x;
+    writing(bubbleParticle[PARTICLE]).offsetY = bubbleOffset.y;
     updated = true;
   }
 
@@ -9391,7 +9392,7 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
           ? allyLine
           : tooltipLine,
       });
-      state.particles["tooltip-corner"] = world.getEntityId(cornerParticle);
+      writing(state.particles)["tooltip-corner"] = world.getEntityId(cornerParticle);
       for (let tooltipIndex = 1; tooltipIndex < leftOffset; tooltipIndex += 1) {
         const tooltipParticle = entities.createParticle(world, {
           [PARTICLE]: {
@@ -9406,11 +9407,11 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
             ? allyLine
             : tooltipLine,
         });
-        state.particles[`tooltip-line-${tooltipIndex}`] =
+        writing(state.particles)[`tooltip-line-${tooltipIndex}`] =
           world.getEntityId(tooltipParticle);
       }
     } else {
-      tooltipCorner[ORIENTABLE].facing = orientation;
+      writing(tooltipCorner[ORIENTABLE]).facing = orientation;
       rerenderEntity(world, tooltipCorner);
     }
     updated = true;
@@ -9451,7 +9452,7 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
         [RENDERABLE]: { generation: 1 },
         [SPRITE]: entity[TOOLTIP].idle,
       });
-      state.particles.idle = world.getEntityId(idleParticle);
+      writing(state.particles).idle = world.getEntityId(idleParticle);
       updated = true;
     }
   }
@@ -9462,12 +9463,12 @@ export const dialogText: Sequence<DialogSequence, "POSITION" | "SPRITE" | "TOOLT
       (expired && (!isCloseBy || entity[TOOLTIP].changed)))
   ) {
     if (!isCloseBy) {
-      entity[TOOLTIP].nextDialog = 0;
+      writing(entity[TOOLTIP]).nextDialog = 0;
     }
 
     if (state.particles.idle) {
       disposeEntity(world, world.assertById(state.particles.idle));
-      delete state.particles.idle;
+      delete writing(state.particles).idle;
     }
 
     finished = true;
@@ -9515,7 +9516,7 @@ export const pointerArrow: Sequence<PointerSequence, "POSITION"> = (
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: focusPointers[highlight],
     });
-    state.particles.pointer = world.getEntityId(pointerParticle);
+    writing(state.particles).pointer = world.getEntityId(pointerParticle);
     updated = true;
   }
 
@@ -9526,7 +9527,7 @@ export const pointerArrow: Sequence<PointerSequence, "POSITION"> = (
 
   // update pointer highlight
   if (highlight && pointerParticle[SPRITE]?.id !== focusPointers[highlight].id) {
-    pointerParticle[SPRITE] = spriteRef(focusPointers[highlight]);
+    writing(pointerParticle)[SPRITE] = spriteRef(focusPointers[highlight]);
     updated = true;
   }
 
@@ -9550,12 +9551,12 @@ export const pointerArrow: Sequence<PointerSequence, "POSITION"> = (
     state.args.lastOrientation &&
     (!highlightEntity || !targetEntity || targetChanged || !shouldDisplay)
   ) {
-    pointerParticle[ORIENTABLE].facing = undefined;
-    pointerParticle[PARTICLE].offsetX = 0;
-    pointerParticle[PARTICLE].offsetY = 0;
+    writing(pointerParticle[ORIENTABLE]).facing = undefined;
+    writing(pointerParticle[PARTICLE]).offsetX = 0;
+    writing(pointerParticle[PARTICLE]).offsetY = 0;
     if (targetChanged) {
       disposeEntity(world, pointerParticle);
-      delete state.particles.pointer;
+      delete writing(state.particles).pointer;
       state.args.target = undefined;
     }
     state.args.lastOrientation = undefined;
@@ -9569,9 +9570,9 @@ export const pointerArrow: Sequence<PointerSequence, "POSITION"> = (
       state.args.lastOrientation !== invertedOrientation
     ) {
       const delta = orientationPoints[invertedOrientation];
-      pointerParticle[PARTICLE].offsetX = delta.x * pointerX;
-      pointerParticle[PARTICLE].offsetY = delta.y * pointerY;
-      pointerParticle[ORIENTABLE].facing = invertedOrientation;
+      writing(pointerParticle[PARTICLE]).offsetX = delta.x * pointerX;
+      writing(pointerParticle[PARTICLE]).offsetY = delta.y * pointerY;
+      writing(pointerParticle[ORIENTABLE]).facing = invertedOrientation;
       state.args.lastOrientation = invertedOrientation;
       state.args.target = targetId;
       updated = true;
@@ -9613,7 +9614,7 @@ export const vortexDots: Sequence<VortexSequence, "POSITION"> = (world, entity, 
         [RENDERABLE]: { generation: 1 },
         [SPRITE]: none,
       });
-      state.particles[`vortex-${i}`] = world.getEntityId(vortexParticle);
+      writing(state.particles)[`vortex-${i}`] = world.getEntityId(vortexParticle);
     }
 
     const backdropParticle = entities.createParticle(world, {
@@ -9625,7 +9626,7 @@ export const vortexDots: Sequence<VortexSequence, "POSITION"> = (world, entity, 
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: portalBackdrop,
     });
-    state.particles.backdrop = world.getEntityId(backdropParticle);
+    writing(state.particles).backdrop = world.getEntityId(backdropParticle);
 
     updated = true;
   }
@@ -9641,7 +9642,7 @@ export const vortexDots: Sequence<VortexSequence, "POSITION"> = (world, entity, 
         state.particles.backdrop,
         [PARTICLE]
       );
-      backdropParticle[SPRITE] = spriteRef(portalEntered);
+      writing(backdropParticle)[SPRITE] = spriteRef(portalEntered);
     }
 
     const shuffledColors = shuffle([...vortexColors]);
@@ -9652,7 +9653,7 @@ export const vortexDots: Sequence<VortexSequence, "POSITION"> = (world, entity, 
         state.particles[particleName],
         [PARTICLE]
       );
-      vortexParticle[SPRITE] = spriteRef(
+      writing(vortexParticle)[SPRITE] = spriteRef(
         customSprite({
           name: "",
           layers: [
@@ -9700,7 +9701,7 @@ export const fountainSplash: Sequence<FountainSequence, "POSITION"> = (
       [RENDERABLE]: { generation: 1 },
       [SPRITE]: fountain,
     });
-    state.particles.fountain = world.getEntityId(fountainParticle);
+    writing(state.particles).fountain = world.getEntityId(fountainParticle);
     updated = true;
   }
 
@@ -9795,9 +9796,9 @@ export const fountainSplash: Sequence<FountainSequence, "POSITION"> = (
       [SPRITE]
     );
     if (emitHealing && fountainParticle[SPRITE].id !== fountainHealing.id) {
-      fountainParticle[SPRITE] = spriteRef(fountainHealing);
+      writing(fountainParticle)[SPRITE] = spriteRef(fountainHealing);
     } else if (!emitHealing && fountainParticle[SPRITE].id !== fountain.id) {
-      fountainParticle[SPRITE] = spriteRef(fountain);
+      writing(fountainParticle)[SPRITE] = spriteRef(fountain);
     }
 
     state.args.generation = generation;
@@ -9867,7 +9868,7 @@ export const oakBranch: Sequence<BranchSequence, "ORIENTABLE"> = (world, entity,
           1
         )[0];
         if (state.args.limbs.length > 0) {
-          lastLimb[SPRITE] = spriteRef(
+          writing(lastLimb)[SPRITE] = spriteRef(
             splitOrientation === lastLimb[ORIENTABLE].facing
               ? oakBranchSplit
               : oakBranchSide
@@ -9912,7 +9913,7 @@ export const oakBranch: Sequence<BranchSequence, "ORIENTABLE"> = (world, entity,
             [SHOOTABLE]: { shots: 0 },
             [SPRITE]: oakLoopSide,
           });
-          state.args.limbs.push(world.getEntityId(sideEntity));
+          writing(state.args.limbs).push(world.getEntityId(sideEntity));
 
           const cornerPosition = combine(size, sidePosition, iteration.normal);
           const cornerEntity = entities.createLimb(world, {
@@ -9945,7 +9946,7 @@ export const oakBranch: Sequence<BranchSequence, "ORIENTABLE"> = (world, entity,
             [SHOOTABLE]: { shots: 0 },
             [SPRITE]: oakLoopCorner,
           });
-          state.args.limbs.push(world.getEntityId(cornerEntity));
+          writing(state.args.limbs).push(world.getEntityId(cornerEntity));
         }
       }
     }
@@ -9966,11 +9967,11 @@ export const oakBranch: Sequence<BranchSequence, "ORIENTABLE"> = (world, entity,
 
       if (state.args.limbs.length === 0) {
         // update stem
-        entity[ORIENTABLE].facing = limbOrientation;
+        writing(entity[ORIENTABLE]).facing = limbOrientation;
       } else if (previousLimb[ORIENTABLE].facing) {
         // update last limb
         if (previousLimb[ORIENTABLE].facing === limbOrientation) {
-          previousLimb[SPRITE] = spriteRef(oakBranchSide);
+          writing(previousLimb)[SPRITE] = spriteRef(oakBranchSide);
         } else {
           // rotate corners
           const cornerOrientation = rotateOrientation(
@@ -9980,8 +9981,8 @@ export const oakBranch: Sequence<BranchSequence, "ORIENTABLE"> = (world, entity,
               ? 0
               : 1
           );
-          previousLimb[SPRITE] = spriteRef(oakBranchCorner);
-          previousLimb[ORIENTABLE].facing = cornerOrientation;
+          writing(previousLimb)[SPRITE] = spriteRef(oakBranchCorner);
+          writing(previousLimb[ORIENTABLE]).facing = cornerOrientation;
         }
       }
       rerenderEntity(world, previousLimb);
@@ -10016,7 +10017,7 @@ export const oakBranch: Sequence<BranchSequence, "ORIENTABLE"> = (world, entity,
         [SHOOTABLE]: { shots: 0 },
         [SPRITE]: oakBranchEnd,
       });
-      state.args.limbs.push(world.getEntityId(limbEntity));
+      writing(state.args.limbs).push(world.getEntityId(limbEntity));
     }
   } else if (state.args.shrink) {
     updated = true;
@@ -10037,7 +10038,7 @@ export const oakBranch: Sequence<BranchSequence, "ORIENTABLE"> = (world, entity,
         if (limbIndex === -1) continue;
         dropEntity(world, fragmentEntity, fragmentEntity[POSITION]);
         disposeEntity(world, fragmentEntity);
-        state.args.limbs.splice(limbIndex, 1);
+        writing(state.args.limbs).splice(limbIndex, 1);
       }
     }
 

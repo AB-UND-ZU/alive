@@ -1,3 +1,4 @@
+import { writing } from "../../engine/changes";
 import { requireComponent, TypedEntity } from "../../engine/entities";
 import { World } from "../../engine";
 import { Inventory, INVENTORY } from "../../engine/components/inventory";
@@ -384,7 +385,7 @@ export const performForgeHit = (world: World, entity: TypedEntity<"FORGABLE">) =
     forge.lastAction = "ouch";
 
     const { damage, hp } = calculateDamage(world, { true: 1 }, {}, heroEntity);
-    heroEntity[STATS].hp = hp;
+    writing(heroEntity[STATS]).hp = hp;
 
     play(world, undefined, "magic", { intensity: damage });
 

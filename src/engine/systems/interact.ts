@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { World } from "../ecs";
 import { POSITION } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
@@ -218,7 +219,7 @@ export default function setupInteract(world: World) {
         }
       } else if (!isAdjacent && interactSequence?.args.active) {
         // abort sequence
-        interactSequence.args.active = false;
+        writing(interactSequence.args).active = false;
         if (!activated) {
           world.metadata.interact.active = undefined;
         }

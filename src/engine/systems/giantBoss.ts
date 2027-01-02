@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { createShout, rage } from "../../game/assets/ui";
 import { createCell } from "../../bindings/creation";
 import { giantRatio, giantRingRadii, giantSize } from "../../game/levels/glacier/rooms";
@@ -119,7 +120,7 @@ function updateMinions(
     const target = departure.memory.targetPosition as Position;
     if (!at(exiting.POSITION, target) && !departure.memory.path?.length) {
       const available = rally(exiting.POSITION);
-      if (available) departure.memory.targetPosition = available;
+      if (available) writing(departure.memory).targetPosition = available;
     }
     return;
   }
@@ -134,7 +135,7 @@ function updateMinions(
     if (!unit.POSITION || !unit.BEHAVIOUR ||
         ![center, door.POSITION, outside].some(point => at(point, unit.POSITION!))) continue;
     const target = rally(unit.POSITION);
-    if (target && unit.BEHAVIOUR.patterns[0]?.name !== "move") unit.BEHAVIOUR.patterns.unshift(move(target));
+    if (target && unit.BEHAVIOUR.patterns[0]?.name !== "move") writing(unit.BEHAVIOUR.patterns).unshift(move(target));
     return;
   }
   if (!isPathable(world, center)) return;
@@ -145,8 +146,8 @@ function updateMinions(
   const unit = world.assertComponents(createCell(world, center, type, "fog", false, {
     drops: giantDrops, weapon: archer ? false : undefined,
   }).cell, ["POSITION", "BELONGABLE", "BEHAVIOUR"]);
-  unit.BELONGABLE.group = world.getEntityId(boss);
-  unit.BEHAVIOUR.patterns = [
+  writing(unit.BELONGABLE).group = world.getEntityId(boss);
+  writing(unit.BEHAVIOUR).patterns = [
     move(target),
     { name: archer ? "archer" : type === "banditMage" ? "bandit_mage" :
         type === "banditPriest" ? "bandit_priest" : "bandit_knight",
@@ -191,7 +192,7 @@ function updateGiantPursuit(world: World, boss: Giant, hero: TypedEntity<"POSITI
   const walk = (target: Position, occupied = false) => {
     const next = findPath(level.walkable, boss.POSITION, target, occupied, true)[0];
     if (!next) return false;
-    boss.MOVABLE.orientations = relativeOrientations(world, boss.POSITION, next, 1);
+    writing(boss.MOVABLE).orientations = relativeOrientations(world, boss.POSITION, next, 1);
     return true;
   };
   const takeStance = (adjacent = false) => {
@@ -318,7 +319,7 @@ function updateGiantBeam(world: World, boss: Giant, hero: TypedEntity<"POSITION"
     if (along <= 0 || along > range) continue;
     const lead = Math.ceil((windup * game.REFERENCE.tick + along * beamSpeed) / heroTick);
     if (across && (!step || across * (step.x * axis.y - step.y * axis.x) >= 0 || Math.abs(across) > lead)) continue;
-    if (boss.ORIENTABLE) boss.ORIENTABLE.facing = facing;
+    if (boss.ORIENTABLE) writing(boss.ORIENTABLE).facing = facing;
     memory.beam = { facing, range, ready: tick + windup };
     setCharge(world, boss, true, rage);
     break;
@@ -388,17 +389,17 @@ export function resetGiantAfterHaloLeaves(world: World, boss: Giant, hero?: Type
   }
   for (const spawner of getGiantSpawners(world)) disposeSequence(world, spawner, "message");
 
-  boss.BEHAVIOUR.patterns = [{ name: "invincible", memory: {} }, { name: "giant_boss", memory: {} }];
-  boss.MOVABLE.orientations = [];
-  delete boss.MOVABLE.pendingOrientation;
-  if (boss.STATS) boss.STATS.hp = boss.STATS.maxHp;
+  writing(boss.BEHAVIOUR).patterns = [{ name: "invincible", memory: {} }, { name: "giant_boss", memory: {} }];
+  writing(boss.MOVABLE).orientations = [];
+  delete writing(boss.MOVABLE).pendingOrientation;
+  if (boss.STATS) writing(boss.STATS).hp = boss.STATS.maxHp;
   if (boss.AFFECTABLE) {
-    boss.AFFECTABLE.freeze = 0;
-    boss.AFFECTABLE.burn = 0;
+    writing(boss.AFFECTABLE).freeze = 0;
+    writing(boss.AFFECTABLE).burn = 0;
   }
   if (boss.TOOLTIP) {
-    boss.TOOLTIP.dialogs = [];
-    boss.TOOLTIP.enemy = false;
+    writing(boss.TOOLTIP).dialogs = [];
+    writing(boss.TOOLTIP).enemy = false;
     setCharge(world, boss, false);
   }
   moveEntity(world, boss, add(center, { x: 1, y: 0 }), false);
@@ -420,7 +421,7 @@ export function updateGiant(
   const outside = add(center, { x: 0, y: 2 });
   const walk = (target: Position) => {
     const next = findPath(level.walkable, boss.POSITION, target, false, true)[0];
-    if (next) boss.MOVABLE.orientations = relativeOrientations(world, boss.POSITION, next, 1);
+    if (next) writing(boss.MOVABLE).orientations = relativeOrientations(world, boss.POSITION, next, 1);
   };
   const lock: Pattern = { name: "lock", memory: { target: world.getEntityId(door) } };
   const passDoor = (leaving: boolean) => {
@@ -465,7 +466,7 @@ export function updateGiant(
         carrier: world.getEntityId(boss), bound: true, amount: 1, spell: "wave", element: "water",
       } });
       const spell = getSequence(world, wave, "spell")!;
-      spell.args.memory.double = true;
+      writing(spell.args.memory).double = true;
       queue.unshift(wait(3));
       memory.phase = "leave";
       return;
@@ -497,7 +498,7 @@ export function updateGiant(
         if (!isPathable(world, stance)) continue;
         const path = findPath(level.walkable, boss.POSITION, stance, false, true);
         if (path.length) {
-          boss.MOVABLE.orientations = relativeOrientations(world, boss.POSITION, path[0], 1);
+          writing(boss.MOVABLE).orientations = relativeOrientations(world, boss.POSITION, path[0], 1);
           return;
         }
       }
@@ -511,7 +512,7 @@ export function updateGiant(
       }
       if (!inside) return;
       const next = findPath(level.walkable, boss.POSITION, hero.POSITION, true, true)[0];
-      if (next) boss.MOVABLE.orientations = relativeOrientations(world, boss.POSITION, next, 1);
+      if (next) writing(boss.MOVABLE).orientations = relativeOrientations(world, boss.POSITION, next, 1);
       return;
     }
     case "summon":

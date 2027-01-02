@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { trackTurns } from "./tick";
 import { requireComponent, TypedEntity } from "../entities";
 import { World } from "../ecs";
@@ -52,7 +53,7 @@ import { BUMPABLE } from "../components/bumpable";
 import { generateUnitData } from "../../game/balancing/units";
 
 export const decayHoming = (world: World, entity: TypedEntity<"HOMING">) => {
-  entity[HOMING].decayedGeneration =
+  writing(entity[HOMING]).decayedGeneration =
     world.metadata.gameEntity[RENDERABLE].generation;
   requireComponent(entity, MOVABLE).orientations = [];
   rerenderEntity(world, entity);
@@ -150,7 +151,7 @@ export const shootHoming = (
     [SPRITE]: (homingData.target === undefined ? undefined :
       homingBlink.get(homingData.type)?.[Math.floor(world.metadata.elapsed / 200) % 2]) ?? sprite,
   });
-  discEntity[EXERTABLE].castable = world.getEntityId(discEntity);
+  writing(discEntity[EXERTABLE]).castable = world.getEntityId(discEntity);
   registerEntity(world, discEntity);
 
   if (audible) play(world, discEntity, "disc", { actor: caster });
@@ -171,7 +172,7 @@ export default function setupHoming(world: World) {
         if (shot[HOMING].target === undefined) continue;
         const sprite = homingBlink.get(shot[HOMING].type)?.[blink];
         if (!sprite || shot[SPRITE].id === sprite.id || !isHomingActive(world, shot)) continue;
-        shot[SPRITE] = sprite;
+        writing(shot)[SPRITE] = sprite;
         rerenderEntity(world, shot);
         if (blink === 0) play(world, shot, "homing");
       }
@@ -308,7 +309,7 @@ export default function setupHoming(world: World) {
 
         // offset clovers to prevent all moving at same time
         if (random(0, 1) === 0 && cloverEntity[BEHAVIOUR]) {
-          cloverEntity[BEHAVIOUR].patterns.shift();
+          writing(cloverEntity[BEHAVIOUR].patterns).shift();
         }
       } else if (entity[HOMING].type === "ilexTulip" && reached) {
         const caster = world.getEntityById(entity[CASTABLE].caster);
@@ -399,12 +400,12 @@ export default function setupHoming(world: World) {
 
       if (!orientation) {
         decayHoming(world, entity);
-        entity[MOVABLE].orientations = [];
+        writing(entity[MOVABLE]).orientations = [];
         continue;
       }
 
-      if (entity[HOMING].target === undefined) entity[ORIENTABLE].facing = orientation;
-      entity[MOVABLE].orientations = [orientation];
+      if (entity[HOMING].target === undefined) writing(entity[ORIENTABLE]).facing = orientation;
+      writing(entity[MOVABLE]).orientations = [orientation];
     }
 
     // dispose disc when hitting wall

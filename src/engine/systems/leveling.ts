@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import type { TypedEntity } from "../entities";
 import { POSITION } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
@@ -89,8 +90,8 @@ export const getInitialXp = (classKey: ClassKey) =>
 export const getLevelStats = (classKey: ClassKey, level: number) => {
   const classLevels = levelingStats[classKey];
   const stats = classLevels.slice(0, level - 1).reduce((total, levelStats) => {
-    total.maxHp += levelStats.maxHp;
-    total.maxMp += levelStats.maxMp;
+    writing(total).maxHp += levelStats.maxHp;
+    writing(total).maxMp += levelStats.maxMp;
     return total;
   }, getClassData(classKey).stats);
   stats.maxXp =
@@ -110,10 +111,10 @@ export const getChangedClassStats = (
   for (const stat of attributes) {
     const bonus = (current[stat] ?? 0) - previous[stat];
     const equipped = stat === "maxHp" || stat === "maxMp" ? gear[stat] : 0;
-    next[stat] = clamp(next[stat] + bonus - equipped, 0, MAX_STAT_VALUE) + equipped;
+    writing(next)[stat] = clamp(next[stat] + bonus - equipped, 0, MAX_STAT_VALUE) + equipped;
   }
-  next.maxHp = clamp(next.maxHp, 1, next.maxHpCap + gear.maxHp);
-  next.maxMp = Math.min(next.maxMp, next.maxMpCap + gear.maxMp);
+  writing(next).maxHp = clamp(next.maxHp, 1, next.maxHpCap + gear.maxHp);
+  writing(next).maxMp = Math.min(next.maxMp, next.maxMpCap + gear.maxMp);
   return {
     ...current,
     ...next,
@@ -267,7 +268,7 @@ export default function setupLeveling(world: World) {
       if (amount <= 1) {
         disposeEntity(world, entity);
       } else {
-        xpEntity[ITEM].amount -= 1;
+        writing(xpEntity[ITEM]).amount -= 1;
         const containerEntity = world.assertById(xpEntity[ITEM].carrier);
         rerenderEntity(world, containerEntity);
       }

@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { trackTurns } from "./tick";
 import { syncMovementSpring } from "../motion";
 import { requireComponent, hasComponent, TypedEntity } from "../entities";
@@ -51,24 +52,24 @@ export const mountVessel = (world: World, entity: TypedEntity<"MOVABLE">, vessel
 
   movement.orientations = [];
   const vesselMount = requireComponent(vessel, MOUNTABLE);
-  vesselMount.passenger = entityId;
-  vesselMount.boardedAt = { ...requireComponent(vessel, POSITION) };
-  vesselMount.spring = entity[MOVABLE].spring;
-  entity[MOVABLE].spring = { duration: frameEntity[REFERENCE].tick };
+  writing(vesselMount).passenger = entityId;
+  writing(vesselMount).boardedAt = { ...requireComponent(vessel, POSITION) };
+  writing(vesselMount).spring = entity[MOVABLE].spring;
+  writing(entity[MOVABLE]).spring = { duration: frameEntity[REFERENCE].tick };
   syncMovementSpring(world, entity);
-  entity[MOVABLE].orientations = [];
-  entity[MOVABLE].pendingOrientation = undefined;
-  entity[MOVABLE].lastInteraction = frameEntity[RENDERABLE].generation;
+  writing(entity[MOVABLE]).orientations = [];
+  writing(entity[MOVABLE]).pendingOrientation = undefined;
+  writing(entity[MOVABLE]).lastInteraction = frameEntity[RENDERABLE].generation;
   requireComponent(entity, PLAYER).mount = mountId;
 
   // Put away held tools and return bait if the hook was readied but never cast.
   const conditions = entity[CONDITIONABLE];
   if (conditions) {
     stowHook(world, entity);
-    for (const tool of tools) delete conditions[tool];
-    delete conditions.build;
+    for (const tool of tools) delete writing(conditions)[tool];
+    delete writing(conditions).build;
   }
-  if (entity[ACTIONABLE]) entity[ACTIONABLE].toolEquipped = false;
+  if (entity[ACTIONABLE]) writing(entity[ACTIONABLE]).toolEquipped = false;
   const condition = entity[SEQUENCABLE]?.states.condition;
   if (condition && ["toolCondition", "shovelCondition", "buildCondition", "hookCondition"].includes(condition.name))
     disposeSequence(world, entity, "condition");
@@ -102,8 +103,8 @@ export function landPets(world: World, owner: TypedEntity, position: Position) {
     if (pet[POSITION] || pet[TAMEABLE].owner !== ownerId) continue;
     const pattern = pet.BEHAVIOUR?.patterns.find(pattern => pattern.name === "pet");
     if (pattern) {
-      delete pattern.memory.boarding;
-      pattern.memory.landing = true;
+      delete writing(pattern.memory).boarding;
+      writing(pattern.memory).landing = true;
     }
     world.addComponentToEntity(pet, POSITION, { ...position });
     registerEntity(world, pet);
@@ -121,8 +122,8 @@ export const stopVessel = (world: World, vessel: TypedEntity<"MOVABLE">) => {
   ) {
     bubbleSound(world, vessel, "bubble");
   }
-  vessel[MOVABLE].orientations = [];
-  vessel[MOVABLE].pendingOrientation = undefined;
+  writing(vessel[MOVABLE]).orientations = [];
+  writing(vessel[MOVABLE]).pendingOrientation = undefined;
 };
 
 export const unmountVessel = (world: World, entity: TypedEntity<"MOVABLE" | "PLAYER">, vessel: TypedEntity) => {
@@ -132,23 +133,23 @@ export const unmountVessel = (world: World, entity: TypedEntity<"MOVABLE" | "PLA
   ]);
 
   landPets(world, entity, requireComponent(vessel, POSITION));
-  entity[PLAYER].mount = undefined;
+  writing(entity[PLAYER]).mount = undefined;
   const vesselMount = requireComponent(vessel, MOUNTABLE);
-  entity[MOVABLE].spring = vesselMount.spring;
+  writing(entity[MOVABLE]).spring = vesselMount.spring;
   syncMovementSpring(world, entity);
-  entity[MOVABLE].lastInteraction = frameEntity[RENDERABLE].generation;
-  vesselMount.passenger = undefined;
-  delete vesselMount.boardedAt;
-  vesselMount.spring = undefined;
+  writing(entity[MOVABLE]).lastInteraction = frameEntity[RENDERABLE].generation;
+  writing(vesselMount).passenger = undefined;
+  delete writing(vesselMount).boardedAt;
+  writing(vesselMount).spring = undefined;
 
   stopVessel(world, world.assertComponents(vessel, [MOVABLE]));
 
   // reset boat being displacable
   if (frameEntity === world.metadata.gameEntity) return;
 
-  frameEntity[REFERENCE].delta = 0;
-  frameEntity[REFERENCE].suspended = true;
-  frameEntity[REFERENCE].suspensionCounter = -1;
+  writing(frameEntity[REFERENCE]).delta = 0;
+  writing(frameEntity[REFERENCE]).suspended = true;
+  writing(frameEntity[REFERENCE]).suspensionCounter = -1;
 };
 
 // An empty boat in deep water cannot be boarded from shore. Follow the
@@ -172,7 +173,7 @@ function shoreRoute(world: World, origin: Position) {
       if (!isSubmerged(world, next)) {
         const route = [next];
         for (let j = i; j > 0; j = queue[j].parent)
-          route.push(queue[j].position);
+          writing(route).push(queue[j].position);
         return route;
       }
       queue.push({ position: next, parent: i });
@@ -218,7 +219,7 @@ export default function setupVessel(world: World) {
           route = { position: { ...position }, steps: shoreRoute(world, position), retry: tick + 8 };
           routes.set(boat, route);
         }
-        const next = route.steps.pop();
+        const next = writing(route.steps).pop();
         if (!next) continue;
         initializeCell(world, next.x, next.y);
         if (!isFloatable(world, next)) {
@@ -227,7 +228,7 @@ export default function setupVessel(world: World) {
         }
         moveEntity(world, boat, next);
         rerenderEntity(world, boat);
-        route.position = next;
+        writing(route).position = next;
       }
     }
 
@@ -292,9 +293,9 @@ export default function setupVessel(world: World) {
       }
 
       // mark as interacted and remove pending movements
-      entity[MOVABLE].lastInteraction = entityReference;
-      entity[MOVABLE].pendingOrientation = undefined;
-      entity[MOVABLE].orientations = [];
+      writing(entity[MOVABLE]).lastInteraction = entityReference;
+      writing(entity[MOVABLE]).pendingOrientation = undefined;
+      writing(entity[MOVABLE]).orientations = [];
 
       const targetReference = world.assertByIdAndComponents(
         mount[MOVABLE].reference,

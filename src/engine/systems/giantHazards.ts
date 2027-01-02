@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { createCell } from "../../bindings/creation";
 import { warnOn } from "../../game/assets/sprites";
 import { giantRatio, giantRingRadii, giantSize } from "../../game/levels/glacier/rooms";
@@ -105,7 +106,7 @@ function spinTornadoes(world: World, center: Position, state: GiantHazards, dire
     }
     const tornado = createTornado(world, path[index]);
     registerEntity(world, tornado);
-    state.tornadoes.push({ id: world.getEntityId(tornado), index, started: tick });
+    writing(state.tornadoes).push({ id: world.getEntityId(tornado), index, started: tick });
   }
   for (const [index, wind] of state.tornadoes.entries()) {
     const tornado = world.getEntityByIdAndComponents(wind.id, ["POSITION"]);
@@ -118,9 +119,9 @@ function spinTornadoes(world: World, center: Position, state: GiantHazards, dire
     }
     const age = tick - wind.started;
     const growth = age * (state.short ? 1 : hazardPace);
-    sequence.args.radius = Math.min(2, 1 + Math.floor(growth / 22), Math.ceil(remaining / (interval / 2)));
+    writing(sequence.args).radius = Math.min(2, 1 + Math.floor(growth / 22), Math.ceil(remaining / (interval / 2)));
     if (age > 0 && age % 6 === 0) {
-      wind.index = (wind.index + 1) % path.length;
+      writing(wind).index = (wind.index + 1) % path.length;
       moveEntity(world, tornado, path[wind.index]);
     }
   }

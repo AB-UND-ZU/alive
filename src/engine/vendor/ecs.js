@@ -9,6 +9,8 @@
  * - no devtools stats bookkeeping in the hot paths
  */
 
+import { writing } from "../changes";
+
 const removeAt = (array, index) => {
   array.splice(index, 1);
 };
@@ -50,6 +52,8 @@ export function createEntity(world) {
   world.stats.entityCount++;
   world.entityIds.set(world.nextId, entity);
   world.entityIds.set(entity, world.nextId);
+  world.membership?.(world.nextId, entity);
+  world.regionChange?.(world.nextId);
   world.nextId++;
   world.listeners._added.add(entity);
   return entity;
@@ -106,7 +110,7 @@ export function addComponentToEntity(world, entity, componentName, componentData
   // ignore duplicate adds
   if (entity[componentName]) return;
 
-  entity[componentName] = componentData;
+  writing(entity)[componentName] = componentData;
   updateFilters(world, entity, componentName);
 }
 
@@ -132,6 +136,8 @@ export function removeComponentFromEntity(world, entity, componentName, deferred
 export function removeEntity(world, entity, deferredRemoval = true) {
   if (!world.entityIds.has(entity)) return;
 
+  world.membership?.(world.entityIds.get(entity), null);
+  world.regionChange?.(world.entityIds.get(entity));
   world.listeners._removed.add(entity);
 
   if (deferredRemoval) {
@@ -250,7 +256,7 @@ export const update = runHook("onUpdate");
 export const postUpdate = runHook("onPostUpdate");
 
 function _removeComponent(world, entity, componentName) {
-  delete entity[componentName];
+  delete writing(entity)[componentName];
   updateFilters(world, entity, componentName);
 }
 

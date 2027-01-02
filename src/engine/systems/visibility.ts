@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { World } from "../ecs";
 import { Position, POSITION } from "../components/position";
 import { LEVEL } from "../components/level";
@@ -130,7 +131,7 @@ const commitVisibility = (world: World, changes: Change[]) => {
         .filter((fragment) => fragment[FRAGMENT].structure === structureId)
         .forEach((fragment) => {
           if (fragment[FOG].visibility === "hidden") {
-            fragment[FOG].visibility = "fog";
+            writing(fragment[FOG]).visibility = "fog";
             rerenderEntity(world, fragment);
 
             // also remove any air above fragments
@@ -146,12 +147,12 @@ const commitVisibility = (world: World, changes: Change[]) => {
           }
         });
 
-      structure[FOG].visibility = "fog";
+      writing(structure[FOG]).visibility = "fog";
       rerenderEntity(world, structure);
     }
 
     // reveal entity itself
-    entityFog.visibility = change.to;
+    writing(entityFog).visibility = change.to;
     rerenderEntity(world, entity);
   }
 };
@@ -161,7 +162,7 @@ export function revealRoom(world: World, topLeft: Position, bottomRight: Positio
     for (let y = topLeft.y; y <= bottomRight.y; y++) {
       for (const entity of getCellEntities(world, { x, y })) {
         if (entity[FOG]?.visibility !== "hidden" || !entity[RENDERABLE]) continue;
-        entity[FOG].visibility = "fog";
+        writing(entity[FOG]).visibility = "fog";
         rerenderEntity(world, entity);
       }
     }

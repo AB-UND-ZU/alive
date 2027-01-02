@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { trackTurns } from "./tick";
 import { requireComponent, hasComponent, TypedEntity } from "../entities";
 import { World } from "../ecs";
@@ -42,9 +43,9 @@ export const pushEntity = (
 
   if (targetReference === world.metadata.gameEntity) return;
 
-  targetReference[REFERENCE].delta = targetReference[REFERENCE].tick;
-  targetReference[REFERENCE].suspended = false;
-  targetReference[REFERENCE].suspensionCounter = -1;
+  writing(targetReference[REFERENCE]).delta = targetReference[REFERENCE].tick;
+  writing(targetReference[REFERENCE]).suspended = false;
+  writing(targetReference[REFERENCE]).suspensionCounter = -1;
   rerenderEntity(world, targetReference);
 };
 
@@ -72,8 +73,8 @@ export default function setupPush(world: World) {
 
       if (targetReference === world.metadata.gameEntity) return;
 
-      entity[MOVABLE].orientations = [];
-      targetReference[REFERENCE].suspensionCounter = 0;
+      writing(entity[MOVABLE]).orientations = [];
+      writing(targetReference[REFERENCE]).suspensionCounter = 0;
     }
 
     // handle player pushing displacable entities
@@ -116,8 +117,8 @@ export default function setupPush(world: World) {
       if (entity[PLAYER]) requireComponent(targetEntity, DISPLACABLE).pushSound = true;
 
       // prevent attacking boxes but allow movements
-      entity[MOVABLE].momentum = targetOrientation;
-      entity[MOVABLE].lastInteraction = entityReference;
+      writing(entity[MOVABLE]).momentum = targetOrientation;
+      writing(entity[MOVABLE]).lastInteraction = entityReference;
     }
   };
 

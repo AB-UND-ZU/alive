@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { trackTurns } from "./tick";
 import { bumpEntity } from "../motion";
 import { hasComponent, TypedEntity } from "../entities";
@@ -31,7 +32,7 @@ export const stowHook = (world: World, entity: TypedEntity) => {
   if (!conditions?.hook) return;
   if (!conditions.hook.orientation)
     addToInventory(world, entity, { [ITEM]: { stackable: "worm", amount: 1 } }, 1);
-  delete conditions.hook;
+  delete writing(conditions).hook;
 };
 
 export const getHookables = (world: World, position: Position) =>
@@ -96,7 +97,7 @@ export default function setupFishing(world: World) {
       }
 
       // mark as interacted but keep pending movement
-      entity[MOVABLE].lastInteraction = entityReference;
+      writing(entity[MOVABLE]).lastInteraction = entityReference;
     }
 
     // handle catching targets in baits
@@ -127,7 +128,7 @@ export default function setupFishing(world: World) {
           !caughtEntity ||
           getDistance(entity[POSITION], caughtEntity[POSITION], size) !== 0
         ) {
-          entity[BAITABLE].caught = undefined;
+          writing(entity[BAITABLE]).caught = undefined;
         }
       }
 
@@ -140,14 +141,14 @@ export default function setupFishing(world: World) {
         const hookableId = world.getEntityId(hookable);
 
         if (attemptBubbleAbsorb(world, hookable)) {
-          hookable[HOOKABLE].escaping = true;
+          writing(hookable[HOOKABLE]).escaping = true;
         } else {
-          hookable[HOOKABLE].escaping = false;
+          writing(hookable[HOOKABLE]).escaping = false;
         }
 
-        hookable[HOOKABLE].hooked = entityId;
-        hookable[HOOKABLE].catching = undefined;
-        entity[BAITABLE].caught = hookableId;
+        writing(hookable[HOOKABLE]).hooked = entityId;
+        writing(hookable[HOOKABLE]).catching = undefined;
+        writing(entity[BAITABLE]).caught = hookableId;
         play(world, entity, "fish", { variant: 3 });
         bumpEntity(world, entity, "down");
         rerenderEntity(world, entity);
@@ -187,9 +188,9 @@ export default function setupFishing(world: World) {
 
       // clear up stale hooks
       if ((catchingId && !casterEntity) || (hookedId && !baitEntity)) {
-        entity[HOOKABLE].hooked = undefined;
-        entity[HOOKABLE].catching = undefined;
-        entity[HOOKABLE].escaping = false;
+        writing(entity[HOOKABLE]).hooked = undefined;
+        writing(entity[HOOKABLE]).catching = undefined;
+        writing(entity[HOOKABLE]).escaping = false;
         continue;
       }
 
@@ -204,13 +205,13 @@ export default function setupFishing(world: World) {
       ) {
         // escape
         if (entity[HOOKABLE].hooked) play(world, entity, "escape", { notes: 4, spacing: 110 });
-        entity[HOOKABLE].hooked = undefined;
-        entity[HOOKABLE].catching = undefined;
-        entity[HOOKABLE].escaping = false;
+        writing(entity[HOOKABLE]).hooked = undefined;
+        writing(entity[HOOKABLE]).catching = undefined;
+        writing(entity[HOOKABLE]).escaping = false;
         continue;
       } else if (!entity[HOOKABLE].escaping && baitEntity) {
         // escape on next movement
-        entity[HOOKABLE].escaping = true;
+        writing(entity[HOOKABLE]).escaping = true;
         play(world, entity, "fish", { variant: 4 });
         bumpEntity(world, baitEntity, "down");
         rerenderEntity(world, baitEntity);
@@ -221,7 +222,7 @@ export default function setupFishing(world: World) {
       }
 
       // mark as interacted but keep pending movement
-      entity[MOVABLE].lastInteraction = entityReference;
+      writing(entity[MOVABLE]).lastInteraction = entityReference;
     }
   };
 

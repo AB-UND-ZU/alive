@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { createRng } from "../../game/math/rng";
 import { selectTarget } from "./target";
 import {
@@ -294,7 +295,7 @@ export function growChicken(world: World, bird: TypedEntity<"INVENTORY" | "POSIT
   const type = bird[SPRITE]?.id === chickFemale.id ? "hen" : "rooster";
   requireComponent(bird, NPC).type = type;
   const adult = unitDefinitions[type];
-  bird[SPRITE] = spriteRef(adult.sprite);
+  writing(bird)[SPRITE] = spriteRef(adult.sprite);
   Object.assign(requireComponent(bird, STATS), adult.stats, { maxHp: adult.stats.hp });
   requireComponent(bird, ATTACKABLE).scratchColor = adult.scratch;
   populateInventory(world, bird, getStackable(world, bird, rawDrumstick)
@@ -368,7 +369,7 @@ export default function setupAi(world: World) {
 
       // always reset movement first to cover cases of changed patterns
       if (entity[MOVABLE]) {
-        entity[MOVABLE].orientations = [];
+        writing(entity[MOVABLE]).orientations = [];
       }
 
       const wildPet = entity[TAMEABLE] && entity[TAMEABLE].owner === undefined;
@@ -382,8 +383,8 @@ export default function setupAi(world: World) {
         if (entity[NPC]?.type === "wormBoss") {
           for (const limb of getLimbs(world, entity)) {
             if (!limb[MOVABLE]) continue;
-            limb[MOVABLE].orientations = [];
-            limb[MOVABLE].pendingOrientation = undefined;
+            writing(limb[MOVABLE]).orientations = [];
+            writing(limb[MOVABLE]).pendingOrientation = undefined;
           }
         }
         continue;
@@ -410,7 +411,7 @@ export default function setupAi(world: World) {
         } else if (pattern.name === "defend") {
           const hp = entity[STATS]!.hp;
           const damaged = hp < (pattern.memory.hp ?? entity[STATS]!.maxHp);
-          pattern.memory.hp = hp;
+          writing(pattern.memory).hp = hp;
           if (!damaged) continue;
 
           const next = patterns.indexOf(pattern) + 1;
@@ -430,7 +431,7 @@ export default function setupAi(world: World) {
           if (!hostile) continue;
 
           const pursuitOrigin = copy(origin);
-          patterns.splice(
+          writing(patterns).splice(
             next,
             0,
             {
@@ -487,7 +488,7 @@ export default function setupAi(world: World) {
               (attacked || (wounds ? inSight : previouslyEngaged)));
           pattern.memory.engaged = !!engaged;
           if (engaged && !previouslyEngaged) {
-            patterns.unshift(...banditWarning(rage, 1));
+            writing(patterns).unshift(...banditWarning(rage, 1));
             break;
           }
           const tooltip = entity[TOOLTIP];
@@ -524,7 +525,7 @@ export default function setupAi(world: World) {
                   (first, second) => first[STATS].hp - second[STATS].hp
                 )[0] || (tendSelf ? entity : undefined);
             const ally = patient || mates[0];
-            priest.memory.ally = ally && world.getEntityId(ally);
+            writing(priest.memory).ally = ally && world.getEntityId(ally);
             if (
               patient &&
               getDistance(patient[POSITION], home, size, 1, false) <= 2
@@ -533,7 +534,7 @@ export default function setupAi(world: World) {
           }
           if (engaged) continue;
           if (getDistance(entity[POSITION], home, size, 1, false) > 1) {
-            entity[MOVABLE].orientations = approachCamp(
+            writing(entity[MOVABLE]).orientations = approachCamp(
               world,
               entity[POSITION],
               home
@@ -570,7 +571,7 @@ export default function setupAi(world: World) {
               !entity[CONDITIONABLE]?.block &&
               now >= (memory.nextBubble || 0)
             ) {
-              entity[ACTIONABLE].skillTriggered = true;
+              writing(entity[ACTIONABLE]).skillTriggered = true;
               memory.nextBubble = now + 3000;
             } else if (!memory.giant) {
               const fire = world.getEntityByIdAndComponents(
@@ -580,7 +581,7 @@ export default function setupAi(world: World) {
               const nearFire = (point: Position) =>
                 !fire ||
                 getDistance(point, fire[POSITION], size, 1, false) <= 6;
-              entity[MOVABLE].orientations =
+              writing(entity[MOVABLE]).orientations =
                 fire && !nearFire(position)
                   ? approachCamp(world, position, fire[POSITION])
                   : retreatFrom(world, position, rageHero[POSITION]).filter(
@@ -597,7 +598,7 @@ export default function setupAi(world: World) {
             delete memory.meleeUntil;
             delete memory.waves;
             if (distance > 2)
-              entity[MOVABLE].orientations = approachCamp(
+              writing(entity[MOVABLE]).orientations = approachCamp(
                 world,
                 position,
                 target
@@ -606,7 +607,7 @@ export default function setupAi(world: World) {
           }
           memory.meleeUntil ??= now + 3000;
           if (ally !== entity && (!canUseMagic || now < memory.meleeUntil)) {
-            entity[MOVABLE].orientations = approachCamp(
+            writing(entity[MOVABLE]).orientations = approachCamp(
               world,
               position,
               target
@@ -624,16 +625,16 @@ export default function setupAi(world: World) {
               ? retreatFrom(world, position, target)
               : [];
           if (distance > range) {
-            entity[MOVABLE].orientations = approachCamp(
+            writing(entity[MOVABLE]).orientations = approachCamp(
               world,
               position,
               target
             );
           } else if (retreat.length) {
-            entity[MOVABLE].orientations = retreat;
+            writing(entity[MOVABLE]).orientations = retreat;
           } else if (canCast(world, entity, wave)) {
             memory.waves ??= random(1, 2);
-            entity[ACTIONABLE].spellTriggered = true;
+            writing(entity[ACTIONABLE]).spellTriggered = true;
             if (--memory.waves === 0) {
               delete memory.waves;
               memory.meleeUntil = now + 3000;
@@ -645,8 +646,8 @@ export default function setupAi(world: World) {
           movement =
             entity[STATS].hp < entity[STATS].maxHp / 2 ? "archer" : "kill";
           if (movement === "kill" && entity[TOOLTIP]?.idle) {
-            entity[TOOLTIP].idle = undefined;
-            entity[TOOLTIP].changed = true;
+            writing(entity[TOOLTIP]).idle = undefined;
+            writing(entity[TOOLTIP]).changed = true;
           }
         } else if (
           pattern.name === "bandit_knight" ||
@@ -663,12 +664,12 @@ export default function setupAi(world: World) {
             world.metadata.playtime >= (pattern.memory.ready || 0) &&
             (!mage || !hasTrap(world, entity[POSITION]))
           ) {
-            pattern.memory.ready =
+            writing(pattern.memory).ready =
               world.metadata.playtime + (mage ? 4000 : 3000);
             if (mage) {
-              entity[ACTIONABLE].spellTriggered = true;
+              writing(entity[ACTIONABLE]).spellTriggered = true;
             } else {
-              patterns.unshift(...banditWarning(rage2, 2), {
+              writing(patterns).unshift(...banditWarning(rage2, 2), {
                 name: "action",
                 memory: { skill: true },
               });
@@ -679,11 +680,11 @@ export default function setupAi(world: World) {
         }
         if (pattern.name === "wait") {
           if (pattern.memory.ticks === 0) {
-            patterns.splice(patterns.indexOf(pattern), 1);
+            writing(patterns).splice(patterns.indexOf(pattern), 1);
             continue;
           }
 
-          pattern.memory.ticks -= 1;
+          writing(pattern.memory).ticks -= 1;
           break;
         } else if (pattern.name === "passive") {
           if (
@@ -692,7 +693,7 @@ export default function setupAi(world: World) {
             !entity[TOOLTIP] ||
             !entity[BELONGABLE]
           ) {
-            patterns.splice(patterns.indexOf(pattern), 1);
+            writing(patterns).splice(patterns.indexOf(pattern), 1);
             continue;
           }
 
@@ -700,12 +701,12 @@ export default function setupAi(world: World) {
             !entity[BURNABLE]?.combusted &&
             (pattern.memory.awake || entity[CLICKABLE]?.clicked)
           ) {
-            entity[BELONGABLE].faction = "wild";
+            writing(entity[BELONGABLE]).faction = "wild";
             entity[SPRITE] = spriteRef(
               customSprite({ ...resolveSprite(entity[SPRITE]), name: "" })
             );
-            entity[TOOLTIP].idle = rage;
-            entity[TOOLTIP].changed = true;
+            writing(entity[TOOLTIP]).idle = rage;
+            writing(entity[TOOLTIP]).changed = true;
 
             // apply dialog manually to avoid extra tick
             world.removeComponentFromEntity(
@@ -724,11 +725,11 @@ export default function setupAi(world: World) {
 
             const textSequence = getSequence(world, entity, "dialog");
             if (textSequence) {
-              textSequence.args.text = [rage];
+              writing(textSequence.args).text = [rage];
             }
             playRage(world, entity);
 
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               { name: "wait", memory: { ticks: 4 } },
@@ -748,24 +749,24 @@ export default function setupAi(world: World) {
           if (pattern.memory.hidden === true) {
             const spawnPosition = copy(entity[POSITION]);
             for (let step = 0; step < size; step += 1) {
-              spawnPosition.x = normalize(spawnPosition.x - 1, size);
+              writing(spawnPosition).x = normalize(spawnPosition.x - 1, size);
               if (!canRollTumbleweed(world, spawnPosition)) break;
             }
             moveEntity(world, entity, spawnPosition);
-            pattern.memory.hidden = false;
+            writing(pattern.memory).hidden = false;
 
             // restore full hp
             if (entity[STATS]) {
-              entity[STATS].hp = entity[STATS].maxHp;
+              writing(entity[STATS]).hp = entity[STATS].maxHp;
             }
           } else if (pattern.memory.hidden === false) {
             if (random(0, 3) === 0) {
-              entity[FOG].fixed = false;
-              entity[MOVABLE].orientations = ["right"];
-              delete pattern.memory.hidden;
+              writing(entity[FOG]).fixed = false;
+              writing(entity[MOVABLE]).orientations = ["right"];
+              delete writing(pattern.memory).hidden;
             }
           } else if (entity[ORIENTABLE] && !entity[ORIENTABLE].facing) {
-            entity[ORIENTABLE].facing = orientations[random(0, 3)];
+            writing(entity[ORIENTABLE]).facing = orientations[random(0, 3)];
           } else if (
             !getCellEntities(world, facingPosition).some((cell: TypedEntity) =>
               (cell[BEHAVIOUR]?.patterns || []).some(
@@ -774,18 +775,18 @@ export default function setupAi(world: World) {
             )
           ) {
             if (!canRollTumbleweed(world, facingPosition)) {
-              entity[FOG].fixed = true;
-              entity[FOG].visibility = "hidden";
-              pattern.memory.hidden = true;
+              writing(entity[FOG]).fixed = true;
+              writing(entity[FOG]).visibility = "hidden";
+              writing(pattern.memory).hidden = true;
               moveEntity(world, entity, facingPosition);
             } else {
-              entity[MOVABLE].orientations = ["right"];
+              writing(entity[MOVABLE]).orientations = ["right"];
             }
           }
 
           // rotate tumbleweed
           if (entity[ORIENTABLE]?.facing) {
-            entity[ORIENTABLE].facing =
+            writing(entity[ORIENTABLE]).facing =
               orientations[
                 (orientations.indexOf(entity[ORIENTABLE].facing) + 1) % 4
               ];
@@ -816,23 +817,23 @@ export default function setupAi(world: World) {
             );
             if (shore) {
               const directions = relativeOrientations(world, entity[POSITION], shore, 1);
-              entity[MOVABLE].orientations = directions;
-              wormItem[ORIENTABLE].facing = directions[0];
+              writing(entity[MOVABLE]).orientations = directions;
+              writing(wormItem[ORIENTABLE]).facing = directions[0];
               rerenderEntity(world, wormItem);
             }
             continue;
           }
 
           if (!pattern.memory.origin) {
-            pattern.memory.origin = copy(entity[POSITION]);
-            pattern.memory.wait = random(0, 2);
+            writing(pattern.memory).origin = copy(entity[POSITION]);
+            writing(pattern.memory).wait = random(0, 2);
           }
 
           if (pattern.memory.wait > 0) {
-            pattern.memory.wait -= 1;
-            wormItem[ORIENTABLE].facing = undefined;
+            writing(pattern.memory).wait -= 1;
+            writing(wormItem[ORIENTABLE]).facing = undefined;
             rerenderEntity(world, wormItem);
-            entity[MOVABLE].orientations = [];
+            writing(entity[MOVABLE]).orientations = [];
             continue;
           }
 
@@ -863,14 +864,14 @@ export default function setupAi(world: World) {
           const immersible = isImmersible(world, target);
 
           if (isRoamable(world, entity, target) && !immersible) {
-            wormItem[ORIENTABLE].facing = orientation;
+            writing(wormItem[ORIENTABLE]).facing = orientation;
             rerenderEntity(world, wormItem);
-            entity[MOVABLE].orientations = [orientation];
-            pattern.memory.wait = choice(1, 3);
+            writing(entity[MOVABLE]).orientations = [orientation];
+            writing(pattern.memory).wait = choice(1, 3);
           } else if (distance > 3 && immersible) {
             // After washing ashore, roam here instead of trying to cross the lake.
-            delete pattern.memory.origin;
-            entity[MOVABLE].orientations = [];
+            delete writing(pattern.memory).origin;
+            writing(entity[MOVABLE]).orientations = [];
           }
         } else if (pattern.name === "fish") {
           const fishItem = world.getEntityById(entity[INVENTORY]?.items[0]);
@@ -890,12 +891,12 @@ export default function setupAi(world: World) {
             : Infinity;
 
           if (pattern.memory.wait > 0 && proximity >= 3) {
-            pattern.memory.wait -= 1;
+            writing(pattern.memory).wait -= 1;
             rerenderEntity(world, fishItem);
-            entity[MOVABLE].orientations = [];
+            writing(entity[MOVABLE]).orientations = [];
             continue;
           } else if (pattern.memory.move === 0) {
-            pattern.memory.move = random(2, 8);
+            writing(pattern.memory).move = random(2, 8);
           }
 
           const distance = getDistance(
@@ -932,14 +933,14 @@ export default function setupAi(world: World) {
             rotateOrientation(orientation, -offset),
             invertOrientation(orientation),
           ];
-          entity[MOVABLE].orientations = movements;
-          pattern.memory.move -= 1;
+          writing(entity[MOVABLE]).orientations = movements;
+          writing(pattern.memory).move -= 1;
           if (pattern.memory.move <= 0) {
-            pattern.memory.wait = choice(5, 15);
+            writing(pattern.memory).wait = choice(5, 15);
           }
         } else if (pattern.name === "chick") {
           if (!entity[TOOLTIP]) {
-            patterns.splice(patterns.indexOf(pattern), 1);
+            writing(patterns).splice(patterns.indexOf(pattern), 1);
             continue;
           }
 
@@ -981,18 +982,18 @@ export default function setupAi(world: World) {
             if (player && !memory.target) {
               memory.target = world.getEntityId(player);
               memory.pursuitOrigin = copy(entity[POSITION]);
-              faction.faction = "hostile";
+              writing(faction).faction = "hostile";
               delete memory.noise;
               delete memory.courtUntil;
               delete memory.mate;
-              Object.assign(entity[TOOLTIP], { idle: rage, dialogs: [], enemy: true, override: undefined, changed: true });
+              Object.assign(writing(entity[TOOLTIP]), { idle: rage, dialogs: [], enemy: true, override: undefined, changed: true });
               playRage(world, entity);
               populateItems(world, carrier, [{ weapon: "sword", material: "wood", bound: true, amount: 0 }]);
             } else if (!player && memory.target) {
               delete memory.target;
               const weapon = world.getEntityByIdAndComponents(entity[EQUIPPABLE]?.weapon, [ITEM]);
               if (weapon) spendItem(world, entity, weapon[ITEM], weapon);
-              Object.assign(entity[TOOLTIP], { idle: undefined, enemy: undefined, changed: true });
+              Object.assign(writing(entity[TOOLTIP]), { idle: undefined, enemy: undefined, changed: true });
             }
 
             if (!player && (!wounded || !away)) {
@@ -1030,8 +1031,8 @@ export default function setupAi(world: World) {
                 const partner = mate[BEHAVIOUR].patterns.find((p) => p.name === "chick")!.memory;
                 if (memory.mate !== world.getEntityId(mate)) {
                   memory.mate = world.getEntityId(mate);
-                  partner.mate = entityId;
-                  partner.courtUntil = memory.courtUntil;
+                  writing(partner).mate = entityId;
+                  writing(partner).courtUntil = memory.courtUntil;
                   chickenEmote(mate, partner, memory.courtUntil, heart);
                 }
                 if (getDistance(entity[POSITION], mate[POSITION], size, 1) === 1) {
@@ -1053,7 +1054,7 @@ export default function setupAi(world: World) {
                 // The hen holds the meeting point while the rooster approaches.
                 if (bird.type === "rooster") {
                   const next = findPath(world.metadata.gameEntity[LEVEL].walkable, entity[POSITION], mate[POSITION], true, true)[0];
-                  if (next) entity[MOVABLE].orientations = relativeOrientations(world, entity[POSITION], next, 1);
+                  if (next) writing(entity[MOVABLE]).orientations = relativeOrientations(world, entity[POSITION], next, 1);
                 }
                 continue;
               }
@@ -1068,7 +1069,7 @@ export default function setupAi(world: World) {
             [POSITION]
           );
           if (pattern.memory.loot && !lootEntity) {
-            pattern.memory.loot = undefined;
+            writing(pattern.memory).loot = undefined;
           }
 
           if (!movement && !pattern.memory.loot) {
@@ -1098,7 +1099,7 @@ export default function setupAi(world: World) {
                   )
                 ) {
                   lootEntity = lootable as TypedEntity<"POSITION">;
-                  pattern.memory.loot = world.getEntityId(lootable);
+                  writing(pattern.memory).loot = world.getEntityId(lootable);
                   if (!pursuit && !memory.courtUntil) chickenEmote(entity, pattern.memory, generation + 4, foodHeart);
                   break;
                 }
@@ -1118,7 +1119,7 @@ export default function setupAi(world: World) {
           if (pursuit && !movement) {
             const next = findPath(world.metadata.gameEntity[LEVEL].walkable, entity[POSITION], pursuit, true, true)[0];
             if (next && (!memory.target || inPursuitRange(memory.pursuitOrigin, next, size))) {
-              entity[MOVABLE].orientations = relativeOrientations(world, entity[POSITION], next, 1);
+              writing(entity[MOVABLE]).orientations = relativeOrientations(world, entity[POSITION], next, 1);
             }
             continue;
           }
@@ -1145,20 +1146,20 @@ export default function setupAi(world: World) {
             )[0];
             if (adjacent) {
               movement = rotateOrientation(outward, choice(-1, 1));
-              pattern.memory.wander = undefined;
+              writing(pattern.memory).wander = undefined;
             } else if (flee) {
               movement = outward;
-              pattern.memory.wander = undefined;
+              writing(pattern.memory).wander = undefined;
             } else if (
               nearby &&
               Math.random() < 0.01 &&
               !pattern.memory.noise
             ) {
               const call = bird.type === "hen" ? "Bok bok bok" : bird.type === "rooster" ? "\u010d" : "Chirp";
-              entity[TOOLTIP].dialogs = [createDialog(call)];
-              entity[TOOLTIP].override = "visible";
-              entity[TOOLTIP].changed = true;
-              pattern.memory.noise = generation + 2;
+              writing(entity[TOOLTIP]).dialogs = [createDialog(call)];
+              writing(entity[TOOLTIP]).override = "visible";
+              writing(entity[TOOLTIP]).changed = true;
+              writing(pattern.memory).noise = generation + 2;
             }
           }
 
@@ -1182,26 +1183,26 @@ export default function setupAi(world: World) {
               }
             } else if (Math.random() < 0.15) {
               movement = choice(...orientations);
-              pattern.memory.wander = movement;
+              writing(pattern.memory).wander = movement;
             }
           } else if (!movement && pattern.memory.wander) {
             if (Math.random() < 0.5) {
-              pattern.memory.wander = undefined;
+              writing(pattern.memory).wander = undefined;
             } else {
               movement = pattern.memory.wander;
             }
           }
 
           if (pattern.memory.noise && generation > pattern.memory.noise) {
-            entity[TOOLTIP].idle = undefined;
-            entity[TOOLTIP].dialogs = [];
-            entity[TOOLTIP].override = "hidden";
-            entity[TOOLTIP].changed = true;
-            pattern.memory.noise = undefined;
+            writing(entity[TOOLTIP]).idle = undefined;
+            writing(entity[TOOLTIP]).dialogs = [];
+            writing(entity[TOOLTIP]).override = "hidden";
+            writing(entity[TOOLTIP]).changed = true;
+            writing(pattern.memory).noise = undefined;
           }
 
           if (!movement) {
-            entity[MOVABLE].orientations = [];
+            writing(entity[MOVABLE]).orientations = [];
             continue;
           }
 
@@ -1242,13 +1243,13 @@ export default function setupAi(world: World) {
           }
 
           if (movement) {
-            entity[MOVABLE].orientations = [movement];
+            writing(entity[MOVABLE]).orientations = [movement];
           }
         } else if (pattern.name === "prism") {
           const facing = (entity[ORIENTABLE]?.facing ||
             orientations[random(0, orientations.length - 1)]) as Orientation;
 
-          entity[MOVABLE].orientations = [facing];
+          writing(entity[MOVABLE]).orientations = [facing];
 
           const delta = orientationPoints[facing];
           const target = add(entity[POSITION], delta);
@@ -1298,8 +1299,8 @@ export default function setupAi(world: World) {
                 ];
             }
 
-            if (entity[ORIENTABLE]) entity[ORIENTABLE].facing = newFacing;
-            entity[MOVABLE].orientations = [];
+            if (entity[ORIENTABLE]) writing(entity[ORIENTABLE]).facing = newFacing;
+            writing(entity[MOVABLE]).orientations = [];
             rerenderEntity(world, entity);
           }
 
@@ -1325,11 +1326,11 @@ export default function setupAi(world: World) {
           }
           if (inWalkableRange && entity[TOOLTIP] && !entity[TOOLTIP]?.idle) {
             playRage(world, entity);
-            entity[TOOLTIP].idle = rage;
-            entity[TOOLTIP].changed = true;
+            writing(entity[TOOLTIP]).idle = rage;
+            writing(entity[TOOLTIP]).changed = true;
           } else if (!inWalkableRange && entity[TOOLTIP]?.idle) {
-            entity[TOOLTIP].idle = undefined;
-            entity[TOOLTIP].changed = true;
+            writing(entity[TOOLTIP]).idle = undefined;
+            writing(entity[TOOLTIP]).changed = true;
           }
 
           break;
@@ -1361,27 +1362,27 @@ export default function setupAi(world: World) {
                   world.metadata.gameEntity[RENDERABLE].generation % 2
                 ];
             if (entity[TOOLTIP].idle?.id !== sprite.id) {
-              entity[TOOLTIP].idle = sprite;
-              entity[TOOLTIP].changed = true;
+              writing(entity[TOOLTIP]).idle = sprite;
+              writing(entity[TOOLTIP]).changed = true;
             }
 
             // open eyes by setting orientation
             if (entity[ORIENTABLE]) {
               if (close && !entity[ORIENTABLE].facing)
-                entity[ORIENTABLE].facing = attackingOrientations[0];
-              else if (!close) entity[ORIENTABLE].facing = undefined;
+                writing(entity[ORIENTABLE]).facing = attackingOrientations[0];
+              else if (!close) writing(entity[ORIENTABLE]).facing = undefined;
             }
 
             break;
           }
 
           if (entity[TOOLTIP].idle?.id === rage.id) {
-            entity[TOOLTIP].idle = undefined;
-            entity[TOOLTIP].changed = true;
+            writing(entity[TOOLTIP]).idle = undefined;
+            writing(entity[TOOLTIP]).changed = true;
           } else if (!isMoving) {
             playRage(world, entity);
-            entity[TOOLTIP].idle = rage;
-            entity[TOOLTIP].changed = true;
+            writing(entity[TOOLTIP]).idle = rage;
+            writing(entity[TOOLTIP]).changed = true;
           }
         } else if (pattern.name === "chase" || pattern.name === "chase_slow") {
           const heroEntity = getIdentifierAndComponents(world, "hero", [
@@ -1422,8 +1423,8 @@ export default function setupAi(world: World) {
           }
 
           if (pattern.memory.stepped && halfStep) {
-            entity[MOVABLE].orientations = [];
-            pattern.memory.stepped = false;
+            writing(entity[MOVABLE]).orientations = [];
+            writing(pattern.memory).stepped = false;
           } else {
             // don't run into spikes with any limb
             const limbs = getLimbs(world, entity);
@@ -1436,8 +1437,8 @@ export default function setupAi(world: World) {
                 )
               )
             );
-            entity[MOVABLE].orientations = movableOrientations;
-            pattern.memory.stepped = true;
+            writing(entity[MOVABLE]).orientations = movableOrientations;
+            writing(pattern.memory).stepped = true;
           }
           rerenderEntity(world, entity);
           break;
@@ -1456,7 +1457,7 @@ export default function setupAi(world: World) {
             continue;
 
           if (pattern.memory.percentage === undefined) {
-            pattern.memory.percentage = 100;
+            writing(pattern.memory).percentage = 100;
           }
 
           const percentage = (100 * entity[STATS].hp) / entity[STATS].maxHp;
@@ -1466,10 +1467,10 @@ export default function setupAi(world: World) {
             canCast(world, entity, spellItem) &&
             castableSpell(world, entity as TypedEntity<"INVENTORY">, spellItem)
           ) {
-            pattern.memory.percentage -= 20;
+            writing(pattern.memory).percentage -= 20;
             if (entity[TOOLTIP]?.idle) {
-              entity[TOOLTIP].idle = undefined;
-              entity[TOOLTIP].changed = true;
+              writing(entity[TOOLTIP]).idle = undefined;
+              writing(entity[TOOLTIP]).changed = true;
             }
             const viewables = world.getEntities([VIEWABLE, POSITION]);
             const viewable = getActiveViewable(viewables);
@@ -1478,10 +1479,10 @@ export default function setupAi(world: World) {
               entity[POSITION],
               viewable[POSITION]
             );
-            entity[ORIENTABLE].facing = choice(...orientations);
-            entity[MOVABLE].pendingOrientation = undefined;
-            entity[MOVABLE].orientations = [];
-            entity[ACTIONABLE].spellTriggered = true;
+            writing(entity[ORIENTABLE]).facing = choice(...orientations);
+            writing(entity[MOVABLE]).pendingOrientation = undefined;
+            writing(entity[MOVABLE]).orientations = [];
+            writing(entity[ACTIONABLE]).spellTriggered = true;
             break;
           }
         } else if (
@@ -1569,13 +1570,13 @@ export default function setupAi(world: World) {
             : { x: 0, y: 0 };
 
           if (isShooting && entity[ACTIONABLE]) {
-            entity[TOOLTIP].idle = undefined;
-            entity[TOOLTIP].changed = true;
+            writing(entity[TOOLTIP]).idle = undefined;
+            writing(entity[TOOLTIP]).changed = true;
 
             if (isSpell) {
-              entity[ACTIONABLE].spellTriggered = true;
+              writing(entity[ACTIONABLE]).spellTriggered = true;
             } else {
-              entity[ACTIONABLE].skillTriggered = true;
+              writing(entity[ACTIONABLE]).skillTriggered = true;
             }
             break;
           } else if (canShoot && attack && heroEntity) {
@@ -1627,12 +1628,12 @@ export default function setupAi(world: World) {
               entity[ACTIONABLE] &&
               shootingOrientation
             ) {
-              entity[ORIENTABLE].facing = shootingOrientation;
+              writing(entity[ORIENTABLE]).facing = shootingOrientation;
               if (entity[TOOLTIP].idle?.id !== rage.id) {
                 playRage(world, entity);
               }
-              entity[TOOLTIP].idle = rage;
-              entity[TOOLTIP].changed = true;
+              writing(entity[TOOLTIP]).idle = rage;
+              writing(entity[TOOLTIP]).changed = true;
               rerenderEntity(world, entity);
               break;
             }
@@ -1659,8 +1660,8 @@ export default function setupAi(world: World) {
                     3) %
                     4
                 ];
-              fleeingOrientations.push(sidestepOrientation);
-              fleeingOrientations.push(invertOrientation(sidestepOrientation));
+              writing(fleeingOrientations).push(sidestepOrientation);
+              writing(fleeingOrientations).push(invertOrientation(sidestepOrientation));
             }
             movements = fleeingOrientations;
           } else if (heroEntity && repositioning) {
@@ -1700,8 +1701,8 @@ export default function setupAi(world: World) {
 
           // casters only walk every second tick
           if (entity[ORIENTABLE]?.facing && halfStep) {
-            entity[MOVABLE].orientations = [];
-            entity[ORIENTABLE].facing = undefined;
+            writing(entity[MOVABLE]).orientations = [];
+            writing(entity[ORIENTABLE]).facing = undefined;
           } else {
             // don't run into spikes
             const movableOrientations = movements.filter((movingOrientation) =>
@@ -1711,7 +1712,7 @@ export default function setupAi(world: World) {
                 add(entity[POSITION], orientationPoints[movingOrientation])
               )
             );
-            entity[MOVABLE].orientations = movableOrientations;
+            writing(entity[MOVABLE]).orientations = movableOrientations;
           }
           rerenderEntity(world, entity);
           break;
@@ -1748,13 +1749,13 @@ export default function setupAi(world: World) {
                       (orientations.indexOf(iteration.orientation) + 1) % 4
                     ],
                   ];
-                  sidestepOrientations.push(
+                  writing(sidestepOrientations).push(
                     invertOrientation(sidestepOrientations[0])
                   );
                   if (Math.random() > 0.5) {
-                    sidestepOrientations.reverse();
+                    writing(sidestepOrientations).reverse();
                   }
-                  sidestepOrientations.push(
+                  writing(sidestepOrientations).push(
                     invertOrientation(iteration.orientation)
                   );
                   movements = sidestepOrientations;
@@ -1775,7 +1776,7 @@ export default function setupAi(world: World) {
             let randomize = 0;
             if (fleeingOrientations.length === 1) {
               randomize = Math.random() ** (distance - 0.5);
-              fleeingOrientations.push(
+              writing(fleeingOrientations).push(
                 orientations[
                   (orientations.indexOf(fleeingOrientations[0]) +
                     1 +
@@ -1784,13 +1785,13 @@ export default function setupAi(world: World) {
                 ]
               );
             }
-            fleeingOrientations.push(invertOrientation(fleeingOrientations[1]));
+            writing(fleeingOrientations).push(invertOrientation(fleeingOrientations[1]));
 
             if (randomize > 0.9) {
               if (Math.random() > 0.5) {
-                fleeingOrientations.reverse();
+                writing(fleeingOrientations).reverse();
               } else {
-                fleeingOrientations.push(fleeingOrientations.shift()!);
+                writing(fleeingOrientations).push(writing(fleeingOrientations).shift()!);
               }
             }
 
@@ -1799,12 +1800,12 @@ export default function setupAi(world: World) {
 
           const canFly = (direction: Orientation) =>
             isMovable(world, entity, add(entity[POSITION], orientationPoints[direction]));
-          entity[MOVABLE].orientations = movements.filter(canFly);
+          writing(entity[MOVABLE]).orientations = movements.filter(canFly);
 
           if (!sidestepped && flee) {
             let escape: Position[] = pattern.memory.escape || [];
             if (escape[0]?.x === entity[POSITION].x && escape[0].y === entity[POSITION].y) {
-              escape.shift();
+              writing(escape).shift();
             }
             if (!escape.length && !entity[MOVABLE].orientations.length) {
               const exit = orientations.find(canFly);
@@ -1821,31 +1822,31 @@ export default function setupAi(world: World) {
                   escape = findPath(world.metadata.gameEntity[LEVEL].walkable, entity[POSITION], target);
                   if (escape.length) break;
                 }
-                entity[MOVABLE].orientations = [exit];
+                writing(entity[MOVABLE]).orientations = [exit];
               }
             }
             if (escape.length) {
               const direction = relativeOrientations(world, entity[POSITION], escape[0])[0];
               if (direction && canFly(direction)) {
-                entity[MOVABLE].orientations = [direction];
+                writing(entity[MOVABLE]).orientations = [direction];
               } else escape = [];
             }
-            pattern.memory.escape = escape;
-          } else delete pattern.memory.escape;
+            writing(pattern.memory).escape = escape;
+          } else delete writing(pattern.memory).escape;
           break;
         } else if (pattern.name === "shout") {
           if (!entity[TOOLTIP]) continue;
           const memory = pattern.memory;
 
-          entity[TOOLTIP].enemy = true;
-          entity[TOOLTIP].override = "visible";
+          writing(entity[TOOLTIP]).enemy = true;
+          writing(entity[TOOLTIP]).override = "visible";
           for (const [key, value] of Object.entries(memory)) {
             // TODO: find a better way to infer types
             (entity[TOOLTIP] as any)[key] = value;
           }
-          entity[TOOLTIP].changed = true;
+          writing(entity[TOOLTIP]).changed = true;
 
-          patterns.splice(patterns.indexOf(pattern), 1);
+          writing(patterns).splice(patterns.indexOf(pattern), 1);
         } else if (pattern.name === "dialog") {
           if (!entity[TOOLTIP]) continue;
           const memory = pattern.memory;
@@ -1868,9 +1869,9 @@ export default function setupAi(world: World) {
             // TODO: find a better way to infer types
             (entity[TOOLTIP] as any)[key] = value;
           }
-          entity[TOOLTIP].changed = true;
+          writing(entity[TOOLTIP]).changed = true;
 
-          patterns.splice(patterns.indexOf(pattern), 1);
+          writing(patterns).splice(patterns.indexOf(pattern), 1);
         } else if (pattern.name === "lock") {
           const memory = pattern.memory;
 
@@ -1878,32 +1879,32 @@ export default function setupAi(world: World) {
           const targetEntity = world.assertById(memory.target);
           lockDoor(world, targetEntity);
 
-          patterns.splice(patterns.indexOf(pattern), 1);
+          writing(patterns).splice(patterns.indexOf(pattern), 1);
           break;
         } else if (pattern.name === "enrage") {
           if (!entity[TOOLTIP] || !entity[BELONGABLE]) continue;
           const memory = pattern.memory;
-          entity[BELONGABLE].faction = "hostile";
-          entity[TOOLTIP].changed = true;
+          writing(entity[BELONGABLE]).faction = "hostile";
+          writing(entity[TOOLTIP]).changed = true;
           playRage(world, entity);
-          entity[TOOLTIP].idle = rage;
-          entity[TOOLTIP].enemy = true;
-          entity[TOOLTIP].override = memory.shout ? "visible" : undefined;
-          entity[TOOLTIP].dialogs = memory.shout
+          writing(entity[TOOLTIP]).idle = rage;
+          writing(entity[TOOLTIP]).enemy = true;
+          writing(entity[TOOLTIP]).override = memory.shout ? "visible" : undefined;
+          writing(entity[TOOLTIP]).dialogs = memory.shout
             ? [createShout(memory.shout)]
             : [];
 
-          patterns.splice(patterns.indexOf(pattern), 1);
+          writing(patterns).splice(patterns.indexOf(pattern), 1);
         } else if (pattern.name === "soothe") {
           if (!entity[TOOLTIP] || !entity[BELONGABLE]) continue;
-          entity[BELONGABLE].faction = pattern.memory.faction || "settler";
-          entity[TOOLTIP].changed = true;
-          entity[TOOLTIP].idle = undefined;
-          entity[TOOLTIP].enemy = undefined;
-          entity[TOOLTIP].override = undefined;
-          entity[TOOLTIP].dialogs = [];
+          writing(entity[BELONGABLE]).faction = pattern.memory.faction || "settler";
+          writing(entity[TOOLTIP]).changed = true;
+          writing(entity[TOOLTIP]).idle = undefined;
+          writing(entity[TOOLTIP]).enemy = undefined;
+          writing(entity[TOOLTIP]).override = undefined;
+          writing(entity[TOOLTIP]).dialogs = [];
 
-          patterns.splice(patterns.indexOf(pattern), 1);
+          writing(patterns).splice(patterns.indexOf(pattern), 1);
         } else if (pattern.name === "watch") {
           const memory = pattern.memory;
           const nextIndex = patterns.indexOf(pattern) + 1;
@@ -1938,16 +1939,16 @@ export default function setupAi(world: World) {
               memory.target = undefined;
 
               if (patterns[nextIndex]?.name === "kill") {
-                patterns.splice(nextIndex, 1);
+                writing(patterns).splice(nextIndex, 1);
               }
 
               if (entity[TOOLTIP]) {
-                entity[TOOLTIP].idle = undefined;
-                entity[TOOLTIP].changed = true;
+                writing(entity[TOOLTIP]).idle = undefined;
+                writing(entity[TOOLTIP]).changed = true;
               }
 
               // walk back to beginning
-              patterns.splice(nextIndex, 0, {
+              writing(patterns).splice(nextIndex, 0, {
                 name: "move",
                 memory: { targetPosition: memory.origin },
               });
@@ -1991,7 +1992,7 @@ export default function setupAi(world: World) {
               isEnemy(world, entity) !== isEnemy(world, attackable)
             ) {
               memory.target = world.getEntityId(attackable);
-              patterns.splice(nextIndex, 0, {
+              writing(patterns).splice(nextIndex, 0, {
                 name: "kill",
                 memory: { target: memory.target },
               });
@@ -2000,15 +2001,15 @@ export default function setupAi(world: World) {
                 if (entity[TOOLTIP].idle?.id !== rage.id) {
                   playRage(world, entity);
                 }
-                entity[TOOLTIP].idle = rage;
-                entity[TOOLTIP].changed = true;
+                writing(entity[TOOLTIP]).idle = rage;
+                writing(entity[TOOLTIP]).changed = true;
               }
               break;
             }
           }
         } else if (pattern.name === "guard") {
           const memory = pattern.memory;
-          entity[MOVABLE].orientations = [];
+          writing(entity[MOVABLE]).orientations = [];
 
           // assign entrance
           if (!memory.entrance) {
@@ -2028,7 +2029,7 @@ export default function setupAi(world: World) {
 
           // invalid placement of guard
           if (!memory.entrance) {
-            patterns.splice(patterns.indexOf(pattern), 1);
+            writing(patterns).splice(patterns.indexOf(pattern), 1);
             continue;
           }
 
@@ -2076,7 +2077,7 @@ export default function setupAi(world: World) {
                 world,
                 add(entity[POSITION], orientationPoints.right)
               ) !== 0;
-            entity[MOVABLE].orientations = [
+            writing(entity[MOVABLE]).orientations = [
               sidesteppedOrientation ||
                 awayFromVisitor ||
                 (leftPath && !rightPath && "right") ||
@@ -2085,14 +2086,14 @@ export default function setupAi(world: World) {
             ];
             break;
           } else if (shouldClose && sidesteppedOrientation) {
-            entity[MOVABLE].orientations = [
+            writing(entity[MOVABLE]).orientations = [
               invertOrientation(sidesteppedOrientation),
             ];
             break;
           }
         } else if (pattern.name === "gate") {
           const memory = pattern.memory;
-          entity[MOVABLE].orientations = [];
+          writing(entity[MOVABLE]).orientations = [];
 
           if (!memory.entrance && memory.gate) {
             const lockable = getLockable(world, memory.gate);
@@ -2109,7 +2110,7 @@ export default function setupAi(world: World) {
             !memory.inn ||
             !memory.radius
           ) {
-            patterns.splice(patterns.indexOf(pattern), 1);
+            writing(patterns).splice(patterns.indexOf(pattern), 1);
             continue;
           }
 
@@ -2141,14 +2142,14 @@ export default function setupAi(world: World) {
           );
 
           if (shouldOpen && targetDistance > 0) {
-            entity[MOVABLE].orientations = relativeOrientations(
+            writing(entity[MOVABLE]).orientations = relativeOrientations(
               world,
               entity[POSITION],
               memory.target
             );
             break;
           } else if (shouldClose && originDistance > 0) {
-            entity[MOVABLE].orientations = relativeOrientations(
+            writing(entity[MOVABLE]).orientations = relativeOrientations(
               world,
               entity[POSITION],
               memory.origin
@@ -2157,7 +2158,7 @@ export default function setupAi(world: World) {
           }
         } else if (pattern.name === "move") {
           const memory = pattern.memory;
-          entity[MOVABLE].orientations = [];
+          writing(entity[MOVABLE]).orientations = [];
 
           // recalculate path if path obstructed
           const uninitialized = !memory.path;
@@ -2168,7 +2169,7 @@ export default function setupAi(world: World) {
 
           // finish if path reached
           if (hasArrived) {
-            patterns.splice(patterns.indexOf(pattern), 1);
+            writing(patterns).splice(patterns.indexOf(pattern), 1);
             continue;
           }
 
@@ -2210,7 +2211,7 @@ export default function setupAi(world: World) {
           }
 
           if (attemptedPosition && !pathObstructed) {
-            if (!isSnowy(world, attemptedPosition)) memory.path.shift();
+            if (!isSnowy(world, attemptedPosition)) writing(memory.path).shift();
 
             const targetOrientation = relativeOrientations(
               world,
@@ -2218,14 +2219,14 @@ export default function setupAi(world: World) {
               attemptedPosition,
               1
             )[0];
-            entity[MOVABLE].orientations = targetOrientation
+            writing(entity[MOVABLE]).orientations = targetOrientation
               ? [targetOrientation]
               : [];
           }
           break;
         } else if (pattern.name === "rose") {
           if (!entity[STATS] || !entity[ORIENTABLE]) {
-            patterns.splice(patterns.indexOf(pattern), 1);
+            writing(patterns).splice(patterns.indexOf(pattern), 1);
             continue;
           }
 
@@ -2253,20 +2254,20 @@ export default function setupAi(world: World) {
                     3) %
                     4
                 ];
-              fleeingOrientations.push(sidestepOrientation);
-              fleeingOrientations.push(invertOrientation(sidestepOrientation));
+              writing(fleeingOrientations).push(sidestepOrientation);
+              writing(fleeingOrientations).push(invertOrientation(sidestepOrientation));
             }
 
             if (entity[ORIENTABLE].facing) {
-              entity[MOVABLE].orientations = [];
-              entity[ORIENTABLE].facing = undefined;
+              writing(entity[MOVABLE]).orientations = [];
+              writing(entity[ORIENTABLE]).facing = undefined;
             } else {
-              entity[MOVABLE].orientations = fleeingOrientations;
+              writing(entity[MOVABLE]).orientations = fleeingOrientations;
             }
           }
         } else if (pattern.name === "clover") {
           if (!entity[STATS] || !entity[ORIENTABLE] || !entity[TOOLTIP]) {
-            patterns.splice(patterns.indexOf(pattern), 1);
+            writing(patterns).splice(patterns.indexOf(pattern), 1);
             continue;
           }
 
@@ -2285,7 +2286,7 @@ export default function setupAi(world: World) {
           if (distance > (pattern.memory.range ?? 5)) break;
 
           const generation = (pattern.memory.generation || 0) + 1;
-          pattern.memory.generation = generation;
+          writing(pattern.memory).generation = generation;
 
           const healingDelay = 16;
           const healingPause = 3;
@@ -2305,7 +2306,7 @@ export default function setupAi(world: World) {
                 entity[STATS],
                 healingAmount
               );
-              entity[STATS].hp = hp;
+              writing(entity[STATS]).hp = hp;
               createAmountMarker(world, entity, healing, "up", "heal");
               if (healing > 0) {
                 play(world, entity, "pickup", { ...pickupOptions.hp });
@@ -2313,13 +2314,13 @@ export default function setupAi(world: World) {
             }
 
             if ((healing && !done && entity[TOOLTIP].idle) || restart) {
-              entity[TOOLTIP].idle = undefined;
-              entity[TOOLTIP].changed = true;
-              if (restart) pattern.memory.generation = 0;
+              writing(entity[TOOLTIP]).idle = undefined;
+              writing(entity[TOOLTIP]).changed = true;
+              if (restart) writing(pattern.memory).generation = 0;
             } else if (((wait && !healing) || done) && !entity[TOOLTIP].idle) {
               playRage(world, entity);
-              entity[TOOLTIP].idle = rage;
-              entity[TOOLTIP].changed = true;
+              writing(entity[TOOLTIP]).idle = rage;
+              writing(entity[TOOLTIP]).changed = true;
             }
             break;
           }
@@ -2352,7 +2353,7 @@ export default function setupAi(world: World) {
             : placementPattern
             ? { [POSITION]: pattern.memory.targetPosition }
             : world.getEntityById(memory.target);
-          entity[MOVABLE].orientations = [];
+          writing(entity[MOVABLE]).orientations = [];
 
           // end if target not actionable
           const killed =
@@ -2388,7 +2389,7 @@ export default function setupAi(world: World) {
 
           if (killed || healed || unlocked || collected || dropped) {
             if (pursuingHero) break;
-            patterns.splice(patterns.indexOf(pattern), 1);
+            writing(patterns).splice(patterns.indexOf(pattern), 1);
             continue;
           }
 
@@ -2454,7 +2455,7 @@ export default function setupAi(world: World) {
               !attemptedPosition ||
               !inPursuitRange(memory.pursuitOrigin, attemptedPosition, size))
           ) {
-            patterns.splice(patterns.indexOf(pattern), 1);
+            writing(patterns).splice(patterns.indexOf(pattern), 1);
             continue;
           }
 
@@ -2467,11 +2468,11 @@ export default function setupAi(world: World) {
                 attemptedPosition,
                 1
               )[0];
-              entity[MOVABLE].orientations = [targetOrientation];
+              writing(entity[MOVABLE]).orientations = [targetOrientation];
             }
 
             if (hasArrived && pattern.name === "unlock" && entity[ACTIONABLE]) {
-              entity[ACTIONABLE].interactTriggered = true;
+              writing(entity[ACTIONABLE]).interactTriggered = true;
             } else if (hasArrived && placementPattern) {
               if (pattern.name === "drop") {
                 dropEntity(
@@ -2483,7 +2484,7 @@ export default function setupAi(world: World) {
             }
 
             if ((!hasArrived || !movablePattern) && memory.path)
-              memory.path.shift();
+              writing(memory.path).shift();
           }
           break;
         } else if (pattern.name === "sell") {
@@ -2491,15 +2492,15 @@ export default function setupAi(world: World) {
             deals: pattern.memory.deals,
             tabs: ["buy"],
           });
-          patterns.splice(patterns.indexOf(pattern), 1);
+          writing(patterns).splice(patterns.indexOf(pattern), 1);
           break;
         } else if (pattern.name === "action") {
           if (entity[ACTIONABLE] && pattern.memory.spell) {
-            entity[ACTIONABLE].spellTriggered = true;
+            writing(entity[ACTIONABLE]).spellTriggered = true;
           } else if (entity[ACTIONABLE] && pattern.memory.skill) {
-            entity[ACTIONABLE].skillTriggered = true;
+            writing(entity[ACTIONABLE]).skillTriggered = true;
           }
-          patterns.splice(patterns.indexOf(pattern), 1);
+          writing(patterns).splice(patterns.indexOf(pattern), 1);
           break;
         } else if (pattern.name === "invincible") {
           // drop loaded charges
@@ -2511,7 +2512,7 @@ export default function setupAi(world: World) {
               },
               entity[POSITION]
             );
-            entity[RECHARGABLE].hit = false;
+            writing(entity[RECHARGABLE]).hit = false;
           }
 
           // drop any stuck arrows of all limbs
@@ -2526,7 +2527,7 @@ export default function setupAi(world: World) {
                 },
                 requireComponent(limbEntity, POSITION)
               );
-              limbEntity[SHOOTABLE].shots = 0;
+              writing(limbEntity[SHOOTABLE]).shots = 0;
               world.removeComponentFromEntity(
                 limbEntity as TypedEntity<"SHOOTABLE">,
                 "SHOOTABLE"
@@ -2549,7 +2550,7 @@ export default function setupAi(world: World) {
           }
 
           addCollidable(world, entity, {});
-          patterns.splice(patterns.indexOf(pattern), 1);
+          writing(patterns).splice(patterns.indexOf(pattern), 1);
         } else if (pattern.name === "vulnerable") {
           const limbs = getLimbs(world, entity);
           for (const limbEntity of limbs) {
@@ -2565,7 +2566,7 @@ export default function setupAi(world: World) {
             entity as TypedEntity<"COLLIDABLE">,
             "COLLIDABLE"
           );
-          patterns.splice(patterns.indexOf(pattern), 1);
+          writing(patterns).splice(patterns.indexOf(pattern), 1);
         } else if (pattern.name === "spawner") {
           const spawners = world
             .getEntities([IDENTIFIABLE, BEHAVIOUR])
@@ -2595,7 +2596,7 @@ export default function setupAi(world: World) {
           if (countdown === undefined) {
             // remove spawner
             if (pattern.memory.types.length === 0) {
-              patterns.splice(patterns.indexOf(pattern), 1);
+              writing(patterns).splice(patterns.indexOf(pattern), 1);
               disposeEntity(world, entity);
               break;
             }
@@ -2605,12 +2606,12 @@ export default function setupAi(world: World) {
               const spawnerPattern = spawner[BEHAVIOUR].patterns[0];
               if (!spawnerPattern) return;
 
-              spawnerPattern.memory.countdown = generation + spawnerCountdownTicks + 1;
+              writing(spawnerPattern.memory).countdown = generation + spawnerCountdownTicks + 1;
             });
           } else if (countdown === 0) {
             // spawn next mob
-            pattern.memory.types.shift();
-            pattern.memory.countdown = undefined;
+            writing(pattern.memory.types).shift();
+            writing(pattern.memory).countdown = undefined;
 
             if (typeof nextSpawn === "number") {
               const mob = world.getEntityByIdAndComponents(nextSpawn, [BEHAVIOUR]);
@@ -2624,7 +2625,7 @@ export default function setupAi(world: World) {
                 "fog"
               ).cell;
               const wave = `${pattern.memory.name}:mob`;
-              if (mobEntity[IDENTIFIABLE]) mobEntity[IDENTIFIABLE].name = wave;
+              if (mobEntity[IDENTIFIABLE]) writing(mobEntity[IDENTIFIABLE]).name = wave;
               else setIdentifier(world, mobEntity, wave);
               registerEntity(world, mobEntity);
             }
@@ -2634,7 +2635,7 @@ export default function setupAi(world: World) {
             showSpawnerCountdown(world, entity, countdown);
         } else if (pattern.name === "dummy") {
           if (!entity[STATS]) {
-            patterns.splice(patterns.indexOf(pattern), 1);
+            writing(patterns).splice(patterns.indexOf(pattern), 1);
             continue;
           }
 
@@ -2674,9 +2675,9 @@ export default function setupAi(world: World) {
             baitEntity &&
             world.getEntityById(pattern.memory.escaping) !== baitEntity
           ) {
-            pattern.memory.escaping = undefined;
+            writing(pattern.memory).escaping = undefined;
           } else if (fishEntity && fishEntity[HOOKABLE].escaping) {
-            pattern.memory.escaping = fishEntity[HOOKABLE].hooked;
+            writing(pattern.memory).escaping = fishEntity[HOOKABLE].hooked;
           } else if (
             baitEntity &&
             baitEntity[BAITABLE].caught &&
@@ -2684,10 +2685,10 @@ export default function setupAi(world: World) {
             fishEntity[HOOKABLE].hooked !== baitId
           ) {
             // abort if other fish caught first
-            pattern.memory.escaping = baitId;
+            writing(pattern.memory).escaping = baitId;
           } else if (fishEntity && fishEntity[HOOKABLE].catching) {
-            pattern.memory.caught = fishEntity[HOOKABLE].catching;
-            fishEntity[MOVABLE].orientations = [];
+            writing(pattern.memory).caught = fishEntity[HOOKABLE].catching;
+            writing(fishEntity[MOVABLE]).orientations = [];
           }
 
           if (
@@ -2753,8 +2754,8 @@ export default function setupAi(world: World) {
                 flying: false,
                 swimming: true,
               });
-              pattern.memory.fish = newFish[ITEM].carrier;
-              entity[FISHABLE].population -= 1;
+              writing(pattern.memory).fish = newFish[ITEM].carrier;
+              writing(entity[FISHABLE]).population -= 1;
             }
           } else if (
             fishEntity &&
@@ -2769,10 +2770,10 @@ export default function setupAi(world: World) {
               pattern.memory.fish = undefined;
               pattern.memory.caught = undefined;
               pattern.memory.stranded = undefined;
-              entity[FISHABLE].population += 1;
+              writing(entity[FISHABLE]).population += 1;
             } else if (pattern.memory.caught) {
               // let fish sit for one tick after being caught
-              pattern.memory.caught = undefined;
+              writing(pattern.memory).caught = undefined;
             } else {
               // let fish swim back to habitat
               const movement = relativeOrientations(
@@ -2792,10 +2793,10 @@ export default function setupAi(world: World) {
                 hopping ||
                 (stranded && pattern.memory.stranded === undefined)
               ) {
-                pattern.memory.stranded = generation;
+                writing(pattern.memory).stranded = generation;
               }
 
-              fishEntity[MOVABLE].swimming = !hopping;
+              writing(fishEntity[MOVABLE]).swimming = !hopping;
 
               if (
                 !stranded ||
@@ -2803,9 +2804,9 @@ export default function setupAi(world: World) {
                 generation % 4 === 0 ||
                 random(0, 10) === 0
               ) {
-                fishEntity[MOVABLE].orientations = movement;
+                writing(fishEntity[MOVABLE]).orientations = movement;
               } else {
-                fishEntity[MOVABLE].orientations = [];
+                writing(fishEntity[MOVABLE]).orientations = [];
               }
             }
           } else if (baitEntity && fishEntity && fishEntity[INVENTORY].items.length) {
@@ -2821,12 +2822,12 @@ export default function setupAi(world: World) {
             )[ITEM].stackable;
             if (fishType === "seastar") {
               if (fishEntity[MOVABLE].orientations.length > 0) {
-                fishEntity[MOVABLE].orientations = [];
+                writing(fishEntity[MOVABLE]).orientations = [];
               } else {
-                fishEntity[MOVABLE].orientations = movements;
+                writing(fishEntity[MOVABLE]).orientations = movements;
               }
             } else {
-              fishEntity[MOVABLE].orientations =
+              writing(fishEntity[MOVABLE]).orientations =
                 movements.length === 0
                   ? [choice(...orientations)]
                   : getDistance(
@@ -2864,13 +2865,13 @@ export default function setupAi(world: World) {
 
           if (!heroEntity || isDead(world, heroEntity)) continue;
           else if (!entity[STATS] || !entity[SPRITE] || !entity[TOOLTIP]) {
-            patterns.splice(patterns.indexOf(pattern), 1);
+            writing(patterns).splice(patterns.indexOf(pattern), 1);
             continue;
           }
 
           if (pattern.memory.phase === undefined) {
             // set initial phase and hp trigger
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               { name: "ilex", memory: { phase: 40 } },
@@ -2900,7 +2901,7 @@ export default function setupAi(world: World) {
               requireComponent(limb, ORIENTABLE).facing = "left";
               rerenderEntity(world, limb);
             });
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               { name: "dialog", memory: { idle: rage } },
@@ -2958,7 +2959,7 @@ export default function setupAi(world: World) {
             });
 
             // wait and go to next phase
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               { name: "wait", memory: { ticks: 20 } },
@@ -2972,7 +2973,7 @@ export default function setupAi(world: World) {
             );
             if (availableLimbs.length === 0) {
               // no limbs available, skip
-              patterns.splice(patterns.indexOf(pattern), 1, {
+              writing(patterns).splice(patterns.indexOf(pattern), 1, {
                 name: "ilex",
                 memory: { phase: 10 },
               });
@@ -2984,7 +2985,7 @@ export default function setupAi(world: World) {
               registerEntity(world, limb);
             });
 
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               { name: "dialog", memory: { idle: rage2 } },
@@ -3022,7 +3023,7 @@ export default function setupAi(world: World) {
               requireComponent(selectedLimb, ORIENTABLE).facing = undefined;
               rerenderEntity(world, selectedLimb);
             }
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               { name: "wait", memory: { ticks: 5 } },
@@ -3041,7 +3042,7 @@ export default function setupAi(world: World) {
               requireComponent(selectedLimb, ORIENTABLE).facing = "up";
               rerenderEntity(world, selectedLimb);
 
-              patterns.splice(patterns.indexOf(pattern) + 1, 0, {
+              writing(patterns).splice(patterns.indexOf(pattern) + 1, 0, {
                 name: "ilex",
                 memory: { phase: 41 },
               });
@@ -3065,7 +3066,7 @@ export default function setupAi(world: World) {
               requireComponent(limb, ORIENTABLE).facing = "down";
               registerEntity(world, limb);
             });
-            patterns.splice(patterns.indexOf(pattern), 1, {
+            writing(patterns).splice(patterns.indexOf(pattern), 1, {
               name: "wait",
               memory: { ticks: 2 },
             });
@@ -3114,7 +3115,7 @@ export default function setupAi(world: World) {
                 Math.abs(iteration.direction.y) * orbitPositions[0].y +
                 Math.abs(iteration.normal.y) * entity[POSITION].y,
             };
-            pattern.memory.positions = [
+            writing(pattern.memory).positions = [
               intersectingPosition,
               ...orbitPositions,
             ];
@@ -3122,8 +3123,8 @@ export default function setupAi(world: World) {
           }
 
           if (!pattern.memory.rage) {
-            pattern.memory.rage = true;
-            patterns.splice(
+            writing(pattern.memory).rage = true;
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               0,
               { name: "dialog", memory: { idle: rage } },
@@ -3133,7 +3134,7 @@ export default function setupAi(world: World) {
             continue;
           }
 
-          pattern.memory.rage = false;
+          writing(pattern.memory).rage = false;
 
           shootHoming(world, entity, {
             type: "ironOrbit",
@@ -3175,7 +3176,7 @@ export default function setupAi(world: World) {
             !castableEntity ||
             !stemEntity
           ) {
-            patterns.splice(patterns.indexOf(pattern), 1);
+            writing(patterns).splice(patterns.indexOf(pattern), 1);
             continue;
           }
 
@@ -3187,7 +3188,7 @@ export default function setupAi(world: World) {
 
           if (pattern.memory.phase === undefined) {
             // set initial phase and low hp trigger
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               { name: "oak_boss", memory: { phase: 40 } },
@@ -3204,22 +3205,22 @@ export default function setupAi(world: World) {
 
           if (pattern.memory.phase === 0) {
             // sleep until player clicks and wakes up
-            entity[TOOLTIP].idle = [sleep1, sleep2][generation % 2];
-            entity[TOOLTIP].changed = true;
+            writing(entity[TOOLTIP]).idle = [sleep1, sleep2][generation % 2];
+            writing(entity[TOOLTIP]).changed = true;
 
             if (entity[CLICKABLE]?.clicked) {
-              entity[BELONGABLE].faction = "wild";
-              entity[TOOLTIP].override = "hidden";
-              entity[TOOLTIP].changed = true;
+              writing(entity[BELONGABLE]).faction = "wild";
+              writing(entity[TOOLTIP]).override = "hidden";
+              writing(entity[TOOLTIP]).changed = true;
 
-              entity[TOOLTIP].idle = undefined;
+              writing(entity[TOOLTIP]).idle = undefined;
 
               world.removeComponentFromEntity(
                 entity as TypedEntity<"CLICKABLE">,
                 "CLICKABLE"
               );
 
-              patterns.splice(
+              writing(patterns).splice(
                 patterns.indexOf(pattern),
                 1,
                 { name: "dialog", memory: { override: "hidden" } },
@@ -3239,7 +3240,7 @@ export default function setupAi(world: World) {
               rerenderEntity(world, eyeEntity);
             });
 
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               { name: "wait", memory: { ticks: 2 } },
@@ -3247,7 +3248,7 @@ export default function setupAi(world: World) {
             );
           } else if (pattern.memory.phase === 2) {
             // shout at player
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               {
@@ -3284,7 +3285,7 @@ export default function setupAi(world: World) {
             );
           } else if (pattern.memory.phase === 3) {
             // hide dialogs
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               { name: "dialog", memory: { override: "hidden", dialogs: [] } },
@@ -3315,7 +3316,7 @@ export default function setupAi(world: World) {
               ],
             });
 
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               { name: "wait", memory: { ticks: 3 } },
@@ -3323,7 +3324,7 @@ export default function setupAi(world: World) {
             );
           } else if (pattern.memory.phase === 5) {
             // become vulnerable and rage before first wave
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               { name: "vulnerable", memory: {} },
@@ -3345,7 +3346,7 @@ export default function setupAi(world: World) {
               },
             });
 
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               { name: "wait", memory: { ticks: 10 } },
@@ -3357,10 +3358,10 @@ export default function setupAi(world: World) {
 
             if (pattern.memory.shuffled) {
               phases = shuffle(pattern.memory.shuffled.slice(0, 1));
-              phases.splice(random(0, 1), 0, pattern.memory.shuffled[1]);
+              writing(phases).splice(random(0, 1), 0, pattern.memory.shuffled[1]);
             }
 
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               ...phases.map(
@@ -3370,7 +3371,7 @@ export default function setupAi(world: World) {
             );
           } else if (pattern.memory.phase === 10) {
             // queue homing phase several times
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               ...Array.from({ length: 2 }).map(
@@ -3379,7 +3380,7 @@ export default function setupAi(world: World) {
             );
           } else if (pattern.memory.phase === 11) {
             // rage oak and towers before shooting homing shot
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               { name: "invincible", memory: {} },
@@ -3401,7 +3402,7 @@ export default function setupAi(world: World) {
                 ? availableTowers
                 : shuffle(availableTowers).slice(-1);
             selectedTowers.forEach((towerEntity) => {
-              towerEntity[BEHAVIOUR].patterns = [
+              writing(towerEntity[BEHAVIOUR]).patterns = [
                 {
                   name: "oak_tower",
                   memory: { phase: towerPhase, flipped: towerFlipped },
@@ -3417,7 +3418,7 @@ export default function setupAi(world: World) {
               ttl: 25,
             });
             setIdentifier(world, homingEntity, "oak:homing");
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               { name: "wait", memory: { ticks: 4 } },
@@ -3464,7 +3465,7 @@ export default function setupAi(world: World) {
               });
             });
 
-            patterns.splice(patterns.indexOf(pattern), 1, {
+            writing(patterns).splice(patterns.indexOf(pattern), 1, {
               name: "oak_boss",
               memory: { phase: 14, generation },
             });
@@ -3477,10 +3478,10 @@ export default function setupAi(world: World) {
               getIdentifiersAndComponents(world, "oak:tower", [
                 BEHAVIOUR,
               ]).forEach((towerEntity) => {
-                towerEntity[BEHAVIOUR].patterns = [];
+                writing(towerEntity[BEHAVIOUR]).patterns = [];
               });
 
-              patterns.splice(
+              writing(patterns).splice(
                 patterns.indexOf(pattern),
                 1,
 
@@ -3490,7 +3491,7 @@ export default function setupAi(world: World) {
             }
           } else if (pattern.memory.phase === 20) {
             // queue wave phase several times
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               ...Array.from({ length: 3 }).map(
@@ -3499,7 +3500,7 @@ export default function setupAi(world: World) {
             );
           } else if (pattern.memory.phase === 21) {
             // rage before wave and queue towers
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               { name: "dialog", memory: { idle: rage } },
@@ -3519,10 +3520,10 @@ export default function setupAi(world: World) {
                 [ITEM]
               );
               if (!spellItem) return;
-              spellItem[ITEM].spell = "wave";
-              spellItem[ITEM].material = "iron";
-              spellItem[ITEM].element = undefined;
-              towerEntity[BEHAVIOUR].patterns = [
+              writing(spellItem[ITEM]).spell = "wave";
+              writing(spellItem[ITEM]).material = "iron";
+              writing(spellItem[ITEM]).element = undefined;
+              writing(towerEntity[BEHAVIOUR]).patterns = [
                 { name: "wait", memory: { ticks: random(5, 13) } },
                 { name: "dialog", memory: { idle: rage } },
                 { name: "wait", memory: { ticks: 2 } },
@@ -3542,7 +3543,7 @@ export default function setupAi(world: World) {
               },
             });
 
-            patterns.splice(patterns.indexOf(pattern), 1, {
+            writing(patterns).splice(patterns.indexOf(pattern), 1, {
               name: "wait",
               memory: { ticks: 15 },
             });
@@ -3587,7 +3588,7 @@ export default function setupAi(world: World) {
 
             if (selectedSpawns.length === 0) {
               // no plants left, let towers heal only
-              patterns.splice(patterns.indexOf(pattern), 1, {
+              writing(patterns).splice(patterns.indexOf(pattern), 1, {
                 name: "oak_boss",
                 memory: { phase: 33 },
               });
@@ -3604,7 +3605,7 @@ export default function setupAi(world: World) {
               });
             }
 
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               { name: "invincible", memory: {} },
@@ -3644,7 +3645,7 @@ export default function setupAi(world: World) {
                 pattern.name === "oak_boss" &&
                 (pattern.memory.phase === 30 || pattern.memory.phase === 31)
             ).length;
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               { name: "wait", memory: { ticks: 4 } },
@@ -3666,14 +3667,14 @@ export default function setupAi(world: World) {
                 [ITEM]
               );
               if (!spellItem) return;
-              spellItem[ITEM].spell = "bolt";
-              spellItem[ITEM].material = undefined;
-              spellItem[ITEM].element = "earth";
-              towerEntity[ORIENTABLE].facing =
+              writing(spellItem[ITEM]).spell = "bolt";
+              writing(spellItem[ITEM]).material = undefined;
+              writing(spellItem[ITEM]).element = "earth";
+              writing(towerEntity[ORIENTABLE]).facing =
                 signedDistance(towerEntity[POSITION].x, 0, size) > 0
                   ? "right"
                   : "left";
-              towerEntity[BEHAVIOUR].patterns = [
+              writing(towerEntity[BEHAVIOUR]).patterns = [
                 { name: "wait", memory: { ticks: index * 2 + 1 } },
                 ...Array.from({ length: 5 })
                   .map(
@@ -3689,7 +3690,7 @@ export default function setupAi(world: World) {
                   .flat(),
               ];
             });
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               {
@@ -3706,9 +3707,9 @@ export default function setupAi(world: World) {
               [BEHAVIOUR]
             );
             availableTowers.forEach((towerEntity) => {
-              towerEntity[BEHAVIOUR].patterns = [];
+              writing(towerEntity[BEHAVIOUR]).patterns = [];
             });
-            patterns.splice(patterns.indexOf(pattern), 1);
+            writing(patterns).splice(patterns.indexOf(pattern), 1);
           } else if (pattern.memory.phase === 40) {
             const bushEntities = world
               .getEntities([IDENTIFIABLE])
@@ -3729,7 +3730,7 @@ export default function setupAi(world: World) {
 
             if (percentage <= lowHpPercentage) {
               // advance to final phase and drop remaining phases
-              entity[BEHAVIOUR].patterns = [
+              writing(entity[BEHAVIOUR]).patterns = [
                 { name: "oak_boss", memory: { phase: 41 } },
               ];
 
@@ -3740,7 +3741,7 @@ export default function setupAi(world: World) {
                 [BEHAVIOUR]
               );
               availableTowers.forEach((towerEntity) => {
-                towerEntity[BEHAVIOUR].patterns = [
+                writing(towerEntity[BEHAVIOUR]).patterns = [
                   { name: "dialog", memory: { idle: undefined } },
                 ];
               });
@@ -3752,7 +3753,7 @@ export default function setupAi(world: World) {
                   pattern.name === "oak_boss" &&
                   (pattern.memory.phase === 30 || pattern.memory.phase === 31)
               );
-              patterns.splice(
+              writing(patterns).splice(
                 lastHealIndex === -1
                   ? patterns.indexOf(pattern) + 1
                   : lastHealIndex + 1,
@@ -3770,7 +3771,7 @@ export default function setupAi(world: World) {
             continue;
           } else if (pattern.memory.phase === 41) {
             // scream in despair
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               { name: "invincible", memory: {} },
@@ -3797,7 +3798,7 @@ export default function setupAi(world: World) {
             );
           } else if (pattern.memory.phase === 50) {
             // show rage before wave
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               { name: "dialog", memory: { idle: rage } },
@@ -3816,13 +3817,13 @@ export default function setupAi(world: World) {
                 material: "gold",
               },
             });
-            patterns.splice(patterns.indexOf(pattern), 1, {
+            writing(patterns).splice(patterns.indexOf(pattern), 1, {
               name: "oak_boss",
               memory: { phase: 52 },
             });
           } else if (pattern.memory.phase === 52) {
             // show rage before casting branch
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               { name: "dialog", memory: { idle: rage } },
@@ -3843,7 +3844,7 @@ export default function setupAi(world: World) {
                 threshold: entity[STATS].hp - branchThreshold,
               }
             );
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               { name: "wait", memory: { ticks: 3 } },
@@ -3853,13 +3854,13 @@ export default function setupAi(world: World) {
             );
           } else if (pattern.memory.phase === 54) {
             // set orientation
-            castableEntity[ORIENTABLE].facing = relativeOrientations(
+            writing(castableEntity[ORIENTABLE]).facing = relativeOrientations(
               world,
               castableEntity[POSITION],
               heroEntity[POSITION]
             )[0];
 
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               { name: "wait", memory: { ticks: 1 } },
@@ -3878,7 +3879,7 @@ export default function setupAi(world: World) {
               },
             });
 
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               { name: "wait", memory: { ticks: 3 } },
@@ -3886,22 +3887,22 @@ export default function setupAi(world: World) {
             );
           } else if (pattern.memory.phase === 56) {
             // reset orientation
-            castableEntity[ORIENTABLE].facing = undefined;
-            patterns.splice(patterns.indexOf(pattern), 1, {
+            writing(castableEntity[ORIENTABLE]).facing = undefined;
+            writing(patterns).splice(patterns.indexOf(pattern), 1, {
               name: "oak_boss",
               memory: { phase: 57 },
             });
           } else if (pattern.memory.phase === 57) {
             // wait till branch is broken
             if (!getSequence(world, stemEntity, "branch")) {
-              patterns.splice(patterns.indexOf(pattern), 1, {
+              writing(patterns).splice(patterns.indexOf(pattern), 1, {
                 name: "oak_boss",
                 memory: { phase: 50 },
               });
             }
           } else {
             console.error("Unhandled phase: ", pattern.memory.phase);
-            patterns.splice(patterns.indexOf(pattern), 1);
+            writing(patterns).splice(patterns.indexOf(pattern), 1);
           }
           break;
         } else if (pattern.name === "giant_tower") {
@@ -3927,7 +3928,7 @@ export default function setupAi(world: World) {
                   : discPosition.y,
             }));
             const discCount = 7;
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               { name: "dialog", memory: { idle: rage } },
@@ -3979,7 +3980,7 @@ export default function setupAi(world: World) {
                   : discPosition.y,
             }));
             const discCount = 6;
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               { name: "dialog", memory: { idle: rage } },
@@ -4007,7 +4008,7 @@ export default function setupAi(world: World) {
               positions: [...pattern.memory.discs],
               ttl: 35,
             });
-            patterns.splice(patterns.indexOf(pattern), 1);
+            writing(patterns).splice(patterns.indexOf(pattern), 1);
           }
           break;
         } else if (pattern.name === "oak_lily") {
@@ -4035,9 +4036,9 @@ export default function setupAi(world: World) {
 
           // walk every second step
           if (entity[ORIENTABLE]?.facing) {
-            entity[ORIENTABLE].facing = undefined;
+            writing(entity[ORIENTABLE]).facing = undefined;
           } else if (entity[ORIENTABLE]) {
-            entity[MOVABLE].orientations = movingOrientations;
+            writing(entity[MOVABLE]).orientations = movingOrientations;
           }
         } else if (pattern.name === "golem") {
           if (!entity[ORIENTABLE] || !entity[STATS] || !entity[BELONGABLE])
@@ -4050,17 +4051,17 @@ export default function setupAi(world: World) {
 
           if (pattern.memory.phase === undefined) {
             // set initial phase
-            patterns.splice(patterns.indexOf(pattern), 1, {
+            writing(patterns).splice(patterns.indexOf(pattern), 1, {
               name: "golem",
               memory: { phase: 0 },
             });
             break;
           }
           if (pattern.memory.progress === undefined) {
-            pattern.memory.progress = 0;
+            writing(pattern.memory).progress = 0;
           }
 
-          pattern.memory.progress += 1;
+          writing(pattern.memory).progress += 1;
           const progress = pattern.memory.progress;
 
           const heroEntity = getIdentifierAndComponents(world, "hero", [
@@ -4089,10 +4090,10 @@ export default function setupAi(world: World) {
 
           // update stats bar position
           if (!canWalk && entity[STATS].offsetY !== 0) {
-            entity[STATS].offsetY = 0;
+            writing(entity[STATS]).offsetY = 0;
             rerenderEntity(world, entity);
           } else if (canWalk && entity[STATS].offsetY !== 1) {
-            entity[STATS].offsetY = 1;
+            writing(entity[STATS]).offsetY = 1;
             rerenderEntity(world, entity);
           }
 
@@ -4108,7 +4109,7 @@ export default function setupAi(world: World) {
             }
 
             // start unfolding sequence
-            patterns.splice(patterns.indexOf(pattern), 1, {
+            writing(patterns).splice(patterns.indexOf(pattern), 1, {
               name: "golem",
               memory: { phase: 1 },
             });
@@ -4117,7 +4118,7 @@ export default function setupAi(world: World) {
             entity[SPRITE] = spriteRef(stone(awakenedGolem));
             rerenderEntity(world, entity);
 
-            patterns.splice(patterns.indexOf(pattern), 1, {
+            writing(patterns).splice(patterns.indexOf(pattern), 1, {
               name: "golem",
               memory: { phase: 2 },
             });
@@ -4132,10 +4133,10 @@ export default function setupAi(world: World) {
               if (limb.SHADOWABLE) world.removeComponentFromEntity(world.assertComponents(limb, ["SHADOWABLE"]), "SHADOWABLE", false);
               rerenderEntity(world, limb);
             });
-            entity[STATS].offsetY = 0;
+            writing(entity[STATS]).offsetY = 0;
             rerenderEntity(world, entity);
 
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               {
@@ -4154,7 +4155,7 @@ export default function setupAi(world: World) {
             });
             rerenderEntity(world, entity);
 
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               {
@@ -4184,11 +4185,11 @@ export default function setupAi(world: World) {
               limb[SPRITE] = spriteRef(stone(golemBody));
               rerenderEntity(world, limb);
             });
-            entity[STATS].offsetY = 1;
+            writing(entity[STATS]).offsetY = 1;
             rerenderEntity(world, entity);
 
             // start fighting
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               {
@@ -4220,7 +4221,7 @@ export default function setupAi(world: World) {
             });
 
             // start fighting
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               {
@@ -4243,7 +4244,7 @@ export default function setupAi(world: World) {
 
             if (canWalk) {
               // show rage before walking
-              patterns.splice(
+              writing(patterns).splice(
                 patterns.indexOf(pattern),
                 1,
                 {
@@ -4272,7 +4273,7 @@ export default function setupAi(world: World) {
               break;
             }
 
-            patterns.splice(patterns.indexOf(pattern), 1, {
+            writing(patterns).splice(patterns.indexOf(pattern), 1, {
               name: "golem",
               memory: {
                 phase: 11,
@@ -4283,7 +4284,7 @@ export default function setupAi(world: World) {
 
             // attack player
             if (progress > duration) {
-              patterns.splice(patterns.indexOf(pattern), 1, {
+              writing(patterns).splice(patterns.indexOf(pattern), 1, {
                 name: "golem",
                 memory: {
                   phase: 12,
@@ -4298,7 +4299,7 @@ export default function setupAi(world: World) {
             // check available arms
             const closestArm =
               heroEntity &&
-              armEntities.sort(
+              writing(armEntities).sort(
                 (first, second) =>
                   getDistance(first[POSITION], heroEntity[POSITION], size) -
                   getDistance(second[POSITION], heroEntity[POSITION], size)
@@ -4306,7 +4307,7 @@ export default function setupAi(world: World) {
 
             if (!closestArm) {
               // no arms left, shoot bolt
-              patterns.splice(patterns.indexOf(pattern), 1, {
+              writing(patterns).splice(patterns.indexOf(pattern), 1, {
                 name: "golem",
                 memory: {
                   phase: 40,
@@ -4357,9 +4358,9 @@ export default function setupAi(world: World) {
 
             if (preferStrike && !preferStomp) {
               // prepare for strike
-              closestArm[SPRITE] = spriteRef(stone(golemFist));
+              writing(closestArm)[SPRITE] = spriteRef(stone(golemFist));
               rerenderEntity(world, closestArm);
-              patterns.splice(patterns.indexOf(pattern), 1, {
+              writing(patterns).splice(patterns.indexOf(pattern), 1, {
                 name: "golem",
                 memory: {
                   phase: 30,
@@ -4371,12 +4372,12 @@ export default function setupAi(world: World) {
             } else if (inReach && !preferBolt) {
               // prepare for stomping
               const orientation = requireComponent(closestArm, ORIENTABLE);
-              orientation.facing = rotateOrientation(
+              writing(orientation).facing = rotateOrientation(
                 orientation.facing!,
                 1
               );
               rerenderEntity(world, closestArm);
-              patterns.splice(patterns.indexOf(pattern), 1, {
+              writing(patterns).splice(patterns.indexOf(pattern), 1, {
                 name: "golem",
                 memory: {
                   phase: 20,
@@ -4387,7 +4388,7 @@ export default function setupAi(world: World) {
             }
 
             // shoot bolt
-            patterns.splice(patterns.indexOf(pattern), 1, {
+            writing(patterns).splice(patterns.indexOf(pattern), 1, {
               name: "golem",
               memory: {
                 phase: 40,
@@ -4395,7 +4396,7 @@ export default function setupAi(world: World) {
             });
           } else if (pattern.memory.phase === 20) {
             // show rage before stomping
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               {
@@ -4430,7 +4431,7 @@ export default function setupAi(world: World) {
 
             if (!activeArm || !activeArm[ORIENTABLE].facing) {
               // no arms active, skip phase
-              patterns.splice(patterns.indexOf(pattern), 1, {
+              writing(patterns).splice(patterns.indexOf(pattern), 1, {
                 name: "golem",
                 memory: {
                   phase: 10,
@@ -4440,7 +4441,7 @@ export default function setupAi(world: World) {
             }
 
             // move back arm, stomp and cast wave
-            activeArm[ORIENTABLE].facing = rotateOrientation(
+            writing(activeArm[ORIENTABLE]).facing = rotateOrientation(
               activeArm[ORIENTABLE].facing,
               -1
             );
@@ -4459,7 +4460,7 @@ export default function setupAi(world: World) {
                 material,
               },
             });
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               {
@@ -4473,7 +4474,7 @@ export default function setupAi(world: World) {
             );
           } else if (pattern.memory.phase === 30) {
             // show rage before striking
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               {
@@ -4509,7 +4510,7 @@ export default function setupAi(world: World) {
 
             if (!activeArm || !activeArm[ORIENTABLE].facing) {
               // no arms active, skip phase
-              patterns.splice(patterns.indexOf(pattern), 1, {
+              writing(patterns).splice(patterns.indexOf(pattern), 1, {
                 name: "golem",
                 memory: {
                   phase: 10,
@@ -4520,7 +4521,7 @@ export default function setupAi(world: World) {
 
             // activate fist
             const origin = activeArm[POSITION];
-            activeArm[ORIENTABLE].facing = pattern.memory.orientation;
+            writing(activeArm[ORIENTABLE]).facing = pattern.memory.orientation;
             createSequence<"limb", LimbSequence>(
               world,
               activeArm,
@@ -4533,7 +4534,7 @@ export default function setupAi(world: World) {
               }
             );
 
-            patterns.splice(patterns.indexOf(pattern), 1, {
+            writing(patterns).splice(patterns.indexOf(pattern), 1, {
               name: "golem",
               memory: {
                 phase: 32,
@@ -4551,7 +4552,7 @@ export default function setupAi(world: World) {
 
             if (!activeArm || !activeArm[ORIENTABLE].facing) {
               // no arms active, skip phase
-              patterns.splice(patterns.indexOf(pattern), 1, {
+              writing(patterns).splice(patterns.indexOf(pattern), 1, {
                 name: "golem",
                 memory: {
                   phase: 10,
@@ -4608,11 +4609,11 @@ export default function setupAi(world: World) {
               });
             }
 
-            activeArm[MOVABLE].orientations = [pattern.memory.orientation];
-            activeArm[MOVABLE].spring = { duration: 350 };
+            writing(activeArm[MOVABLE]).orientations = [pattern.memory.orientation];
+            writing(activeArm[MOVABLE]).spring = { duration: 350 };
             syncMovementSpring(world, activeArm);
 
-            patterns.splice(patterns.indexOf(pattern), 1, {
+            writing(patterns).splice(patterns.indexOf(pattern), 1, {
               name: "golem",
               memory: {
                 phase: 33,
@@ -4645,10 +4646,10 @@ export default function setupAi(world: World) {
             if (length !== progress || length >= fistRange || !fistEntity) {
               // stop fist
               if (fistEntity) {
-                fistEntity[MOVABLE].orientations = [];
-                fistEntity[MOVABLE].spring = { ...entity[MOVABLE].spring };
+                writing(fistEntity[MOVABLE]).orientations = [];
+                writing(fistEntity[MOVABLE]).spring = { ...entity[MOVABLE].spring };
                 syncMovementSpring(world, fistEntity);
-                patterns.splice(
+                writing(patterns).splice(
                   patterns.indexOf(pattern),
                   1,
                   {
@@ -4667,7 +4668,7 @@ export default function setupAi(world: World) {
                 );
                 break;
               }
-              patterns.splice(patterns.indexOf(pattern), 1, {
+              writing(patterns).splice(patterns.indexOf(pattern), 1, {
                 name: "golem",
                 memory: {
                   phase: 35,
@@ -4727,11 +4728,11 @@ export default function setupAi(world: World) {
             if (fistEntity) {
               const strikeSequence = getSequence(world, fistEntity, "limb");
               if (strikeSequence) {
-                strikeSequence.args.type = undefined;
+                writing(strikeSequence.args).type = undefined;
               }
             }
 
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               {
@@ -4780,16 +4781,16 @@ export default function setupAi(world: World) {
               offset += 1;
             }
             if (fistEntity) {
-              fistEntity[ORIENTABLE].facing = relativeOrientations(
+              writing(fistEntity[ORIENTABLE]).facing = relativeOrientations(
                 world,
                 entity[POSITION],
                 pattern.memory.origin
               )[0];
-              fistEntity[SPRITE] = spriteRef(stone(golemArm));
+              writing(fistEntity)[SPRITE] = spriteRef(stone(golemArm));
               moveEntity(world, fistEntity, copy(pattern.memory.origin));
               rerenderEntity(world, fistEntity);
             }
-            patterns.splice(patterns.indexOf(pattern), 1, {
+            writing(patterns).splice(patterns.indexOf(pattern), 1, {
               name: "golem",
               memory: {
                 phase: 10,
@@ -4798,7 +4799,7 @@ export default function setupAi(world: World) {
           } else if (pattern.memory.phase === 40) {
             if (!heroEntity) {
               // hero gone, abort phase
-              patterns.splice(patterns.indexOf(pattern), 1, {
+              writing(patterns).splice(patterns.indexOf(pattern), 1, {
                 name: "golem",
                 memory: {
                   phase: 10,
@@ -4808,7 +4809,7 @@ export default function setupAi(world: World) {
             }
 
             // orient and show rage before casting
-            entity[ORIENTABLE].facing = shuffle(
+            writing(entity[ORIENTABLE]).facing = shuffle(
               relativeOrientations(
                 world,
                 entity[POSITION],
@@ -4816,7 +4817,7 @@ export default function setupAi(world: World) {
               )
             )[0];
             rerenderEntity(world, entity);
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               {
@@ -4862,7 +4863,7 @@ export default function setupAi(world: World) {
                 material,
               },
             });
-            patterns.splice(patterns.indexOf(pattern), 1, {
+            writing(patterns).splice(patterns.indexOf(pattern), 1, {
               name: "wait",
               memory: { ticks: 1 },
             });
@@ -4877,9 +4878,9 @@ export default function setupAi(world: World) {
                 material,
               },
             });
-            entity[ORIENTABLE].facing = undefined;
+            writing(entity[ORIENTABLE]).facing = undefined;
             rerenderEntity(world, entity);
-            patterns.splice(
+            writing(patterns).splice(
               patterns.indexOf(pattern),
               1,
               {
@@ -4929,7 +4930,7 @@ export default function setupAi(world: World) {
               fires: [],
               detached: [],
             });
-            entity[ORIENTABLE].facing = "up";
+            writing(entity[ORIENTABLE]).facing = "up";
             play(world, entity, "talk", {
               variant: 1,
               intensity: 3,
@@ -4955,7 +4956,7 @@ export default function setupAi(world: World) {
             const shootable = limb[SHOOTABLE];
             if (!shootable?.shots) return;
             dropEntity(world, { [SHOOTABLE]: { shots: shootable.shots } }, limb[POSITION]);
-            shootable.shots = 0;
+            writing(shootable).shots = 0;
           };
           const setExposed = (exposed: boolean) => {
             if (exposed) {
@@ -5003,14 +5004,14 @@ export default function setupAi(world: World) {
             registerEntity(world, hole);
             setIdentifier(world, hole, "worm:hole");
             const id = world.getEntityId(hole);
-            memory.holes.push({ id });
+            writing(memory.holes).push({ id });
             return id;
           };
           const closeHole = (id: number) => {
             const hole = memory.holes.find(
               (entry: { id: number }) => entry.id === id
             );
-            if (hole) hole.end = generation + 3;
+            if (hole) writing(hole).end = generation + 3;
           };
           memory.holes = memory.holes.filter(
             (entry: { id: number; end?: number }) => {
@@ -5040,23 +5041,23 @@ export default function setupAi(world: World) {
               );
             });
           if (memory.shoutUntil && generation >= memory.shoutUntil) {
-            entity[TOOLTIP].dialogs = [];
-            entity[TOOLTIP].override = undefined;
-            entity[TOOLTIP].changed = true;
+            writing(entity[TOOLTIP]).dialogs = [];
+            writing(entity[TOOLTIP]).override = undefined;
+            writing(entity[TOOLTIP]).changed = true;
             delete memory.shoutUntil;
           }
           const shout = (char: "?" | "!") => {
             memory.shoutUntil = generation + 7;
-            entity[TOOLTIP]!.enemy = true;
-            entity[TOOLTIP]!.override = "visible";
-            entity[TOOLTIP]!.dialogs = [
+            writing(entity[TOOLTIP]!).enemy = true;
+            writing(entity[TOOLTIP]!).override = "visible";
+            writing(entity[TOOLTIP]!).dialogs = [
               createShout(
                 Array.from({ length: random(4, 8) }, () =>
                   choice(char, char === "?" ? "¿" : "¡")
                 ).join("")
               ),
             ];
-            entity[TOOLTIP]!.changed = true;
+            writing(entity[TOOLTIP]!).changed = true;
           };
           const fireShieldDisc = () => {
             if (
@@ -5079,7 +5080,7 @@ export default function setupAi(world: World) {
               ],
               ttl: 40,
             }, origin);
-            memory.shieldDiscs.push(world.getEntityId(disc));
+            writing(memory.shieldDiscs).push(world.getEntityId(disc));
           };
           const beginFlight = (intro = false) => {
             const start = copy(memory.hole);
@@ -5120,15 +5121,15 @@ export default function setupAi(world: World) {
               shieldDiscs: [],
             });
             for (const [index, limb] of memory.limbs.entries()) {
-              limb.waypoints = memory.waypoints.slice(index === 0 ? 1 : 0);
-              limb.steps = 1;
+              writing(limb).waypoints = memory.waypoints.slice(index === 0 ? 1 : 0);
+              writing(limb).steps = 1;
             }
             closeHole(memory.activeHole);
-            entity[MOVABLE].spring = { duration: 350 };
+            writing(entity[MOVABLE]).spring = { duration: 350 };
             syncMovementSpring(world, entity);
-            if (!intro) entity[MOVABLE].orientations = ["up"];
+            if (!intro) writing(entity[MOVABLE]).orientations = ["up"];
             entity[SPRITE] = spriteRef(wormMouthBody);
-            if (entity[FOG]) entity[FOG].type = "float";
+            if (entity[FOG]) writing(entity[FOG]).type = "float";
             setExposed(true);
             nextPhase("flight");
             fireShieldDisc();
@@ -5220,7 +5221,7 @@ export default function setupAi(world: World) {
               [SPRITE]: wormSide,
             });
             registerEntity(world, limbEntity);
-            memory.limbs.push({
+            writing(memory.limbs).push({
               id: world.getEntityId(limbEntity),
               waypoints: [...waypoints],
               iteration: memory.iteration,
@@ -5232,7 +5233,7 @@ export default function setupAi(world: World) {
             const growing = memory.emerged < memory.segments;
             if (!growing && memory.limbs.length <= 1) return;
             if (growing) addSegment(memory.waypoints[0]);
-            const limb = memory.limbs.pop();
+            const limb = writing(memory.limbs).pop();
             const tail = world.getEntityByIdAndComponents(limb.id, [
               MOVABLE,
               POSITION,
@@ -5243,8 +5244,8 @@ export default function setupAi(world: World) {
             if (!tail) return;
             memory.segments -= 1;
             if (!growing) memory.emerged -= 1;
-            tail[MOVABLE].orientations = [];
-            tail[MOVABLE].pendingOrientation = undefined;
+            writing(tail[MOVABLE]).orientations = [];
+            writing(tail[MOVABLE]).pendingOrientation = undefined;
             world.removeComponentFromEntity(tail, EXERTABLE);
             world.removeComponentFromEntity(tail, FRAGMENT);
             world.removeComponentFromEntity(tail, COLLIDABLE);
@@ -5252,7 +5253,7 @@ export default function setupAi(world: World) {
             createSequence(world, tail, "decay", "creatureDecay", {
               fast: false,
             });
-            memory.detached.push({
+            writing(memory.detached).push({
               id: world.getEntityId(tail),
               position: copy(tail[POSITION]),
             });
@@ -5298,7 +5299,7 @@ export default function setupAi(world: World) {
             );
             const target = nearby.length
               ? choice(...nearby)
-              : separated.sort(
+              : writing(separated).sort(
                   (left, right) =>
                     Math.abs(getDistance(position, left, size) - 5) -
                     Math.abs(getDistance(position, right, size) - 5)
@@ -5362,12 +5363,12 @@ export default function setupAi(world: World) {
               if (tail && !tail[DROPPABLE].decayed) return true;
               if (!entry.summoned) {
                 if (!spawnTower(position)) return true;
-                entry.summoned = true;
+                writing(entry).summoned = true;
               }
               if (tail && !entry.evaporating) {
                 dropStuckArrows(tail);
-                entry.evaporating = true;
-                tail[SPRITE] = spriteRef(none);
+                writing(entry).evaporating = true;
+                writing(tail)[SPRITE] = spriteRef(none);
                 createSequence(world, tail, "evaporate", "creatureEvaporate", {
                   fast: true,
                   sprite: evaporate.default.fire,
@@ -5380,14 +5381,14 @@ export default function setupAi(world: World) {
             }
           );
           if (memory.phase !== "flight") {
-            entity[MOVABLE].orientations = [];
-            entity[MOVABLE].pendingOrientation = undefined;
+            writing(entity[MOVABLE]).orientations = [];
+            writing(entity[MOVABLE]).pendingOrientation = undefined;
           }
           if (percentage <= 0.25) memory.enraged = true;
           if (memory.enraged && memory.phase === "artillery") retreat("rage");
           if (memory.enraged && memory.phase === "burrow") {
             entity[SPRITE] = spriteRef(none);
-            entity[ORIENTABLE].facing = undefined;
+            writing(entity[ORIENTABLE]).facing = undefined;
             memory.hole = copy(entity[POSITION]);
             memory.afterHidden = "rage";
             nextPhase("hidden");
@@ -5403,23 +5404,23 @@ export default function setupAi(world: World) {
           memory.ticks += 1;
           if (memory.phase === "surface") {
             if (memory.ticks === 1) {
-              entity[MOVABLE].spring = { duration: 0 };
+              writing(entity[MOVABLE]).spring = { duration: 0 };
               syncMovementSpring(world, entity);
               moveEntity(world, entity, memory.hole);
               setExposed(false);
               entity[SPRITE] = spriteRef(none);
               memory.activeHole = showHole(memory.hole);
-              if (entity[FOG]) entity[FOG].type = "float";
-              entity[ORIENTABLE].facing = undefined;
+              if (entity[FOG]) writing(entity[FOG]).type = "float";
+              writing(entity[ORIENTABLE]).facing = undefined;
               warn(rage);
             }
             if (memory.ticks === 4) {
               setExposed(true);
-              entity[MOVABLE].spring = { duration: 350 };
+              writing(entity[MOVABLE]).spring = { duration: 350 };
               syncMovementSpring(world, entity);
               entity[SPRITE] = spriteRef(wormMouthBody);
-              if (entity[FOG]) entity[FOG].type = "float";
-              entity[ORIENTABLE].facing = "up";
+              if (entity[FOG]) writing(entity[FOG]).type = "float";
+              writing(entity[ORIENTABLE]).facing = "up";
             }
             if (memory.ticks === 5) {
               addSegment(memory.hole);
@@ -5445,14 +5446,14 @@ export default function setupAi(world: World) {
               }
             }
           } else if (memory.phase === "retreat") {
-            entity[ORIENTABLE].facing = "up";
+            writing(entity[ORIENTABLE]).facing = "up";
             if (memory.ticks === 1) {
-              entity[MOVABLE].spring = { duration: 350 };
+              writing(entity[MOVABLE]).spring = { duration: 350 };
               syncMovementSpring(world, entity);
               moveEntity(world, entity, memory.hole);
             }
             if (memory.ticks === 2) {
-              for (const limb of memory.limbs.splice(1)) {
+              for (const limb of writing(memory.limbs).splice(1)) {
                 const segment = world.getEntityById(limb.id);
                 if (segment?.[POSITION]) {
                   dropStuckArrows(world.assertComponents(segment, [POSITION]));
@@ -5464,7 +5465,7 @@ export default function setupAi(world: World) {
               closeHole(memory.activeHole);
               setExposed(false);
               entity[SPRITE] = spriteRef(none);
-              entity[ORIENTABLE].facing = undefined;
+              writing(entity[ORIENTABLE]).facing = undefined;
               nextPhase("hidden");
             }
           } else if (memory.phase === "hidden") {
@@ -5546,15 +5547,15 @@ export default function setupAi(world: World) {
               for (const position of wormFireRing) {
                 const key = `${position.x},${position.y}`;
                 if (memory.ringFires[key] || !nearWave(position)) continue;
-                memory.ringFires[key] = true;
+                writing(memory.ringFires)[key] = true;
                 const fire = createCell(
                   world,
                   combine(size, center, position),
                   "campfire",
                   "visible"
                 ).cell;
-                fire[BURNABLE]!.smokeless = true;
-                fire[SPRITE] = spriteRef(none);
+                writing(fire[BURNABLE]!).smokeless = true;
+                writing(fire)[SPRITE] = spriteRef(none);
                 registerEntity(world, fire);
                 setIdentifier(world, fire, "worm:fire");
               }
@@ -5729,15 +5730,15 @@ export default function setupAi(world: World) {
 
               // push z-index up
               if (limbEntity[FOG].type === "unit") {
-                limbEntity[FOG].type = "float";
+                writing(limbEntity[FOG]).type = "float";
                 rerenderEntity(world, limbEntity);
               }
 
               let nextWaypoint: Position | undefined = limb.waypoints[0];
 
               if (!nextWaypoint) {
-                limbEntity[MOVABLE].orientations = [];
-                limbEntity[MOVABLE].pendingOrientation = undefined;
+                writing(limbEntity[MOVABLE]).orientations = [];
+                writing(limbEntity[MOVABLE]).pendingOrientation = undefined;
                 return;
               }
 
@@ -5754,19 +5755,19 @@ export default function setupAi(world: World) {
 
               // target next waypoint
               if (reachedWaypoint) {
-                limb.waypoints.shift();
+                writing(limb.waypoints).shift();
                 nextWaypoint = limb.waypoints[0];
               }
 
               if (!nextWaypoint) {
-                limbEntity[ORIENTABLE].facing = undefined;
-                limbEntity[MOVABLE].orientations = [];
-                limbEntity[MOVABLE].pendingOrientation = undefined;
+                writing(limbEntity[ORIENTABLE]).facing = undefined;
+                writing(limbEntity[MOVABLE]).orientations = [];
+                writing(limbEntity[MOVABLE]).pendingOrientation = undefined;
 
                 dropStuckArrows(limbEntity);
                 if (isHead) {
                   memory.entryHole = showHole(limbEntity[POSITION]);
-                  limbEntity[SPRITE] = spriteRef(none);
+                  writing(limbEntity)[SPRITE] = spriteRef(none);
                   if (entity[EXERTABLE])
                     world.removeComponentFromEntity(
                       world.assertComponents(entity, [EXERTABLE]),
@@ -5774,7 +5775,7 @@ export default function setupAi(world: World) {
                     );
                 } else {
                   disposeEntity(world, limbEntity);
-                  memory.limbs.splice(memory.limbs.indexOf(limb), 1);
+                  writing(memory.limbs).splice(memory.limbs.indexOf(limb), 1);
                 }
 
                 return;
@@ -5787,22 +5788,22 @@ export default function setupAi(world: World) {
                 nextWaypoint
               )[0];
 
-              limbEntity[MOVABLE].orientations = [orientation];
+              writing(limbEntity[MOVABLE]).orientations = [orientation];
 
               if (beforeWaypoint && !isHead && nextWaypoint && !lastWaypoint) {
-                limbEntity[SPRITE] = spriteRef(wormCorner);
-                limbEntity[ORIENTABLE].facing = rotateOrientation(
+                writing(limbEntity)[SPRITE] = spriteRef(wormCorner);
+                writing(limbEntity[ORIENTABLE]).facing = rotateOrientation(
                   orientation,
                   rotation - 1
                 );
               } else {
                 if (!isHead && limbEntity[SPRITE]?.id !== wormSide.id) {
-                  limbEntity[SPRITE] = spriteRef(wormSide);
+                  writing(limbEntity)[SPRITE] = spriteRef(wormSide);
                 }
 
-                limbEntity[ORIENTABLE].facing = orientation;
+                writing(limbEntity[ORIENTABLE]).facing = orientation;
               }
-              limb.steps += 1;
+              writing(limb).steps += 1;
               rerenderEntity(world, limbEntity);
             });
 
@@ -5838,15 +5839,15 @@ export default function setupAi(world: World) {
               const shieldCount = Math.max(0, memory.length - 4);
               while (memory.shieldDiscs.length > shieldCount) {
                 const disc = world.getEntityByIdAndComponents(
-                  memory.shieldDiscs.pop(),
+                  writing(memory.shieldDiscs).pop(),
                   [HOMING, MOVABLE, ORIENTABLE, RENDERABLE, CASTABLE, SPRITE]
                 );
                 if (disc) {
                   decayHoming(world, disc);
-                  disc[MOVABLE].pendingOrientation = undefined;
-                  disc[CASTABLE].magic = 0;
-                  disc[CASTABLE].burn = 0;
-                  disc[SPRITE] = spriteRef(none);
+                  writing(disc[MOVABLE]).pendingOrientation = undefined;
+                  writing(disc[CASTABLE]).magic = 0;
+                  writing(disc[CASTABLE]).burn = 0;
+                  writing(disc)[SPRITE] = spriteRef(none);
                 }
               }
             }
@@ -5868,7 +5869,7 @@ export default function setupAi(world: World) {
               memory.hole = copy(entity[POSITION]);
               memory.afterHidden = memory.jumps > 0 ? "burrow" : "choose";
               entity[SPRITE] = spriteRef(none);
-              entity[ORIENTABLE].facing = undefined;
+              writing(entity[ORIENTABLE]).facing = undefined;
               nextPhase("hidden");
             }
           } else if (memory.phase === "artillery") {
@@ -5960,11 +5961,11 @@ export default function setupAi(world: World) {
                     "campfire",
                     "hidden"
                   ).cell;
-                  fire[BURNABLE]!.smokeless = true;
-                  fire[SPRITE] = spriteRef(none);
+                  writing(fire[BURNABLE]!).smokeless = true;
+                  writing(fire)[SPRITE] = spriteRef(none);
                   registerEntity(world, fire);
                   setIdentifier(world, fire, "worm:fire");
-                  memory.fires.push({
+                  writing(memory.fires).push({
                     id: world.getEntityId(fire),
                     end: generation + random(60, 150),
                   });
@@ -5987,7 +5988,7 @@ export default function setupAi(world: World) {
             POSITION,
           ]);
           if (!boss || isDead(world, boss)) {
-            if (entity[STATS]) entity[STATS].hp = 0;
+            if (entity[STATS]) writing(entity[STATS]).hp = 0;
             break;
           }
           const memory = pattern.memory;
@@ -6038,8 +6039,8 @@ export default function setupAi(world: World) {
             boss[STATS].hp / boss[STATS].maxHp <= 0.25;
           const setWarning = (sprite: typeof rage | undefined) => {
             if (entity[TOOLTIP]?.idle?.id === sprite?.id) return;
-            entity[TOOLTIP]!.idle = sprite;
-            entity[TOOLTIP]!.changed = true;
+            writing(entity[TOOLTIP]!).idle = sprite;
+            writing(entity[TOOLTIP]!).changed = true;
           };
           const stopDisc = (id: number) => {
             const disc = world.getEntityByIdAndComponents(id, [
@@ -6052,11 +6053,11 @@ export default function setupAi(world: World) {
             ]);
             if (!disc) return;
             decayHoming(world, disc);
-            disc[MOVABLE].pendingOrientation = undefined;
-            disc[CASTABLE].heal = 0;
-            disc[CASTABLE].magic = 0;
-            disc[CASTABLE].burn = 0;
-            disc[SPRITE] = spriteRef(none);
+            writing(disc[MOVABLE]).pendingOrientation = undefined;
+            writing(disc[CASTABLE]).heal = 0;
+            writing(disc[CASTABLE]).magic = 0;
+            writing(disc[CASTABLE]).burn = 0;
+            writing(disc)[SPRITE] = spriteRef(none);
           };
           if (!healing && memory.heal) {
             stopDisc(memory.heal);
@@ -6199,22 +6200,22 @@ export default function setupAi(world: World) {
             !entity[BELONGABLE] ||
             !spellItem
           ) {
-            patterns.splice(patterns.indexOf(pattern), 1);
+            writing(patterns).splice(patterns.indexOf(pattern), 1);
             break;
           } else if (
             pattern.memory.phase < 5 &&
             entity[STATS].hp / entity[STATS].maxHp <= 2 / 3
           ) {
             removeDrops = true;
-            pattern.memory.phase = 5;
-            entity[BEHAVIOUR].patterns = [pattern];
+            writing(pattern.memory).phase = 5;
+            writing(entity[BEHAVIOUR]).patterns = [pattern];
           } else if (
             pattern.memory.phase < 7 &&
             entity[STATS].hp / entity[STATS].maxHp <= 1 / 3
           ) {
             removeDrops = true;
-            pattern.memory.phase = 7;
-            entity[BEHAVIOUR].patterns = [pattern];
+            writing(pattern.memory).phase = 7;
+            writing(entity[BEHAVIOUR]).patterns = [pattern];
           }
 
           const waveTowers = world
@@ -6225,8 +6226,8 @@ export default function setupAi(world: World) {
 
           if (pattern.memory.phase === 1) {
             entity[SPRITE] = spriteRef(chestBoss);
-            entity[BELONGABLE].faction = "wild";
-            patterns.splice(patterns.indexOf(pattern), 1);
+            writing(entity[BELONGABLE]).faction = "wild";
+            writing(patterns).splice(patterns.indexOf(pattern), 1);
 
             // replace statues with towers
             world
@@ -6248,10 +6249,10 @@ export default function setupAi(world: World) {
             removeDrops = true;
 
             // ensure spell is set to damage
-            spellItem[ITEM].element = undefined;
+            writing(spellItem[ITEM]).element = undefined;
 
             // let boss cast wave
-            entity[BEHAVIOUR].patterns = [
+            writing(entity[BEHAVIOUR]).patterns = [
               {
                 name: "chest_boss",
                 memory: {
@@ -6290,9 +6291,9 @@ export default function setupAi(world: World) {
             );
 
             if (!pattern.memory.chase && !pendingPatterns) {
-              pattern.memory.chase = generation;
+              writing(pattern.memory).chase = generation;
 
-              patterns.push(
+              writing(patterns).push(
                 {
                   name: "dialog",
                   memory: {
@@ -6322,8 +6323,8 @@ export default function setupAi(world: World) {
             ) {
               const towerEntity =
                 pendingTowers[random(0, pendingTowers.length - 1)];
-              towerEntity[SPRITE] = spriteRef(waveTowerCharged);
-              towerEntity[BEHAVIOUR].patterns = [
+              writing(towerEntity)[SPRITE] = spriteRef(waveTowerCharged);
+              writing(towerEntity[BEHAVIOUR]).patterns = [
                 {
                   name: "dialog",
                   memory: {
@@ -6349,11 +6350,11 @@ export default function setupAi(world: World) {
               pattern.memory.chase &&
               generation > pattern.memory.chase + chaseTicks
             ) {
-              pattern.memory.chase = undefined;
+              writing(pattern.memory).chase = undefined;
               waveTowers.forEach((tower) => {
-                tower[SPRITE] = spriteRef(waveTower.iron.default);
+                writing(tower)[SPRITE] = spriteRef(waveTower.iron.default);
               });
-              entity[BEHAVIOUR].patterns = [
+              writing(entity[BEHAVIOUR]).patterns = [
                 {
                   name: "chest_boss",
                   memory: {
@@ -6381,8 +6382,8 @@ export default function setupAi(world: World) {
             }
           } else if (pattern.memory.phase === 4) {
             if (!pattern.memory.warned && !pendingPatterns) {
-              pattern.memory.warned = generation;
-              patterns.push(
+              writing(pattern.memory).warned = generation;
+              writing(patterns).push(
                 {
                   name: "wait",
                   memory: { ticks: 3 },
@@ -6408,8 +6409,8 @@ export default function setupAi(world: World) {
               generation > pattern.memory.warned + 6 &&
               !pattern.memory.spawned
             ) {
-              pattern.memory.spawned = generation;
-              pattern.memory.healed = 0;
+              writing(pattern.memory).spawned = generation;
+              writing(pattern.memory).healed = 0;
               // spawn 6 mobs around
               for (let i = 0; i < 6; i += 1) {
                 createCell(
@@ -6427,12 +6428,12 @@ export default function setupAi(world: World) {
               generation >
                 pattern.memory.spawned + (pattern.memory.healed + 1) * healTicks
             ) {
-              pattern.memory.healed += 1;
+              writing(pattern.memory).healed += 1;
 
               // ensure spell is set to healing
-              spellItem[ITEM].element = "earth";
+              writing(spellItem[ITEM]).element = "earth";
 
-              patterns.push({
+              writing(patterns).push({
                 name: "action",
                 memory: { spell: true },
               });
@@ -6443,10 +6444,10 @@ export default function setupAi(world: World) {
               .filter((entity) => entity[IDENTIFIABLE].name === "chest_mob");
 
             if (pattern.memory.spawned && chestMobs.length === 0) {
-              pattern.memory.warned = undefined;
-              pattern.memory.spawned = undefined;
+              writing(pattern.memory).warned = undefined;
+              writing(pattern.memory).spawned = undefined;
 
-              entity[BEHAVIOUR].patterns = [
+              writing(entity[BEHAVIOUR]).patterns = [
                 {
                   name: "chest_boss",
                   memory: {
@@ -6477,7 +6478,7 @@ export default function setupAi(world: World) {
               ];
             }
           } else if (pattern.memory.phase === 5 && !pendingPatterns) {
-            entity[BEHAVIOUR].patterns = [
+            writing(entity[BEHAVIOUR]).patterns = [
               {
                 name: "chest_boss",
                 memory: {
@@ -6529,11 +6530,11 @@ export default function setupAi(world: World) {
                 ),
                 [ITEM]
               );
-              towerItem[ITEM].element = "fire";
-              tower[SPRITE] = spriteRef(waveTower.iron.fire);
+              writing(towerItem[ITEM]).element = "fire";
+              writing(tower)[SPRITE] = spriteRef(waveTower.iron.fire);
 
               // cast fire waves
-              tower[BEHAVIOUR].patterns = [
+              writing(tower[BEHAVIOUR]).patterns = [
                 {
                   name: "dialog",
                   memory: {
@@ -6558,9 +6559,9 @@ export default function setupAi(world: World) {
             });
           } else if (pattern.memory.phase === 6) {
             if (!pattern.memory.slashed && !pendingPatterns) {
-              pattern.memory.slashed = generation;
-              pattern.memory.casted = generation;
-              patterns.push(
+              writing(pattern.memory).slashed = generation;
+              writing(pattern.memory).casted = generation;
+              writing(patterns).push(
                 {
                   name: "vulnerable",
                   memory: {},
@@ -6592,9 +6593,9 @@ export default function setupAi(world: World) {
               pattern.memory.slashed &&
               generation > pattern.memory.slashed + slashTicks
             ) {
-              pattern.memory.slashed = generation;
+              writing(pattern.memory).slashed = generation;
 
-              patterns.splice(
+              writing(patterns).splice(
                 1,
                 0,
                 {
@@ -6642,11 +6643,11 @@ export default function setupAi(world: World) {
               pattern.memory.casted &&
               generation > pattern.memory.casted + castTicks
             ) {
-              pattern.memory.casted = generation;
+              writing(pattern.memory).casted = generation;
 
               const towerEntity = choice(...waveTowers);
               if (towerEntity) {
-                towerEntity[BEHAVIOUR].patterns = [
+                writing(towerEntity[BEHAVIOUR]).patterns = [
                   {
                     name: "dialog",
                     memory: {
@@ -6671,7 +6672,7 @@ export default function setupAi(world: World) {
               }
             }
           } else if (pattern.memory.phase === 7 && !pendingPatterns) {
-            entity[BEHAVIOUR].patterns = [
+            writing(entity[BEHAVIOUR]).patterns = [
               {
                 name: "chest_boss",
                 memory: {
@@ -6727,13 +6728,13 @@ export default function setupAi(world: World) {
                 ),
                 [ITEM]
               );
-              casterItem[ITEM].element = "water";
+              writing(casterItem[ITEM]).element = "water";
               if (caster !== entity) {
-                caster[SPRITE] = spriteRef(waveTower.iron.water);
+                writing(caster)[SPRITE] = spriteRef(waveTower.iron.water);
               }
 
               // cast water waves
-              caster[BEHAVIOUR].patterns.push(
+              writing(caster[BEHAVIOUR].patterns).push(
                 {
                   name: "dialog",
                   memory: {
@@ -6765,19 +6766,19 @@ export default function setupAi(world: World) {
                 entity as TypedEntity<"COLLIDABLE">,
                 COLLIDABLE
               );
-              pattern.memory.waves = generation;
-              pattern.memory.cells = [];
+              writing(pattern.memory).waves = generation;
+              writing(pattern.memory).cells = [];
             } else if (
               pattern.memory.waves &&
               generation > pattern.memory.waves + adjustedWavesTicks
             ) {
-              pattern.memory.waves = generation;
+              writing(pattern.memory).waves = generation;
 
               const towerEntity = choice(
                 ...waveTowers,
                 entity as TypedEntity<"BEHAVIOUR">
               );
-              towerEntity[BEHAVIOUR].patterns.push(
+              writing(towerEntity[BEHAVIOUR].patterns).push(
                 {
                   name: "dialog",
                   memory: {
@@ -6804,9 +6805,9 @@ export default function setupAi(world: World) {
             if (generation % 2 === 0) {
               for (let i = 0; i < wavesShots; i += 1) {
                 if (pattern.memory.cells.length === 0) {
-                  pattern.memory.cells = shuffle(range(-10, 10));
+                  writing(pattern.memory).cells = shuffle(range(-10, 10));
                 }
-                const cellOffset = pattern.memory.cells.pop();
+                const cellOffset = writing(pattern.memory.cells).pop();
                 const position = add(entity[POSITION], {
                   x: cellOffset,
                   y: -4,
@@ -6836,7 +6837,7 @@ export default function setupAi(world: World) {
           }
         } else {
           console.error(Date.now(), "Unhandled pattern", pattern);
-          patterns.splice(patterns.indexOf(pattern), 1);
+          writing(patterns).splice(patterns.indexOf(pattern), 1);
         }
       }
 
@@ -6849,7 +6850,7 @@ export default function setupAi(world: World) {
           );
         if (steps.length === 1 && !safe(steps[0])) {
           const turn = steps[0];
-          entity[MOVABLE].orientations = [
+          writing(entity[MOVABLE]).orientations = [
             rotateOrientation(turn, 1),
             rotateOrientation(turn, -1),
           ].filter(
@@ -6861,7 +6862,7 @@ export default function setupAi(world: World) {
               )
           );
         } else {
-          entity[MOVABLE].orientations = steps.filter(safe);
+          writing(entity[MOVABLE]).orientations = steps.filter(safe);
         }
       }
     }

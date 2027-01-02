@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { createCell } from "../../bindings/creation";
 import { disc } from "../../game/assets/templates/particles";
 import { rage, rage2 } from "../../game/assets/ui";
@@ -49,8 +50,8 @@ export function spawnGiantTowers(world: World, center: Point, group: number, dir
       createCell(world, spawner.POSITION, "giantTower", "fog", false, { drops: giantDrops }).cell,
       ["POSITION", "BEHAVIOUR", "INVENTORY", "DROPPABLE", "BELONGABLE"]
     );
-    tower.BELONGABLE.group = group;
-    tower.BEHAVIOUR.patterns = [{
+    writing(tower.BELONGABLE).group = group;
+    writing(tower.BEHAVIOUR).patterns = [{
       name: "giant_tower", memory: { path: giantTowerRoute(center, spawner.POSITION, direction) },
     }];
     setIdentifier(world, tower, "giant:tower");
@@ -61,7 +62,7 @@ export function spawnGiantTowers(world: World, center: Point, group: number, dir
 export function readyGiantTowers(world: World) {
   for (const tower of getIdentifiersAndComponents(world, "giant:tower", ["BEHAVIOUR"])) {
     setGiantCharge(world, tower, false);
-    tower.BEHAVIOUR.patterns = [];
+    writing(tower.BEHAVIOUR).patterns = [];
   }
 }
 
@@ -70,16 +71,16 @@ export function switchGiantTowersToHealing(world: World, giant: TypedEntity) {
   for (const tower of getIdentifiersAndComponents(world, "giant:tower", ["BEHAVIOUR", "BELONGABLE"])) {
     if (isDead(world, tower)) continue;
     setGiantCharge(world, tower, false);
-    tower.BELONGABLE.group = id;
-    tower.BEHAVIOUR.patterns = [{ name: "giant_tower", memory: {} }];
+    writing(tower.BELONGABLE).group = id;
+    writing(tower.BEHAVIOUR).patterns = [{ name: "giant_tower", memory: {} }];
   }
 }
 
 export function setGiantCharge(world: World, unit: TypedEntity, charging: boolean, warning = rage2) {
   if (!unit.TOOLTIP) return;
-  unit.TOOLTIP.idle = charging ? warning : undefined;
-  unit.TOOLTIP.override = charging ? "idle" : undefined;
-  unit.TOOLTIP.changed = true;
+  writing(unit.TOOLTIP).idle = charging ? warning : undefined;
+  writing(unit.TOOLTIP).override = charging ? "idle" : undefined;
+  writing(unit.TOOLTIP).changed = true;
   rerenderEntity(world, unit);
   if (charging) play(world, unit, "danger", { intensity: warning === rage2 ? 2 : 1 });
 }
@@ -98,7 +99,7 @@ export function updateGiantTower(
     if (!hero || isDead(world, hero)) {
       const shot = world.getEntityByIdAndComponents(memory.heal, ["HOMING", "CASTABLE"]);
       if (shot && isHomingActive(world, shot)) {
-        shot.CASTABLE.heal = 0;
+        writing(shot.CASTABLE).heal = 0;
         decayHoming(world, shot);
       }
       return;
@@ -108,7 +109,7 @@ export function updateGiantTower(
     const disc = shootHoming(world, tower, {
       type: "healDisc", target: world.getEntityId(giant), positions: [giant.POSITION], ttl: 60,
     });
-    disc.CASTABLE.heal = 10;
+    writing(disc.CASTABLE).heal = 10;
     memory.heal = world.getEntityId(disc);
     return;
   }
@@ -129,7 +130,7 @@ export function updateGiantTower(
     const wave = castSpell(world, tower, { ITEM: {
       ...item, carrier: world.getEntityId(tower), bound: true, amount: 1,
     } }, undefined, { volume: 0.65 });
-    Object.assign(wave.CASTABLE, { magic: 2, knock: 0, freeze: 5 });
+    Object.assign(writing(wave.CASTABLE), { magic: 2, knock: 0, freeze: 5 });
     return;
   }
   if (memory.waveNext !== undefined) {
@@ -148,11 +149,11 @@ export function updateGiantTower(
   const shot = shootHoming(world, tower, {
     type: "ironDisc", positions, ttl: positions.length + 1,
   });
-  shot.CASTABLE.magic = 2;
+  writing(shot.CASTABLE).magic = 2;
   if (memory.shots % 3 === 0) {
-    shot.CASTABLE.freeze = 6;
-    shot.CASTABLE.reproc = shot.CASTABLE.freeze + 2;
-    shot.CASTABLE.cascade = tower.BELONGABLE?.group;
-    shot.SPRITE = spriteRef(disc.diamond.default);
+    writing(shot.CASTABLE).freeze = 6;
+    writing(shot.CASTABLE).reproc = shot.CASTABLE.freeze + 2;
+    writing(shot.CASTABLE).cascade = tower.BELONGABLE?.group;
+    writing(shot).SPRITE = spriteRef(disc.diamond.default);
   }
 }

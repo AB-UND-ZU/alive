@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { trackTurns } from "./tick";
 import { World } from "../ecs";
 import { Position, POSITION } from "../components/position";
@@ -173,7 +174,7 @@ export default function setupBuild(world: World) {
           }
         });
         const { x, y } = entity[POSITION];
-        world.metadata.gameEntity.LEVEL.cells[x][y] = entity[BUILDABLE].cell;
+        writing(world.metadata.gameEntity.LEVEL.cells[x])[y] = entity[BUILDABLE].cell;
         updateShoreline(world, entity[POSITION]);
       }
     }
@@ -239,25 +240,25 @@ export default function setupBuild(world: World) {
         const counterClockwise = rotations === -1;
         if (clockwise) {
           if (buildCondition.modifier < construction.variants.length - 1) {
-            buildCondition.modifier += 1;
-            entity[MOVABLE].orientations = [];
-            entity[MOVABLE].pendingOrientation = undefined;
-            entity[MOVABLE].lastInteraction = entityReference;
+            writing(buildCondition).modifier += 1;
+            writing(entity[MOVABLE]).orientations = [];
+            writing(entity[MOVABLE]).pendingOrientation = undefined;
+            writing(entity[MOVABLE]).lastInteraction = entityReference;
             continue;
           }
-          buildCondition.modifier = 0;
+          writing(buildCondition).modifier = 0;
         } else if (counterClockwise) {
           if (buildCondition.modifier > 0) {
-            entity[MOVABLE].orientations = [];
-            entity[MOVABLE].pendingOrientation = undefined;
-            entity[MOVABLE].lastInteraction = entityReference;
-            buildCondition.modifier -= 1;
+            writing(entity[MOVABLE]).orientations = [];
+            writing(entity[MOVABLE]).pendingOrientation = undefined;
+            writing(entity[MOVABLE]).lastInteraction = entityReference;
+            writing(buildCondition).modifier -= 1;
             continue;
           }
-          buildCondition.modifier = construction.variants.length - 1;
+          writing(buildCondition).modifier = construction.variants.length - 1;
         }
       }
-      entity[ORIENTABLE].facing = targetOrientation;
+      writing(entity[ORIENTABLE]).facing = targetOrientation;
       const walkable = isLimbWalkable(world, entity, targetPosition);
       const lootable = getLootable(world, targetPosition);
 
@@ -281,7 +282,7 @@ export default function setupBuild(world: World) {
         }
       }
 
-      entity[MOVABLE].lastInteraction = entityReference;
+      writing(entity[MOVABLE]).lastInteraction = entityReference;
     }
   };
 

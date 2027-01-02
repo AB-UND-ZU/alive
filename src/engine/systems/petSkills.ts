@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { getAbilityStats } from "../../game/balancing/abilities";
 import { BuffStats, CASTABLE, emptyBuffStats, getEmptyCastable } from "../components/castable";
 import { AuraSequence } from "../components/sequencable";
@@ -74,7 +75,7 @@ export function startPetAura(world: World, pet: Pet) {
     const aura = getEmptyCastable(world, pet);
     const totem = getAbilityStats({ skill: "totem" });
     const buffs = (Object.keys(emptyBuffStats) as (keyof BuffStats)[]).filter(stat => totem[stat] > 0);
-    for (const stat of shuffle(buffs).slice(0, 2)) aura[stat] = totem[stat];
+    for (const stat of shuffle(buffs).slice(0, 2)) writing(aura)[stat] = totem[stat];
     world.addComponentToEntity(pet, CASTABLE, aura);
   }
   createSequence<"aura", AuraSequence>(world, pet, "aura", "totemAura", {
@@ -178,8 +179,8 @@ export const shootPetDisc = (
     target: world.getEntityId(target),
     positions: [],
   });
-  disc[BELONGABLE].faction = pet[BELONGABLE]!.faction;
-  disc[CASTABLE].magic = 4;
+  writing(disc[BELONGABLE]).faction = pet[BELONGABLE]!.faction;
+  writing(disc[CASTABLE]).magic = 4;
   memory.nextDisc = generation + 6;
 };
 

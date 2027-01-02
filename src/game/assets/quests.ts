@@ -1,3 +1,4 @@
+import { writing } from "../../engine/changes";
 import { isTouch } from "../../renderers/interface/platform";
 import { EQUIPPABLE } from "../../engine/components/equippable";
 import { Inventory, INVENTORY } from "../../engine/components/inventory";
@@ -41,7 +42,7 @@ export const menuQuest: Sequence<QuestSequence, "POSITION" | "TOOLTIP"> = (world
 
   // remember initial hero position
   if (!state.args.memory.initialPosition) {
-    state.args.memory.initialPosition = copy(entity[POSITION]);
+    writing(state.args.memory).initialPosition = copy(entity[POSITION]);
   }
 
   const hasMoved =
@@ -66,20 +67,20 @@ export const menuQuest: Sequence<QuestSequence, "POSITION" | "TOOLTIP"> = (world
     stage,
     name: "move",
     onEnter: () => {
-      entity[TOOLTIP].override = "visible";
-      entity[TOOLTIP].dialogs = [
+      writing(entity[TOOLTIP]).override = "visible";
+      writing(entity[TOOLTIP]).dialogs = [
         createDialog(
           isTouch ? "Swipe to move" : "\u011a \u0117 \u0118 \u0119 to move"
         ),
       ];
-      entity[TOOLTIP].changed = true;
+      writing(entity[TOOLTIP]).changed = true;
       return true;
     },
     isCompleted: () => hasMoved,
     onLeave: () => {
-      entity[TOOLTIP].override = undefined;
-      entity[TOOLTIP].dialogs = [];
-      entity[TOOLTIP].changed = true;
+      writing(entity[TOOLTIP]).override = undefined;
+      writing(entity[TOOLTIP]).dialogs = [];
+      writing(entity[TOOLTIP]).changed = true;
       return "sign";
     },
   });
@@ -129,7 +130,7 @@ export const centerQuest: Sequence<QuestSequence, "POSITION"> = (world, entity, 
 
   // save hero position to update highlight
   if (!state.args.memory.savedPosition) {
-    state.args.memory.savedPosition = copy(entity[POSITION]);
+    writing(state.args.memory).savedPosition = copy(entity[POSITION]);
   }
 
   const hasMoved =
@@ -669,7 +670,7 @@ export const tombstoneQuest: Sequence<QuestSequence, "POSITION" | "SPAWNABLE"> =
           currentQuest.args.memory,
           world.getEntityById(currentQuest.args.giver)
         );
-        entity[SPAWNABLE].quest = undefined;
+        writing(entity[SPAWNABLE]).quest = undefined;
       }
 
       // don't finish quest to avoid deletion of newly started quest

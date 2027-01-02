@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { World } from "../ecs";
 import { POSITION } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
@@ -45,18 +46,18 @@ export default function setupNeedle(world: World) {
 
       if (heroId && !entity[TRACKABLE].target) {
         // point dropped compass to hero
-        entity[TRACKABLE].target = heroId;
+        writing(entity[TRACKABLE]).target = heroId;
         continue;
       } else if (originId === targetId && targetId === heroId) {
         // point picked up compass to player spawn
         const spawn = getIdentifier(world, "spawn");
-        entity[TRACKABLE].target = spawn && world.getEntityId(spawn);
+        writing(entity[TRACKABLE]).target = spawn && world.getEntityId(spawn);
         continue;
       }
 
       // reset needle
       if (!originId || !targetId) {
-        entity[ORIENTABLE].facing = undefined;
+        writing(entity[ORIENTABLE]).facing = undefined;
         continue;
       }
 
@@ -69,7 +70,7 @@ export default function setupNeedle(world: World) {
 
       // clear target if focus is lost
       if (!targetEntity || !originEntity) {
-        entity[TRACKABLE].target = undefined;
+        writing(entity[TRACKABLE]).target = undefined;
         continue;
       }
 
@@ -115,7 +116,7 @@ export default function setupNeedle(world: World) {
           currentOrientation !== targetOrientations[0]) ||
         !targetOrientations.includes(currentOrientation)
       ) {
-        entity[ORIENTABLE].facing = targetOrientations[0];
+        writing(entity[ORIENTABLE]).facing = targetOrientations[0];
         rerenderEntity(world, entity);
         rerenderEntity(world, originEntity);
       }

@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { updateSoundPositions } from "../../game/sound/spatial";
 import { moveMotion } from "../motion";
 import { hasComponent, TypedEntity } from "../entities";
@@ -53,7 +54,7 @@ export const updateWalkable = (world: World, position: Position) => {
                 target.y + offsetY * level.size,
                 level.size * 2
               );
-              level.walkable[normalizedX][normalizedY] = newWalkable;
+              writing(level.walkable[normalizedX])[normalizedY] = newWalkable;
             }
           }
         }
@@ -73,15 +74,15 @@ export const registerEntity = (world: World, entity: TypedEntity) => {
   const normalizedX = normalize(position.x, level.size);
   const normalizedY = normalize(position.y, level.size);
 
-  const column = (level.map[normalizedX] = level.map[normalizedX] || {});
-  const cell = (column[normalizedY] = column[normalizedY] || {});
+  const column = (writing(level.map)[normalizedX] = level.map[normalizedX] || {});
+  const cell = (writing(column)[normalizedY] = column[normalizedY] || {});
 
   cell[world.getEntityId(entity)] = entity;
   cellEntities.delete(cell);
 
   // ensure position is normalized
-  entity[POSITION].x = normalizedX;
-  entity[POSITION].y = normalizedY;
+  writing(entity[POSITION]).x = normalizedX;
+  writing(entity[POSITION]).y = normalizedY;
 
   if ((entity[LIGHT]?.darkness ?? 0) > 0) invalidateOcclusion(world);
   updateWalkable(world, position);
@@ -145,7 +146,7 @@ export const disposeParticles = (
       sequenceState.particles[particleName]
     );
     disposeEntity(world, particleEntity);
-    delete sequenceState.particles[particleName];
+    delete writing(sequenceState.particles)[particleName];
   }
 };
 
@@ -167,7 +168,7 @@ export const removeSequenceState = (
 ) => {
   const sequencable = entity[SEQUENCABLE];
   if (!sequencable) return;
-  delete sequencable.states[name];
+  delete writing(sequencable.states)[name];
   if (hasComponent(entity, SEQUENCABLE_ACTIVE) && !hasStates(sequencable))
     world.removeComponentFromEntity(entity, SEQUENCABLE_ACTIVE, false);
 };
@@ -252,8 +253,8 @@ export const moveEntity = (
   if (!hasComponent(entity, POSITION)) throw new Error("Cannot move an entity without a position");
   moveMotion(world, entity, position.x, position.y, size, animate);
   unregisterEntity(world, entity);
-  entity[POSITION].x = normalize(position.x, size);
-  entity[POSITION].y = normalize(position.y, size);
+  writing(entity[POSITION]).x = normalize(position.x, size);
+  writing(entity[POSITION]).y = normalize(position.y, size);
   registerEntity(world, entity);
   updateSoundPositions(world, entity, animate);
 };

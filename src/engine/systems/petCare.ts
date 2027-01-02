@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import {
   craftedFavourites,
   fishFavourites,
@@ -216,12 +217,12 @@ function learnPetLevel(
   const skill = choice(
     ...petSkills.filter((skill) => !state.skills.includes(skill))
   );
-  state.skills.push(skill);
+  writing(state.skills).push(skill);
   if (skill === "attack" || skill === "heal") ensurePetWeapon(world, pet);
   const choices = stats.level === 1 ? fishFavourites
     : stats.level === 2 ? craftedFavourites
     : [...fishFavourites, ...craftedFavourites];
-  state.favourites.push(
+  writing(state.favourites).push(
     choice(...choices.filter(({ item }) => !petFavourite(world, state, item)))
   );
 }
@@ -321,7 +322,7 @@ export function dropPetXp(world: World, pet: TypedEntity, owner: number, amount:
     [SPRITE]: none,
   }, false);
   const drop = world.assertByIdAndComponents(xp[ITEM].carrier, ["LOOTABLE", "HOOKABLE"]);
-  drop.LOOTABLE.offering = { pet: world.getEntityId(pet), owner };
+  writing(drop.LOOTABLE).offering = { pet: world.getEntityId(pet), owner };
   world.removeComponentFromEntity(drop, "HOOKABLE");
 }
 

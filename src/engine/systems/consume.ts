@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { World } from "../ecs";
 import { RENDERABLE } from "../components/renderable";
 import { Consumable, ITEM, Material, Stackable } from "../components/item";
@@ -191,7 +192,7 @@ export const consumeItem = (
   }
 
   // remove from inventory
-  consumption.item[ITEM].amount -= 1;
+  writing(consumption.item[ITEM]).amount -= 1;
 
   const consumed = consumption.item[ITEM].amount === 0;
   if (consumed) removeFromInventory(world, entity, consumption.item);
@@ -339,7 +340,7 @@ export default function setupConsume(world: World) {
 
       if (!consumption) continue;
 
-      consumption.consumable[ITEM].amount -= 1;
+      writing(consumption.consumable[ITEM]).amount -= 1;
       rerenderEntity(world, entity);
       delete nextConsumptions[entityId];
 
@@ -391,23 +392,23 @@ export default function setupConsume(world: World) {
       const previous = appliedEquipmentLimits.get(entity);
       if (maxHp !== previous?.maxHp) {
         const hpDelta = maxHp - (previous?.maxHp ?? 0);
-        entity[STATS].maxHp = clamp(
+        writing(entity[STATS]).maxHp = clamp(
           entity[STATS].maxHp + hpDelta,
           1,
           entity[STATS].maxHpCap + maxHp
         );
-        entity[STATS].hp = clamp(entity[STATS].hp, 0, entity[STATS].maxHp);
+        writing(entity[STATS]).hp = clamp(entity[STATS].hp, 0, entity[STATS].maxHp);
         rerenderEntity(world, entity);
       }
 
       if (maxMp !== previous?.maxMp) {
         const mpDelta = maxMp - (previous?.maxMp ?? 0);
-        entity[STATS].maxMp = clamp(
+        writing(entity[STATS]).maxMp = clamp(
           entity[STATS].maxMp + mpDelta,
           0,
           entity[STATS].maxMpCap + maxMp
         );
-        entity[STATS].mp = clamp(entity[STATS].mp, 0, entity[STATS].maxMp);
+        writing(entity[STATS]).mp = clamp(entity[STATS].mp, 0, entity[STATS].maxMp);
         rerenderEntity(world, entity);
       }
 

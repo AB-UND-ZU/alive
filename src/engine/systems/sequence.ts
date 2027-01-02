@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { customSprite, spriteRef } from "../../game/assets/spriteIds";
 import { RENDERABLE } from "../components/renderable";
 import { World } from "../ecs";
@@ -68,7 +69,7 @@ export function drawArtilleryTrail(
         facing: { up: [{ char: "║", color }] },
       }),
     });
-    particles[`artillery${line}`] = world.getEntityId(shot);
+    writing(particles)[`artillery${line}`] = world.getEntityId(shot);
   }
 }
 
@@ -152,7 +153,7 @@ export const createSequence = <T extends keyof Sequencable["states"], A>(
     disposeSequence(world, entity, type);
   }
 
-  (states[type] as SequenceState<A>) = {
+  (writing(states)[type] as SequenceState<A>) = {
     name,
     reference: world.getEntityId(sequenceEntity),
     elapsed: 0,
@@ -241,7 +242,7 @@ export default function setupSequence(world: World) {
 
           removeSequenceState(world, entity, sequenceType);
           if (anchors.has(entity)) disposeEntity(world, entity);
-          entity[RENDERABLE].generation +=
+          writing(entity[RENDERABLE]).generation +=
             sequenceEntity[RENDERABLE].generation;
         }
       }

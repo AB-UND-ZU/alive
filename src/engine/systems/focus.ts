@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { World } from "../ecs";
 import { POSITION } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
@@ -48,8 +49,8 @@ export default function setupFocus(world: World) {
         heroEntity &&
         !isDead(world, heroEntity)
       ) {
-        entity[FOCUSABLE].pendingTarget = compassEntity[ITEM].carrier;
-        entity[FOCUSABLE].highlight = "quest";
+        writing(entity[FOCUSABLE]).pendingTarget = compassEntity[ITEM].carrier;
+        writing(entity[FOCUSABLE]).highlight = "quest";
         pendingId = entity[FOCUSABLE].pendingTarget;
       }
 
@@ -63,22 +64,22 @@ export default function setupFocus(world: World) {
 
       // handle removing focus
       if (targetEntity && !pendingEntity) {
-        entity[FOCUSABLE].target = undefined;
+        writing(entity[FOCUSABLE]).target = undefined;
         rerenderEntity(world, entity);
         continue;
       }
 
       // handle target disappearing
       if (!targetEntity && !pendingEntity) {
-        entity[FOCUSABLE].target = undefined;
-        entity[FOCUSABLE].pendingTarget = undefined;
+        writing(entity[FOCUSABLE]).target = undefined;
+        writing(entity[FOCUSABLE]).pendingTarget = undefined;
         rerenderEntity(world, entity);
         continue;
       }
 
       // handle changing focus
       if (pendingEntity && targetEntity !== pendingEntity) {
-        entity[FOCUSABLE].target = pendingId;
+        writing(entity[FOCUSABLE]).target = pendingId;
         targetEntity = pendingEntity;
       }
 

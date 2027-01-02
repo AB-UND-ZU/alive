@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { createDiscCast } from "../../game/levels/glacier/puzzles";
 import { giantSize } from "../../game/levels/glacier/rooms";
 import { add } from "../../game/math/std";
@@ -31,9 +32,9 @@ export function giantMazePaths(center: Position, direction: number) {
 export function startGiantMaze(world: World, boss: TypedEntity<"POSITION" | "BELONGABLE">, center: Position, direction: number): GiantMaze {
   const castable = createDiscCast(world, center);
   const cast = world.assertByIdAndComponents(castable, ["CASTABLE", "BELONGABLE", "POSITION"]);
-  cast.BELONGABLE.faction = boss.BELONGABLE.faction;
-  cast.CASTABLE.magic = 3;
-  cast.CASTABLE.outwardKnock = true;
+  writing(cast.BELONGABLE).faction = boss.BELONGABLE.faction;
+  writing(cast.CASTABLE).magic = 3;
+  writing(cast.CASTABLE).outwardKnock = true;
   registerEntity(world, cast);
   const paths = giantMazePaths(center, direction).map(positions => ({
     positions,
@@ -49,8 +50,8 @@ export function fireGiantMazeDiscs(world: World, boss: TypedEntity<"POSITION">, 
   const cast = world.assertByIdAndComponents(maze.castable, ["POSITION"]);
   for (const { positions, ttl } of maze.paths) {
     const shot = shootHoming(world, cast, { type: "goldDisc", positions, ttl }, boss.POSITION, false);
-    shot.EXERTABLE.castable = maze.castable;
-    shot.CASTABLE.retrigger = 1;
+    writing(shot.EXERTABLE).castable = maze.castable;
+    writing(shot.CASTABLE).retrigger = 1;
   }
 }
 

@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { none } from "../../game/assets/sprites";
 import { copy } from "../../game/math/std";
 import { entities } from "..";
@@ -29,8 +30,8 @@ export function createTornado(
     SEQUENCABLE: { states: {} },
     SPRITE: none,
   });
-  tornado.CASTABLE.caster = world.getEntityId(tornado);
-  if (inward) Object.assign(tornado.CASTABLE, { burn: 1, reproc: 2, retrigger: 2 });
+  writing(tornado.CASTABLE).caster = world.getEntityId(tornado);
+  if (inward) Object.assign(writing(tornado.CASTABLE), { burn: 1, reproc: 2, retrigger: 2 });
   createSequence<"tornado", TornadoSequence>(world, tornado, "tornado", "tornadoSpin", {
     element: inward ? "fire" : "air", inward, position: copy(position), radius: 0, amount: 2,
     exertables: [], gusts: [], generation: 0,

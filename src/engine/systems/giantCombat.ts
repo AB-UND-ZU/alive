@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import type { SpriteRef } from "../components/sprite";
 import { previewBounds, previewRows } from "../../game/assets/halfBlocks";
 import { unitDefinitions } from "../../game/balancing/units";
@@ -238,8 +239,8 @@ export function updateRevivedGiant(
       const disc = shootHoming(world, fountain, {
         type: "healDisc", target: carrier, positions: [origin], ttl: 60,
       });
-      disc.CASTABLE.heal = 10;
-      memory.heals[id] = world.getEntityId(disc);
+      writing(disc.CASTABLE).heal = 10;
+      writing(memory.heals)[id] = world.getEntityId(disc);
     }
   }
 
@@ -280,7 +281,7 @@ export function updateRevivedGiant(
     const { args } = getSequence(world, blast, "spell")!;
     args.range *= 2;
     args.duration *= 2;
-    args.memory.speed = 3;
+    writing(args.memory).speed = 3;
     memory.blasts = (memory.blasts ?? 0) + 1;
     memory.chargeAt = generation + (memory.blasts === 1 ? 3 : 2);
     return;
@@ -324,7 +325,7 @@ export function updateRevivedGiant(
     limbs.every(limb => isLimbWalkable(world, limb, stepFrom(limb.POSITION!, facing)))
   );
   if (direct) {
-    giant.MOVABLE.orientations = [direct];
+    writing(giant.MOVABLE).orientations = [direct];
     return;
   }
 
@@ -334,5 +335,5 @@ export function updateRevivedGiant(
       y: signedDistance(origin.y, limb.POSITION!.y, level.size),
     }))) ? 1 : 0
   );
-  if (path.length) giant.MOVABLE.orientations = relativeOrientations(world, origin, path[0], 1);
+  if (path.length) writing(giant.MOVABLE).orientations = relativeOrientations(world, origin, path[0], 1);
 }

@@ -1,3 +1,4 @@
+import { writing } from "../../engine/changes";
 import { customSprite } from "./spriteIds";
 import { identifyPack, loadSpritePack, saveSpritePack } from "../spritePack";
 import { requireComponent, TypedEntity, createDialog } from "../../engine/entities";
@@ -71,13 +72,13 @@ export const openSpriteBuilder = (
   if (source) {
     const menu = requireComponent(popup, POPUP);
     const editor = menu.sprite!;
-    editor.selected = editor.sprites.length;
-    editor.sprites = identifyPack([
+    writing(editor).selected = editor.sprites.length;
+    writing(editor).sprites = identifyPack([
       ...editor.sprites,
       { name: source.name, layers: source.layers.map((layer) => ({ ...layer })) },
     ]);
-    menu.verticalIndezes[0] = editor.selected;
-    menu.horizontalIndex = 1;
+    writing(menu.verticalIndezes)[0] = editor.selected;
+    writing(menu).horizontalIndex = 1;
   }
   registerEntity(world, popup);
   openPopup(world, hero, popup);
@@ -156,9 +157,9 @@ export const updateSpriteBuilder = (
   const action = hero[PLAYER].actionTriggered;
   const clickedRow = hero[PLAYER].contentTriggered;
   const column = hero[PLAYER].offsetTriggered;
-  hero[PLAYER].actionTriggered = undefined;
-  hero[PLAYER].contentTriggered = undefined;
-  hero[PLAYER].offsetTriggered = undefined;
+  writing(hero[PLAYER]).actionTriggered = undefined;
+  writing(hero[PLAYER]).contentTriggered = undefined;
+  writing(hero[PLAYER]).offsetTriggered = undefined;
   const direction = orientation || action;
   const change = direction === "up" ? -1 : direction === "down" ? 1 : 0;
   const sprite = editor.sprites[editor.selected];
@@ -166,25 +167,25 @@ export const updateSpriteBuilder = (
   const ensureSprite = () => {
     if (!editor.sprites[editor.selected]) {
       changed = true;
-      editor.sprites = identifyPack([...editor.sprites, { layers: [] }]);
+      writing(editor).sprites = identifyPack([...editor.sprites, { layers: [] }]);
       const added = editor.sprites[editor.selected];
-      added.name = `Sprite #${added.id.slice("sprite_".length)}`;
+      writing(added).name = `Sprite #${added.id.slice("sprite_".length)}`;
     }
     return editor.sprites[editor.selected];
   };
   const view = (index = 0) => {
-    editor.moving = false;
-    popup[POPUP].horizontalIndex = 1;
+    writing(editor).moving = false;
+    writing(popup[POPUP]).horizontalIndex = 1;
     setVerticalIndex(world, popup, index);
-    editor.layer = undefined;
+    writing(editor).layer = undefined;
   };
   const editLayer = (index: number) => {
-    editor.moving = false;
+    writing(editor).moving = false;
     const layer = sprite?.layers[index];
-    editor.layer = layer ? index : undefined;
-    if (layer) editor.color = orderedColors.indexOf(layer.color);
-    editor.colorMode = false;
-    popup[POPUP].horizontalIndex = 2;
+    writing(editor).layer = layer ? index : undefined;
+    if (layer) writing(editor).color = orderedColors.indexOf(layer.color);
+    writing(editor).colorMode = false;
+    writing(popup[POPUP]).horizontalIndex = 2;
     setVerticalIndex(
       world,
       popup,
@@ -202,10 +203,10 @@ export const updateSpriteBuilder = (
 
   if (change) {
     if (tab === "layer" && editor.colorMode) {
-      editor.color =
+      writing(editor).color =
         (editor.color + change + orderedColors.length) % orderedColors.length;
       if (sprite && editor.layer !== undefined) {
-        sprite.layers[editor.layer].color = orderedColors[editor.color];
+        writing(sprite.layers[editor.layer]).color = orderedColors[editor.color];
         changed = true;
       }
     } else if (tab === "sprite" && editor.moving && sprite?.layers[row]) {
@@ -214,8 +215,8 @@ export const updateSpriteBuilder = (
         Math.min(sprite.layers.length - 1, row + change)
       );
       changed = index !== row;
-      const [layer] = sprite.layers.splice(row, 1);
-      sprite.layers.splice(index, 0, layer);
+      const [layer] = writing(sprite.layers).splice(row, 1);
+      writing(sprite.layers).splice(index, 0, layer);
       setVerticalIndex(world, popup, index);
     } else {
       const last =
@@ -225,7 +226,7 @@ export const updateSpriteBuilder = (
           ? sprite?.layers.length || 0
           : Math.ceil(codePage437.length / 16) - innerHeight;
       setVerticalIndex(world, popup, Math.max(0, Math.min(last, row + change)));
-      if (tab === "pack") editor.selected = getVerticalIndex(world, popup);
+      if (tab === "pack") writing(editor).selected = getVerticalIndex(world, popup);
     }
     play(world, undefined, "select");
   } else if (
@@ -240,20 +241,20 @@ export const updateSpriteBuilder = (
       if (column >= 0 && column < 16 && char !== undefined) {
         const target = ensureSprite();
         const index = editor.layer ?? target.layers.length;
-        target.layers[index] = { char, color: orderedColors[editor.color] };
+        writing(target.layers)[index] = { char, color: orderedColors[editor.color] };
         changed = true;
         view(index);
         play(world, undefined, "confirm");
       }
     } else if (tab === "pack" && selected <= editor.sprites.length) {
       if (selected === row) {
-        editor.selected = selected;
+        writing(editor).selected = selected;
         ensureSprite();
-        editor.moving = false;
+        writing(editor).moving = false;
         view();
       } else {
         setVerticalIndex(world, popup, selected);
-        editor.selected = selected;
+        writing(editor).selected = selected;
       }
     } else if (
       tab === "sprite" &&
@@ -262,31 +263,31 @@ export const updateSpriteBuilder = (
     ) {
       if (selected === row) {
         if (editor.moving || !sprite?.layers[selected]) editLayer(selected);
-        else editor.moving = true;
+        else writing(editor).moving = true;
       } else if (!editor.moving) setVerticalIndex(world, popup, selected);
     }
   } else if (action === "right") {
     if (tab === "pack") {
       ensureSprite();
-      editor.moving = false;
+      writing(editor).moving = false;
       view();
     } else if (tab === "sprite") {
       if (editor.moving || !sprite?.layers[row]) editLayer(row);
-      else editor.moving = true;
+      else writing(editor).moving = true;
     } else {
-      editor.colorMode = !editor.colorMode;
+      writing(editor).colorMode = !editor.colorMode;
     }
     play(world, undefined, "confirm");
   } else if (action === "left") {
     if (tab === "pack" && sprite) {
-      editor.sprites.splice(editor.selected, 1);
+      writing(editor.sprites).splice(editor.selected, 1);
       changed = true;
-      editor.selected = Math.min(editor.selected, editor.sprites.length);
+      writing(editor).selected = Math.min(editor.selected, editor.sprites.length);
       setVerticalIndex(world, popup, editor.selected);
     } else if (tab === "sprite" && editor.moving) {
-      editor.moving = false;
+      writing(editor).moving = false;
     } else if (tab === "sprite" && sprite?.layers[row]) {
-      sprite.layers.splice(row, 1);
+      writing(sprite.layers).splice(row, 1);
       changed = true;
       setVerticalIndex(
         world,
@@ -294,7 +295,7 @@ export const updateSpriteBuilder = (
         Math.max(0, Math.min(row, sprite.layers.length - 1))
       );
     } else if (tab === "sprite") {
-      popup[POPUP].horizontalIndex = 0;
+      writing(popup[POPUP]).horizontalIndex = 0;
       setVerticalIndex(world, popup, editor.selected);
     } else if (tab === "layer") {
       view(editor.layer ?? (sprite?.layers.length || 0));

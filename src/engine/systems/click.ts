@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { trackTurns } from "./tick";
 import { bumpEntity } from "../motion";
 import { requireComponent, hasComponent, TypedEntity } from "../entities";
@@ -62,7 +63,7 @@ export const clickEntity = (
   orientation: Orientation
 ) => {
   if (entity[ORIENTABLE] && !getRoot(world, entity)[STRUCTURABLE]?.rigid) {
-    entity[ORIENTABLE].facing = orientation;
+    writing(entity[ORIENTABLE]).facing = orientation;
   }
   if (entity[BUMPABLE]) bumpEntity(world, entity, orientation);
   requireComponent(target, CLICKABLE).clicked = true;
@@ -115,7 +116,7 @@ export default function setupClick(world: World) {
         if (!target || (requireComponent(target, CLICKABLE).player && !entity[PLAYER])) continue;
 
         clickEntity(world, limb, target, targetOrientation);
-        entity[MOVABLE].lastInteraction = entityReference;
+        writing(entity[MOVABLE]).lastInteraction = entityReference;
       }
     }
   };

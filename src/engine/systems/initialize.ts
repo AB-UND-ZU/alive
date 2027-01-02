@@ -1,3 +1,4 @@
+import { writing } from "../changes";
 import { hasComponent } from "../entities";
 import { World } from "../ecs";
 import { Position, POSITION } from "../components/position";
@@ -29,7 +30,7 @@ export const initializeCell = (world: World, x: number, y: number) => {
     }
   }
 
-  world.metadata.gameEntity[LEVEL].initialized[x][y] = true;
+  writing(world.metadata.gameEntity[LEVEL].initialized[x])[y] = true;
 };
 
 export const getUninitializedCells = (
@@ -147,7 +148,7 @@ export default function setupInitialize(world: World) {
 
     // initally create walkable matrix
     if (level.walkable.length === 0) {
-      level.walkable = getWalkableMatrix(world);
+      writing(level).walkable = getWalkableMatrix(world);
     }
   };
 
