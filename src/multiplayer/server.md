@@ -12,7 +12,7 @@ PORT=3100 npm start
 
 Open `http://localhost:3100/` in two independent tabs. Walk down to **Servers** between **New Game** and **Continue**, then move right to the portal. Open **LIST** and choose **ADD**. Type or paste `127.0.0.1:3101` in **URL** and choose **NEXT**. In **NAME**, enter a different name for each player and choose **ENTER**.
 
-- The server listens on loopback by default. Enter a hostname or IP address with an optional port. The page selects `ws://` on HTTP and `wss://` on HTTPS. The touch keyboard has numbers and punctuation on its second layout.
+- The server listens on all IPv4 interfaces by default. On a phone on the same Wi-Fi, use the game URL and server address printed for the computer’s LAN IP. Set `HOST=127.0.0.1` to restrict the server to this computer. Enter a hostname or IP address with an optional port. The page selects `ws://` on HTTP and `wss://` on HTTPS. The touch keyboard has numbers and punctuation on its second layout.
 - Use **CLEAR** to empty a field and **BACK** to return to the previous screen. Escape opens the pause menu. The room keeps running with audio muted. Use **MENU** to leave.
 - Above **USE**, the top number shows round-trip time in milliseconds. The lower number counts corrections to predicted actions, player position or room since joining.
 - Select a saved address with **ENTER** to rejoin. The character belongs to the current tab while the server runs. Duplicating a tab can copy its session key. **ERASE** forgets the address and the current tab’s key.

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { networkInterfaces } from "node:os";
 import WebSocket from "ws";
 import { buildVersion } from "../game/assets/version";
 import { isUsername } from "./servers";
@@ -8,9 +9,9 @@ import { advanceTo, Command, nextDeadline, perform, readyIn, validInput } from "
 
 const room = createRoom();
 const { world } = room;
-const host = process.env.HOST || "127.0.0.1";
+const host = process.env.HOST || "0.0.0.0";
 const port = Number(process.env.PORT ?? 3001);
-const client = "http://localhost:" + (process.env.CLIENT_PORT ?? 3000);
+const clientPort = process.env.CLIENT_PORT ?? 3000;
 const server = new WebSocket.Server({
   host,
   port,
@@ -144,6 +145,12 @@ server.on("connection", (socket) => {
 server.on("listening", () => {
   const address = server.address();
   if (typeof address === "string") return;
-  console.log("Room ready on " + host + ":" + address.port);
-  console.log("Open " + client + " and enter the address above in Servers.");
+  const hosts = host === "0.0.0.0"
+    ? Object.values(networkInterfaces()).flatMap((entries) =>
+        (entries ?? []).filter((entry) => entry.family === "IPv4").map((entry) => entry.address)
+      )
+    : [host];
+  for (const ip of hosts) {
+    console.log("Open http://" + ip + ":" + clientPort + " and enter " + ip + ":" + address.port + " in Servers.");
+  }
 });
