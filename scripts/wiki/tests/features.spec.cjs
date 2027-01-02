@@ -570,6 +570,7 @@ test("command reference and chat preview use native game commands", async ({
     "mod",
     "new",
     "pin",
+    "server",
     "stat",
     "tp",
   ]);
