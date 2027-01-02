@@ -5,7 +5,7 @@ import { buildVersion } from "../game/assets/version";
 import { registerEntity, unregisterEntity } from "../engine/systems/map";
 import { closePopup } from "../engine/systems/popup";
 import { connectionTimeout, isUsername } from "./servers";
-import { createRoom, joinRoom } from "./room";
+import { createRoom, joinRoom, roomLevel } from "./room";
 import { difference, Frame, project } from "./protocol";
 import { advanceTo, Command, nextDeadline, perform, readyIn, validInput } from "./simulation";
 
@@ -79,11 +79,11 @@ function run() {
 function leave(peer: Peer) {
   if (!connected.delete(peer)) return;
   console.log(peer.uuid, peer.username, "left");
-  const hero = world.assertByIdAndComponents(peer.player, ["PLAYER", "LEVEL_TUTORIAL"]);
+  const hero = world.assertByIdAndComponents(peer.player, ["PLAYER", roomLevel]);
   const popup = world.getEntityById(hero.PLAYER.popup);
   if (popup) closePopup(world, hero, popup);
   unregisterEntity(world, hero);
-  world.removeComponentFromEntity(hero, "LEVEL_TUTORIAL", false);
+  world.removeComponentFromEntity(hero, roomLevel, false);
 }
 
 server.on("connection", (socket) => {
@@ -123,7 +123,7 @@ server.on("connection", (socket) => {
           current.socket.close(4003);
         }
         const hero = world.assertById(character.player);
-        world.addComponentToEntity(hero, "LEVEL_TUTORIAL", {});
+        world.addComponentToEntity(hero, roomLevel, {});
         registerEntity(world, hero);
       }
       for (const current of connected) publish(current);

@@ -1,5 +1,6 @@
 import createWorld, { World } from "../engine/ecs";
 import { getBumpMotion, getCameraMotion, getMotion, updateCameraMotion } from "../engine/motion";
+import { defaultLight } from "../engine/systems/consume";
 import { getCell, moveEntity } from "../engine/systems/map";
 import { isPassable } from "../engine/systems/movement";
 import { selectTarget } from "../engine/systems/target";
@@ -487,6 +488,36 @@ it("reveals a nearby name on the local clock and keeps it across updates", () =>
   expect(other.SEQUENCABLE!.states.dialog).toBe(dialog);
   expect(c.assertById(dialog.particles["char-0"])).toBe(first);
   expect(first.SPRITE!.id).not.toBe(blank);
+});
+
+it("keeps normal outdoor sight local when players separate and meet again", () => {
+  const { w, a, b, move, elapse } = pair();
+  move(a, 39, 39);
+  move(b, 31, 36);
+  elapse(2100);
+  const { c, local, clock, publish } = client(w, a);
+  clock.now += 700;
+  local.controller.advance();
+  expect(c.assertById(a).LIGHT).toEqual(defaultLight);
+  expect(c.assertById(b).FOG?.visibility).toBe("fog");
+  expect(c.metadata.visibleCells.has(31 * c.metadata.gameEntity.LEVEL.size + 36)).toBe(false);
+  move(b, 37, 39);
+  elapse(700);
+  publish();
+  expect(c.assertById(b).FOG?.visibility).toBe("visible");
+});
+
+it("surrounds the pond with beach, including diagonal corners", () => {
+  const { w } = pair();
+  const cells = w.metadata.gameEntity.LEVEL.cells;
+  for (const { POSITION } of w.getEntities(["IMMERSIBLE", "POSITION"])) {
+    for (let x = POSITION.x - 1; x <= POSITION.x + 1; x++) {
+      for (let y = POSITION.y - 1; y <= POSITION.y + 1; y++) {
+        if (findEntityAt(w, { x, y }, ["IMMERSIBLE"])) continue;
+        expect(cells[x][y]).toBe("beach");
+      }
+    }
+  }
 });
 
 it("shows every pond bubble stage between server turns", () => {

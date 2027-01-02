@@ -7,7 +7,8 @@ import { createMatrix } from "../game/math/matrix";
 import { isPathable } from "../engine/systems/movement";
 import { bumpEntity, moveMotion, updateCameraMotion, updateParticleMotion } from "../engine/motion";
 import { invalidateOcclusion, registerEntity, unregisterEntity, updateWalkable } from "../engine/systems/map";
-import { size } from "./room";
+import { getSightCells } from "../engine/systems/visibility";
+import { roomLevel, size } from "./room";
 import { orientations } from "../engine/components/orientable";
 import { emptyReceivedStats } from "../engine/components/player";
 
@@ -302,7 +303,7 @@ function visibleEntity(world: World, entity: TypedEntity, player: number) {
         orientations: [],
         pendingOrientation: undefined,
       },
-      LIGHT: entity.LIGHT && { ...entity.LIGHT, visibility: 0 },
+      LIGHT: undefined,
     };
   }
   if (entity.POPUP?.owner && entity.POPUP.owner !== player)
@@ -327,6 +328,8 @@ function visibleEntity(world: World, entity: TypedEntity, player: number) {
 export function project(world: World, player: number): Frame {
   const hero = world.assertByIdAndComponents(player, ["POSITION"]);
   const region = regionAt(hero.POSITION);
+  // Server visibility combines all players. Each client sees through its own eyes.
+  const sight = new Set(getSightCells(hero).map(({ x, y }) => x * size + y));
   const rows: Records = new Map();
   const selected = new Set<number>([
     world.getEntityId(world.metadata.gameEntity),
@@ -350,7 +353,14 @@ export function project(world: World, player: number): Frame {
   for (const id of selected) {
     const source = world.getEntityById(id);
     if (!source) continue;
-    const entity: TypedEntity = visibleEntity(world, source, player);
+    let entity: TypedEntity = visibleEntity(world, source, player);
+    if (
+      id !== player && entity.POSITION && entity.FOG?.visibility === "visible" &&
+      !entity.FOG.fixed && !sight.has(entity.POSITION.x * size + entity.POSITION.y) &&
+      !(hero.LAYER?.structure && hero.LAYER.structure === entity.LAYER?.structure)
+    ) {
+      entity = { ...entity, FOG: { ...entity.FOG, visibility: "fog" } };
+    }
     rows.set(id, encode(entity));
     const include = (id?: number) => {
       if (id) selected.add(id);
@@ -608,7 +618,7 @@ export function restore(world: World, frame: Frame) {
     let entity = world.getEntityById(id);
     if (!entity) {
       entity = world.restoreEntity(id);
-      world.addComponentToEntity(entity, "LEVEL_TUTORIAL", {});
+      world.addComponentToEntity(entity, roomLevel, {});
     }
     const states = local.get(id);
     const current = encode(entity, states);

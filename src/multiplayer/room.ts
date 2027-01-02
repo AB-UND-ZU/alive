@@ -4,6 +4,7 @@ import {
   assignBuilding,
   insertArea,
   populateInventory,
+  smoothenBeaches,
   CellType,
 } from "../bindings/creation";
 import createWorld, { createLevel, createSystems, preloadLevel, World } from "../engine/ecs";
@@ -18,13 +19,14 @@ import { getClassData } from "../game/balancing/classes";
 import { spriteRef } from "../game/assets/spriteIds";
 import { none } from "../game/assets/sprites";
 
+export const roomLevel = "LEVEL_ISLAND";
 export const size = 72;
 export const spawn = { x: 36, y: 36 };
 
 export function prepareRoom(world: World, known: boolean) {
   world.metadata.initial = false;
   world.metadata.multiplayer = true;
-  createLevel(world, "LEVEL_TUTORIAL", size);
+  createLevel(world, roomLevel, size);
   const level = world.metadata.gameEntity.LEVEL;
   level.cells = createMatrix<CellType>(size, size, "air");
   level.objects = createMatrix(size, size, undefined);
@@ -72,7 +74,7 @@ export function createRoom() {
       "╞╪╪╪╪╪╪╪╪╪╡",
       "└┴┴┴┴ ┴┴┴┴┘",
     ]);
-    createCell(world, { x: 36, y: 31 }, "wood_door", "visible", false);
+    createCell(world, { x: 36, y: 31 }, "wood_door", "hidden", false);
     place(26, 33, [
       "  ### τ ,",
       " ##,   , ",
@@ -99,8 +101,8 @@ export function createRoom() {
       "±  !    ±",
       "±±±±±±±=±",
     ]);
-    createCell(world, { x: 45, y: 37 }, "iron_door", "visible", false);
-    createCell(world, { x: 36, y: 34 }, "coin_one", "visible", false);
+    createCell(world, { x: 45, y: 37 }, "iron_door", "hidden", false);
+    createCell(world, { x: 36, y: 34 }, "coin_one", "hidden", false);
     level.cells[36][38] = "soil_wet";
     place(51, 31, ["0    ◀  ", "        ", "   0    ", "        ", " ◀     0"]);
     place(15, 32, ["#  τ ,, τ#", ", ,   #   ", "  # ,    #", " τ   τ,  ,", " ,   # , τ"]);
@@ -113,10 +115,11 @@ export function createRoom() {
     ] as const) {
       level.cells[x][y] = name;
     }
+    smoothenBeaches(level.cells, true);
     for (let x = 0; x < size; ++x) {
       for (let y = 0; y < size; ++y) {
         const cell = level.cells[x][y];
-        if (cell && cell !== "air") createCell(world, { x, y }, cell, "visible", false);
+        if (cell && cell !== "air") createCell(world, { x, y }, cell, "hidden", false);
       }
     }
     // Keep a stocked pond even when random decorations in the room change.
@@ -124,7 +127,7 @@ export function createRoom() {
     for (const x of [35, 37, 39, 41]) {
       createCell(world, { x, y: 42 }, "habitat", "hidden", false);
     }
-    const bench = createCell(world, { x: 33, y: 28 }, "bench", "visible", false).cell;
+    const bench = createCell(world, { x: 33, y: 28 }, "bench", "hidden", false).cell;
     // Both stations are permanent fixtures for the lifetime of the room.
     world.removeComponentFromEntity(
       world.assertComponents(bench, ["HARVESTABLE"]),
@@ -205,7 +208,7 @@ export function joinRoom({ world, stations }: Room, slot: number) {
     }
     // Each reader owns the selection and animation. Both see the same stock.
     const reader = world.createEntity();
-    world.addComponentToEntity(reader, "LEVEL_TUTORIAL", {});
+    world.addComponentToEntity(reader, roomLevel, {});
     world.addComponentToEntity(reader, "POSITION", { ...source.POSITION });
     world.addComponentToEntity(reader, "SEQUENCABLE", { states: {} });
     world.addComponentToEntity(reader, "RENDERABLE", { generation: 0 });
