@@ -20,6 +20,7 @@ phase typecheck npm run typecheck
 phase lint npm run lint
 phase build-tools npm run build:test
 phase wiki-tools npm run wiki:test:tools
+phase server npm run test:server
 if [ "${1:-}" = --quick ]; then exit 0; fi
 
 phase coverage npm run test:ci

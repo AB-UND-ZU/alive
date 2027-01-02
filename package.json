@@ -25,10 +25,12 @@
     "jsfxr": "1.2.2",
     "node-web-audio-api": "2.2.0",
     "open": "11.0.4",
-    "sirv": "3.0.2"
+    "sirv": "3.0.2",
+    "ws": "^8.23.0"
   },
   "scripts": {
-    "server": "node scripts/server.cjs",
+    "server": "node scripts/server/start.cjs",
+    "test:server": "node --test --test-concurrency=1 scripts/server/*.test.cjs",
     "start": "ALIVE_CHEATS=true FAST_REFRESH=false react-scripts start",
     "build": "node scripts/build-clients.mjs",
     "build:ci": "node --max-old-space-size=704 scripts/build-clients.mjs --low-memory",
@@ -146,7 +148,6 @@
     "@types/react-reconciler": "0.26.7",
     "@types/three": "^0.169.0",
     "@types/webpack-env": "^1.18.8",
-    "@types/ws": "8.5.11",
     "body-scroll-lock": "^4.0.0-beta.0",
     "ecs": "^0.21.0",
     "esbuild": "^0.25.12",
@@ -163,7 +164,6 @@
     "simplex-noise": "^4.0.3",
     "three": "^0.169.0",
     "typescript": "^4.9.5",
-    "web-vitals": "^2.1.4",
-    "ws": "7.5.10"
+    "web-vitals": "^2.1.4"
   }
 }
