@@ -265,6 +265,22 @@ describe("boats", () => {
     expect(boat[POSITION]).toEqual({ x: 5, y: 3 });
   });
 
+  it("steps ashore even when the vessel and passenger reach matching generations", () => {
+    const { world, boat, hero } = setup();
+    mount(world);
+    steer(world, "right");
+    advanceUntil(world, () => boat.POSITION.x === shore.x, 3000);
+    step(world, 30);
+    const rider = world.assertByIdAndComponents(hero.MOVABLE!.reference, ["RENDERABLE", "REFERENCE"]);
+    const vessel = world.assertByIdAndComponents(boat.MOVABLE.reference, ["RENDERABLE"]);
+    vessel.RENDERABLE.generation = rider.RENDERABLE.generation + 1;
+    rider.REFERENCE.delta = rider.REFERENCE.tick;
+    hold(world, ["right"]);
+    step(world);
+    expect(hero.POSITION.x).toBe(shore.x + 1);
+    expect(boat.POSITION).toEqual(shore);
+  });
+
   it("leaves the boat at the shore when steering onto land", () => {
     const { world, boat, hero } = setup();
     mount(world);

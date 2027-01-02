@@ -1,4 +1,5 @@
 import { writing } from "../changes";
+import { getClosestPlayer } from "../players";
 import { getIdentifierAndComponents } from "../utils";
 import { boardPet } from "./vessel";
 import { isUnlockable } from "./action";
@@ -16,7 +17,8 @@ import {
   relativeOrientations,
   rotateOrientation,
 } from "../../game/math/path";
-import { choice, combine, getDistance, random, signedDistance } from "../../game/math/std";
+import { combine, getDistance, signedDistance } from "../../game/math/std";
+import { choice, random } from "../decisions";
 import { BUMPABLE } from "../components/bumpable";
 import { traceCircularVisiblity } from "../../game/math/tracing";
 import { FRAGMENT } from "../components/fragment";
@@ -109,6 +111,57 @@ const plantResources = new Set([
   "hedge",
 ]);
 
+function petTargets(
+  world: World, pet: TypedEntity<"POSITION" | "TAMEABLE">,
+  hero: TypedEntity<"POSITION"> | undefined, memory: Memory
+) {
+  const size = world.metadata.gameEntity[LEVEL].size;
+  const tame = pet[TAMEABLE];
+  const position = pet[POSITION];
+  const distance = (a: Position, b: Position) => getDistance(a, b, size, 1, false);
+  const vision = getEntityVision(world, pet).visibility;
+  const visible = traceCircularVisiblity(world, position, vision);
+  const inSight = visible.flatMap((cell) => getCellEntities(world, cell));
+  const enemies = inSight
+    .filter(
+      (unit) =>
+        unit[NPC] &&
+        unit !== pet &&
+        isEnemy(world, unit) &&
+        !isNeutral(world, unit) &&
+        unit[LAYER]?.structure === pet[LAYER]?.structure &&
+        isFightable(world, unit)
+    )
+    .sort(
+      (a, b) =>
+        distance(position, a[POSITION]) - distance(position, b[POSITION])
+    );
+  const nearest = enemies[0];
+  const canFocus = (unit: TypedEntity<"POSITION">) =>
+    isAffectable(world, unit) && (!hero || distance(hero[POSITION], unit[POSITION]) <= 5);
+  const fairy = enemies.find(unit => unit[NPC]?.type === "fairy" && canFocus(unit));
+  const disc = tame.skills.includes("disc");
+  let target = fairy;
+  if (hero && (tame.skills.includes("attack") || disc)) {
+    const opponent = (id?: number) => {
+      const unit = world.getEntityByIdAndComponents(id, [POSITION]);
+      return unit && canFocus(unit) && unit[LAYER]?.structure === pet[LAYER]?.structure &&
+        isFightable(world, unit) && !isFriendlyFire(world, hero, unit) &&
+        (disc || inSight.includes(unit) || getSightCells(hero).some(({ x, y }) =>
+          x === unit[POSITION].x && y === unit[POSITION].y))
+        ? unit : undefined;
+    };
+    target = opponent(memory.opponent) ?? opponent(memory.target) ?? fairy ??
+      (tame.attributes.aggression === true ? enemies.find(canFocus) : undefined);
+  }
+  const retreatAt = tame.attributes.survival === true
+    ? 0
+    : tame.attributes.survival === false
+    ? 0.5
+    : 0.25;
+  return { target, nearest, fairy, canFocus, inSight, visible, disc, retreatAt };
+}
+
 export function updatePet(
   world: World,
   pet: Pet,
@@ -180,6 +233,7 @@ export function updatePet(
     Math.abs(signedDistance(a.x, b.x, size)) + Math.abs(signedDistance(a.y, b.y, size));
   const wake = () => {
     if (memory.sleeping === undefined) return;
+    writing(memory);
     delete memory.sleeping;
     delete memory.nextRecovery;
     memory.idle = 0;
@@ -278,6 +332,7 @@ export function updatePet(
       if (exit) moveTo(exit, true);
       return;
     }
+    writing(memory);
     delete memory.portal;
   }
   const preference = Number(!!tame.ghost) + (tame.attributes.distance === true
@@ -328,6 +383,7 @@ export function updatePet(
   };
   const rest = (showIdle: boolean) => {
     if (memory.sleeping === undefined) {
+      writing(memory);
       memory.sleeping = tick;
       memory.nextRecovery = tick + 3;
     }
@@ -338,9 +394,11 @@ export function updatePet(
       writing(pet[TOOLTIP]).changed = true;
     }
     if (tick >= (memory.nextRecovery ?? tick + 3)) {
+      writing(memory);
       memory.nextRecovery = tick + 3;
       if (stats.hp < stats.maxHp) {
         const { hp, healing } = calculateHealing(stats, 4);
+        writing(stats);
         stats.hp = hp;
         showStatGain(world, pet, "hp", healing);
         rerenderEntity(world, pet);
@@ -355,6 +413,7 @@ export function updatePet(
     .map(unit => `${world.getEntityId(unit)}@${p.x},${p.y}`));
   const stirred = neighbors.some(key => !memory.neighbors?.includes(key));
   const moved = memory.position && distance(position, memory.position) > 0;
+  writing(memory);
   memory.position = { ...position };
   memory.neighbors = neighbors;
   memory.idle = moved || stirred ? 0 : (memory.idle ?? 0) + 1;
@@ -370,6 +429,7 @@ export function updatePet(
   const boat = world.getEntityByIdAndComponents(mount, ["MOUNTABLE", POSITION]);
   if (memory.waitingAshore && hero && (!boat ||
     stepsBetween(position, boat[POSITION]) <= 1)) {
+    writing(memory);
     delete memory.waitingAshore;
     wake();
     setPetDialog(world, pet);
@@ -397,6 +457,7 @@ export function updatePet(
     }
     if (gap >= 5 && (boat[MOVABLE]?.orientations.length ||
       (boat.MOUNTABLE.boardedAt && distance(berth, boat.MOUNTABLE.boardedAt)))) {
+      writing(memory);
       memory.waitingAshore = true;
       wake();
       setPetDialog(world, pet, ":(", 8);
@@ -405,6 +466,7 @@ export function updatePet(
         // The owner and the boat occupy this last step. Keep the pet visible during it.
         wake();
         moveEntity(world, pet, berth);
+        writing(memory);
         memory.boarding = mount;
       } else {
         moveTo(berth, true);
@@ -444,19 +506,24 @@ export function updatePet(
         .sort((a, b) => distance(position, a) - distance(position, b));
       if (shore.some(p => moveTo(p, true, true))) return;
     } else {
+      writing(memory);
       delete memory.landing;
     }
   }
-  const observer = hero ?? world.getEntity([PLAYER, POSITION, STATS]);
-  const besideHero = observer && distance(position, observer[POSITION]) <= 1;
+  const beside = (point: Position) => distance(position, point) <= 1;
+  const observer = hero ?? getClosestPlayer(world, position, [], beside)
+    ?? getClosestPlayer(world, position, []);
+  const besideHero = observer && beside(observer[POSITION]);
   if ((tame.owner === undefined || tame.ghost) && tame.expressionUntil === undefined) {
     if (!besideHero) {
+      writing(memory);
       delete memory.requested;
       delete memory.nextSpeech;
       setPetDialog(world, pet);
     } else if (tame.ghost) {
       if (memory.requested === undefined || tick >= (memory.nextSpeech ?? 0)) {
         setPetDialog(world, pet, tame.favourites.map(({ item }) => getItemSprite(item)), 9);
+        writing(memory);
         memory.requested = 0;
         memory.nextSpeech = tick + random(12, 16);
       }
@@ -469,6 +536,7 @@ export function updatePet(
           getItemSprite(favourite.item),
         ]);
         writing(pet[TOOLTIP]).override = "visible";
+        writing(memory);
         memory.requested = remaining;
       }
     }
@@ -486,6 +554,7 @@ export function updatePet(
         return false;
       }
       if (structure !== memory.structure) {
+        writing(memory);
         memory.structure = structure;
         memory.door = world
           .getEntities([LOCKABLE, POSITION])
@@ -507,6 +576,7 @@ export function updatePet(
       }
       return true;
     }
+    writing(memory);
     memory.structure = undefined;
     return false;
   };
@@ -516,6 +586,7 @@ export function updatePet(
   );
   if (offscreen && tick >= (memory.stubbornUntil ?? 0) && tick >= (memory.refuseUntil ?? 0)) {
     wake();
+    writing(memory);
     memory.idle = 0;
     memory.circle = undefined;
     if (!showingExpression) setPetDialog(world, pet);
@@ -535,42 +606,8 @@ export function updatePet(
   const napAfter =
     (tame.attributes.movement === false ? 12 : 36) *
     (tame.attributes.moody === false ? 2 : 1);
-  const vision = getEntityVision(world, pet).visibility;
-  const visible = traceCircularVisiblity(world, position, vision);
-  const inSight = visible.flatMap((cell) => getCellEntities(world, cell));
-  const enemies = inSight
-    .filter(
-      (unit) =>
-        unit[NPC] &&
-        unit !== pet &&
-        isEnemy(world, unit) &&
-        !isNeutral(world, unit) &&
-        unit[LAYER]?.structure === pet[LAYER]?.structure &&
-        isFightable(world, unit)
-    )
-    .sort(
-      (a, b) =>
-        distance(position, a[POSITION]) - distance(position, b[POSITION])
-    );
-  const nearest = enemies[0];
-  const canFocus = (unit: TypedEntity<"POSITION">) =>
-    isAffectable(world, unit) && (!hero || distance(hero[POSITION], unit[POSITION]) <= 5);
-  const fairy = enemies.find(unit => unit[NPC]?.type === "fairy" && canFocus(unit));
-  const disc = tame.skills.includes("disc");
-  let target = fairy;
-  if (hero && (tame.skills.includes("attack") || disc)) {
-    const opponent = (id?: number) => {
-      const unit = world.getEntityByIdAndComponents(id, [POSITION]);
-      return unit && canFocus(unit) && unit[LAYER]?.structure === pet[LAYER]?.structure &&
-        isFightable(world, unit) && !isFriendlyFire(world, hero, unit) &&
-        (disc || inSight.includes(unit) || getSightCells(hero).some(({ x, y }) =>
-          x === unit[POSITION].x && y === unit[POSITION].y))
-        ? unit : undefined;
-    };
-    target = opponent(memory.opponent) ?? opponent(memory.target) ?? fairy ??
-      (tame.attributes.aggression === true ? enemies.find(canFocus) : undefined);
-    delete memory.opponent;
-  }
+  const { target, nearest, fairy, canFocus, inSight, visible, disc, retreatAt } = petTargets(world, pet, hero, memory);
+  if (hero && (tame.skills.includes("attack") || disc)) delete memory.opponent;
   memory.target = target && world.getEntityId(target);
   const hit = stats.hp < (memory.hp ?? stats.hp);
   memory.hp = stats.hp;
@@ -578,20 +615,17 @@ export function updatePet(
   const attacker = world.getEntityByIdAndComponents(memory.attacker, [POSITION]);
   if (tame.owner !== undefined) delete memory.attacker;
   const threat = attacker ?? target ?? nearest;
-  const retreatAt = tame.attributes.survival === true
-    ? 0
-    : tame.attributes.survival === false
-    ? 0.5
-    : 0.25;
   const burning = !!getBurning(world, position);
   const dodge = riskHere || burning || hit;
   const danger =
     dodge || attacker || target || (nearest && distance(position, nearest[POSITION]) <= 3);
   if (memory.asks && ((!tame.thirsty && memory.playSince === undefined) ||
     (memory.stubbornUntil !== undefined && tick >= memory.stubbornUntil))) {
+    writing(memory);
     delete memory.playSince;
     delete memory.asks;
     delete memory.stubbornUntil;
+    writing(tame);
     tame.thirsty = false;
     memory.idle = 0;
     memory.nextSpeech = tick + random(15, 45);
@@ -621,6 +655,9 @@ export function updatePet(
     const sight = stats.hp <= stats.maxHp * retreatAt ? [position, ...near] : getSightCells(hero);
     if (runPetForaging(world, pet, hero, moveTo, "combat", sight)) return;
   }
+  // Attack pets wait for the first world turn to engage. Give the owner
+  // that same window to name an opponent before retreating at level entry.
+  if (tick < 0 && hero && nearest && !target && !attacker && tame.skills.includes("attack")) return;
   if (threat && threat !== fairy && (!target || stats.hp <= stats.maxHp * retreatAt)) {
     if (distance(position, threat[POSITION]) <= 3 || (attacker && tick < (memory.fleeUntil ?? 0))) {
       const steps = orientations.filter(openStep);
@@ -641,6 +678,7 @@ export function updatePet(
     }
     if (target || attacker) { follow(); return; }
   } else if (target) {
+    writing(memory);
     memory.idle = 0;
     if (target === fairy) {
       ensurePetWeapon(world, pet);
@@ -653,6 +691,7 @@ export function updatePet(
       random(1, 32) === 1
     ) {
       if (!showingExpression) setPetDialog(world, pet, blocked, 6);
+      writing(memory);
       memory.refuseUntil = tick + 3;
     }
     if (tick < (memory.refuseUntil ?? 0)) return;
@@ -675,6 +714,7 @@ export function updatePet(
       stepsBetween(position, unit[POSITION]) === 1 && canFocus(unit) && isFightable(world, unit));
     if (chick && moveTo(chick[POSITION])) {
       ensurePetWeapon(world, pet);
+      writing(memory);
       memory.target = world.getEntityId(chick);
       return;
     }
@@ -682,8 +722,9 @@ export function updatePet(
 
   if (!hero) {
     if (observer && runPetForaging(world, pet, observer, moveTo)) return;
-    if (tame.owner !== undefined || (observer && distance(position, observer[POSITION]) <= 1)) return;
+    if (tame.owner !== undefined || besideHero) return;
     const patterns = pet[BEHAVIOUR].patterns;
+    writing(memory);
     memory.walkSpots ??= visible.filter(p => distance(position, p) <= 5 && canStep(p));
     if (tick >= (memory.nextWalk ?? 0)) {
       const walk = patterns.findIndex(pattern => pattern.name === "move");
@@ -691,6 +732,7 @@ export function updatePet(
       const spots = memory.walkSpots.filter(p => distance(position, p) > 1 && canStep(p) &&
         (!waterShy || dry(p)));
       if (spots.length) writing(patterns).push({ name: "move", memory: { targetPosition: choice(...spots) } });
+      writing(memory);
       memory.nextWalk = tick + random(9, 20);
       return;
     }
@@ -704,6 +746,7 @@ export function updatePet(
   if (!showingExpression && tick >= memory.nextSpeech) {
     const quiet = tame.attributes.vocal === false;
     const chatty = tame.attributes.vocal === true;
+    writing(memory);
     memory.nextSpeech =
       tick +
       random(quiet ? 90 : chatty ? 28 : 55, quiet ? 180 : chatty ? 75 : 140);
@@ -711,13 +754,16 @@ export function updatePet(
       if (tame.favourites.length && (stats.hp < stats.maxHp * (quiet ? 0.25 : 0.5) ||
         (!quiet && random(1, 5) === 1))) {
         const thirst = tame.attributes.thirst === true ? 2 : tame.attributes.thirst === false ? 9 : 5;
+        writing(tame);
         tame.thirsty = random(1, thirst) === 1;
         if (!tame.thirsty) {
           const { item } = choice(...tame.favourites);
           setPetDialog(world, pet, getItemSprite(item), 9);
+          writing(tame);
           tame.requestedFood = item;
         }
       } else if (random(1, 8) === 1) {
+        writing(memory);
         memory.playSince = tick;
       } else if (!quiet && random(1, chatty ? 2 : 5) === 1) {
         const skills = tame.skills.map(petSkillSprite);
@@ -732,13 +778,16 @@ export function updatePet(
       }
     }
     if (tame.thirsty || memory.playSince !== undefined) {
+      writing(tame);
       delete tame.requestedFood;
       if (memory.asks === 3) {
         const duration = Math.ceil(8000 / world.metadata.gameEntity[REFERENCE].tick);
+        writing(memory);
         memory.stubbornUntil = tick + duration;
         setPetDialog(world, pet, blocked, duration);
         return;
       }
+      writing(memory);
       memory.asks = (memory.asks ?? 0) + 1;
       setPetDialog(world, pet, getItemSprite(tame.thirsty
         ? { consume: "bucket", material: "iron", element: "water" }
@@ -747,6 +796,7 @@ export function updatePet(
   }
   const gap = stepsBetween(position, hero[POSITION]);
   if (gap > preference + Number(!!memory.circle)) {
+    writing(memory);
     memory.circle = undefined;
     follow();
     return;
@@ -808,9 +858,11 @@ export function updatePet(
       (!waterShy || dry(around(position, side)))
     ) {
       steer(side);
+      writing(memory);
       memory.circle = index === 3 ? undefined : index + 1;
       return;
     }
+    writing(memory);
     memory.circle = undefined;
   }
   follow();

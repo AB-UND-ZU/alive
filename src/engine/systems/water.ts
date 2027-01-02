@@ -17,6 +17,7 @@ import {
   beach,
   soilWet,
 } from "../../game/assets/sprites";
+import { createRng } from "../../game/math/rng";
 import { add, combine, copy, getDistance, lerp, random, sigmoid } from "../../game/math/std";
 import { getOverlappingCell } from "../../game/math/matrix";
 import { play } from "../../game/sound";
@@ -24,7 +25,7 @@ import { LEVEL } from "../components/level";
 import { getImmersible, hasWater, isImmersible } from "./immersion";
 import { getEnterable } from "./enter";
 import { rerenderEntity } from "./renderer";
-import { WeatherSequence, SEQUENCABLE } from "../components/sequencable";
+import { RainBatch, WeatherSequence, SEQUENCABLE } from "../components/sequencable";
 import { IMMERSIBLE } from "../components/immersible";
 import { createCell } from "../../bindings/creation";
 import { ENTERABLE } from "../components/enterable";
@@ -75,6 +76,22 @@ export const weatherIntensity: Record<Weather, number> = {
   snow: 2,
 };
 
+export const weatherArea = { x: 36, y: 16 };
+
+// Both peers expand the same launch. No simulation RNG runs on the client.
+export const rainDrops = (size: number, [timestamp, cell, count, seed]: RainBatch, owner?: number) => {
+  const center = { x: Math.floor(cell / size), y: cell % size };
+  const rng = createRng(seed);
+  const offset = (span: number) => Math.floor(rng() * (span + 1)) - span / 2;
+  return Array.from({ length: count }, (_, index) => {
+    const x = offset(weatherArea.x), y = offset(weatherArea.y);
+    return {
+      owner, position: combine(size, center, { x, y }), fast: y > 0, timestamp,
+      particle: `rain-${timestamp}-${cell}-${seed}-${index}`,
+    };
+  });
+};
+
 export const getPrecipitation = (world: World, weather: WeatherSequence, position: Position) => {
   const generation = world.metadata.gameEntity[RENDERABLE].generation;
   if (generation < weather.start || generation >= weather.end) return 0;
@@ -104,7 +121,8 @@ export const createBubble = (
   world: World,
   position: Position,
   bubbleType: "rain" | "water",
-  audible = true
+  audible = true,
+  weatherSource?: number
 ) => {
   const immersed = isImmersible(world, position);
 
@@ -150,6 +168,13 @@ export const createBubble = (
     return;
   }
 
+  // Storm batches include the complete splash. The host only applies
+  // the terrain effects and emits sound at the actual impact position.
+  if (world.metadata.headless && weatherSource !== undefined && bubbleType === "rain") {
+    if (audible) bubbleSound(world, { [POSITION]: position }, droppedType);
+    return;
+  }
+
   const bubbleEntity = entities.createSplash(world, {
     [FOG]: { visibility: "hidden", type: "object" },
     [LIQUID]: { type: droppedType, amount: 0 },
@@ -188,7 +213,7 @@ export const applyWaterCell = (world: World, position: Position) => {
   }
   const water = getImmersible(world, position);
   if (water && requireComponent(water, IMMERSIBLE).deep !== deep) {
-    requireComponent(water, IMMERSIBLE).deep = deep;
+    writing(requireComponent(water, IMMERSIBLE)).deep = deep;
     writing(water)[SPRITE] = spriteRef(deep ? waterDeep : waterShallow);
     rerenderEntity(world, water);
   }
@@ -222,7 +247,7 @@ export const updateShoreline = (world: World, position: Position) => {
       );
       if (paving) {
         if (requireComponent(paving, HARVESTABLE).resource !== ground) {
-          requireComponent(paving, HARVESTABLE).resource = ground;
+          writing(requireComponent(paving, HARVESTABLE)).resource = ground;
           writing(paving)[SPRITE] = spriteRef(nearbyWater ? beach : sand);
           rerenderEntity(world, paving);
         }

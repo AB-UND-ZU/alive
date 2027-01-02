@@ -3,7 +3,8 @@ import { getAbilityStats } from "../../game/balancing/abilities";
 import { BuffStats, CASTABLE, emptyBuffStats, getEmptyCastable } from "../components/castable";
 import { AuraSequence } from "../components/sequencable";
 import { getHarvestConfig, harvestTools } from "../../game/balancing/harvesting";
-import { add, combine, getDistance, random, shuffle } from "../../game/math/std";
+import { add, combine, getDistance } from "../../game/math/std";
+import { random, shuffle } from "../decisions";
 import { iterations } from "../../game/math/tracing";
 import { BEHAVIOUR } from "../components/behaviour";
 import { BELONGABLE } from "../components/belongable";
@@ -49,7 +50,7 @@ import { createSequence, getSequence } from "./sequence";
 
 type Pet = TypedEntity<"TAMEABLE" | "POSITION" | "INVENTORY" | "STATS">;
 
-const petMemory = (pet: TypedEntity) =>
+export const petMemory = (pet: TypedEntity) =>
   pet[BEHAVIOUR]?.patterns.find((pattern) => pattern.name === "pet")?.memory;
 
 export function canPetStrike(world: World, pet: TypedEntity<"TAMEABLE">, target: TypedEntity) {
@@ -107,12 +108,17 @@ export const recordPetOpponent = (
   victim: TypedEntity
 ) => {
   if (!attacker) return;
+  if (world.metadata.warpPlayer && victim.ATTACKABLE && victim.NPC) {
+    const owner = attacker.PLAYER ? world.getEntityId(attacker) : attacker.TAMEABLE?.owner;
+    if (owner !== undefined) writing(victim.ATTACKABLE).lastAttacker = owner;
+  }
   if (
     victim[TAMEABLE] &&
     attacker[POSITION] && !isFriendlyFire(world, attacker, victim)
   ) {
     const memory = petMemory(victim);
     if (memory) {
+      writing(memory);
       memory.attacker = world.getEntityId(attacker);
       memory.hp = Math.max(memory.hp ?? 0, victim[STATS]?.hp ?? 0);
       memory.fleeUntil = world.metadata.gameEntity[RENDERABLE].generation + 4;
@@ -130,6 +136,7 @@ export const recordPetOpponent = (
     if (!pet[TAMEABLE].skills.includes("disc") &&
       (pet[TAMEABLE].attributes.aggression === false) !== defending) continue;
     const memory = petMemory(pet);
+    writing(memory);
     if (memory) memory.opponent = world.getEntityId(enemy);
   }
 };
@@ -155,9 +162,11 @@ export const rewardPetKill = (
     )
       continue;
     if (tame.skills.includes("heal")) {
+      writing(tame);
       tame.healingHits = (tame.healingHits ?? 0) + 1;
     }
     if (tame.skills.includes("mana")) {
+      writing(tame);
       tame.kills = ((tame.kills || 0) + 1) % 2;
       if (tame.kills === 0) {
         addToInventory(world, pet, { [ITEM]: { stat: "mp", amount: 1 } }, 1);
@@ -181,6 +190,7 @@ export const shootPetDisc = (
   });
   writing(disc[BELONGABLE]).faction = pet[BELONGABLE]!.faction;
   writing(disc[CASTABLE]).magic = 4;
+  writing(memory);
   memory.nextDisc = generation + 6;
 };
 
@@ -201,28 +211,43 @@ export const deliverItem = (
   world: World, pet: TypedEntity<"INVENTORY" | "POSITION">, hero: TypedEntity<"POSITION">, item: TypedEntity<"ITEM" | "SPRITE">,
   amount: number, moveTo: MoveTo
 ) => {
+  const destination = planDelivery(world, pet, hero, moveTo);
+  if (!destination || destination === true) return !!destination;
+  const drop = dropBagItem(world, pet, item, destination, amount);
+  const stat = vitalStat(item[ITEM]);
+  if (stat) writing(petMemory(pet))[stat + "Drop"] = world.getEntityId(drop);
+  return true;
+};
+
+const planDelivery = (
+  world: World, pet: TypedEntity<"POSITION">, hero: TypedEntity<"POSITION">, moveTo: MoveTo
+) => {
   const level = world.metadata.gameEntity[LEVEL];
   const distance = (p: Position) => getDistance(pet[POSITION], p, level.size, 1);
   const adjacent = (position: Position) => orientations
     .map(side => combine(level.size, position, orientationPoints[side]))
     .sort((a, b) => distance(a) - distance(b));
-  return adjacent(hero[POSITION]).some(destination => {
-    if (!isWalkable(world, destination, pet) || getBurning(world, destination)) return false;
-    if (distance(destination) === 1) {
-      const drop = dropBagItem(world, pet, item, destination, amount);
-      const stat = vitalStat(item[ITEM]);
-      if (stat) petMemory(pet)[stat + "Drop"] = world.getEntityId(drop);
-      return true;
-    }
-    return adjacent(destination).some(p => isPathable(world, p) && moveTo(p, true, true));
-  });
+  for (const destination of adjacent(hero[POSITION])) {
+    if (!isWalkable(world, destination, pet) || getBurning(world, destination)) continue;
+    if (distance(destination) === 1) return destination;
+    if (adjacent(destination).some(p => isPathable(world, p) && moveTo(p, true, true))) return true;
+  }
 };
 
 export function returnThrownStick(
   world: World, pet: TypedEntity<"INVENTORY" | "POSITION">, hero: TypedEntity<"POSITION">, stick: TypedEntity<"ITEM" | "SPRITE">,
   moveTo: MoveTo, fetch: { step: number; playing: boolean; waitUntil?: number }
 ) {
-  const generation = world.metadata.gameEntity[RENDERABLE].generation;
+  if (followFetchRoute(world, pet, hero, moveTo, fetch, world.metadata.gameEntity[RENDERABLE].generation))
+    return true;
+  deliverItem(world, pet, hero, stick, stick[ITEM].amount, moveTo);
+  return pet[INVENTORY].items.includes(world.getEntityId(stick));
+}
+
+function followFetchRoute(
+  world: World, pet: TypedEntity<"POSITION">, hero: TypedEntity<"POSITION">, moveTo: MoveTo,
+  fetch: { step: number; playing: boolean; waitUntil?: number }, generation: number
+) {
   const fetchRing = iterations.flatMap(({ direction, normal }) => [direction, add(direction, normal)]);
   const last = fetch.playing ? 2 * fetchRing.length : 3;
   while (fetch.step <= last) {
@@ -232,12 +257,12 @@ export function returnThrownStick(
       if (moveTo(waypoint, true, true)) return true;
       // Skip blocked parts of the ring when playing in a narrow space.
     }
+    writing(fetch);
     fetch.step++;
   }
+  writing(fetch);
   fetch.waitUntil ??= generation + 2;
-  if (generation < fetch.waitUntil) return true;
-  deliverItem(world, pet, hero, stick, stick[ITEM].amount, moveTo);
-  return pet[INVENTORY].items.includes(world.getEntityId(stick));
+  return generation < fetch.waitUntil;
 }
 
 export function providePetSupplies(
@@ -273,15 +298,139 @@ export const runPetForaging = (
 
   if (memory.offering !== undefined) {
     const offering = world.getEntityByIdAndComponents(memory.offering, [ITEM]);
+    writing(memory);
     delete memory.offering;
     if (offering && feedPet(world, pet, hero, offering)) return true;
   }
 
+  const { ownFood, carried, isHungry, needsHp } = petFood(world, pet, mode);
+  if (ownFood && feedPet(world, pet, pet, ownFood)) return true;
+  if (mode !== "combat" && memory.fetch && !tame.ghost) {
+    const stick = carried.find(item => item[ITEM].stackable === "stick" && !item[ITEM].bound);
+    if (stick) {
+      if (!returnThrownStick(world, pet, hero, stick, moveTo, memory.fetch)) {
+        if (memory.fetch.playing) {
+          dropPetXp(world, pet, world.getEntityId(hero), 1);
+          showPetHeart(world, pet);
+        }
+        writing(memory);
+        delete memory.fetch;
+      }
+      return true;
+    }
+    writing(memory);
+    delete memory.fetch;
+  }
   const level = world.metadata.gameEntity[LEVEL];
   const generation = world.metadata.gameEntity[RENDERABLE].generation;
-  const distance = (p: Position) =>
-    getDistance(pet[POSITION], p, level.size, 1);
   const resting = mode === "resting";
+  const { candidates, full, cargo, canGather, heroId, wantLoot, reserve } =
+    petLoot(world, pet, hero, sight, { carried, isHungry, needsHp }, mode);
+  writing(memory);
+  if (full) memory.delivering = true;
+  for (const candidate of candidates) {
+    if (candidate.distance > 1) {
+      const position = candidate.carrier[POSITION];
+      if (
+        (tame.ghost ||
+          orientations.some((side) =>
+            isPathable(
+              world,
+              combine(level.size, position, orientationPoints[side])
+            )
+          )) &&
+        moveTo(position, false, true)
+      )
+        return true;
+    } else if (
+      collectItem(world, pet, candidate.carrier, undefined, candidate.id)
+    ) {
+      const collected = getSequence(world, pet, "collect")?.args.itemId;
+      writing(memory);
+      if (candidate.priority === 0) memory.offering = collected;
+      if (!tame.ghost && candidate.carrier[LOOTABLE]?.droppedBy === heroId &&
+        world.getEntityById(collected)?.[ITEM]?.stackable === "stick") {
+        writing(memory);
+        memory.fetch = { step: 0, playing: canGather && memory.playSince !== undefined };
+        if (memory.fetch.playing) {
+          writing(memory);
+          delete memory.playSince;
+          setPetDialog(world, pet);
+        }
+      }
+      return true;
+    }
+  }
+  if (tame.ghost || (resting && !memory.delivering) || (mode === "combat" && !wantLoot)) return false;
+
+  reserve.clear();
+  for (const item of cargo) {
+    if (memory.fetch && item[ITEM].stackable === "stick") continue;
+    if (!canGather && item[ITEM].stackable !== "stick") continue;
+    const stat = foodStat(item);
+    let keep = 0;
+    if (
+      tame.attributes.hunger === false &&
+      (stat === "hp" || stat === "mp") &&
+      !reserve.has(stat)
+    ) {
+      reserve.add(stat);
+      if (
+        hero[STATS][stat] >=
+        hero[STATS][stat === "hp" ? "maxHp" : "maxMp"] / 2
+      )
+        keep = 1;
+    }
+    if (item[ITEM].amount <= keep) continue;
+    writing(memory);
+    memory.delivering = true;
+    const amount = item[ITEM].stat && !item[ITEM].material ? 1 : item[ITEM].amount - keep;
+    return deliverItem(world, pet, hero, item, amount, moveTo);
+  }
+  delete memory.delivering;
+
+  if (mode === "combat" || !tame.skills.includes("harvest") || memory.nextHarvest > generation)
+    return false;
+  delete memory.dug;
+  memory.nextHarvest = generation + random(49, 101);
+  const harvest = planPetHarvest(world, pet);
+  if (!harvest) return false;
+  const { target, position, facing, stackable } = harvest;
+  if (stackable) {
+    addToInventory(world, pet, { [ITEM]: { stackable, amount: 1 } }, 1);
+  } else {
+    harvestResource(world, target, 1);
+    writing(memory);
+    memory.dug = position;
+  }
+  if (pet[BUMPABLE]) bumpEntity(world, pet, facing);
+  if (target[BUMPABLE]) bumpEntity(world, target, facing);
+  return true;
+};
+
+export const planPetHarvest = (world: World, pet: TypedEntity<"POSITION">) => {
+  const level = world.metadata.gameEntity[LEVEL];
+  for (const facing of orientations) {
+    const position = combine(
+      level.size,
+      pet[POSITION],
+      orientationPoints[facing]
+    );
+    const target = getHarvestable(world, position);
+    if (!target || !target[HARVESTABLE].amount) continue;
+    const resource = target[HARVESTABLE].resource;
+    const tree = ["tree", "glacier_tree", "birch", "oak", "palm"].includes(
+      resource
+    );
+    const stackable = tree ? "stick" : resource === "mountain" ? "ore" : undefined;
+    if (stackable || (harvestTools[resource] === "shovel" && resource !== "beach" &&
+        getHarvestConfig(resource).yields.length))
+      return { target, position, facing, stackable } as const;
+  }
+};
+
+const petFood = (world: World, pet: Pet, mode?: "combat" | "resting") => {
+  const tame = pet[TAMEABLE];
   const isHungry =
     !mode &&
     !tame.ghost &&
@@ -293,21 +442,18 @@ export const runPetForaging = (
   const needsHp = !tame.ghost && pet[STATS].hp < pet[STATS].maxHp;
   const ownFood = (needsHp && carried.find(item => vitalStat(item[ITEM]))) ||
     (isHungry && carried.find(item => isRecoveryFood(foodStat(item))));
-  if (ownFood && feedPet(world, pet, pet, ownFood)) return true;
-  if (mode !== "combat" && memory.fetch && !tame.ghost) {
-    const stick = carried.find(item => item[ITEM].stackable === "stick" && !item[ITEM].bound);
-    if (stick) {
-      if (!returnThrownStick(world, pet, hero, stick, moveTo, memory.fetch)) {
-        if (memory.fetch.playing) {
-          dropPetXp(world, pet, world.getEntityId(hero), 1);
-          showPetHeart(world, pet);
-        }
-        delete memory.fetch;
-      }
-      return true;
-    }
-    delete memory.fetch;
-  }
+  return { ownFood, carried, isHungry, needsHp };
+};
+
+const petLoot = (
+  world: World, pet: Pet, hero: TypedEntity<"POSITION" | "STATS">, sight: Position[],
+  { carried, isHungry, needsHp }: Omit<ReturnType<typeof petFood>, "ownFood">, mode?: "combat" | "resting"
+) => {
+  const tame = pet[TAMEABLE];
+  const memory = petMemory(pet);
+  const level = world.metadata.gameEntity[LEVEL];
+  const resting = mode === "resting";
+  const distance = (p: Position) => getDistance(pet[POSITION], p, level.size, 1);
   const canGather = tame.owner !== undefined && !tame.ghost;
   const cargo = carried.filter((item) => !item[ITEM].bound && !vitalStat(item[ITEM]));
   const types: typeof cargo = [];
@@ -315,7 +461,7 @@ export const runPetForaging = (
     if (!types.some((other) => matchesItem(world, item[ITEM], other[ITEM])))
       types.push(item);
   }
-  if (canGather && types.length >= 4) memory.delivering = true;
+  const full = canGather && types.length >= 4;
   const wantLoot = canGather && tame.skills.includes("collect");
   const reserve = new Set(carried.map(foodStat));
   const dig = memory.dug as Position | undefined;
@@ -367,7 +513,7 @@ export const runPetForaging = (
           (stat === "hp" || stat === "mp") &&
           !reserve.has(stat);
         const gather =
-          !memory.delivering &&
+          !memory.delivering && !full &&
           (collect || supply || (!tame.ghost && item[ITEM].stackable === "stick") || (canGather && !resting && dug));
         if (vital && !awayFromOwner && !reclaim && !food && !offering) continue;
         if (!(canGather && vital) && (types.length >= 4 || (!offering && !food && !gather))) continue;
@@ -382,92 +528,5 @@ export const runPetForaging = (
     }
   }
   candidates.sort((a, b) => a.priority - b.priority || a.distance - b.distance);
-  for (const candidate of candidates) {
-    if (candidate.distance > 1) {
-      const position = candidate.carrier[POSITION];
-      if (
-        (tame.ghost ||
-          orientations.some((side) =>
-            isPathable(
-              world,
-              combine(level.size, position, orientationPoints[side])
-            )
-          )) &&
-        moveTo(position, false, true)
-      )
-        return true;
-    } else if (
-      collectItem(world, pet, candidate.carrier, undefined, candidate.id)
-    ) {
-      const collected = getSequence(world, pet, "collect")?.args.itemId;
-      if (candidate.priority === 0) memory.offering = collected;
-      if (!tame.ghost && candidate.carrier[LOOTABLE]?.droppedBy === heroId &&
-        world.getEntityById(collected)?.[ITEM]?.stackable === "stick") {
-        memory.fetch = { step: 0, playing: canGather && memory.playSince !== undefined };
-        if (memory.fetch.playing) {
-          delete memory.playSince;
-          setPetDialog(world, pet);
-        }
-      }
-      return true;
-    }
-  }
-  if (tame.ghost || (resting && !memory.delivering) || (mode === "combat" && !wantLoot)) return false;
-
-  reserve.clear();
-  for (const item of cargo) {
-    if (memory.fetch && item[ITEM].stackable === "stick") continue;
-    if (!canGather && item[ITEM].stackable !== "stick") continue;
-    const stat = foodStat(item);
-    let keep = 0;
-    if (
-      tame.attributes.hunger === false &&
-      (stat === "hp" || stat === "mp") &&
-      !reserve.has(stat)
-    ) {
-      reserve.add(stat);
-      if (
-        hero[STATS][stat] >=
-        hero[STATS][stat === "hp" ? "maxHp" : "maxMp"] / 2
-      )
-        keep = 1;
-    }
-    if (item[ITEM].amount <= keep) continue;
-    memory.delivering = true;
-    const amount = item[ITEM].stat && !item[ITEM].material ? 1 : item[ITEM].amount - keep;
-    return deliverItem(world, pet, hero, item, amount, moveTo);
-  }
-  delete memory.delivering;
-
-  if (mode === "combat" || !tame.skills.includes("harvest") || memory.nextHarvest > generation)
-    return false;
-  delete memory.dug;
-  memory.nextHarvest = generation + random(49, 101);
-  for (const facing of orientations) {
-    const position = combine(
-      level.size,
-      pet[POSITION],
-      orientationPoints[facing]
-    );
-    const target = getHarvestable(world, position);
-    if (!target || !target[HARVESTABLE].amount) continue;
-    const resource = target[HARVESTABLE].resource;
-    const tree = ["tree", "glacier_tree", "birch", "oak", "palm"].includes(
-      resource
-    );
-    if (tree || resource === "mountain") {
-      addToInventory(world, pet, { [ITEM]: { stackable: tree ? "stick" : "ore", amount: 1 } }, 1);
-    } else if (
-      harvestTools[resource] === "shovel" &&
-      resource !== "beach" &&
-      getHarvestConfig(resource).yields.length
-    ) {
-      harvestResource(world, target, 1);
-      memory.dug = position;
-    } else continue;
-    if (pet[BUMPABLE]) bumpEntity(world, pet, facing);
-    if (target[BUMPABLE]) bumpEntity(world, target, facing);
-    return true;
-  }
-  return false;
+  return { candidates, full, cargo, canGather, heroId, wantLoot, reserve };
 };

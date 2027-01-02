@@ -1,5 +1,8 @@
+import { lethalCause, withSoundCause } from "../../game/sound/events";
+import { writing } from "../changes";
 import { recordPetOpponent } from "./petSkills";
 import { groundShadow, SHADOWABLE } from "../components/shadowable";
+import { PLAYER } from "../components/player";
 import { World } from "../ecs";
 import { Position, POSITION } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
@@ -52,6 +55,7 @@ export const getProjectiles = (world: World, position: Position) =>
 export const isShootable = (world: World, entity: TypedEntity) =>
   hasComponent(entity, SHOOTABLE) &&
   hasComponent(entity, STATS) &&
+  entity[PLAYER]?.connected !== false &&
   (!isDead(world, entity) || isDecaying(world, entity)) &&
   !isDecayed(world, entity);
 
@@ -172,10 +176,12 @@ export const shootArrow = (
       caster: world.getEntityId(origin),
     }
   );
+  return shotEntity;
 };
 
-export default function setupBallistics(world: World) {
+export default function setupBallistics(world: World, shot?: TypedEntity) {
   let referenceGenerations = -1;
+  if (world.metadata.regional) world.metadata.restoreClocks.push(() => { referenceGenerations = -1; });
 
   const onUpdate = (delta: number) => {
     const generation = world
@@ -197,6 +203,7 @@ export default function setupBallistics(world: World) {
       ]),
     ];
     for (const entity of selectedProjectiles) {
+      if (shot && entity !== shot) continue;
       // hit crossing enemies
       const isFlying = getSequence(world, entity, "arrow");
       const shootable = getShootable(world, entity[POSITION]);
@@ -240,7 +247,7 @@ export default function setupBallistics(world: World) {
             {},
             targetEntity
           );
-          requireComponent(targetEntity, STATS).hp = hp;
+          writing(requireComponent(targetEntity, STATS)).hp = hp;
 
           // propagate damage
           const rootEntity = getRoot(world, targetEntity);
@@ -251,19 +258,21 @@ export default function setupBallistics(world: World) {
               {},
               rootEntity
             );
-            requireComponent(rootEntity, STATS).hp = hp;
+            writing(requireComponent(rootEntity, STATS)).hp = hp;
             rerenderEntity(world, rootEntity);
           }
 
           // increment arrow hit counter on target
           if (!isEnemy(world, entity)) {
-            requireComponent(fragmentEntity, SHOOTABLE).shots += 1;
+            writing(requireComponent(fragmentEntity, SHOOTABLE)).shots += 1;
           }
           hit = true;
-          play(world, fragmentEntity, "arrow", {
-            actor: world.getEntityById(isFlying?.args.caster),
-            variant: 3,
-          });
+          lethalCause(targetEntity, entity);
+          withSoundCause(entity, "arrowImpact", () =>
+            play(world, fragmentEntity, "arrow", {
+              actor: world.getEntityById(isFlying?.args.caster),
+              variant: 3,
+            }));
           disposeEntity(world, entity, false);
 
           // add hit marker
@@ -293,6 +302,7 @@ export default function setupBallistics(world: World) {
       const arrowStack = getStackableArrow(world, entity[POSITION]);
       if (arrowStack) {
         const item = requireComponent(arrowStack, ITEM);
+        writing(item);
         item.amount += 1;
         const containerEntity = world.assertById(item.carrier);
         rerenderEntity(world, containerEntity);
@@ -308,8 +318,10 @@ export default function setupBallistics(world: World) {
           getSequence(world, entity, "arrow")?.args.caster !==
             world.getEntityId(shootable))
       ) {
-        play(world, entity, "arrow", { variant: 2 });
-        play(world, entity, "arrow", { variant: 4, delay: 160 });
+        withSoundCause(entity, "arrowImpact", () => {
+          play(world, entity, "arrow", { variant: 2 });
+          play(world, entity, "arrow", { variant: 4, delay: 160 });
+        });
         const targetPosition = add(
           entity[POSITION],
           orientationPoints[oppositeOrientation]

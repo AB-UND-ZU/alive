@@ -1,3 +1,5 @@
+import { createHero } from "../../engine/systems/fate";
+import { PLAYER } from "../../engine/components/player";
 import { entities, World } from "../../engine";
 import { BURNABLE } from "../../engine/components/burnable";
 import { COVERABLE } from "../../engine/components/coverable";
@@ -12,6 +14,7 @@ import {
   WeatherSequence,
 } from "../../engine/components/sequencable";
 import { SPRITE } from "../../engine/components/sprite";
+import { createFrameClock } from "../../renderers/interface/clock";
 import { getSceneFrame } from "../../renderers/interface/frame";
 import { getActiveViewable } from "../../renderers/interface/hooks";
 import { VIEWABLE } from "../../engine/components/viewable";
@@ -113,6 +116,38 @@ const valley = `
 `;
 
 describe("weather", () => {
+  it.each([
+    ["snow", 3600],
+    ["rain", 600],
+  ] as const)("moves %s between solo simulation events", (type, duration) => {
+    const world = createAreaWorld(meadow, { size: 96 });
+    const storm = addStorm(world, type, 0);
+    const weather = storm[SEQUENCABLE].states.weather!;
+    // Loading can switch from fractional frame steps to scheduled deadlines.
+    weather.elapsed = 1000 / 30;
+    weather.args.drops.push({
+      particle: "fall",
+      timestamp: weather.elapsed,
+      position: { x: 3, y: 7 },
+      fast: true,
+    });
+    world.update(0);
+    const clock = createFrameClock(world);
+    const height = () => getSceneFrame(world, 33, 17)
+      .find(entry => entry.entity === storm && entry.particle)!.y;
+    const start = height();
+    for (let i = 1; i <= 12; i++) {
+      clock.advance(1000 / 60);
+      expect(height()).toBeCloseTo(start + 12 * (i * 1000 / 60) / duration, 4);
+    }
+    clock.advance(500, true);
+    expect(height()).toBeCloseTo(start + 12 * 200 / duration, 4);
+    clock.advance(duration - 201);
+    expect(height()).toBeCloseTo(start + 12 * (duration - 1) / duration, 4);
+    clock.advance(1);
+    expect(weather.args.drops).toHaveLength(0);
+  });
+
   it.each(["rain", "snow"] as const)(
     "keeps %s near the viewpoint across map edges and loading",
     (type) => {
@@ -240,23 +275,18 @@ describe("weather", () => {
 
   it("rain drops on land and splashes into water with sounds", () => {
     const world = createAreaWorld(meadow, { size: 16 });
-    addStorm(world, "rain");
-    const types = new Set<string>();
-
-    for (let second = 0; second < 30; second += 1) {
-      advance(world, 1000);
-      world
-        .getEntities([LIQUID])
-        .forEach((entity) => types.add(entity[LIQUID].type));
-      if (
-        types.has("drop") &&
-        types.has("splash") &&
-        playedSounds.includes("rain")
-      )
-        break;
+    const storm = addStorm(world, "rain", 0);
+    const weather = storm[SEQUENCABLE].states.weather!;
+    // Aim a shower at both surfaces and check at impact, before either
+    // splash finishes. Ambient rain can miss the two water tiles entirely.
+    for (let x = 0; x < 16; x++) {
+      weather.args.drops.push({
+        particle: "drop-" + x, timestamp: 0, fast: true, position: { x, y: 1 },
+      });
     }
-
-    expect([...types].sort()).toEqual(["drop", "splash"]);
+    world.update(600);
+    const types = world.getEntities([LIQUID]).map(entity => entity[LIQUID].type);
+    expect([...new Set(types)].sort()).toEqual(["drop", "splash"]);
     expect(playedSounds).toContain("rain");
   });
 
@@ -387,4 +417,42 @@ describe("weather", () => {
     expect(calculateWeatherIntensity(Infinity, 5, scale)).toBe(0.5);
     expect(calculateWeatherIntensity(Infinity, 500, scale)).toBe(scale);
   });
+});
+
+it("keeps precipitation landings for connected teammates without animating drops on the host", () => {
+  const world = createAreaWorld(meadow, { size: 240 });
+  advance(world, 2500);
+  const first = assertHero(world);
+  const second = createHero(world, first);
+  registerEntity(world, second);
+  moveEntity(world, second, { x: 120, y: 120 });
+  world.metadata.headless = true;
+  world.metadata.warpPlayer = () => {};
+  const storm = addStorm(world, "rain");
+  const weather = storm[SEQUENCABLE].states.weather!;
+  weather.args.start = -200;
+  weather.args.intensity = 1000;
+  advance(world, 800);
+  for (const player of [first, second]) {
+    const owner = world.getEntityId(player);
+    expect(weather.particles).toEqual({});
+    expect(
+      weather.args.drops.some(
+        (drop) => drop.owner === owner &&
+          Math.abs(signedDistance(player[POSITION].x, drop.position.x, 240)) <=
+            18 &&
+          Math.abs(signedDistance(player[POSITION].y, drop.position.y, 240)) <=
+            8
+      )
+    ).toBe(true);
+  }
+  first[PLAYER].connected = false;
+  advance(world, 1600);
+  // Old splashes still belong to the first player until their batches expire.
+  expect(weather.args.drops.filter(drop => !drop.landed).every(drop =>
+    drop.owner === world.getEntityId(second))).toBe(true);
+  advance(world, 800);
+  expect(
+    weather.args.drops.every(drop => drop.owner === world.getEntityId(second))
+  ).toBe(true);
 });

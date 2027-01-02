@@ -1,11 +1,12 @@
-import { writing } from "../changes";
 import { trackTurns } from "./tick";
+import { writing } from "../changes";
+import { orderNativeAttempts, reportNativeMotion } from "../nativeOrder";
 import { syncMovementSpring } from "../motion";
 import { requireComponent, hasComponent, TypedEntity } from "../entities";
 import { World } from "../ecs";
 import { POSITION, Position } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
-import { REFERENCE } from "../components/reference";
+import { REFERENCE, type Reference } from "../components/reference";
 import { MOVABLE } from "../components/movable";
 import { disposeSequence, getCellEntities, moveEntity, registerEntity, unregisterEntity } from "./map";
 import { isControllable } from "./freeze";
@@ -50,6 +51,7 @@ export const mountVessel = (world: World, entity: TypedEntity<"MOVABLE">, vessel
     RENDERABLE,
   ]);
 
+  writing(movement);
   movement.orientations = [];
   const vesselMount = requireComponent(vessel, MOUNTABLE);
   writing(vesselMount).passenger = entityId;
@@ -60,7 +62,7 @@ export const mountVessel = (world: World, entity: TypedEntity<"MOVABLE">, vessel
   writing(entity[MOVABLE]).orientations = [];
   writing(entity[MOVABLE]).pendingOrientation = undefined;
   writing(entity[MOVABLE]).lastInteraction = frameEntity[RENDERABLE].generation;
-  requireComponent(entity, PLAYER).mount = mountId;
+  writing(requireComponent(entity, PLAYER)).mount = mountId;
 
   // Put away held tools and return bait if the hook was readied but never cast.
   const conditions = entity[CONDITIONABLE];
@@ -182,6 +184,22 @@ function shoreRoute(world: World, origin: Position) {
   return [];
 }
 
+export function vesselTarget(world: World, to: Position) {
+  if (getLootable(world, to) || getSpikable(world, to) || getClickable(world, to)) return "interact";
+  if (isWalkable(world, to) && !isImmersible(world, to)) return "shore";
+  return "water";
+}
+
+// The first turn launches immediately. Reversing spends the input braking.
+export function steerVessel(frame: Reference, direction: Orientation | undefined, facing: Orientation) {
+  if (direction === facing) return direction;
+  const brake = direction && invertOrientation(direction) === facing;
+  if (brake || !direction) writing(frame).delta = brake ? 0 : frame.tick;
+  writing(frame).suspended = !!brake;
+  writing(frame).suspensionCounter = -1;
+  return brake ? undefined : facing;
+}
+
 export default function setupVessel(world: World) {
   let referenceGenerations = -1;
   let lastDrift = -1;
@@ -233,12 +251,8 @@ export default function setupVessel(world: World) {
     }
 
     // handle entities inside a vessel
-    for (const entity of world.getEntities([
-      PLAYER,
-      POSITION,
-      MOVABLE,
-      RENDERABLE,
-    ])) {
+    const passengers = world.getEntities([PLAYER, POSITION, MOVABLE, RENDERABLE]);
+    for (const entity of orderNativeAttempts(world, passengers, "movement")) {
       const entityId = world.getEntityId(entity);
       const entityReference = world.assertByIdAndComponents(
         entity[MOVABLE].reference,
@@ -273,27 +287,22 @@ export default function setupVessel(world: World) {
 
       // allow picking up and spiking
       const mountOrientation = mount[MOVABLE].orientations[0];
-      const lootable = getLootable(world, targetPosition);
-      const spikable = getSpikable(world, targetPosition);
-      const clickable = getClickable(world, targetPosition);
-      if (lootable || spikable || clickable) {
-        if (mountOrientation) {
-          stopVessel(world, mount);
-        } else continue;
-      } else if (
-        isWalkable(world, targetPosition) &&
-        !isImmersible(world, targetPosition)
-      ) {
-        if (mountOrientation) {
-          stopVessel(world, mount);
-        } else {
-          unmountVessel(world, entity, mount);
+      const target = vesselTarget(world, targetPosition);
+      if (target !== "water") {
+        if (mountOrientation) stopVessel(world, mount);
+        else {
+          if (target === "shore") {
+            unmountVessel(world, entity, mount);
+            // Movement owns the step ashore, even when the two clocks coincide.
+            writing(entity.MOVABLE).lastInteraction = entityReference - 1;
+          }
           continue;
         }
       }
 
       // mark as interacted and remove pending movements
       writing(entity[MOVABLE]).lastInteraction = entityReference;
+      reportNativeMotion(world, entity, entityReference, "idle");
       writing(entity[MOVABLE]).pendingOrientation = undefined;
       writing(entity[MOVABLE]).orientations = [];
 
@@ -304,29 +313,12 @@ export default function setupVessel(world: World) {
 
       if (targetOrientation === mountOrientation) continue;
 
-      if (
-        mountOrientation &&
-        targetOrientation === invertOrientation(mountOrientation)
-      ) {
-        targetReference[REFERENCE].delta = 0;
-        targetReference[REFERENCE].suspended = true;
-        targetReference[REFERENCE].suspensionCounter = -1;
-        stopVessel(world, mount);
-      } else {
-        if (
-          mount[MOUNTABLE].medium === "water" &&
-          isImmersible(world, mount[POSITION])
-        ) {
+      const direction = steerVessel(targetReference[REFERENCE], mountOrientation, targetOrientation);
+      if (!direction) stopVessel(world, mount);
+      else {
+        if (mount[MOUNTABLE].medium === "water" && isImmersible(world, mount[POSITION]))
           bubbleSound(world, mount, "bubble");
-        }
-        // instantly start movement
-        if (!mountOrientation) {
-          targetReference[REFERENCE].delta = targetReference[REFERENCE].tick;
-        }
-
-        targetReference[REFERENCE].suspended = false;
-        targetReference[REFERENCE].suspensionCounter = -1;
-        mount[MOVABLE].orientations = [targetOrientation];
+        writing(mount[MOVABLE]).orientations = [direction];
       }
     }
   };

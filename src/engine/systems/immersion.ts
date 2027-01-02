@@ -33,6 +33,7 @@ export const getSwimmables = (world: World, position: Position) =>
 export const hasWater = (world: World, position: Position) => {
   const level = world.metadata.gameEntity[LEVEL];
   return isImmersible(world, position) || (
+    level.cells.length > 0 &&
     !getOverlappingCell(level.initialized, position.x, position.y) &&
     ["water", "water_shallow", "water_deep"].includes(
       getOverlappingCell(level.cells, position.x, position.y)
@@ -52,6 +53,7 @@ export const nearestShallows = (world: World, position: Position) =>
 
 export default function setupImmersion(world: World) {
   let referencesGeneration = -1;
+  if (world.metadata.regional) world.metadata.restoreClocks.push(() => { referencesGeneration = -1; });
   const entityGenerations: Record<string, number> = {};
 
   const onUpdate = (delta: number) => {
@@ -80,6 +82,7 @@ export default function setupImmersion(world: World) {
         const swapSprite = entity[SWIMMABLE].sprite;
         if (swapSprite) {
           writing(entity[SWIMMABLE]).sprite = resolveSprite(entity[SPRITE]);
+          writing(entity);
           entity[SPRITE] = spriteRef(swapSprite);
         }
         rerenderEntity(world, entity);

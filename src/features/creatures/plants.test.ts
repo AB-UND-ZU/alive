@@ -15,7 +15,8 @@ import { POSITION } from "../../engine/components/position";
 import { STATS } from "../../engine/components/stats";
 import { TOOLTIP } from "../../engine/components/tooltip";
 import { rage } from "../../game/assets/ui";
-import { advanceUntil, giveItems, holdMove } from "../../testing/harness";
+import { createLocalHost } from "../../engine/localHost";
+import { advanceUntil, giveItems, holdMove, step, FRAME } from "../../testing/harness";
 import {
   advanceTicks,
   createCreatureWorld,
@@ -49,6 +50,32 @@ const awaken = (
 };
 
 describe("dormant plants", () => {
+  it("shows a single warning between touching a rose and its first escape", () => {
+    const { world, plant } = setup("rose");
+    step(world, 64);
+    const client = createLocalHost(world);
+    client.advance(0);
+    const flower = client.view.assertByIdAndComponents(world.getEntityId(plant), [POSITION]);
+    const start = flower.POSITION.x;
+    const warning = [];
+    let escaped, moved, lastWarning;
+    holdMove(world, ["right"]);
+    for (let frame = 1; frame <= 90; frame++) {
+      if (frame === 20) holdMove(world, []);
+      client.advance(FRAME);
+      if (plant.POSITION.x !== start) moved ??= frame;
+      if (plant.TOOLTIP?.idle?.id === rage.id) lastWarning = frame;
+      const dialog = getSequence(client.view, flower, "dialog");
+      if (Object.values(dialog?.particles || {}).some(id =>
+        client.view.getEntityById(id)?.SPRITE?.id === rage.id)) warning.push(frame);
+      if (flower.POSITION.x !== start) escaped ??= frame;
+    }
+    expect(lastWarning).toBe(61);
+    expect(warning).toEqual(Array.from({ length: 52 }, (_, i) => 10 + i));
+    expect(moved).toBe(73);
+    expect(escaped).toBe(moved);
+  });
+
   it.each(["rose", "violet", "clover"] as NpcType[])(
     "keeps a %s passive and unharmable until the hero touches it",
     (type) => {

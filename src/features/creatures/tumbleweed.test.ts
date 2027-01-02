@@ -10,7 +10,9 @@ import { TypedEntity } from "../../engine/entities";
 import { createMatrix } from "../../game/math/matrix";
 import { openDoor } from "../../engine/systems/trigger";
 import { advanceUntil, findEntityAt } from "../../testing/harness";
-import { createCreatureWorld, trace } from "./helpers";
+import * as simulation from "../../engine/simulation";
+import { saveAndLoad } from "../../testing/saves";
+import { advanceTicks, createCreatureWorld, trace } from "./helpers";
 
 const desertWidth = 10;
 
@@ -76,6 +78,25 @@ describe("tumbleweed", () => {
 
     advanceUntil(world, () => tumbleweed[POSITION].x === 0, 5000);
     expect(tumbleweed[POSITION].y).toBe(1);
+  });
+
+  it("keeps the chosen reappearance turn after a reload", () => {
+    const world = setup("|♀       ø |");
+    const [weed] = getTumbleweeds(world);
+    advanceUntil(world, () => weed.POSITION.x === desertWidth);
+    const roll = jest.spyOn(simulation, "decisionDraw").mockReturnValue(0.5);
+    try {
+      advanceTicks(world, 1);
+      const loaded = saveAndLoad(world);
+      const [waiting] = getTumbleweeds(loaded);
+      roll.mockReturnValue(0);
+      advanceTicks(loaded, 2);
+      expect(waiting.FOG.fixed).toBe(true);
+      advanceTicks(loaded, 1);
+      expect(waiting.FOG.fixed).toBe(false);
+    } finally {
+      roll.mockRestore();
+    }
   });
 
   it.each(["fence_door", "palisade_door_path"])(

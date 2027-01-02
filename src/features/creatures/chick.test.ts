@@ -1,3 +1,4 @@
+import * as simulation from "../../engine/simulation";
 import { World, entities } from "../../engine";
 import { BUMPABLE } from "../../engine/components/bumpable";
 import { ITEM } from "../../engine/components/item";
@@ -8,7 +9,7 @@ import { FARMABLE } from "../../engine/components/farmable";
 import { INVENTORY } from "../../engine/components/inventory";
 import { collectItem } from "../../engine/systems/collect";
 import { plantSeed } from "../../engine/systems/harvest";
-import { createItemAsDrop } from "../../engine/systems/drop";
+import { createItemAsDrop, hatchEgg } from "../../engine/systems/drop";
 import { getItemSprite } from "../../game/assets/utils";
 import { resolveSprite } from "../../game/assets/spriteIds";
 import { chickFemale, eggCrack, heart } from "../../game/assets/sprites";
@@ -45,7 +46,7 @@ const setup = (area: string) => {
 };
 
 const decide = (world: World, ...rolls: number[]) => {
-  const random = jest.spyOn(Math, "random").mockReturnValue(0.9);
+  const random = jest.spyOn(simulation, "decisionDraw").mockReturnValue(0.9);
   rolls.forEach((roll) => random.mockReturnValueOnce(roll));
   try {
     advanceTicks(world, 1);
@@ -393,6 +394,22 @@ describe("ground eggs", () => {
     const carrier = world.assertByIdAndComponents(egg.ITEM.carrier, [INVENTORY]);
     return { world, hero, egg, carrier, position };
   };
+
+  it("keeps a long wait across reload and lets a scripted nest begin immediately", () => {
+    const { world, carrier } = setupEgg();
+    decide(world, 0.99);
+    const id = world.getEntityId(carrier);
+    const hatch = carrier.LOOTABLE!.hatch!;
+    expect(hatch.generation - world.metadata.gameEntity.RENDERABLE.generation).toBe(4602);
+    const loaded = saveAndLoad(world);
+    const nest = loaded.assertByIdAndComponents(id, ["LOOTABLE", "POSITION"]);
+    decide(loaded, 0);
+    expect(nest.LOOTABLE.hatch).toEqual(hatch);
+    expect(nest.LOOTABLE.crack).toBeUndefined();
+    hatchEgg(loaded, nest, true);
+    expect(nest.LOOTABLE.hatch).toBeUndefined();
+    expect(nest.LOOTABLE.crack).toBe(1);
+  });
 
   it("shows three crack frames one world tick apart and hatches at the egg's position after a reload", () => {
     const { world, egg, position } = setupEgg();

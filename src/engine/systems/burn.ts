@@ -91,6 +91,7 @@ export const extinguishEntity = (world: World, entity: TypedEntity) => {
 
 export default function setupBurn(world: World) {
   let referenceGenerations = -1;
+  if (world.metadata.regional) world.metadata.restoreClocks.push(() => { referenceGenerations = -1; });
 
   const onUpdate = (delta: number) => {
     const generation = world

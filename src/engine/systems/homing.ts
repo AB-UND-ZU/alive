@@ -1,23 +1,22 @@
-import { writing } from "../changes";
 import { trackTurns } from "./tick";
+import { writing } from "../changes";
 import { requireComponent, TypedEntity } from "../entities";
 import { World } from "../ecs";
-import { POSITION } from "../components/position";
+import { systemsFrame } from "../../renderers/interface/clock";
+import { POSITION, type Position } from "../components/position";
 import { RENDERABLE } from "../components/renderable";
 import {
   add,
-  choice,
   combine,
   copy,
-  random,
 } from "../../game/math/std";
+import { choice, random, decisions } from "../decisions";
 import { play } from "../../game/sound";
 import { REFERENCE } from "../components/reference";
 import { MOVABLE } from "../components/movable";
 import { disposeEntity, getCell, registerEntity } from "./map";
 import {
   ORIENTABLE,
-  Orientation,
   orientationPoints,
 } from "../components/orientable";
 import { SEQUENCABLE } from "../components/sequencable";
@@ -55,7 +54,7 @@ import { generateUnitData } from "../../game/balancing/units";
 export const decayHoming = (world: World, entity: TypedEntity<"HOMING">) => {
   writing(entity[HOMING]).decayedGeneration =
     world.metadata.gameEntity[RENDERABLE].generation;
-  requireComponent(entity, MOVABLE).orientations = [];
+  writing(requireComponent(entity, MOVABLE)).orientations = [];
   rerenderEntity(world, entity);
 };
 
@@ -91,6 +90,25 @@ const discConfig: Record<
   ironOrbit: { sprite: disc.iron.default, magic: 1, orbit: true },
 };
 
+const isHomingOrbit = (type: Homing["type"]) => !!discConfig[type].orbit;
+
+export const homingExpired = (shot: Homing, generation: number) =>
+  !!shot.ttl && generation - shot.generation > shot.ttl;
+
+export function advanceWaypoint(shot: Homing, position: Position) {
+  const [next] = shot.positions;
+  if (!next || shot.positions.length < 2 || position.x !== next.x || position.y !== next.y) return false;
+  const path = writing(shot.positions);
+  path.shift();
+  if (isHomingOrbit(shot.type)) path.push(next);
+  return true;
+}
+
+export function homingDirection(world: World, shot: Homing, position: Position) {
+  const goal = shot.target === undefined ? shot.positions[0] : world.getEntityById(shot.target)?.POSITION;
+  return goal && relativeOrientations(world, position, goal)[0];
+}
+
 const homingBlink = new Map<Homing["type"], [SpriteRef, SpriteRef]>();
 for (const [type, sprite] of [
   ["oakHedge", homing.default.earth],
@@ -109,6 +127,9 @@ for (const [type, sprite] of [
   };
   homingBlink.set(type, [frame(true), frame(false)]);
 }
+
+export const homingSprite = (type: Homing["type"], targeted: boolean, time: number) =>
+  (targeted && homingBlink.get(type)?.[Math.floor(time / 200) % 2]) || spriteRef(discConfig[type].sprite);
 
 const HOMING_TTL = 30;
 
@@ -141,15 +162,15 @@ export const shootHoming = (
       orientations: [],
       reference: world.getEntityId(world.metadata.gameEntity),
       lastInteraction: 0,
-      spring: { duration: world.metadata.gameEntity[REFERENCE].tick },
+      // Finish the leg even on the shorter of two alternating fixed-step turns.
+      spring: { duration: Math.floor(world.metadata.gameEntity[REFERENCE].tick / systemsFrame) * systemsFrame },
       flying: true,
       swimming: false,
     },
     [ORIENTABLE]: {},
     [POSITION]: copy(origin),
     [RENDERABLE]: { generation: 0 },
-    [SPRITE]: (homingData.target === undefined ? undefined :
-      homingBlink.get(homingData.type)?.[Math.floor(world.metadata.elapsed / 200) % 2]) ?? sprite,
+    [SPRITE]: homingSprite(homingData.type, homingData.target !== undefined, world.metadata.elapsed),
   });
   writing(discEntity[EXERTABLE]).castable = world.getEntityId(discEntity);
   registerEntity(world, discEntity);
@@ -205,38 +226,17 @@ export default function setupHoming(world: World) {
       const hasAffected = !!world.getEntityById(parseInt(affectedId));
 
       // register waypoint reaches
-      const { orbit } = discConfig[entity[HOMING].type];
       const nextPosition = entity[HOMING].positions[0];
-      const destination = entity[HOMING].positions.length === 1;
       const reached =
         nextPosition &&
         entity[POSITION].x === nextPosition.x &&
         entity[POSITION].y === nextPosition.y;
 
-      // register timeouts
-      const timeout =
-        entity[HOMING].ttl &&
-        worldGeneration - entity[HOMING].generation > entity[HOMING].ttl;
-
+      const timeout = homingExpired(entity[HOMING], worldGeneration);
+      const stopped = hasAffected && !entity[CASTABLE].retrigger;
       if (!hasAffected && !reached && !timeout) continue;
-
-      if (
-        reached &&
-        !destination &&
-        !(hasAffected && !entity[CASTABLE].retrigger)
-      ) {
-        const reachedPosition = entity[HOMING].positions.shift();
-
-        if (orbit && reachedPosition) {
-          entity[HOMING].positions.push(reachedPosition);
-        }
-
-        continue;
-      } else if (
-        !timeout &&
-        !(reached && entity[HOMING].type === "wormTower") &&
-        !(hasAffected && !entity[CASTABLE].retrigger)
-      ) {
+      if (!stopped && advanceWaypoint(entity[HOMING], entity[POSITION])) continue;
+      if (!timeout && !(reached && entity[HOMING].type === "wormTower") && !stopped) {
         // remain only without TTL and retriggering discs
         continue;
       }
@@ -245,7 +245,7 @@ export default function setupHoming(world: World) {
     }
 
     // handle disc effects
-    for (const entity of world.getEntities([CASTABLE, HOMING, POSITION])) {
+    for (const entity of decisions(world, world.getEntities([CASTABLE, HOMING, POSITION]), "homing")) {
       if (!isHomingDisposable(world, entity)) continue;
 
       const affectedId = Object.keys(entity[CASTABLE].affected)[0];
@@ -376,28 +376,7 @@ export default function setupHoming(world: World) {
       const entityId = world.getEntityId(entity);
       if (!(entityId in entityReferences)) continue;
 
-      let orientation: Orientation | undefined;
-      if (entity[HOMING].target) {
-        const targetEntity = world.getEntityByIdAndComponents(
-          entity[HOMING].target,
-          [POSITION]
-        );
-
-        if (targetEntity) {
-          orientation = relativeOrientations(
-            world,
-            entity[POSITION],
-            targetEntity[POSITION]
-          )[0];
-        }
-      } else if (entity[HOMING].positions.length > 0) {
-        orientation = relativeOrientations(
-          world,
-          entity[POSITION],
-          entity[HOMING].positions[0]
-        )[0];
-      }
-
+      const orientation = homingDirection(world, entity[HOMING], entity[POSITION]);
       if (!orientation) {
         decayHoming(world, entity);
         writing(entity[MOVABLE]).orientations = [];

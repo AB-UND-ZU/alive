@@ -260,7 +260,9 @@ describe("pet care", () => {
     advanceUntil(world, () => !getSequence(world, pet, "progress"), 5000);
     expect(pet[TOOLTIP].dialogs[0][1].name).toBe("Melee");
     expect(pet[TOOLTIP].override).toBe("visible");
-    advanceUntil(world, () => !pet[TOOLTIP].override, 8000);
+    // The sleeping idle can replace the announcement on the same tick.
+    advanceUntil(world, () => !pet[TOOLTIP].dialogs.length, 8000);
+    expect(pet[TOOLTIP].override).not.toBe("visible");
     expect(pet[STATS].xp).toBe(0);
     expect(pet[STATS].level).toBe(1);
   });

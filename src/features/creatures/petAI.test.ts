@@ -1,3 +1,5 @@
+import * as simulation from "../../engine/simulation";
+import { createHero } from "../../engine/systems/fate";
 import { colors } from "../../game/assets/colors";
 import { castAs } from "../spells/helpers";
 import { petKnockout } from "../../engine/systems/petCare";
@@ -18,7 +20,7 @@ import { STATS } from "../../engine/components/stats";
 import { TAMEABLE } from "../../engine/components/tameable";
 import { TOOLTIP } from "../../engine/components/tooltip";
 import { dropBagItem } from "../../engine/systems/drop";
-import { moveEntity } from "../../engine/systems/map";
+import { moveEntity, registerEntity } from "../../engine/systems/map";
 import { LEVEL } from "../../engine/components/level";
 import { signedDistance } from "../../game/math/std";
 import { shadow } from "../../game/assets/sprites";
@@ -149,6 +151,22 @@ it("walks while wild and always asks for the remaining favourite fish when appro
     moveEntity(world, hero, { x: 15, y: 1 });
     advanceUntil(world, () => !pet.SEQUENCABLE.states.dialog?.args.isDialog);
   }
+});
+
+it("asks a nearby second player for food until that player disconnects", () => {
+  const { world, hero } = createCreatureWorld(room, { P: "pet" });
+  world.metadata.warpPlayer = () => {};
+  const [pet] = world.getEntities([TAMEABLE, POSITION, TOOLTIP]);
+  const visitor = createHero(world, hero);
+  registerEntity(world, visitor);
+  // A diagonal neighbor is within reach even if another player looks closer on screen.
+  moveEntity(world, hero, { x: pet.POSITION.x + 2, y: pet.POSITION.y });
+  moveEntity(world, visitor, { x: pet.POSITION.x + 1, y: pet.POSITION.y + 1 });
+  advanceTicks(world, 1);
+  expect(pet.TOOLTIP.dialogs).toHaveLength(1);
+  visitor.PLAYER.connected = false;
+  advanceTicks(world, 1);
+  expect(pet.TOOLTIP.dialogs).toHaveLength(0);
 });
 
 it("makes an untamed pet retreat from a nearby enemy", () => {
@@ -442,7 +460,7 @@ it.each([false, true])("only occasionally scratches an adjacent chick (tamed %s)
     pet[BELONGABLE].faction = "animal";
   }
   const hp = chick[STATS].hp;
-  const roll = jest.spyOn(Math, "random").mockReturnValue(0.5);
+  const roll = jest.spyOn(simulation, "decisionDraw").mockReturnValue(0.5);
   try {
     advanceTicks(world, 5);
     expect(chick[STATS].hp).toBe(hp);
@@ -488,7 +506,7 @@ it.each(["Water", "Stick"])("asks three times for %s, waits eight seconds, then 
   pet[TAMEABLE].attributes = { vocal: name === "Water" };
   const speaking = (spriteName: string) => pet[TOOLTIP].override === "visible" &&
     pet[TOOLTIP].dialogs[0]?.some(sprite => sprite.name === spriteName);
-  const roll = jest.spyOn(Math, "random").mockReturnValue(0);
+  const roll = jest.spyOn(simulation, "decisionDraw").mockReturnValue(0);
   try {
     for (let ask = 0; ask < 3; ask++) {
       advanceUntil(world, () => !!speaking(name), 90000);
@@ -512,7 +530,7 @@ it.each(["Water", "Stick"])("asks three times for %s, waits eight seconds, then 
 it("accepts the requested water within reach during a refusal", () => {
   const { world, pet, hero } = setup("|              |\n|   P  ♀       |\n|              |");
   pet[TAMEABLE].attributes.vocal = true;
-  const roll = jest.spyOn(Math, "random").mockReturnValue(0);
+  const roll = jest.spyOn(simulation, "decisionDraw").mockReturnValue(0);
   try {
     advanceUntil(world, () => pet[TOOLTIP].dialogs.some(line =>
       line.some(sprite => sprite.name === "Blocked")), 90000);
@@ -538,7 +556,7 @@ it("shows its owner's equipped portrait in a speech bubble", () => {
   const shield = { offhand: "shield", material: "iron", amount: 1 } as const;
   giveItems(world, hero, [sword, shield]);
   pet[TAMEABLE].attributes.vocal = true;
-  const roll = jest.spyOn(Math, "random").mockReturnValue(0.30);
+  const roll = jest.spyOn(simulation, "decisionDraw").mockReturnValue(0.30);
   try {
     advanceUntil(world, () => pet[TOOLTIP].dialogs[0]?.[1]?.name === "Mage", 20000);
     expect(pet[TOOLTIP].override).toBe("visible");

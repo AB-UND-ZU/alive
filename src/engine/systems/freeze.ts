@@ -83,6 +83,7 @@ export const isSliding = (world: World, entity: TypedEntity) =>
 
 export const isActionable = (world: World, entity: TypedEntity) =>
   hasComponent(entity, MOVABLE) &&
+  entity[PLAYER]?.connected !== false &&
   !isDead(world, entity) &&
   !isFrozen(world, entity) &&
   !isSliding(world, entity);
@@ -103,7 +104,8 @@ export const freezeTerrain = (world: World, entity: TypedEntity) => {
   if (isFrozen(world, entity))
     return entity;
 
-  requireComponent(entity, FREEZABLE).frozen = true;
+  writing(requireComponent(entity, FREEZABLE)).frozen = true;
+  writing(entity);
   entity[SPRITE] = spriteRef(
     frozenSprites[(entity[IMMERSIBLE] as Immersible).type]
   );
@@ -144,7 +146,8 @@ export const freezeTerrain = (world: World, entity: TypedEntity) => {
 export const thawTerrain = (world: World, entity: TypedEntity) => {
   if (!isFrozen(world, entity)) return entity;
 
-  requireComponent(entity, FREEZABLE).frozen = false;
+  writing(requireComponent(entity, FREEZABLE)).frozen = false;
+  writing(entity);
   entity[SPRITE] = spriteRef(waterDeep);
 
   // replace ice with water terrain
@@ -172,25 +175,33 @@ export const thawTerrain = (world: World, entity: TypedEntity) => {
   rerenderEntity(world, entity);
 };
 
-export const freezeMomentum = (
+export const getSlide = (
   world: World,
   entity: TypedEntity<"MOVABLE" | "POSITION">,
+  position: Position,
   orientation?: Orientation
 ) => {
-  const freezable = getFreezables(world, entity[POSITION])[0];
+  const freezable = getFreezables(world, position)[0];
   const frozen = !entity[MOVABLE].flying && freezable && isFrozen(world, freezable);
-  const lockable = getLockable(world, entity[POSITION]);
+  const lockable = getLockable(world, position);
   const walkthrough = lockable && lockable[LOCKABLE].type !== "gate";
   const sliding = frozen || walkthrough;
 
   const momentumOrientation =
     orientation || (entity[MOVABLE].momentum as Orientation | undefined);
   const targetMovable =
-    momentumOrientation &&
-    isWalkable(
-      world,
-      add(entity[POSITION], orientationPoints[momentumOrientation])
-    );
+    sliding && momentumOrientation &&
+    isWalkable(world, add(position, orientationPoints[momentumOrientation]));
+
+  return { frozen, sliding, targetMovable };
+};
+
+export const freezeMomentum = (
+  world: World,
+  entity: TypedEntity<"MOVABLE" | "POSITION">,
+  orientation?: Orientation
+) => {
+  const { frozen, sliding, targetMovable } = getSlide(world, entity, entity[POSITION], orientation);
 
   if (sliding && !entity[MOVABLE].momentum && targetMovable && orientation) {
     // let units slide
@@ -313,13 +324,14 @@ export const coverSnow = (
     }
   }
 
-  if (!creation || willFreeze || Math.random() <= snowFill) {
-    applySnow(world, position);
-  }
+  const covered = !creation || willFreeze || Math.random() <= snowFill
+    ? applySnow(world, position)
+    : undefined;
 
   if (creation && willFreeze && Math.random() <= snowFill) {
     applySnow(world, position);
   }
+  return covered;
 };
 
 export const applySnow = (world: World, position: Position) => {
@@ -356,6 +368,7 @@ export const applySnowMap = (world: World) => {
 
 export default function setupFreeze(world: World) {
   let referenceGenerations = -1;
+  if (world.metadata.regional) world.metadata.restoreClocks.push(() => { referenceGenerations = -1; });
 
   const onUpdate = (delta: number) => {
     const generation = world

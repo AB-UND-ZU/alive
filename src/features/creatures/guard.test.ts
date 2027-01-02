@@ -73,6 +73,15 @@ describe("gate guard", () => {
     expect(Math.abs(guard[POSITION].x - 3)).toBe(2);
   });
 
+  it("steps aside when a visitor breaks the gate instead of opening it", () => {
+    const { world, hero, guard } = setup();
+    giveSword(world, hero);
+    holdMove(world, ["down"]);
+    advanceUntil(world, () => hero[POSITION].y > 2, 20000);
+    expect(findEntityAt(world, { x: 3, y: 2 }, [LOCKABLE])).toBeUndefined();
+    expect(guard[POSITION].x).not.toBe(3);
+  });
+
   it("returns in front of the gate after the hero leaves", () => {
     const { world, hero, guard } = setup();
     openGate(world);
