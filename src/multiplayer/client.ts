@@ -1,9 +1,10 @@
+import { serverKey } from "./servers";
 import { moveMotion, updateCameraMotion } from "../engine/motion";
 import { getDistance } from "../game/math/std";
 import { queueMessage } from "../game/assets/utils";
 import createWorld, { World } from "../engine/ecs";
 import { buildVersion } from "../game/assets/version";
-import { createRoom, joinRoom, prepareRoom } from "./room";
+import { prepareRoom } from "./room";
 import { applyUpdate, checkpoint, Frame, restore, Update } from "./protocol";
 import {
   advanceTo,
@@ -184,31 +185,17 @@ export function simulate(
   return { controller, receive, disconnect, pending: () => pending };
 }
 
-export function serverUrl(address: string, secure: boolean) {
-  const prefix = secure ? "wss://" : "ws://";
-  const url = new URL(address.includes("://") ? address : prefix + address);
-  if (!["ws:", "wss:"].includes(url.protocol) || url.hash || url.username || url.password)
-    throw new Error("Invalid server");
-  return url.href;
-}
-
 export function startRoom(
-  address: string | undefined,
+  url: string,
+  username: string | undefined,
   show: (world: World) => void,
   status: (text: string) => void
 ) {
-  if (address === undefined) {
-    const room = createRoom();
-    solo(room.world, joinRoom(room, 0));
-    show(room.world);
-    return () => {};
-  }
-  const url = serverUrl(address, window.location.protocol === "https:");
   let joined = false;
   let closed = false;
   let socket: WebSocket;
   let reconnect: ReturnType<typeof setTimeout>;
-  const sessionKey = "server-" + url;
+  const sessionKey = serverKey(url);
   let resume = sessionStorage.getItem(sessionKey) ?? undefined;
 
   function connect() {
@@ -233,7 +220,7 @@ export function startRoom(
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
     };
     const ping = setInterval(() => send({ ping: performance.now() }), 3000);
-    ws.onopen = () => send({ join: buildVersion, resume });
+    ws.onopen = () => send({ join: buildVersion, username, resume });
     ws.onmessage = (event) => {
       if (ws !== socket || closed || ws.readyState !== WebSocket.OPEN) return;
       try {
@@ -281,8 +268,12 @@ export function startRoom(
       cancelAnimationFrame(paint);
       if (closed) return;
       simulation?.disconnect();
+      if (event.code === 4005) {
+        sessionStorage.removeItem(sessionKey);
+        return status("Enter a username!");
+      }
       if ([4001, 4002, 4003].includes(event.code)) return status(event.reason || "Room closed");
-      if (!joined) return status("Cannot connect");
+      if (!joined) return status("Join failed!");
       status("Reconnecting...");
       reconnect = setTimeout(connect, 500);
     };

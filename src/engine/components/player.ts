@@ -6,6 +6,7 @@ import { Castable } from "./castable";
 import { Item } from "./item";
 
 export type Player = {
+  username?: string;
   ghost: boolean;
   interaction?: World["metadata"]["interact"];
   receivedStats: Record<

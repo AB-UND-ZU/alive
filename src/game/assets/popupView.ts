@@ -105,17 +105,17 @@ export const getPopupInputs = (
     "map",
     "warp",
     "chat",
-    "server",
     "sprite",
     "forge",
     "brew",
     "credits",
-  ].includes(tab)
+  ].includes(tab) || popup.server?.adding
     ? generation
     : 0;
   return JSON.stringify([
     entity[RENDERABLE].generation,
     popup.dialogs ? { ...popup, dialogs: undefined } : popup,
+    tab === "server" && [world.metadata.listServers(), world.metadata.serverError],
     state.args.instant,
     state.args.windowHeight,
     world.metadata.gameEntity[LEVEL].name,

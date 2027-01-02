@@ -84,6 +84,7 @@ export type Popup = {
   horizontalIndex: number;
   selections: number[][];
   chatSuggestion?: number;
+  server?: { adding?: boolean; address?: string };
   dialogs?: Dialog[];
   sprite?: {
     sprites: Sprite[];

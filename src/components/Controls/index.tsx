@@ -41,7 +41,7 @@ import {
   getTabSelections,
   typeChat,
   typeText,
-  isTextInput,
+  isChatInput,
   completeChat,
   navigateChat,
   getActivePopup,
@@ -196,6 +196,7 @@ export default function Controls({
   const popupSequence =
     ecs && popup ? getSequence(ecs, popup, "popup") : undefined;
   const popupTab = ecs && popup && getTab(ecs, popup);
+  const addingServer = popup && popup[POPUP].server?.adding;
   const pressedOrientations = useRef<Orientation[]>([]);
   const pointer = useRef<{
     id: number;
@@ -567,14 +568,14 @@ export default function Controls({
   );
 
   useEffect(() => {
-    if (!ecs || !hero || popupTab !== "server" || paused || suspended) return;
+    if (!ecs || !hero || !addingServer || paused || suspended) return;
     const paste = (event: ClipboardEvent) => {
       event.preventDefault();
       typeText(ecs, hero, event.clipboardData?.getData("text/plain").trim() || "");
     };
     document.body.addEventListener("paste", paste);
     return () => document.body.removeEventListener("paste", paste);
-  }, [ecs, hero, popupTab, paused, suspended]);
+  }, [ecs, hero, addingServer, paused, suspended]);
 
   const handleMap = useCallback(
     (
@@ -763,7 +764,7 @@ export default function Controls({
       const paused = pausedRef.current;
       const popup = ecs && hero && getActivePopup(ecs, hero);
       const popupTab = ecs && popup && getTab(ecs, popup);
-      const typing = popupTab === "server" || (TEST_MODE && popupTab === "chat");
+      const typing = popup?.POPUP.server?.adding || (TEST_MODE && popupTab === "chat");
       if (event.type === "keydown" && closeKeys.includes(event.key)) {
         if (cancelConnection) return cancelConnection();
         if (!(popup && !paused) && !initial) {
@@ -878,8 +879,10 @@ export default function Controls({
         return;
       } else if (closeKeys.includes(event.key) && event.type === "keydown") {
         if (ecs && popup) {
-          const useLeftButton = isTextInput(popupTab)
+          const useLeftButton = popupTab === "chat"
             ? getTabSelections(ecs, popup).length > 0
+            : popupTab === "server"
+            ? popup.POPUP.server?.adding && !getTabSelections(ecs, popup).length
             : getSequence(ecs, popup, "popup")?.args.backButton;
           if (useLeftButton) handleLeft(event);
           else handleClose(event);
@@ -1396,7 +1399,7 @@ export default function Controls({
             data-rows={(popupSequence?.args.windowHeight || frameHeight) - 2}
             onClick={handleContent}
           />
-          {isTextInput(popupTab) && <Keyboard />}
+          {ecs && popup && isChatInput(ecs, popup) && <Keyboard />}
         </>
       )}
       {children}

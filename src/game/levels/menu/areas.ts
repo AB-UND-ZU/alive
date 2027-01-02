@@ -35,10 +35,10 @@ export const centerArea = `\
                  ∩ 
                    
                    
-                 Π 
-                   
-                   
                  ∪\x20
+                   
+                   
+                 Π\x20
 
 
                  ⅔\x20

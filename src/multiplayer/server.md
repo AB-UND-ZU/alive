@@ -10,11 +10,11 @@ PORT=3101 CLIENT_PORT=3100 npm run server
 PORT=3100 npm start
 ```
 
-Open `http://localhost:3100/` in two independent tabs. In each game, walk down to **Servers** below **Continue** and move right to the portal. Press Enter or tap **JOIN**. Type or paste `127.0.0.1:3101` and confirm with **JOIN**. The touch keyboard has numbers and punctuation on its second layout.
+Open `http://localhost:3100/` in two independent tabs. Walk down to **Servers** between **New Game** and **Continue**, then move right to the portal. Open **LIST** and choose **ADD**. Type or paste `127.0.0.1:3101` in **URL** and choose **NEXT**. In **NAME**, enter a different name for each player and choose **ENTER**.
 
-- The server listens on loopback by default. Enter a full `ws://` or `wss://` address for a custom endpoint. A bare host uses the page's security setting.
-- Choose **SOLO** with the field empty to play the same room locally without a connection or replay.
-- Use **BACK** to cancel a connection or correct an address. Use **MENU** from pause to leave. Joining the same server again in the same tab resumes the character. Duplicating a tab can copy its session key.
+- The server listens on loopback by default. A bare host uses `ws://`. Use `wss://` for a secure connection. The touch keyboard has numbers and punctuation on its second layout.
+- Use **CLEAR** to empty a field and **BACK** to return to the previous screen. Use **MENU** from pause to leave.
+- Select a saved address with **ENTER** to rejoin. The character belongs to the current tab while the server runs. Duplicating a tab can copy its session key. **ERASE** forgets the address and the current tab’s key.
 - The room stops advancing while both clients are away. Restart the game server to reset both slots, stock and terrain. Room play never writes a saved game. Characters respawn with their inventory. Accounts, world transfers and durable multiplayer saves are outside this prototype.
 
 ## Routes from spawn

@@ -17,6 +17,7 @@ import { TypedEntity } from "../../engine/entities";
 import {
   assignQuickItem,
   closePopup,
+  getPopupTitle,
   getTab,
   getTabSelections,
   getVerticalIndex,
@@ -261,20 +262,59 @@ describe("keyboard movement", () => {
     const hero = assertHero(world);
     const popup = world.assertByIdAndComponents(hero[PLAYER].popup, [POPUP]);
     expect(getTab(world, popup)).toBe("server");
+    const confirm = () => {
+      press("Enter");
+      tick(15);
+    };
+    expect(getPopupTitle(world, popup)).toBe("LIST");
+    confirm();
+    expect(getPopupTitle(world, popup)).toBe("URL");
+    for (const key of "ftp://invalid") press(key);
+    confirm();
+    expect(world.metadata.serverError).toBe("Invalid URL!");
     for (const key of "ws://") press(key);
     press("v", { ctrlKey: true });
     fireEvent.paste(document.body, { clipboardData: { getData: () => "localhost:3101" } });
-    press("Enter");
-    tick(10);
-    expect(join).toHaveBeenCalledTimes(1);
-    expect(join).toHaveBeenCalledWith("ws://localhost:3101");
-    press("Escape");
-    tick(10);
+    confirm();
+    expect(getPopupTitle(world, popup)).toBe("NAME");
+    for (const key of "Bad Name") press(key);
+    confirm();
+    expect(world.metadata.serverError).toBe("Invalid username!");
+    expect(join).not.toHaveBeenCalled();
+    for (const key of "Alice") press(key);
+    confirm();
+    expect(join).toHaveBeenCalledWith("ws://localhost:3101/", "Alice");
     expect(getTabSelections(world, popup)).toEqual([]);
+    for (const title of ["URL", "LIST"]) {
+      press("Escape");
+      tick(15);
+      expect(getPopupTitle(world, popup)).toBe(title);
+    }
     press("Escape");
-    tick(10);
+    tick(15);
     expect(isInPopup(world, hero)).toBeFalsy();
     expect(join).toHaveBeenCalledTimes(1);
+  });
+
+  it("selects a saved server, resumes its player and erases only that entry", () => {
+    const world = createAreaWorld("| ♀∪ |", { level: "LEVEL_MENU" });
+    world.metadata.listServers = () => ["ws://first/", "ws://second/"];
+    world.metadata.hasServerPlayer = () => true;
+    world.metadata.joinServer = jest.fn();
+    world.metadata.eraseServer = jest.fn();
+    const { tick, container } = renderHud(world, <Controls />);
+    tick(10);
+    press("Enter");
+    tick(30);
+    press("ArrowDown");
+    release("ArrowDown");
+    tick(15);
+    press("Enter");
+    tick(15);
+    expect(world.metadata.joinServer).toHaveBeenCalledWith("ws://second/");
+    fireEvent.click(container.querySelector("#left")!);
+    tick(15);
+    expect(world.metadata.eraseServer).toHaveBeenCalledWith("ws://second/");
   });
 
   it("clears a queued interaction without a target so the next action still works", () => {

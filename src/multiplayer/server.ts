@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import WebSocket from "ws";
 import { buildVersion } from "../game/assets/version";
+import { isUsername } from "./servers";
 import { createRoom, joinRoom } from "./room";
 import { difference, Frame, project } from "./protocol";
 import { advanceTo, Command, nextDeadline, perform, readyIn, validInput } from "./simulation";
@@ -88,8 +89,16 @@ server.on("connection", (socket) => {
       else run();
       let player = characters.get(token);
       if (!player) {
+        const { username } = input;
+        if (!isUsername(username)) return socket.close(4005);
+        for (const id of characters.values()) {
+          const other = world.assertByIdAndComponents(id, ["PLAYER"]);
+          if (other.PLAYER.username?.toLowerCase() === username.toLowerCase())
+            return socket.close(4003, "Name in use!");
+        }
         if (characters.size >= 2) return socket.close(4002, "Room full");
         player = joinRoom(room, characters.size);
+        world.assertByIdAndComponents(player, ["PLAYER"]).PLAYER.username = username;
         characters.set(token, player);
       }
       for (const current of connected) {

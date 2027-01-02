@@ -267,6 +267,7 @@ function visibleEntity(world: World, entity: TypedEntity, player: number) {
     return {
       ...entity,
       PLAYER: {
+        username: entity.PLAYER.username,
         ghost: entity.PLAYER.ghost,
         receivedStats: emptyReceivedStats,
         defeatedUnits: {},

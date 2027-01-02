@@ -1,3 +1,4 @@
+import { isUsername, serverUrl } from "../../multiplayer/servers";
 import { spriteRef } from "../../game/assets/spriteIds";
 import addRestorable, { RESTORABLE } from "../components/restorable";
 import { updateSpriteBuilder } from "../../game/assets/spriteBuilder";
@@ -212,7 +213,13 @@ export const clearChat = (world: World, popupEntity: TypedEntity<"POPUP">) => {
   setVerticalIndex(world, popupEntity, 0);
 };
 
-export const isTextInput = (tab: unknown) => tab === "chat" || tab === "server";
+const cancelServerJoin = (world: World) => {
+  world.metadata.cancelServerJoin();
+  world.metadata.serverError = "";
+};
+
+export const isChatInput = (world: World, popup: TypedEntity<"POPUP">) =>
+  getTab(world, popup) === "chat" || !!popup[POPUP].server?.adding;
 
 export const typeChat = (
   world: World,
@@ -222,7 +229,8 @@ export const typeChat = (
   const popup = world.getEntityByIdAndComponents(heroEntity[PLAYER]?.popup, [
     POPUP,
   ]);
-  if (!popup || !isTextInput(getTab(world, popup))) return;
+  if (!popup || !isChatInput(world, popup)) return;
+  if (popup[POPUP].server) cancelServerJoin(world);
 
   popup[POPUP].chatSuggestion = 0;
   setVerticalIndex(world, popup, 0);
@@ -319,6 +327,29 @@ export const submitChat = (
   const popup = world.getEntityByIdAndComponents(heroEntity[PLAYER]?.popup, [
     POPUP,
   ]);
+  if (popup && getTab(world, popup) === "server") {
+    const config = (popup[POPUP].server ||= {});
+    const input = keys.join("");
+    cancelServerJoin(world);
+    if (config.address) {
+      if (isUsername(input)) world.metadata.joinServer(config.address, input);
+      else world.metadata.serverError = input ? "Invalid username!" : "Enter a username!";
+    } else {
+      try {
+        const address = config.adding
+          ? serverUrl(input)
+          : world.metadata.listServers()[getVerticalIndex(world, popup)];
+        if (address && world.metadata.hasServerPlayer(address)) {
+          world.metadata.joinServer(address);
+          if (!config.adding) return;
+        } else popup[POPUP].server = { adding: true, address };
+      } catch {
+        world.metadata.serverError = "Invalid URL!";
+      }
+    }
+    clearChat(world, popup);
+    return;
+  }
   if (popup && getTab(world, popup) === "chat") {
     setVerticalIndex(world, popup, 0);
     closePopup(world, heroEntity, popup);
@@ -627,7 +658,7 @@ export const popupActions = {
   class: "CLASS",
   style: "STYLE",
   chat: "CHAT",
-  server: "JOIN",
+  server: "LIST",
   credits: "READ",
   dialog: "READ",
   load: "LOAD",
@@ -649,6 +680,16 @@ export const popupTitles = {
   credits: "TY <3",
   dialog: "INFO",
   load: "SAVES",
+};
+
+export const getPopupTitle = (
+  world: World,
+  entity: TypedEntity<"POPUP">,
+  tab = getTab(world, entity)
+) => {
+  const server = entity[POPUP].server;
+  if (tab === "server" && server?.adding) return server.address ? "NAME" : "URL";
+  return popupTitles[tab];
 };
 
 export const visibleStats: (keyof UnitStats)[] = [
@@ -800,6 +841,11 @@ export const openPopup = (
   }
   const popupId = world.getEntityId(popupEntity);
   const transaction = getDiscoveryTab(world, popupEntity);
+  if (transaction === "server") {
+    popupEntity[POPUP].server = {};
+    clearChat(world, popupEntity);
+    world.metadata.serverError = "";
+  }
   requireComponent(heroEntity, PLAYER).popup = popupId;
   updateMovementInterval(world, heroEntity);
   popupEntity[POPUP].active = true;
@@ -887,6 +933,7 @@ export const closePopup = (
   const popupEntity = world.assertComponents(target, [POPUP]);
   const tab = getTab(world, popupEntity);
   const selections = getTabSelections(world, popupEntity);
+  if (tab === "server") cancelServerJoin(world);
   if (popupEntity[RESTORABLE]) popupEntity[RESTORABLE].saveId = undefined;
 
   requireComponent(heroEntity, PLAYER).popup = undefined;
@@ -1087,6 +1134,8 @@ const getPopupLength = (world: World, hero: TypedEntity, entity: TypedEntity<"PO
         : popup.dialogs?.length || 0;
     case "load":
       return selections.length === 0 ? getSaveSummaries().length : 0;
+    case "server":
+      return popup.server?.adding ? 0 : world.metadata.listServers().length + 1;
     case "chat":
       return requireComponent(hero, PLAYER).chatHistory.length + 1;
     case "info":
@@ -1250,7 +1299,6 @@ export default function setupPopup(world: World) {
       slots.some((slot) => item[ITEM][slot])
     );
 
-    const transaction = getTab(world, popupEntity);
     const tradeEntity = world.getEntityByIdAndComponents(
       heroEntity[ACTIONABLE].trade,
       [POPUP, POSITION]
@@ -1283,7 +1331,7 @@ export default function setupPopup(world: World) {
     ) {
       const orientation =
         targetOrientation || heroEntity[PLAYER].actionTriggered;
-      if (isTextInput(transaction)) {
+      if (isChatInput(world, popupEntity)) {
         navigateChat(world, heroEntity, orientation === "up" ? -1 : 1);
         heroEntity[PLAYER].actionTriggered = undefined;
         heroEntity[MOVABLE].lastInteraction = referenceGeneration;
@@ -1884,13 +1932,8 @@ export default function setupPopup(world: World) {
             delay: 0,
           });
         }
-      } else if (tab === "server") {
-        const address = selections.map(getKeyFromIndex).join("").trim();
-        if (address) world.metadata.joinServer(address);
-      } else if (tab === "chat") {
-        if (TEST_MODE) {
-          submitChat(world, heroEntity, selections.map(getKeyFromIndex));
-        }
+      } else if (tab === "server" || (tab === "chat" && TEST_MODE)) {
+        submitChat(world, heroEntity, selections.map(getKeyFromIndex));
       } else if (tab === "use") {
         if (addEntity && selections.length === 0) {
           pushTabSelection(world, addEntity);
@@ -1917,9 +1960,17 @@ export default function setupPopup(world: World) {
         selections.length === 2;
       const forgeCompleted = tab === "forge" && selections.length === 4;
 
-      if (tab === "server" && !selections.length) {
-        world.metadata.joinServer();
-      } else if (isTextInput(tab)) {
+      if (tab === "server") {
+        cancelServerJoin(world);
+        const config = popupEntity[POPUP].server;
+        if (!config?.adding) {
+          const address = world.metadata.listServers()[boundIndex];
+          if (address) world.metadata.eraseServer(address);
+        } else if (selections.length) clearChat(world, popupEntity);
+        else if (config.address) delete config.address;
+        else popupEntity[POPUP].server = {};
+        rerenderEntity(world, popupEntity);
+      } else if (tab === "chat") {
         clearChat(world, popupEntity);
         play(world, undefined, "back");
       } else if (tab === "gear") {

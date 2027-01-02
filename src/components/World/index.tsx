@@ -45,6 +45,12 @@ import { TEST_MODE } from "../../engine/utils";
 import { PLAYER } from "../../engine/components/player";
 import { POSITION } from "../../engine/components/position";
 import { isDead } from "../../engine/systems/damage";
+import {
+  addServer,
+  eraseServer,
+  hasServerPlayer,
+  listServers,
+} from "../../multiplayer/servers";
 import { submitChat } from "../../engine/systems/popup";
 
 declare global {
@@ -101,7 +107,14 @@ export default function World({
       };
       world.metadata.setFlipped = setFlipped;
       world.metadata.loadGame = loadGame;
+      world.metadata.listServers = listServers;
+      world.metadata.eraseServer = eraseServer;
+      world.metadata.hasServerPlayer = hasServerPlayer;
       world.metadata.joinServer = joinServer;
+      world.metadata.cancelServerJoin = () => {
+        leaveRoom.current?.();
+        leaveRoom.current = undefined;
+      };
       world.metadata.readOnlySaves = !persistent;
       world.metadata.eraseGame = (saveId) => {
         if (!persistent) return;
@@ -230,20 +243,28 @@ export default function World({
       pauseRef.current = false;
     };
 
-    const joinServer = async (address?: string) => {
+    const joinServer = async (address: string, username?: string) => {
       if (leaveRoom.current) return;
       const status = (text: string) => {
+        const world = activeWorld.current;
+        if (!world) return;
+        if (!world.metadata.multiplayer) {
+          world.metadata.serverError = text;
+          leaveRoom.current = undefined;
+          return;
+        }
         setLoading(createDialog(text));
         setSuspended(true);
       };
       let cancelled = false;
       leaveRoom.current = () => { cancelled = true; };
-      status("Connecting...");
       try {
+        addServer(address);
         const { startRoom } = await import("../../multiplayer/client");
-        if (!cancelled) leaveRoom.current = startRoom(address, enterRoom, status);
+        if (!cancelled)
+          leaveRoom.current = startRoom(address, username, enterRoom, status);
       } catch {
-        if (!cancelled) status("Invalid server");
+        if (!cancelled) status("Join failed!");
       }
     };
 
@@ -362,14 +383,10 @@ export default function World({
     if (leaveRoom.current) {
       leaveRoom.current();
       leaveRoom.current = undefined;
-      if (!ecs.metadata.multiplayer) {
-        setSuspended(false);
-        return;
-      }
     }
     actions.openMenu();
     handlePause(false);
-  }, [saveGame, actions, handlePause, ecs]);
+  }, [saveGame, actions, handlePause]);
 
   const context = useMemo(
     () => ({

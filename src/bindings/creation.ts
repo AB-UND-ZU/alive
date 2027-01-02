@@ -4665,7 +4665,8 @@ export const createCell = (
       }
     );
     if (cell === "server_portal") {
-      createPopup(world, portalEntity, { tabs: ["server"] });
+      setIdentifier(world, portalEntity, "server_portal");
+      createPopup(world, portalEntity, { tabs: ["server"], server: {} });
       return { cell: portalEntity, all };
     }
     const mapText = getPortalMapLines();
@@ -4934,10 +4935,10 @@ export const createCell = (
       [..."New Game  ", ".\x00:", ..."  ", ".\x00:"],
       [],
       [],
-      [..."Continue  ", ".\x00:", ..."  ", ".\x00:"],
-      [],
-      [],
       [..."Servers   ", ".\x00:", ..."  ", ".\x00:"],
+      [],
+      [],
+      [..."Continue  ", ".\x00:", ..."  ", ".\x00:"],
       [],
       [],
       [..."BG Music  ", ".\x00:", ..."  ", ".\x00:"],

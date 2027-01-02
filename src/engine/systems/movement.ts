@@ -120,7 +120,7 @@ export const getTempo = (world: World, position: Position) =>
   );
 
 export const getEntityHaste = (world: World, entity: TypedEntity) =>
-  isInTab(world, entity, "chat") || isInTab(world, entity, "server")
+  isInTab(world, entity, "chat")
     ? chatHaste
     : isInPopup(world, entity)
     ? popupHaste

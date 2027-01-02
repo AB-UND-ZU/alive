@@ -15,12 +15,15 @@ import {
   sampleMotion,
 } from "./motion";
 import {
+  act,
+  advance,
   assertHero,
   createAreaWorld,
   advanceUntil,
   trigger,
   holdMove,
 } from "../testing/harness";
+import { getSequence } from "./systems/sequence";
 import { moveEntity, getCellEntities } from "./systems/map";
 import { saveAndLoad } from "../testing/saves";
 import { assertIdentifierAndComponents, setHighlight } from "./utils";
@@ -270,6 +273,25 @@ test("popup borders keep their opening animation when origins are added after cr
       );
     })
   ).toBe(true);
+});
+
+test("both sides of the short server prompt stay connected to its moving title", () => {
+  const world = createAreaWorld("| ♀∪ |", { level: "LEVEL_MENU" });
+  advance(world, 500);
+  act(world, "interact");
+  advance(world, 1000);
+  trigger(world, "right");
+  const portal = assertIdentifierAndComponents(world, "server_portal", ["POPUP"]);
+  const prompt = getSequence(world, portal, "popup")!;
+  advanceUntil(world, () => prompt.args.windowHeight === 6, 1000);
+  const motion = (key: string) => getMotion(world.assertById(prompt.particles[key]))!;
+  const title = motion("popup-tab-0");
+  for (const time of [0, 0.5, 1]) {
+    const now = title.startedAt + title.config.duration! * time;
+    const y = sampleMotion(title, now).y;
+    expect(sampleMotion(motion("popup-left-3"), now).y).toBeCloseTo(y + 1);
+    expect(sampleMotion(motion("popup-right-0"), now).y).toBeCloseTo(y + 1);
+  }
 });
 
 test("changing movement duration mid-flight preserves its progress without a new movement", () => {

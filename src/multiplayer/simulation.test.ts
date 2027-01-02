@@ -4,17 +4,18 @@ import { isPassable } from "../engine/systems/movement";
 import { selectTarget } from "../engine/systems/target";
 import { countItems, findEntityAt, getMessages } from "../testing/harness";
 import { playedSounds } from "../testing/env";
-import { serverUrl, simulate, solo } from "./client";
+import { serverUrl } from "./servers";
+import { simulate, solo } from "./client";
 import { applyUpdate, checkpoint, difference, project, restore, Update } from "./protocol";
 import { createRoom, joinRoom, prepareRoom } from "./room";
 import { Action, advanceTo, choiceOf, Command, perform, readyIn, targetOf } from "./simulation";
 
 it("normalizes server addresses without losing the WebSocket path", () => {
-  expect(serverUrl("localhost:3101", false)).toBe("ws://localhost:3101/");
-  expect(serverUrl("example.com/game", true)).toBe("wss://example.com/game");
-  expect(serverUrl("wss://EXAMPLE.COM:443/game", false)).toBe("wss://example.com/game");
-  expect(() => serverUrl("https://example.com", false)).toThrow();
-  expect(() => serverUrl("ws://", false)).toThrow();
+  expect(serverUrl("localhost:3101")).toBe("ws://localhost:3101/");
+  expect(serverUrl("https://example.com/game")).toBe("wss://example.com/game");
+  expect(serverUrl("wss://EXAMPLE.COM:443/game")).toBe("wss://example.com/game");
+  for (const url of ["ftp://example.com", "ws://", "ws://user@host", "host?token=1"])
+    expect(() => serverUrl(url)).toThrow();
 });
 
 function pair() {
@@ -125,6 +126,7 @@ it("keeps an authoritative base, private bags and a moving strip across the seam
   const { w, a, b, move, elapse, action } = pair();
   action(b, "equip");
   const other = w.assertById(b);
+  other.PLAYER!.username = "Alice";
   const first = project(w, a);
   expect(first.rows.has(other.PLAYER!.popup!)).toBe(false);
   for (const item of other.INVENTORY!.items) {
@@ -133,6 +135,7 @@ it("keeps an authoritative base, private bags and a moving strip across the seam
   for (const stock of w.getEntities(["FISHABLE"]))
     expect(first.rows.has(w.getEntityId(stock))).toBe(false);
   const { c, publish } = client(w, a);
+  expect(c.assertById(b).PLAYER?.username).toBe("Alice");
   expect(isPassable(c, { x: 0, y: 5 })).toBe(false);
   const before = checkpoint(c, first);
   const hero = w.assertByIdAndComponents(a, ["STATS"]);

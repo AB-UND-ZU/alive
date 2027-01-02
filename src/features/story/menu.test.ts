@@ -1,3 +1,4 @@
+import { getCellEntities } from "../../engine/systems/map";
 import { sceneMusic } from "../../game/music/mix";
 import { colors as palette } from "../../game/assets/colors";
 import { resolveSprite } from "../../game/assets/spriteIds";
@@ -147,16 +148,35 @@ describe("main menu", () => {
     expect(selectionSounds()).toHaveLength(3);
   });
 
+  it("shows and opens Servers between New Game and Continue", () => {
+    const { world, hero, menu } = setupMenu();
+    const size = world.metadata.gameEntity.LEVEL.size;
+    const label = (y: number) => Array.from({ length: 8 }, (_, column) =>
+      getCellEntities(world, { x: size - 8 + column, y })
+        .flatMap((entity) => entity[SPRITE] ? resolveSprite(entity[SPRITE]).layers : [])
+        .find(({ char }) => /[a-z]/i.test(char))?.char ?? " "
+    ).join("").trim();
+    expect([5, 8, 11].map(label)).toEqual(["New Game", "Servers", "Continue"]);
+
+    walk(world, "down", 7);
+    step(world, 5);
+    expect(getStep(world, menu)).toBe("servers");
+    walk(world, "right", 8);
+    interact(world, 30);
+    expect(world.assertByIdAndComponents(hero[PLAYER].popup, [POPUP])[POPUP].tabs)
+      .toEqual(["server"]);
+  });
+
   it("marks an unavailable menu entry as blocked", () => {
     const { world, menu } = setupMenu();
     const arrow = getArrow(world, menu);
 
-    walk(world, "down", 7);
+    walk(world, "down", 10);
     step(world, 5);
 
     expect(getStep(world, menu)).toBe("continue");
     expect(arrow[SPRITE].id).toBe(popupBlocked.id);
-    expect(arrow[POSITION]).toEqual({ x: world.metadata.gameEntity.LEVEL.size - 9, y: 8 });
+    expect(arrow[POSITION]).toEqual({ x: world.metadata.gameEntity.LEVEL.size - 9, y: 11 });
   });
 
   it("opens the Updates list above Credits and reads each release", () => {

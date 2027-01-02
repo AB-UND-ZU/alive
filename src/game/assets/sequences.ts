@@ -7257,6 +7257,46 @@ export const displayQuest = displayPopupView((world, entity, state) => {
 
 export const displayChat = displayPopupView((world, entity, state) => {
   const generation = world.metadata.gameEntity[RENDERABLE].generation;
+  const server = getTab(world, entity) === "server";
+  if (server && !entity[POPUP].server?.adding) {
+    const servers = world.metadata.listServers();
+    const selected = servers[getVerticalIndex(world, entity)];
+    return {
+      icon: popupIdles.server,
+      content: [
+        ...servers.map((address) => [
+          none,
+          none,
+          ...createText(
+            address
+              .replace(/^wss?:\/\//, "")
+              .replace(/\/$/, "")
+              .slice(0, frameWidth - 4)
+          ),
+        ]),
+        [none, none, ...createText("(Add server)", colors.grey)],
+        ...(world.metadata.serverError
+          ? [
+              [],
+              ...chunked(
+                createText(world.metadata.serverError, colors.red),
+                frameWidth - 2
+              ),
+            ]
+          : []),
+      ],
+      selection: "selected",
+      leftButton: createButton("ERASE", 7, !selected, false, false, "red"),
+      rightButton: createButton(
+        selected ? "ENTER" : "ADD",
+        6,
+        false,
+        false,
+        false,
+        "lime"
+      ),
+    };
+  }
   const showCaret = generation % 2 === 0;
 
   const selections = getTabSelections(world, entity);
@@ -7268,7 +7308,6 @@ export const displayChat = displayPopupView((world, entity, state) => {
     })
   );
   const input = selections.map(getKeyFromIndex).join("");
-  const server = getTab(world, entity) === "server";
   const suggestion = !server && TEST_MODE
     ? createText(
         getCheatCommands()?.completeCommand(world, input, requireComponent(entity, POPUP).chatSuggestion) ?? "",
@@ -7283,10 +7322,13 @@ export const displayChat = displayPopupView((world, entity, state) => {
   const windowHeight = 6;
   const firstRow = Math.max(
     0,
-    Math.floor(typed.length / width) - (windowHeight - 2) + Number(server) + 1
+    Math.floor(typed.length / width) - (windowHeight - 2) + 1
   );
   const content: Sprite[][] = [
-    ...(server ? [createText("Server address", colors.silver)] : repeat([], verticalIndex)),
+    ...(server && world.metadata.serverError
+      ? chunked(createText(world.metadata.serverError, colors.red), width)
+      : []),
+    ...repeat([], verticalIndex),
     ...chunked(lines, width).slice(firstRow),
   ];
 
@@ -7294,16 +7336,21 @@ export const displayChat = displayPopupView((world, entity, state) => {
     icon: popupIdles[getTab(world, entity)],
     content,
     rightButton: createButton(
-      server ? "JOIN" : "SEND",
+      server ? (entity[POPUP].server?.address ? "ENTER" : "NEXT") : "SEND",
       6,
       selections.length === 0,
       false,
       false,
       "lime"
     ),
-    leftButton: server && !selections.length
-      ? createButton("SOLO", 7)
-      : createButton("CLEAR", 7, selections.length === 0, false, false, "red"),
+    leftButton: createButton(
+      server && !selections.length ? "\u011aBACK" : "CLEAR",
+      7,
+      !server && selections.length === 0,
+      false,
+      false,
+      "red"
+    ),
     windowHeight,
   };
 });

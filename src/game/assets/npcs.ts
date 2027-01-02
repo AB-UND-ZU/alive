@@ -206,8 +206,8 @@ const menuArrows = [10, 13];
 const menuItems: { name: string; disabled?: () => boolean }[] = [
   { name: "tutorial" },
   { name: "new-game" },
-  { name: "continue", disabled: () => getSaveSummaries().length === 0 },
   { name: "servers" },
+  { name: "continue", disabled: () => getSaveSummaries().length === 0 },
   { name: "bg-music" },
   { name: "sound-fx" },
   { name: "controls" },

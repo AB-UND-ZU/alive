@@ -80,7 +80,8 @@ import {
   getTab,
   getVerticalIndex,
   isShowingPopup,
-  popupTitles,
+  getPopupTitle,
+  isChatInput,
 } from "../../engine/systems/popup";
 import { disposeEntity } from "../../engine/systems/map";
 import { play } from "../sound";
@@ -381,7 +382,7 @@ export const renderPopup = (
   const tab = getTab(world, entity);
   const visibleScroll =
     lines > (details ? windowHeight - detailsHeight - 3 : windowHeight - 2) &&
-    tab !== "chat";
+    !isChatInput(world, entity);
   state.args.scrollMax = visibleScroll ? scrollMax : undefined;
   const visibleOverlay =
     visibleScroll &&
@@ -409,7 +410,8 @@ export const renderPopup = (
   // capture this before the scrollbar updates scrollIndex for hit testing
   const scrollChanged = scrollIndex !== state.args.scrollIndex;
   let renderContent = generationChanged;
-  let renderTabs = horizontalIndex !== state.args.horizontalIndex;
+  let renderTabs = horizontalIndex !== state.args.horizontalIndex ||
+    (tab === "server" && generationChanged);
   let renderDetails = settled && (generationChanged || !cached.settled);
   let renderSeparator = detailsChanged;
   let renderButtons = generationChanged;
@@ -659,7 +661,7 @@ export const renderPopup = (
         upEndParticle[ORIENTABLE].facing = tabIndex === 2 ? "down" : "left";
       }
       const transaction = displayedTabs[tabIndex];
-      const title = popupTitles[transaction];
+      const title = getPopupTitle(world, entity, transaction);
       const titleSprites = createTab(title, 5, selected, state.args.instant);
       titleSprites.forEach((char, index) => {
         const charParticle = world.assertByIdAndComponents(
@@ -960,7 +962,7 @@ export const renderPopup = (
           x: offsetX,
           y: -2 + windowOffset,
         };
-        particleEntity[PARTICLE].duration = -offsetY * popupDelay;
+        particleEntity[PARTICLE].duration = (windowOffset - offsetY) * popupDelay;
       }
       updateParticleMotion(world, particleEntity);
     }
