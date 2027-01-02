@@ -1,3 +1,5 @@
+import type { SimulationRole } from "./localHost";
+import { startSimulation } from "./simulation";
 import { spriteRef } from "../game/assets/spriteIds";
 import type { LevelDestination } from "../game/levels/generation";
 import { SPRITE, type Sprite, type SpriteRef } from "./components/sprite";
@@ -28,6 +30,8 @@ export type World = ReturnType<typeof createWorld>;
 
 // The parts of our ECS fork read directly by the game and save serializer.
 export type PatchedWorld = {
+  regionChange?: (id: number) => void;
+  membership?: (id: number, value: TypedEntity | null) => void;
   ecs: World;
   nextId: number;
   entities: TypedEntity[];
@@ -35,7 +39,7 @@ export type PatchedWorld = {
   deferredRemovals: { entities: Set<TypedEntity> };
 };
 
-export default function createWorld() {
+export default function createWorld(role: SimulationRole = "solo") {
   const world = ECS.createWorld() as unknown as PatchedWorld;
 
   const createEntity = (): TypedEntity => ECS.createEntity(world);
@@ -250,6 +254,10 @@ export default function createWorld() {
     assertByIdAndComponents,
 
     metadata: {
+      role,
+      regional: role === "speculative",
+      reconciling: false,
+      provisionalId: -0x40000000,
       gameEntity: {} as TypedEntity<"LEVEL" | "RENDERABLE" | "REFERENCE">,
       listeners: {} as Record<number, (reset?: boolean) => void>,
       sequenceEntity: {} as TypedEntity<"RENDERABLE" | "REFERENCE">,
@@ -264,21 +272,60 @@ export default function createWorld() {
       reader: undefined as number | undefined,
       // milliseconds spent in levels other than the menu
       playtime: 0,
-      elapsed: 0,
+      headless: false,
+      scheduled: false,
+      pendingMagic: false,
+      dispatchInput: undefined as ((apply: () => void, ref?: import("./components/reference").Reference) => void) | undefined,
+      presentation: false,
+      ...startSimulation(),
       renderTime: 0,
       cameraTeleport: undefined as TypedEntity | undefined,
       occlusionGeneration: 0,
       visibleCells: new Set<number>(),
+      // Client view ownership; undefined retains the single-player default.
+      localPlayerId: undefined as number | undefined,
+      network: undefined as
+        | undefined
+        | {
+            stats?: { ping: number; rollbacks: number };
+            move: (
+              orientations: import("./components/orientable").Orientation[]
+            ) => void;
+            action: (action: import("./network/input").InputAction) => void;
+            pause: (paused: boolean) => void;
+            render: (delta: number) => void;
+            reconnect?: () => void;
+          },
+      connectServer: undefined as
+        | undefined
+        | ((address: string, username?: string) => void),
+      listServers: () => [] as string[],
+      eraseServer: (_address: string) => {},
+      hasServerPlayer: (_address: string) => false,
+      cancelServerJoin: () => {},
+      leaveServer: () => {},
+      serverError: "",
+      serverAddress: "",
+      serverCommand: undefined as
+        | undefined
+        | ((accountId: string, args: string[]) => string | undefined),
+      chooseUsername: undefined as
+        | undefined
+        | ((accountId: string, username: string) => string | undefined),
+      warpPlayer: undefined as
+        | undefined
+        | ((
+            entityId: number,
+            level: LevelName,
+            classKey: import("../game/balancing/classes").ClassKey,
+            hairColor: string,
+            classUpdated: boolean
+          ) => void),
       // stored game this world was loaded from or saved to
       saveId: undefined as string | undefined,
       readOnlySaves: false,
       loadGame: (saveId: string) => {},
-      listServers: () => [] as string[],
-      eraseServer: (address: string) => {},
-      hasServerPlayer: (address: string) => false,
       joinServer: (address: string, username?: string) => {},
-      cancelServerJoin: () => {},
-      serverError: "",
       eraseGame: (saveId: string) => {},
       generateLevel: (destination: LevelDestination) => {},
       setLoading: undefined as ((line: Sprite[]) => void) | undefined,

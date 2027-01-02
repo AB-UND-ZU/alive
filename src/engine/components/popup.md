@@ -11,6 +11,8 @@ The optional `sprite` field holds the native [Sprite Builder](../../game/assets/
 | `verticalIndezes` | Cursor row for each tab; keep the source spelling. |
 | `selections`      | Selected path within each tab.                     |
 | `chatSuggestion` | Current command suggestion; reset on an edit or close. |
+| `questId` | Story stage offered by this dialog. |
+| `previousQuests` | Earlier requests available to players who still need them. |
 | `builds`           | Required component and inclusive house bounds for a construction quest. |
 | `viewpoint`       | Entity ID used for the popup camera.               |
 <!-- source-types -->
@@ -67,10 +69,42 @@ export type Focus = {
 };
 ```
 
+## Dialog
+
+```ts src/engine/components/popup.ts
+export type Dialog = {
+  title: string;
+  icon?: Sprite;
+  description?: Sprite[];
+  content: Sprite[][];
+};
+```
+
+## QuestId
+
+```ts src/engine/components/popup.ts
+export type QuestId =
+  | "compass" | "wood" | "plants" | "ilex" | "oak" | "haven"
+  | "earthDruid" | "earthSmith" | "fireGateGuard"
+  | "golem" | "nomad" | "worm" | "boat" | "fireSmith" | "fireDruid"
+  | "farm" | "schema" | "welcome" | "books" | "walls" | "giant"
+  | "waterTrader" | "waterSmith" | "waterDruid";
+```
+
 ## Popup
 
 ```ts src/engine/components/popup.ts
 export type Popup = {
+  questId?: QuestId;
+  previousQuests?: (Pick<Popup,
+    "lines" | "builds" | "deals" | "targets" | "focuses" | "choices" | "revision"
+  > & { questId: QuestId })[];
+  server?: { adding?: boolean; address?: string };
+  source?: number;
+  revision?: number;
+  sourceRevision?: number;
+  viewers?: Record<number, number>;
+  owner?: number;
   active: boolean;
   verticalIndezes: number[];
   horizontalIndex: number;
@@ -95,18 +129,5 @@ export type Popup = {
   choices: Omit<Item, "carrier" | "bound">[];
   viewpoint: number;
   tabs: (typeof popups)[number][];
-};
-```
-
-## Dialog
-
-A `dialog` tab lists these entries and opens their content with VIEW. Help signs show an icon and title on each row. Updates show the release date beside the selected title. Every row is an array of stacked sprites; keep text within the popup's 17-cell reading width.
-
-```ts src/engine/components/popup.ts
-export type Dialog = {
-  title: string;
-  icon?: Sprite;
-  description?: Sprite[];
-  content: Sprite[][];
 };
 ```

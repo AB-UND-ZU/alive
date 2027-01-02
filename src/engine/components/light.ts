@@ -6,6 +6,7 @@ export type Light = {
   brightness: number; // for rendered light
   visibility: number; // for fog of war
   darkness: number;
+  viewers?: number[];
   orientation?: Orientation // for half blocks
 };
 

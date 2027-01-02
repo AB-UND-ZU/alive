@@ -77,14 +77,29 @@ const popups = [
   "layer",
 ] as const;
 
+export type QuestId =
+  | "compass" | "wood" | "plants" | "ilex" | "oak" | "haven"
+  | "earthDruid" | "earthSmith" | "fireGateGuard"
+  | "golem" | "nomad" | "worm" | "boat" | "fireSmith" | "fireDruid"
+  | "farm" | "schema" | "welcome" | "books" | "walls" | "giant"
+  | "waterTrader" | "waterSmith" | "waterDruid";
+
 export type Popup = {
+  questId?: QuestId;
+  previousQuests?: (Pick<Popup,
+    "lines" | "builds" | "deals" | "targets" | "focuses" | "choices" | "revision"
+  > & { questId: QuestId })[];
+  server?: { adding?: boolean; address?: string };
+  source?: number;
+  revision?: number;
+  sourceRevision?: number;
+  viewers?: Record<number, number>;
   owner?: number;
   active: boolean;
   verticalIndezes: number[];
   horizontalIndex: number;
   selections: number[][];
   chatSuggestion?: number;
-  server?: { adding?: boolean; address?: string };
   dialogs?: Dialog[];
   sprite?: {
     sprites: Sprite[];
@@ -107,6 +122,12 @@ export type Popup = {
 };
 
 export const POPUP = "POPUP";
+
+// A shared source can have an active reader. Only its private view belongs
+// to one player, along with their personal windows.
+export const isPrivatePopup = (entity: TypedEntity) =>
+  entity.POPUP?.source !== undefined ||
+  (entity.VIEWABLE?.owner !== undefined && !entity.POPUP?.viewers);
 
 export default function addPopup(world: World, entity: TypedEntity, popup: Popup) {
   world.addComponentToEntity(entity, POPUP, popup);

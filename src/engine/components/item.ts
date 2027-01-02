@@ -147,6 +147,7 @@ export type ItemStats = Attributes &
 
 export type Item = {
   carrier?: number;
+  brewer?: string;
   amount: number;
   material?: Material;
   element?: Element;

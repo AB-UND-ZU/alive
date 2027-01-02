@@ -1,3 +1,5 @@
+import { writing } from "../engine/changes";
+import type { TypedEntity } from "../engine/entities";
 import type { World } from "../engine";
 import { INVENTORY } from "../engine/components/inventory";
 import type { LevelName } from "../engine/components/level";
@@ -7,7 +9,9 @@ import { existingFund } from "../engine/systems/popup";
 import { getSaveSummaries } from "./saves";
 import type { ClassKey } from "./balancing/classes";
 
-const unlockable = ["knight", "mage", "???", "LEVEL_ISLAND", "LEVEL_GLACIER"] as const;
+const classes = ["knight", "mage", "???"] as const;
+const levels = ["LEVEL_ISLAND", "LEVEL_GLACIER"] as const;
+const unlockable = [...classes, ...levels] as const;
 const unlocked = new Set<ClassKey | LevelName>();
 export type Unlock = (typeof unlockable)[number];
 const storageKey = (key: Unlock) =>
@@ -22,8 +26,16 @@ export const loadUnlocks = () => {
   } catch {}
 };
 
-export const hasUnlock = (key: ClassKey | LevelName) =>
-  key === "rogue" || unlocked.has(key);
+export function hasUnlock(key: ClassKey | LevelName, player?: TypedEntity) {
+  const account = player?.[PLAYER];
+  if (key === "rogue") return true;
+  if (!account?.accountId) return unlocked.has(key);
+  return (
+    account.unlockedClasses?.some((name) => name === key) ||
+    account.unlockedLevels?.some((name) => name === key) ||
+    false
+  );
+}
 
 export const persistUnlock = (key: Unlock) => {
   unlocked.add(key);
@@ -34,7 +46,13 @@ const unlock = (key: Unlock) => {
   try { persistUnlock(key); } catch {}
 };
 
-export const setUnlocks = (value: boolean) => {
+export const setUnlocks = (value: boolean, player?: TypedEntity) => {
+  const account = player?.[PLAYER];
+  if (account?.accountId) {
+    writing(account).unlockedClasses = value ? [...classes] : [];
+    writing(account).unlockedLevels = value ? [...levels] : [];
+    return;
+  }
   for (const key of unlockable) {
     if (value) unlock(key);
     else {
@@ -46,22 +64,33 @@ export const setUnlocks = (value: boolean) => {
   }
 };
 
-export const checkUnlocks = (world: World, grant: (key: Unlock) => void = unlock) => {
-  if (world.metadata.readOnlySaves) return;
-  const player = world.getEntity([PLAYER]);
-  if (!player) return;
+export const checkUnlocks = (
+  world: World,
+  grant: (key: Unlock) => void = unlock,
+  player: TypedEntity | undefined = world.getEntity([PLAYER])
+) => {
+  const account = player?.[PLAYER];
+  if (!player || !account || world.metadata.readOnlySaves || world.metadata.network) return;
+  const earn = (key: Unlock) => {
+    if (hasUnlock(key, player)) return;
+    if (!account.accountId) grant(key);
+    else if (key === "LEVEL_GLACIER" || key === "LEVEL_ISLAND")
+      writing((writing(account).unlockedLevels ??= [])).push(key);
+    else writing((writing(account).unlockedClasses ??= [])).push(key);
+  };
   const level = world.metadata.gameEntity.LEVEL.name;
-  if (!hasUnlock("LEVEL_GLACIER") && (
+  if (
     level === "LEVEL_GLACIER" ||
     (level === "LEVEL_ISLAND" &&
       getIdentifierAndComponents(world, "glacier_port", ["LOCKABLE"])?.LOCKABLE.locked === false) ||
-    (level === "LEVEL_MENU" && getSaveSummaries().some(save => save.level === "LEVEL_GLACIER"))
-  )) grant("LEVEL_GLACIER");
-  const defeats = player[PLAYER].defeatedUnits;
-  if (defeats?.tutorialBoss && !hasUnlock("LEVEL_ISLAND")) grant("LEVEL_ISLAND");
-  if (defeats?.chestBoss && !hasUnlock("???")) grant("???");
-  if (defeats?.fireNomad && !hasUnlock("knight")) grant("knight");
-  if (!hasUnlock("mage") && player[INVENTORY] && existingFund(world, player, { stackable: "gem" }) > 0) {
-    grant("mage");
+    (level === "LEVEL_MENU" && !account.accountId && getSaveSummaries().some(save => save.level === "LEVEL_GLACIER"))
+  ) earn("LEVEL_GLACIER");
+  const defeats = account.defeatedUnits;
+  const bosses = world.metadata.gameEntity.LEVEL.defeatedBosses;
+  if (defeats?.tutorialBoss || bosses?.tutorialBoss) earn("LEVEL_ISLAND");
+  if (defeats?.chestBoss || bosses?.chestBoss) earn("???");
+  if (defeats?.fireNomad || bosses?.fireNomad) earn("knight");
+  if (!hasUnlock("mage", player) && player[INVENTORY] && existingFund(world, player, { stackable: "gem" }) > 0) {
+    earn("mage");
   }
 };

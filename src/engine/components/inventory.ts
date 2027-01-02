@@ -3,6 +3,8 @@ import { World } from "../ecs";
 
 export type Inventory = {
   items: number[];
+  consumeAt?: Record<number, number>;
+  sealed?: boolean;
 };
 
 export const INVENTORY = "INVENTORY";

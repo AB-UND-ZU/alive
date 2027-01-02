@@ -36,6 +36,7 @@ export type Conditionable = Partial<
       modifier: number;
       amount: number;
       orientation?: Orientation;
+      target?: number;
     }
   >
 >;

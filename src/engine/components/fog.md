@@ -2,7 +2,9 @@
 
 Separates unexplored, remembered, and currently visible cells.
 
-[Visibility](../systems/visibility.md) changes visibility as sight moves. Terrain can remain remembered; moving units need current sight.
+[Visibility](../systems/visibility.md) changes visibility as sight moves. Terrain can remain remembered. Moving units need current sight.
+
+In shared worlds use `fogVisibility(world, entity, player)` for the player's view. The host keeps the original fog on the entity. A replica receives the result for its own player.
 
 | Field        | Meaning                                                                          |
 | ------------ | -------------------------------------------------------------------------------- |

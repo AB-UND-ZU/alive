@@ -124,6 +124,7 @@ export type ItemStats = Attributes &
 ```ts src/engine/components/item.ts
 export type Item = {
   carrier?: number;
+  brewer?: string;
   amount: number;
   material?: Material;
   element?: Element;
