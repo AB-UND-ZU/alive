@@ -4,6 +4,8 @@ import {
   advance,
   advanceUntil,
   createAreaWorld,
+  createTestWorld,
+  assertHero,
   findEntityAt,
   findInArea,
   getEntitiesAt,
@@ -13,6 +15,7 @@ import {
   trigger,
   walk,
 } from "../../testing/harness";
+import { createFrameClock } from "../../renderers/interface/clock";
 import { assertUnit } from "./helpers";
 import { getResource, workUntilDepleted } from "../tools/helpers";
 import { World } from "../../engine";
@@ -202,6 +205,18 @@ describe("fog of war", () => {
 
     expect(getWaterVisibility(world, farWater)).toBe("visible");
   });
+});
+
+it("expands the title screen vision at least once per 30 Hz frame", () => {
+  const world = createTestWorld();
+  const hero = assertHero(world);
+  const clock = createFrameClock(world);
+  let radius = hero[LIGHT]!.brightness;
+  for (let i = 0; i < 60; i++) {
+    clock.advance(1000 / 30);
+    expect(hero[LIGHT]!.brightness).toBeGreaterThan(radius);
+    radius = hero[LIGHT]!.brightness;
+  }
 });
 
 describe("torch vision transitions", () => {
