@@ -6,22 +6,26 @@ jest.mock("./player", () => ({
   applyMusicMix: jest.fn(),
   musicTime: jest.fn(),
 }));
-test("fresh levels, resume and long stalls adopt the transport phase without advancing extra ticks", () => {
+test("music never changes the simulation phase across resume or a stall", () => {
   for (const seconds of [-0.1, 1.12, 8.23]) {
     const world = createAreaWorld("|♀ |", { size: 16 });
     const clock = createGameClock(world);
     const now = musicTime as jest.Mock;
+    const initial = world.metadata.gameEntity.REFERENCE.delta;
+    let total = 0;
     const check = (seconds: number, delta: number) => {
       now.mockReturnValue(seconds);
+      total += delta;
       clock.advance(delta);
       const { gameEntity, elapsed, renderTime } = world.metadata;
       expect(
         (gameEntity.REFERENCE.delta + renderTime - elapsed + 350) % 350
-      ).toBeCloseTo(((seconds * 1000) % 350 + 350) % 350, 5);
+      ).toBeCloseTo((initial + total) % 350, 5);
     };
     check(seconds, 10);
     const calls = (applyMusicMix as jest.Mock).mock.calls.length;
     clock.advance(1);
+    total++;
     expect(applyMusicMix).toHaveBeenCalledTimes(calls);
     clock.reset();
     check(seconds + 0.15, 20);

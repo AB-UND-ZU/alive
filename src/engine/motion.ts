@@ -1,9 +1,11 @@
+import { writing } from "./changes";
+import { selectViewable } from "./players";
 import { requireComponent, TypedEntity } from "./entities";
 import type { SpringConfig } from "@react-spring/three";
 import type { World } from "./ecs";
 import { MOVABLE } from "./components/movable";
 import { PARTICLE } from "./components/particle";
-import { POSITION } from "./components/position";
+import { Position, POSITION } from "./components/position";
 import { RENDERABLE } from "./components/renderable";
 import { LOOTABLE } from "./components/lootable";
 import { BUMPABLE } from "./components/bumpable";
@@ -24,7 +26,10 @@ export type Motion = {
 
 const motions = new WeakMap<TypedEntity, Motion>();
 const particles = new WeakMap<World, Set<TypedEntity>>();
-const bumps = new WeakMap<TypedEntity, { generation: number; motion: Motion }>();
+const bumps = new WeakMap<
+  TypedEntity,
+  { generation: number; motion: Motion }
+>();
 const point = { x: 0, y: 0, velocityX: 0, velocityY: 0 };
 
 export const createMotion = (
@@ -158,7 +163,8 @@ export const retargetMotion = (
   x: number,
   y: number,
   time: number,
-  config = motion.config
+  config = motion.config,
+  limitStride = false
 ) => {
   if (
     motion.x === x &&
@@ -175,8 +181,16 @@ export const retargetMotion = (
   motion.x = x;
   motion.y = y;
   motion.startedAt = time;
-  motion.config = config;
+  // Several turns can arrive between paints. Limit the initial pull from
+  // the displayed pose, even if each change of target was only one cell.
+  const distance = limitStride ? Math.hypot(x - point.x, y - point.y) : 0;
+  motion.config = distance > 1 && config.tension
+    ? { ...config, tension: config.tension / distance }
+    : config;
 };
+
+const particleTime = (world: World) =>
+  world.metadata.presentation ? world.metadata.renderTime : world.metadata.elapsed;
 
 export const initializeParticleMotion = (world: World, entity: TypedEntity) => {
   const particle = entity[PARTICLE];
@@ -184,14 +198,14 @@ export const initializeParticleMotion = (world: World, entity: TypedEntity) => {
   const motion = createMotion(
     particle.animatedOrigin.x,
     particle.animatedOrigin.y,
-    world.metadata.renderTime,
+    particleTime(world),
     { duration: particle.duration || 200 }
   );
   retargetMotion(
     motion,
     particle.offsetX,
     particle.offsetY,
-    world.metadata.renderTime
+    particleTime(world)
   );
   motions.set(entity, motion);
   let tracked = particles.get(world);
@@ -218,7 +232,7 @@ export const updateParticleMotion = (world: World, entity: TypedEntity) => {
       motion,
       particle.offsetX,
       particle.offsetY,
-      world.metadata.renderTime,
+      particleTime(world),
       { duration: particle.duration || 200 }
     );
   }
@@ -231,9 +245,10 @@ export const moveMotion = (
   y: number,
   size: number,
   animate: boolean,
-  from = entity[POSITION]
+  from = entity.POSITION,
+  at = world.metadata.elapsed
 ) => {
-  if (world.metadata.controller?.replaying) return;
+  if (world.metadata.reconciling) return;
   if (!animate) {
     motions.delete(entity);
     return;
@@ -246,7 +261,7 @@ export const moveMotion = (
     motion = createMotion(
       from.x,
       from.y,
-      world.metadata.elapsed,
+      at,
       config
     );
     motions.set(entity, motion);
@@ -255,29 +270,42 @@ export const moveMotion = (
     motion,
     motion.x + signedDistance(from.x, x, size),
     motion.y + signedDistance(from.y, y, size),
-    Math.max(world.metadata.elapsed, world.metadata.renderTime),
-    config
+    at,
+    config,
+    !!entity.PLAYER && world.getEntityId(entity) === world.metadata.localPlayerId
   );
 };
 
 export const getMotion = (entity: TypedEntity) => motions.get(entity);
 
+export const aim = (
+  world: World, actor: TypedEntity<"POSITION">, target: Position, spring = actor.MOVABLE?.spring,
+  time = world.metadata.renderTime
+) => {
+  const size = world.metadata.gameEntity.LEVEL.size;
+  if (!getMotion(actor)) moveMotion(world, actor, actor.POSITION.x, actor.POSITION.y, size, true);
+  const motion = getMotion(actor);
+  if (motion) retargetMotion(motion, motion.x + signedDistance(motion.x, target.x, size),
+    motion.y + signedDistance(motion.y, target.y, size), time, spring);
+};
+
 export const bumpEntity = (
   world: World,
   entity: TypedEntity,
   orientation: Orientation | undefined,
-  generation = requireComponent(entity, RENDERABLE).generation
+  generation = requireComponent(entity, RENDERABLE).generation,
+  at = world.metadata.regional ? world.metadata.renderTime : world.metadata.elapsed
 ) => {
-  const bump = requireComponent(entity, BUMPABLE);
+  const bump = writing(requireComponent(entity, BUMPABLE));
   bump.generation = generation;
   bump.orientation = orientation;
-  if (!bump?.orientation || bumps.get(entity)?.generation === bump.generation)
+  if (world.metadata.reconciling || !bump?.orientation || bumps.get(entity)?.generation === bump.generation)
     return;
   const direction = orientationPoints[bump.orientation as Orientation];
   const motion = createMotion(
     direction.x * 0.225,
     direction.y * 0.225,
-    world.metadata.renderTime,
+    at,
     entity[MOVABLE]?.spring || {}
   );
   motion.x = motion.y = 0;
@@ -295,38 +323,63 @@ export const setParticleMotion = (
   pingPong = false
 ) => {
   const particle = entity[PARTICLE];
-  const motion = createMotion(fromX, fromY, startedAt, { duration });
+  // Renderers can still hold the current segment while the next ring
+  // advances and disposes this particle in the same update.
+  let motion = motions.get(entity);
+  if (!motion) {
+    motion = createMotion(fromX, fromY, startedAt, { duration });
+    motions.set(entity, motion);
+  } else {
+    motion.fromX = fromX;
+    motion.fromY = fromY;
+    motion.velocityX = motion.velocityY = 0;
+    motion.config = { duration };
+    motion.startedAt = startedAt;
+  }
   motion.x = particle.offsetX;
   motion.y = particle.offsetY;
   motion.pingPong = pingPong;
-  motions.set(entity, motion);
 };
 
 export const cameraSpring = { mass: 1, friction: 30, tension: 100 };
+// Sample particles from their launch time, even on a late paint.
+export const syncParticleMotion = (world: World, entity: TypedEntity<"PARTICLE">, elapsed: number) => {
+  const { animatedOrigin, duration, offsetX, offsetY } = entity[PARTICLE];
+  if (!animatedOrigin || !duration) return;
+  const start = particleTime(world) - elapsed;
+  const motion = getMotion(entity);
+  if (motion && motion.x === offsetX && motion.y === offsetY && motion.config.duration === duration) {
+    if (motion.startedAt !== start) writing(motion).startedAt = start;
+  } else {
+    setParticleMotion(entity, animatedOrigin.x, animatedOrigin.y, start, duration);
+  }
+};
+
 const cameras = new WeakMap<World, { motion: Motion; level: string }>();
 
-export const updateCameraMotion = (world: World, initialize = false) => {
-  if (world.metadata.controller?.replaying) return;
+export const updateCameraMotion = (
+  world: World,
+  initialize = false,
+  time = world.metadata.elapsed,
+  flight?: { actor: TypedEntity; position: Position }
+) => {
   let camera = cameras.get(world);
   if (!camera && initialize) {
     camera = {
-      motion: createMotion(0, 0, world.metadata.elapsed, cameraSpring),
+      motion: createMotion(0, 0, time, cameraSpring),
       level: "",
     };
     cameras.set(world, camera);
   }
   if (!camera) return;
-  let viewable: TypedEntity<"VIEWABLE" | "POSITION"> | undefined;
-  for (const entity of world.getEntities(["VIEWABLE", POSITION])) {
-    if (
-      entity.VIEWABLE.active &&
-      (!viewable || entity.VIEWABLE.priority > viewable.VIEWABLE.priority)
-    )
-      viewable = entity;
-  }
+  const viewable = selectViewable(
+    world.getEntities(["VIEWABLE", POSITION]),
+    world
+  );
   if (!viewable) return camera.motion;
-  const position = viewable[POSITION];
-  const fraction = viewable.VIEWABLE.fraction;
+  const flying = flight?.actor === viewable;
+  const position = flying ? flight.position : viewable.POSITION;
+  const fraction = flying ? undefined : viewable.VIEWABLE.fraction;
   const x = position.x + (fraction?.x || 0);
   const y = position.y + (fraction?.y || 0);
   const level = world.metadata.gameEntity.LEVEL;
@@ -342,7 +395,7 @@ export const updateCameraMotion = (world: World, initialize = false) => {
   if (snap || (teleported && getMotion(teleported))) world.metadata.cameraTeleport = undefined;
   if (camera.level !== level.name || snap) {
     camera = {
-      motion: createMotion(x, y, world.metadata.elapsed, config),
+      motion: createMotion(x, y, time, config),
       level: level.name,
     };
     cameras.set(world, camera);
@@ -352,7 +405,7 @@ export const updateCameraMotion = (world: World, initialize = false) => {
       motion,
       motion.x + signedDistance(motion.x, x, level.size),
       motion.y + signedDistance(motion.y, y, level.size),
-      Math.max(world.metadata.elapsed, world.metadata.renderTime),
+      time,
       config
     );
   }
@@ -407,4 +460,14 @@ export const syncMovementSpring = (world: World, entity: TypedEntity) => {
     motion.startedAt = world.metadata.elapsed;
   }
   motion.config = config;
+};
+
+export const resetMotions = (world: World) => {
+  if (world.metadata.gameEntity.LEVEL)
+    for (const entity of world.getEntities([])) {
+      motions.delete(entity);
+      bumps.delete(entity);
+    }
+  particles.delete(world);
+  cameras.delete(world);
 };

@@ -33,13 +33,17 @@ type Playing = {
 };
 
 const preference = "alive.bgMusic";
-let enabled = true;
-try {
-  enabled = localStorage.getItem(preference) !== "off";
-} catch {
-  /* Storage is optional. */
-}
-export const isMusicEnabled = () => enabled;
+let enabled: boolean | undefined;
+export const isMusicEnabled = () => {
+  if (enabled === undefined) {
+    try {
+      enabled = localStorage.getItem(preference) !== "off";
+    } catch {
+      enabled = true;
+    }
+  }
+  return enabled;
+};
 let origin: number | undefined;
 let restartAfter = 0;
 let output: GainNode | undefined;
@@ -244,8 +248,8 @@ function startMusic(bus: GainNode) {
 
 export function musicTime() {
   if (
-    !enabled ||
     !output ||
+    !isMusicEnabled() ||
     output !== getMusicOutput() ||
     output.context.state !== "running" ||
     tracks.size !== musicLayers.length
@@ -338,7 +342,7 @@ function applyBacking(next: Backing, when: number, start: number, newWorld: bool
 }
 
 export function applyMusicMix(mix: MusicMix, newWorld = false) {
-  if (!output || origin === undefined || !enabled) return;
+  if (!output || origin === undefined || !isMusicEnabled()) return;
   const when = output.context.currentTime;
   setMusicRoom(!!mix.indoors, when);
   applyBacking(mix.backing ?? "normal", when, origin, newWorld, mix.immediateBacking);

@@ -58,6 +58,23 @@ afterEach(() => {
   setAudioContext();
 });
 
+it("reads the device preference only when playback or settings need it", () => {
+  localStorage.setItem("alive.bgMusic", "off");
+  const read = jest.spyOn(Storage.prototype, "getItem");
+  try {
+    jest.isolateModules(() => {
+      const player: typeof import("./player") = jest.requireActual("./player");
+      expect(read).not.toHaveBeenCalledWith("alive.bgMusic");
+      expect(player.isMusicEnabled()).toBe(false);
+      player.setMusicEnabled(true);
+      expect(player.isMusicEnabled()).toBe(true);
+      expect(localStorage.getItem("alive.bgMusic")).toBe("on");
+    });
+  } finally {
+    read.mockRestore();
+  }
+});
+
 const setTime = (context: AudioContext, time: number) =>
   Object.defineProperty(context, "currentTime", {
     value: time,

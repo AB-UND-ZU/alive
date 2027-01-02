@@ -2,14 +2,21 @@ import { clearSoundSources, SoundSource, trackSound } from "./spatial";
 
 export type AudioChannels = 1 | 2;
 
-let active = true;
+const inactive = new Set<"activity" | "overlay">();
 let muted = false;
 let restoreClock = false;
 let audioContext: AudioContext | undefined;
 let masterGain: GainNode | undefined;
 let activityGain: GainNode | undefined;
 
+// Music has its own clock. Only future SFX notes have a cancellation owner.
+const pending = new Set<() => void>();
+function cancelNotes() {
+  for (const cancel of pending) cancel();
+}
+
 export const setAudioContext = (context?: AudioContext) => {
+  cancelNotes();
   clearSoundSources();
   masterGain?.disconnect();
   activityGain?.disconnect();
@@ -19,7 +26,7 @@ export const setAudioContext = (context?: AudioContext) => {
   activityGain = context?.createGain();
   if (context && masterGain && activityGain) {
     masterGain.gain.value = muted ? 0 : 1;
-    activityGain.gain.value = active ? 1 : 0;
+    activityGain.gain.value = inactive.size ? 0 : 1;
     masterGain.connect(activityGain);
     activityGain.connect(context.destination);
   }
@@ -42,14 +49,19 @@ if (typeof window !== "undefined") {
 
 export const getMusicOutput = () => activityGain;
 
-export const setAudioActive = (enabled: boolean) => {
-  if (active === enabled) return;
-  active = enabled;
-  if (activityGain) activityGain.gain.value = enabled ? 1 : 0;
+export const setAudioActive = (
+  enabled: boolean,
+  reason: "activity" | "overlay" = "activity"
+) => {
+  if (enabled) inactive.delete(reason);
+  else inactive.add(reason);
+  if (!enabled) cancelNotes();
+  if (activityGain) activityGain.gain.value = inactive.size ? 0 : 1;
 };
 
 export const muteAudio = () => {
   muted = true;
+  cancelNotes();
   if (masterGain) masterGain.gain.value = 0;
 };
 
@@ -58,7 +70,10 @@ export const unmuteAudio = () => {
   if (masterGain) masterGain.gain.value = 1;
 };
 
-export const suspendAudio = () => audioContext?.suspend().catch(() => {});
+export const suspendAudio = () => {
+  cancelNotes();
+  return audioContext?.suspend().catch(() => {});
+};
 
 export const resumeAudioContext = (context: AudioContext, resetClock = false) => {
   if (context.state === "closed") return;
@@ -91,7 +106,8 @@ export type SoundBuffer = {
     volume?: number,
     origin?: SoundSource,
     playbackRate?: number,
-    offset?: number
+    offset?: number,
+    signal?: AbortSignal
   ) => void;
 };
 
@@ -127,8 +143,8 @@ export const createSoundBuffer = (
   }
 
   return {
-    play: (time, volume = 1, origin, playbackRate = 1, offset = 0) => {
-      if (context !== audioContext) return;
+    play: (time, volume = 1, origin, playbackRate = 1, offset = 0, signal) => {
+      if (context !== audioContext || signal?.aborted) return;
       if (offset > 0 && offset >= buffer.duration) return;
       const source = context.createBufferSource();
       source.buffer = buffer;
@@ -150,6 +166,21 @@ export const createSoundBuffer = (
         gainNode.gain.linearRampToValueAtTime(volume, start + 0.01);
       }
       source.start(start, offset);
+      if (start > context.currentTime) {
+        const ended = source.onended;
+        const cancel = () => {
+          pending.delete(cancel);
+          signal?.removeEventListener("abort", cancel);
+          if (start > context.currentTime) source.stop();
+        };
+        pending.add(cancel);
+        signal?.addEventListener("abort", cancel);
+        source.onended = event => {
+          pending.delete(cancel);
+          signal?.removeEventListener("abort", cancel);
+          ended?.call(source, event);
+        };
+      }
     },
   };
 };
