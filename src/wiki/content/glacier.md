@@ -4,8 +4,11 @@ Two campfires flank the island’s glacier igloo. Open its door with the [[item:
 
 | Room | How to pass |
 | --- | --- |
-| Monster room | Defeat the inhabitants to lift the red barriers. Look for the iron key in the room’s supplies. In the bandit camp, it’s in the Gold Chest. |
-| Flowers | [[unit:glacierViolet]] shoots iron bolts for 4 magic damage. [[unit:glacierLily]] backs away from you until another flower needs healing. Each flower drops a Nugget, 3 XP, a Sapling and one Gold Potion. Violet and Lily drop MP potions. Clover and Tulip drop HP potions. |
+| Monster rooms | Let your party in before starting the fight. Defeat the inhabitants to lift the red barriers. The room before the Giant also has an iron key. |
+| Diamonds and wave towers | The spawners start counting down when you break the container holding the iron key. The room seals as the key drops. |
+| Bandit camp | The room seals when the bandits turn hostile. Look for the iron key in the Gold Chest. |
+| Golems | Hit one stone formation to wake all four golems and seal the room. |
+| Flowers | Touch one flower to wake them all and seal the room. [[unit:glacierViolet]] shoots iron bolts for 4 magic damage. [[unit:glacierLily]] backs away from you until another flower needs healing. Each flower drops a Nugget, 3 XP, a Sapling and one Gold Potion. Violet and Lily drop MP potions. Clover and Tulip drop HP potions. |
 | Wave towers | [[unit:glacierTower]] launches three iron discs in a row and warns before casting an iron wave. |
 | Spike maze | Watch the floor as the spikes rise. Find the key in the center. Spikes knock you toward the entrance and leave a mark when struck. |
 | Ice cave | Slide between fossilized trees and granite to reach the key chest in a corner. From there, find the route to the exit. |

@@ -21,6 +21,7 @@ export function CommandReference() {
 }
 
 const commandExamples: Record<string, string> = {
+  server: "/server players online",
   help: "/help give",
   list: "/list item",
   kit: "/kit give bandit_boss",
@@ -34,6 +35,8 @@ const commandExamples: Record<string, string> = {
   pin: "/pin target 8,4",
 };
 const commandDescriptions: Record<string, string> = {
+  server:
+    "Manage players and permissions on a server. Requires admin permission.",
   help: "Show usage. Without a command name, show the help prompt.",
   list: "List commands, items, cells, stats or named locations.",
   kit: "Give, list, create, copy, edit or delete kits. Wipe empties the hero’s inventory.",

@@ -8,6 +8,12 @@ Read [[unit:sign]] for nearby instructions. Approach a character when [[button:Q
 
 [[key:Enter]] Open the nearby quest.
 
+## Multiplayer
+
+Each player pays for their own requests and chooses their own rewards. A defeated boss or a finished workstation counts for everyone. Regular enemy hunts count your own kills, including your pet’s. Each player can collect quest books and golem parts even if someone else reached them first. Only one player can pick up each Dungeon key or buy the Guide’s iron key.
+
+If the Nomad dies or his chest is destroyed, use the sign at his home to finish his requests.
+
 ## Dungeon
 
 The tutorial [[unit:sign]] leads through movement, conversations, keys, doors and combat. Read each [[unit:sign]] and follow its highlighted target to open the next route. Finishing the Dungeon leads to the Island.
@@ -19,7 +25,7 @@ Talk to [[unit:earthChief]] and complete these stages in order.
 | Task | Result |
 | --- | --- |
 | First conversation | [[item:compass iron]]<br>[[stat:xp]] |
-| Bring [[item:1 wood]] | Tool choice<br>[[item:bucket iron]]<br>[[stat:xp]] |
+| Bring [[item:1 wood]] | Tool choice<br>[[item:key iron]]<br>[[stat:xp]] |
 | Bring to [[unit:earthDruid]], as requested:<br>[[item:5 potion wood hp]]<br>or [[item:5 potion wood mp]] | [[item:iron]]<br>[[stat:xp]]<br>[Brewing](brewing.md) becomes available through [[unit:earthDruid]] |
 | Bring [[item:5 sapling]] | Equipment choice<br>[[item:iron]]<br>[[stat:xp]] |
 | Defeat [[unit:ilexElite]] | [[item:key gold]]<br>[[item:iron]]<br>[[stat:xp]]<br>Skill choice |

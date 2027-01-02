@@ -17,7 +17,7 @@ import { preloadLevel } from "../engine/ecs";
 import { disposeEntity } from "../engine/systems/map";
 import { createCell } from "../bindings/creation";
 import { ilexArea, oakArea, nomadArea } from "../game/levels/island/areas";
-import { up4Area, tutorialRooms } from "../game/levels/tutorial/areas";
+import { up4Area, up4Center, tutorialRooms } from "../game/levels/tutorial/areas";
 import { WorldDiagram, worldRows } from "./WorldDiagram";
 import { Pixels } from "./visuals";
 import { createText } from "../game/assets/ui";
@@ -103,13 +103,12 @@ export const createBossWorld = (key: UnitKey, activated = false) => {
   initializeArea(world, { x: 0, y: 0 }, { x: width - 1, y: height });
   if (!area || key === "tutorialBoss" || key === "fireNomad") {
     const room = tutorialRooms.find((room) => room.name === "north4")!;
-    const wave = room.waves![0].position;
     createCell(
       world,
       key === "tutorialBoss"
         ? {
-            x: (width - 1) / 2 + wave.x - room.offsetX,
-            y: (height - 1) / 2 + 1 + wave.y - room.offsetY,
+            x: (width - 1) / 2 + up4Center.x - room.offsetX,
+            y: (height - 1) / 2 + 1 + up4Center.y - room.offsetY,
           }
         : { x: Math.floor(width / 2), y: Math.floor(height / 2) },
       key,

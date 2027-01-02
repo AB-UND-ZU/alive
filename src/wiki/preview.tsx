@@ -1,3 +1,5 @@
+import { capturePreviewKey } from "./previewInput";
+import { ServerGame } from "./ServerGame";
 import { enableTouchEmulation, TouchCursor } from "./TouchControls";
 import { presets, preparePreset, islandPreviewSeed, PresetName } from "./presets";
 import { setAudioActive, ensureAudio } from "../game/sound/resumable";
@@ -28,7 +30,7 @@ const name = (scene || "game") as SceneName;
 if (name === "touch") void enableTouchEmulation();
 let PreviewClient: React.LazyExoticComponent<
   React.ComponentType<
-    React.PropsWithChildren<{ name: SceneName; shadows: boolean }>
+    React.PropsWithChildren<{ name: SceneName | "servers"; shadows: boolean }>
   >
 >;
 if (process.env.REACT_APP_RENDERER === "terminal") {
@@ -90,21 +92,7 @@ function Bridge({ setShadows }: { setShadows: (enabled: boolean) => void }) {
     };
     const capture = (event: KeyboardEvent) => {
       if (name === "interface") return;
-      if (
-        [
-          "ArrowUp",
-          "ArrowDown",
-          "ArrowLeft",
-          "ArrowRight",
-          " ",
-          "Tab",
-          "PageUp",
-          "PageDown",
-          "Home",
-          "End",
-        ].includes(event.key)
-      )
-        event.preventDefault();
+      capturePreviewKey(event);
       if (name === "game") return;
       event.preventDefault();
       const hero = ecs && getHero(ecs);
@@ -389,4 +377,14 @@ function Preview() {
     </Dimensions>
   );
 }
-createRoot(document.getElementById("root")!).render(<Preview />);
+createRoot(document.getElementById("root")!).render(
+  scene === "servers" ? (
+    <ServerGame>
+      <Suspense fallback={null}>
+        <PreviewClient name="servers" shadows />
+      </Suspense>
+    </ServerGame>
+  ) : (
+    <Preview />
+  )
+);
