@@ -57,13 +57,6 @@ const press = (world: World, action: "right" | "close") => {
   step(world, 10);
 };
 
-// shows the interaction prompt again, see the todo below
-const revisit = (world: World) => {
-  walk(world, "left");
-  walk(world, "right");
-  step(world, 5);
-};
-
 const getPrism = (world: World) =>
   findEntityAt(world, findInArea(quest, "◀"), [NPC, STATS])!;
 
@@ -104,7 +97,6 @@ describe("saved doors", () => {
     const lock = getLock(loaded, doors, "E");
     expect(countItems(loaded, loadedHero, { consume: "key" })).toBe(1);
 
-    revisit(loaded);
     interact(loaded);
     advanceUntil(loaded, () => !lock[LOCKABLE].locked, 1000);
     expect(countItems(loaded, loadedHero, { consume: "key" })).toBe(0);
@@ -115,7 +107,6 @@ describe("saved doors", () => {
 
     const loaded = saveAndLoad(world);
     const hero = setupHero(loaded);
-    revisit(loaded);
     interact(loaded, 30);
 
     expect(getLock(loaded, doors, "D")[LOCKABLE].locked).toBe(true);
@@ -133,7 +124,6 @@ describe("saved doors", () => {
 
     const loaded = saveAndLoad(world);
     const loadedHero = setupHero(loaded);
-    revisit(loaded);
     interact(loaded, 30);
     press(loaded, "right");
 
@@ -160,14 +150,22 @@ describe("saved doors", () => {
 
     loaded.assertByIdAndComponents(prismId, [STATS])[STATS].hp = 0;
     advanceUntil(loaded, () => hero[PLAYER].defeatedUnits.prism === 1, 5000);
-    revisit(loaded);
     interact(loaded, 30);
     press(loaded, "right");
 
     expect(countItems(loaded, hero, key)).toBe(1);
   });
 
-  it.todo(
-    "accepts interacting with a door or popup whose prompt was shown when saving"
-  );
+  it("accepts an already visible door prompt immediately after loading", () => {
+    const { world, hero } = setupDoors();
+    giveItems(world, hero, [key]);
+    const door = getLock(world, doors, "D");
+    expect(getSequence(world, door, "interact")?.args.active).toBe(true);
+
+    const loaded = saveAndLoad(world);
+    const lock = getLock(loaded, doors, "D");
+    interact(loaded);
+    advanceUntil(loaded, () => !lock[LOCKABLE].locked, 1000);
+    expect(countItems(loaded, setupHero(loaded), key)).toBe(0);
+  });
 });

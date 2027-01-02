@@ -1,3 +1,4 @@
+import { freezeSignContent } from "../game/assets/signContent";
 import { writing } from "../engine/changes";
 import { customSprite, namedSprite, spriteRef } from "../game/assets/spriteIds";
 import { isTouch } from "../renderers/interface/platform";
@@ -1252,6 +1253,9 @@ export const getPortalMapLines = () => [
   repeat(ice, 17),
   repeat(ice, 17),
 ];
+
+export const getSignContent = (cell: "help_sign" | "updates_sign") =>
+  freezeSignContent(cell, cell === "help_sign" ? getHelpTopics() : getUpdates());
 
 export const createCell = (
   world: World,
@@ -2557,7 +2561,7 @@ export const createCell = (
       if (rubble?.[FOG]) writing(rubble[FOG]).type = "terrain";
     }
     const sign = createSign(world, { x, y }, [], ["dialog"]);
-    sign[POPUP].dialogs = cell === "help_sign" ? getHelpTopics() : getUpdates();
+    writing(sign[POPUP]).dialogs = getSignContent(cell);
     if (cell === "updates_sign") setIdentifier(world, sign, cell);
     all.push(sign);
     return { cell: sign, all };

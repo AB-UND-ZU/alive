@@ -4,7 +4,8 @@ import {
   findEntityAt,
   holdMove,
 } from "../../testing/harness";
-import { saveAndLoad } from "../../testing/saves";
+import { seedRandom } from "../../testing/env";
+import { saveAndLoad, saveProbe } from "../../testing/saves";
 import { World } from "../../engine";
 import { BEHAVIOUR, Pattern } from "../../engine/components/behaviour";
 import { IDENTIFIABLE } from "../../engine/components/identifiable";
@@ -100,9 +101,10 @@ describe("saved creatures", () => {
     advanceTicks(world, 2);
     const eye = getCreature(world, "eye");
     teleport(world, hero, { x: eye[POSITION].x - 4, y: eye[POSITION].y });
+    const probe = saveProbe(world);
     advanceUntil(world, () => eye[TOOLTIP].idle?.id === rage.id, 5000);
 
-    const loaded = saveAndLoad(world);
+    const loaded = saveAndLoad(world, undefined, probe);
     const loadedHero = getHero(loaded);
     const loadedEye = getCreature(loaded, "eye");
     advanceTicks(loaded, 3);
@@ -115,6 +117,32 @@ describe("saved creatures", () => {
       () => loadedHero[STATS].hp < loadedHero[STATS].maxHp,
       5000
     );
+  });
+
+  it.each([0, 1, 2])("matches uninterrupted chase decisions and hits after %i turns", turns => {
+    const { world, hero } = createCreatureWorld(eyeRoom);
+    toughen(hero);
+    advanceTicks(world, 2);
+    const eye = getCreature(world, "eye");
+    teleport(world, hero, { x: eye[POSITION].x - 4, y: eye[POSITION].y - 2 });
+    const probe = saveProbe(world);
+    advanceUntil(world, () => eye[TOOLTIP].idle?.id === rage.id, 5000);
+    if (turns) advanceTicks(world, turns);
+    const loaded = saveAndLoad(world, undefined, probe);
+    const chase = (source: World) => {
+      seedRandom(19);
+      const target = getHero(source);
+      const mob = getCreature(source, "eye");
+      return trace(source, 12, () => ({
+        position: { ...mob[POSITION] },
+        facing: mob[ORIENTABLE].facing,
+        hp: target[STATS].hp,
+        hits: mob.MELEE?.hits,
+      }));
+    };
+    const expected = chase(world);
+    expect(expected[12].hp).toBeLessThan(expected[0].hp);
+    expect(chase(loaded)).toEqual(expected);
   });
 
   it("keeps spawning a wave after the first mob was defeated", () => {
@@ -159,12 +187,13 @@ describe("saved creatures", () => {
     toughen(hero);
     giveSword(world, hero);
     const golem = getCreature(world, "golem");
+    const probe = saveProbe(world);
     holdMove(world, ["up"]);
     advanceUntil(world, () => golem[STATS].hp < golem[STATS].maxHp, 5000);
     holdMove(world, []);
     advanceUntil(world, () => getPhases(world).some((phase) => phase >= 10));
 
-    const loaded = saveAndLoad(world);
+    const loaded = saveAndLoad(world, undefined, probe);
     const loadedHero = getHero(loaded);
     const loadedGolem = getCreature(loaded, "golem");
     const melee = loaded.assertComponents(loadedGolem, [MELEE])[MELEE];

@@ -1,3 +1,6 @@
+import { restoreGraphs, SaveSegment } from "../../engine/saveGraph";
+import type { SaveGame } from ".";
+import type { Slot } from "./database";
 import { deserialize, serialize } from "v8";
 
 /**
@@ -235,9 +238,22 @@ export const createFakeIndexedDB = () => {
 /** Replace the browser's IndexedDB, which jsdom doesn't provide. */
 export const installFakeIndexedDB = () => {
   const fake = createFakeIndexedDB();
+  if (!globalThis.crypto) Object.defineProperty(globalThis, "crypto", { value: require("crypto").webcrypto });
   Object.defineProperty(window, "indexedDB", {
     value: fake.indexedDB,
     configurable: true,
   });
   return fake;
 };
+
+export function readSlots(fake: ReturnType<typeof createFakeIndexedDB>) {
+  const records = fake.read("alive", "saves") as (Slot | { id: string; segment: SaveSegment })[];
+  const parts = new Map(records.flatMap(record =>
+    "segment" in record ? [[record.id, record.segment] as const] : []));
+  return records.flatMap((record): SaveGame[] => {
+    if ("segment" in record) return [];
+    if ("snapshot" in record) return [record];
+    const [snapshot] = restoreGraphs(record.keys.map(key => parts.get(key)!));
+    return [{ ...record.summary, snapshot }];
+  });
+}

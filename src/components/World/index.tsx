@@ -37,6 +37,7 @@ import { checkUnlocks } from "../../game/unlocks";
 import { canSave, pauseSaveDelay } from "../../game/saves";
 import {
   eraseGame,
+  inheritSave,
   loadSaveSummaries,
   restoreGame,
   storeGame,
@@ -198,11 +199,11 @@ export default function World({
         );
         if (controller.signal.aborted || activeWorld.current !== source) return;
         const world = restoreSnapshot(snapshot);
-        world.metadata.saveId = menu ? undefined : source.metadata.saveId;
+        if (!menu) inheritSave(source, world);
         install(world, menu && source.metadata.initial, preview?.prepare);
         if (!menu && !preview && persistent) {
           try {
-            await storeGame(world, snapshot);
+            await storeGame(world, true);
           } catch (error) {
             console.error("Saving failed:", error);
             if (activeWorld.current === world)

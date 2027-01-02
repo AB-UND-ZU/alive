@@ -3,7 +3,7 @@ import { getIdentifierAndComponents, getIdentifiersAndComponents, setIdentifier 
 import { roomSize } from "../../game/levels/tutorial/areas";
 import { addCell } from "../world/helpers";
 import { receiveGeneratedWorld, saveAndLoad } from "../../testing/saves";
-import { advance, advanceUntil, assertHero, countItems, createAreaWorld, createTestWorld, walk } from "../../testing/harness";
+import { advance, advanceUntil, assertHero, countItems, createAreaWorld, createTestWorld, holdMove, walk } from "../../testing/harness";
 import { LevelName } from "../../engine/components/level";
 import { levelConfig } from "../../game/levels";
 import { initiateWarp } from "../../engine/systems/trigger";
@@ -99,23 +99,30 @@ it("can leave the Island igloo when returning from a Glacier start", () => {
 });
 
 
-it("resumes every flower's countdown and wakes the same six plants after loading", () => {
+it("keeps Glacier flowers asleep until touched and preserves the awakened group after loading", () => {
   jest.spyOn(Math, "random").mockImplementation(createRng(1));
   const world = createTestWorld({ level: "LEVEL_GLACIER" });
   const flowers = getIdentifiersAndComponents(world, "glacier:flowers:mob", ["BELONGABLE", "POSITION"]);
-  const spawners = getIdentifiersAndComponents(world, "glacier:flowers:spawner", ["POSITION", "BEHAVIOUR"]);
-  expect(spawners).toHaveLength(6);
-  expect(flowers.map(f => f.POSITION)).toEqual(expect.arrayContaining(spawners.map(s => s.POSITION)));
+  expect(flowers).toHaveLength(6);
+  expect(getIdentifiersAndComponents(world, "glacier:flowers:spawner", ["POSITION"])).toHaveLength(0);
   const hero = assertHero(world);
   hero.STATS.hp = hero.STATS.maxHp = 99;
-  const spawn = spawners[0].POSITION;
+  const spawn = flowers[0].POSITION;
   moveEntity(world, hero, { x: spawn.x, y: spawn.y + 1 });
-  advanceUntil(world, () => spawners.every(spawner => spawner.BEHAVIOUR.patterns[0]?.memory.countdown !== undefined));
-  advance(world, 500);
+  advance(world, 5000);
   expect(flowers.every(plant => plant.BELONGABLE.faction === "unit")).toBe(true);
   const restored = saveAndLoad(world);
-  const samePlants = flowers.map(plant => restored.assertByIdAndComponents(world.getEntityId(plant), ["BELONGABLE"]));
+  const ids = flowers.map(plant => world.getEntityId(plant));
+  const samePlants = ids.map(id => restored.assertByIdAndComponents(id, ["BELONGABLE"]));
+  advance(restored, 1000);
   expect(samePlants.every(plant => plant.BELONGABLE.faction === "unit")).toBe(true);
-  advanceUntil(restored, () => samePlants.every(plant => plant.BELONGABLE.faction === "wild"), 10000);
-  expect(getIdentifiersAndComponents(restored, "glacier:flowers:mob", ["NPC"])).toHaveLength(6);
+  holdMove(restored, ["up"]);
+  advanceUntil(restored, () => samePlants.every(plant => plant.BELONGABLE.faction === "wild"));
+  holdMove(restored, []);
+  const awake = saveAndLoad(restored);
+  advanceUntil(awake, () => ids.every(id => awake.getEntityById(id)?.ATTACKABLE));
+  expect(getIdentifiersAndComponents(awake, "glacier:flowers:mob", ["NPC"])).toHaveLength(6);
+  for (const id of ids) {
+    expect(awake.assertByIdAndComponents(id, ["ATTACKABLE", "BELONGABLE"]).BELONGABLE.faction).toBe("wild");
+  }
 });

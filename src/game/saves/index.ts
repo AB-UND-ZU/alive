@@ -92,11 +92,7 @@ const getEquippedItems = (world: World, player: TypedEntity): SaveItem[] =>
     return [item];
   });
 
-export const createSave = (
-  world: World,
-  date = new Date(),
-  snapshot?: WorldSnapshot
-): SaveGame => {
+export const createSummary = (world: World, date = new Date()): SaveSummary => {
   const player = getPlayer(world);
   if (!player) throw new Error("Unable to save without a player!");
 
@@ -118,9 +114,17 @@ export const createSave = (
     playtime: world.metadata.playtime,
     kills: player[PLAYER].kills,
     deaths: player[PLAYER].deaths,
-    snapshot: snapshot ?? createSnapshot(world),
   };
 };
+
+export const createSave = (
+  world: World,
+  date = new Date(),
+  snapshot?: WorldSnapshot
+): SaveGame => ({
+  ...createSummary(world, date),
+  snapshot: snapshot ?? createSnapshot(world),
+});
 
 export const restoreSavedWorld = (save: SaveGame) => {
   if (!isLoadable(save)) throw new Error(`Save ${save.name} is from newer version ${save.version}!`);

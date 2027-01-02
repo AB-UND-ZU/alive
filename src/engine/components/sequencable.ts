@@ -23,6 +23,7 @@ export type DropSequence = {
   fast: boolean;
   type: Exclude<Liquid["type"], "bubble">;
 };
+export type RainBatch = [timestamp: number, center: number, count: number, seed: number];
 export type WeatherSequence = {
   position: Position;
   start: number;
@@ -31,7 +32,10 @@ export type WeatherSequence = {
   ratio?: number;
   local?: { targets: Position[]; perTick: number };
   generation: number;
+  batches?: RainBatch[];
   drops: {
+    landed?: boolean;
+    owner?: number;
     position: Position;
     fast: boolean;
     timestamp: number;
@@ -39,6 +43,9 @@ export type WeatherSequence = {
   }[];
   type: Weather;
 };
+export const sharesWeatherDrops = (weather: WeatherSequence) =>
+  !!weather.local || (weather.type === "rain" && weather.intensity !== 0);
+
 export type PortalSequence = {
   traveler: number;
   movable: Movable;
@@ -66,6 +73,7 @@ export type Message = {
   fast: boolean;
   delay: number;
   stack?: number;
+  shared?: boolean;
 };
 export type MessageSequence = {
   messages: Message[];
@@ -270,6 +278,9 @@ export type PopupSequence = {
 };
 
 export type SequenceState<A> = {
+  commit?: number;
+  started?: number;
+  initialArgs?: A;
   name: keyof typeof sequences; // TODO: only allow valid keys
   reference: number;
   elapsed: number;
