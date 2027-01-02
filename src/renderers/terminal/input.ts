@@ -1,15 +1,24 @@
+import { writing } from "../../engine/changes";
+import { isRemote } from "../../engine/mode";
+import type { InputAction } from "../../engine/network/input";
+import {
+  getLocalPlayer,
+  getInteraction,
+  getPlayerInterface,
+} from "../../engine/players";
+import { isTestMode } from "../../engine/mode";
 import { World } from "../../engine";
 import { LEVEL } from "../../engine/components/level";
 import { menuName } from "../../game/levels/menu";
 import { ACTIONABLE } from "../../engine/components/actionable";
 import { MOVABLE } from "../../engine/components/movable";
 import { PLAYER, Player } from "../../engine/components/player";
-import { REFERENCE } from "../../engine/components/reference";
-import { IDENTIFIABLE } from "../../engine/components/identifiable";
-import { getSequence } from "../../engine/systems/sequence";
+import { requestAction } from "../../engine/playerInput";
 import { POPUP } from "../../engine/components/popup";
 import { Orientation } from "../../engine/components/orientable";
 import {
+  isChatInput,
+  hasPopupBackButton,
   closePopup,
   clearChat,
   getTabSelections,
@@ -19,19 +28,17 @@ import {
   completeChat,
   navigateChat,
 } from "../../engine/systems/popup";
-import { TEST_MODE } from "../../engine/utils";
 import { credits } from "../../game/assets/credits";
 import { play } from "../../game/sound";
 import { isDead } from "../../engine/systems/damage";
 import { setMovementOrientations } from "../../engine/systems/movement";
 import {
   getIndexFromKey,
-  keyboardColumns,
-  keyboardSize,
+  getKeyIndex,
 } from "../../game/assets/keyboard";
 
 type Action =
-  | NonNullable<Player["actionTriggered"]>
+  | Extract<NonNullable<Player["actionTriggered"]>, InputAction["kind"]>
   | "spell"
   | "skill"
   | "interact";
@@ -65,6 +72,7 @@ export type TerminalKey = {
   sequence?: string;
   shift?: boolean;
   ctrl?: boolean;
+  repeat?: boolean;
 };
 
 export const createTerminalInput = (
@@ -74,7 +82,7 @@ export const createTerminalInput = (
 ) => {
   let release: ReturnType<typeof setTimeout> | undefined;
   let movementKey: string | undefined;
-  const getHero = () => world.getEntities([PLAYER, ACTIONABLE])[0];
+  const getHero = () => getLocalPlayer(world, [ACTIONABLE]);
   const stop = () => {
     clearTimeout(release);
     movementKey = undefined;
@@ -87,7 +95,7 @@ export const createTerminalInput = (
     if (!hero) return;
     const name = key.name || key.sequence || "";
     const popup = world.getEntityByIdAndComponents(hero[PLAYER].popup, [POPUP]);
-    const chat = popup && getTab(world, popup) === "chat";
+    const chat = popup && isChatInput(world, popup);
     if (chat) {
       if (name === "backspace") {
         typeChat(world, hero);
@@ -102,21 +110,21 @@ export const createTerminalInput = (
         return;
       }
       const char = key.sequence;
-      const index =
-        char && [...char].length === 1 ? getIndexFromKey(char) : undefined;
-      if (index) {
-        typeChat(
-          world,
-          hero,
-          index.tab * keyboardSize +
-            index.offset * keyboardColumns +
-            index.content
-        );
+      const index = char && [...char].length === 1 ? getKeyIndex(char) : undefined;
+      if (index !== undefined) {
+        typeChat(world, hero, index);
         return;
       }
     }
     const direction = directions[name];
     if (direction && !key.ctrl && !isDead(world, hero)) {
+      if (
+        world.metadata.network && popup && getTab(world, popup) === "map" &&
+        (direction === "up" || direction === "down")
+      ) {
+        if (!key.repeat) requestAction(world, hero, { kind: direction });
+        return;
+      }
       setMovementOrientations(world, hero, [direction]);
       clearTimeout(release);
       movementKey = name;
@@ -124,29 +132,26 @@ export const createTerminalInput = (
       return;
     }
     if (!hero[MOVABLE]) return;
-    const reference = world.assertByIdAndComponents(hero[MOVABLE].reference, [
-      REFERENCE,
-    ])[REFERENCE];
     let action: Action | undefined =
       key.shift && name === "tab" ? "backtab" : actions[name];
     if (name === "space") action = key.shift ? "skill" : "spell";
     if (name === "return" || name === "enter")
       action = popup
         ? "right"
-        : TEST_MODE && !world.metadata.interact.active
+        : !hero[PLAYER].ghost &&
+          (isRemote(world) ||
+            world.metadata.gameEntity[LEVEL].name !== "LEVEL_MENU" ||
+            isTestMode(world, hero)) &&
+          !getInteraction(world, hero).active
         ? "chat"
         : "interact";
     if (name === "backspace") action = popup ? "left" : undefined;
-    if (
-      name === "escape" &&
-      popup &&
-      getSequence(world, popup, "popup")?.args.backButton
-    )
+    if (name === "escape" && popup && hasPopupBackButton(world, popup))
       action = "left";
     if (name === "tab" && !chat) {
       action = !popup
         ? "use"
-        : popup[IDENTIFIABLE]?.name === "use"
+        : getPlayerInterface(world, hero, "use", [POPUP]) === popup
         ? "close"
         : key.shift
         ? "backtab"
@@ -156,27 +161,11 @@ export const createTerminalInput = (
     const index = /^\d$/.test(name) ? Number(name) : undefined;
     if (index !== undefined) action = "use";
     if (name === "/") action = "chat";
-    if (!action || (action === "chat" && !TEST_MODE)) return;
+    if (!action) return;
     if (
-      !TEST_MODE &&
+      !isTestMode(world, hero) &&
       world.metadata.gameEntity[LEVEL].name === menuName &&
       ["use", "inspect", "map", "gear", "stats"].includes(action)
-    )
-      return;
-    if (action === "close" && popup) {
-      stop();
-      hero[PLAYER].actionTriggered = undefined;
-      if (chat && getTabSelections(world, popup).length) {
-        clearChat(world, popup);
-        play(world, undefined, "back");
-      } else closePopup(world, hero, popup);
-      return;
-    }
-    if (
-      hero[ACTIONABLE].spellTriggered ||
-      hero[ACTIONABLE].skillTriggered ||
-      hero[ACTIONABLE].interactTriggered ||
-      hero[PLAYER].actionTriggered
     )
       return;
     if (popup) stop();
@@ -188,22 +177,32 @@ export const createTerminalInput = (
       }
       return;
     }
-    if (action === "spell") hero[ACTIONABLE].spellTriggered = true;
-    else if (action === "skill") hero[ACTIONABLE].skillTriggered = true;
-    else if (action === "interact") hero[ACTIONABLE].interactTriggered = true;
-    else {
-      hero[PLAYER].actionTriggered = action;
-      hero[PLAYER].contentTriggered = index;
-      if (name === "/") {
-        const slash = getIndexFromKey("/")!;
-        hero[PLAYER].contentTriggered = slash.content;
-        hero[PLAYER].offsetTriggered = slash.offset;
-        hero[PLAYER].tabTriggered = slash.tab;
-      }
+    if (
+      isRemote(world) &&
+      action === "left" &&
+      popup &&
+      (getTab(world, popup) === "server" ||
+        (hero[PLAYER].naming && !getTabSelections(world, popup).length))
+    ) {
+      world.metadata.leaveServer();
+      return;
     }
-    reference.suspensionCounter =
-      reference.suspensionCounter === -1 ? -1 : reference.suspensionCounter + 1;
-    reference.suspended = false;
+    if (!world.metadata.network && action === "close" && popup) {
+      stop();
+      writing(hero[PLAYER]).actionTriggered = undefined;
+      if (chat && getTabSelections(world, popup).length) {
+        clearChat(world, popup);
+        play(world, undefined, "back");
+      } else closePopup(world, hero, popup);
+      return;
+    }
+    const slash = name === "/" ? getIndexFromKey("/") : undefined;
+    requestAction(world, hero, {
+      kind: action,
+      index: slash?.content ?? index,
+      offset: slash?.offset,
+      tab: slash?.tab,
+    });
   };
   const releaseKey = (name: string) => {
     if (name === movementKey) stop();

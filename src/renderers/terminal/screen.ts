@@ -1,13 +1,15 @@
+import { getResumeError } from "../../engine/network/servers";
 import { customSprite } from "../../game/assets/spriteIds";
 import { maxWorldRows } from "../interface/dimensions";
 import { worldLoading } from "../../game/assets/loading";
 import { levelConfig } from "../../game/levels";
+import { getLocalPlayer } from "../../engine/players";
 import { projectLayers } from "./sprites";
 import { popupHeight } from "../interface/segments";
 import { World } from "../../engine";
-import { TEST_MODE } from "../../engine/utils";
+import { isRemote, isTestMode } from "../../engine/mode";
 import { TypedEntity } from "../../engine/entities";
-import { popupTitles } from "../../engine/systems/popup";
+import { getPopupTitle } from "../../engine/systems/popup";
 import { POPUP } from "../../engine/components/popup";
 import { getSequence } from "../../engine/systems/sequence";
 import { PLAYER } from "../../engine/components/player";
@@ -17,7 +19,7 @@ import { POSITION } from "../../engine/components/position";
 import { ACTIONABLE } from "../../engine/components/actionable";
 import { ITEM } from "../../engine/components/item";
 import { SPRITE, Sprite } from "../../engine/components/sprite";
-import { getEntityStats } from "../../engine/systems/damage";
+import { getEntityStats, isDead } from "../../engine/systems/damage";
 import { castableSpell, castableSkill, getSkillSlot } from "../../engine/systems/action";
 import { canCast } from "../../engine/systems/magic";
 import { isInteractable } from "../../engine/systems/freeze";
@@ -63,6 +65,7 @@ export type TerminalSession = {
   saveName?: string;
   selection?: number;
   failed?: boolean;
+  serverStatus?: import("../../engine/network/client").ConnectionStatus;
   flipped?: boolean;
 };
 
@@ -77,13 +80,18 @@ export const getTerminalLayout = (columns: number, rows: number) => {
   };
 };
 
-export const getPauseActions = (world: World, saving = false) => [
-  { name: "RESUME", palette: "lime" as const, disabled: false },
-  ...(world.metadata.gameEntity[LEVEL].name === "LEVEL_MENU"
+export const getPauseActions = (
+  world: World,
+  saving = false,
+  serverStatus?: TerminalSession["serverStatus"]
+) => [
+  { name: "RESUME", palette: "lime" as const, disabled: !!getResumeError(world, serverStatus) },
+  ...(world.metadata.gameEntity[LEVEL].name === "LEVEL_MENU" &&
+  !isRemote(world)
     ? []
     : [
         { name: "MENU", palette: "red" as const, disabled: false },
-        { name: saving ? "SAVING" : "SAVE", palette: "white" as const, disabled: saving || !canSave(world) },
+        { name: saving ? "SAVING" : "SAVE", palette: "white" as const, disabled: saving || isRemote(world) || !canSave(world) },
       ]),
 ];
 
@@ -95,7 +103,7 @@ export const getTerminalFrame = (
   session: TerminalSession = {}
 ) => {
   const { width, height, left, top } = getTerminalLayout(columns, rows);
-  const hero = world.getEntities([PLAYER])[0];
+  const hero = getLocalPlayer(world, []);
   let scene = session.suspended
     ? []
     : getSceneFrame(world, width, height, state, {
@@ -115,6 +123,7 @@ export const getTerminalFrame = (
       popup[POPUP].verticalIndezes[index] || 0
     ];
     for (const entry of scene) {
+      if (!entry.particle) continue;
       if (
         entry.particleName?.startsWith("popup-content-") &&
         tabs[selected] === "map" &&
@@ -160,7 +169,9 @@ export const getTerminalFrame = (
           : tabCell === tabCount * 6 || tabCell === (selected + 1) * 6
           ? "]"
           : "|"
-        : padCenter(popupTitles[tabs[tab]], 5)[(tabCell % 6) - 1];
+        : padCenter(getPopupTitle(world, popup, tabs[tab]), 5)[
+            (tabCell % 6) - 1
+          ];
       const foreground = active
         ? colors.black
         : sequence.args.instant
@@ -229,7 +240,10 @@ export const getTerminalFrame = (
       false,
       !!session.paused
     );
-    if (!TEST_MODE && world.metadata.gameEntity[LEVEL].name === "LEVEL_MENU") {
+    if (
+      isDead(world, hero) ||
+      (!isTestMode(world, hero) && world.metadata.gameEntity[LEVEL].name === "LEVEL_MENU")
+    ) {
       line(
         pauseButton,
         top - 2,
@@ -383,7 +397,7 @@ export const getTerminalFrame = (
         left + 1,
         2000
       );
-    const actions = getPauseActions(world, session.saving);
+    const actions = getPauseActions(world, session.saving, session.serverStatus);
     const overlay: Sprite[][] = [
       createText("█▀▄ █▀▄ █ █ ▄▀▀ ▄▀▀"),
       createText("█▄█ █▄█ █ █ █▄▄ █▄▄"),
@@ -409,7 +423,9 @@ export const getTerminalFrame = (
     if (actions.length > 1)
       overlay.push(
         createText(
-          session.saving ? "" : session.failed ? "Failed!" : session.saveName || "",
+          isRemote(world)
+            ? getResumeError(world, session.serverStatus) || "Server autosaves"
+            : session.saving ? "" : session.failed ? "Failed!" : session.saveName || "",
           session.failed ? colors.red : colors.grey
         )
       );

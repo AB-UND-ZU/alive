@@ -27,7 +27,7 @@ and show a resize message.
 
 Sounds use the existing Web Audio buffers and scheduling through a native audio context. Its audio thread runs independently of terminal rendering. Pause and mute use the shared gain controls. Audio plays on the host running the game; SSH does not forward it to the connected client.
 
-The renderer uses the normal ECS, sequences, popup sprites, fog and fixed-step
+The renderer uses the normal ECS, sequences, popup sprites, fog and event-driven
 clock. It has no lights, shadows, entity health bars or stack dots. Movement
 snaps to terminal cells; sequence particles keep their animated paths. `Terminal` is a React component; its custom host
 writes a cell frame to stdout without a DOM. `TerminalSession` supplies the
@@ -38,6 +38,10 @@ V8 serializer so shared references and Infinity survive. They are written
 when pausing or quitting to `$XDG_DATA_HOME/alive/terminal.save`, defaulting
 to `~/.local/share/alive/terminal.save`. The saved game appears in the normal
 load dialog. This file is separate from browser saves.
+
+## Multiplayer
+
+Use the in-game Servers portal. Select the empty (Add server) row, enter a URL and choose a username when asked. Erase removes an address and its reconnect token, leaving the old character orphaned on the server. The authoritative server saves the character. Native reconnect tokens live in `$XDG_DATA_HOME/alive/servers.json`, defaulting to `~/.local/share/alive/servers.json`; they are separate from browser tokens. Server admins may use commands. Pause releases input while the shared world continues; Menu disconnects to the local menu and Save stays disabled.
 
 ## Sprite projection
 

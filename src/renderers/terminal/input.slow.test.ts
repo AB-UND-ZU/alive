@@ -1,3 +1,10 @@
+import { setGenerationTestMode } from "../../engine/utils";
+import {
+  createPopup,
+  openPopup,
+  submitChat,
+  getPopupTitle,
+} from "../../engine/systems/popup";
 import {
   createAreaWorld,
   advance,
@@ -26,10 +33,8 @@ import {
 } from "../../features/chat/helpers";
 import { createTerminalInput } from "./input";
 
-jest.mock("../../engine/utils", () => ({
-  ...jest.requireActual("../../engine/utils"),
-  TEST_MODE: true,
-}));
+beforeAll(() => setGenerationTestMode(true));
+afterAll(() => setGenerationTestMode(false));
 const setup = () => {
   const world = createAreaWorld(`
 |       |
@@ -230,5 +235,26 @@ it("clears chat on Escape and closes only when its prompt is empty", () => {
   advance(world, 700);
   expect(isInPopup(world, hero)).toBeFalsy();
   expect(getDialog(hero)).toEqual([]);
+});
+
+it("returns to the server list immediately after deleting the last URL character", () => {
+  const world = createAreaWorld("|  ♀  |");
+  const hero = assertHero(world);
+  const popup = getMenu(world);
+  createPopup(world, popup, {
+    tabs: ["server"],
+    owner: world.getEntityId(hero),
+  });
+  openPopup(world, hero, popup, true);
+  submitChat(world, hero);
+  advance(world, 300);
+  const input = createTerminalInput(world);
+  input.press({ sequence: "x", name: "x" });
+  advance(world, 100);
+  input.press({ name: "backspace" });
+  input.press({ name: "escape" });
+  advance(world, 300);
+  expect(hero.PLAYER!.popup).toBe(world.getEntityId(popup));
+  expect(getPopupTitle(world, popup)).toBe("LIST");
   input.stop();
 });

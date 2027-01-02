@@ -3,12 +3,13 @@ import { setHighlight } from "../../engine/utils";
 import { initiateWarp } from "../../engine/systems/trigger";
 import { levelConfig } from "../../game/levels";
 import { soundsLoading, worldLoading } from "../../game/assets/loading";
-import { createPopup, openPopup } from "../../engine/systems/popup";
+import { createPopup, openPopup, submitChat } from "../../engine/systems/popup";
 import { POPUP } from "../../engine/components/popup";
 import { rerenderEntity } from "../../engine/systems/renderer";
 import {
   act,
   advance,
+  advanceUntil,
   assertHero,
   createAreaWorld,
   giveItems,
@@ -17,6 +18,7 @@ import { STATS } from "../../engine/components/stats";
 import { FOG } from "../../engine/components/fog";
 import { colors } from "../../game/assets/colors";
 import { getTerminalFrame, getTerminalLayout, getPauseActions } from ".";
+import { createTerminalInput } from "./input";
 import { frameToText } from "./frame";
 import { projectSprite } from "./sprites";
 import { createCell } from "../../bindings/creation";
@@ -65,6 +67,19 @@ it("shows current and maximum player stats without exposing an infinite XP limit
   expect(frame.every((row) => row.length === 80)).toBe(true);
 });
 
+it("hides living controls and empty progress bars during death and revival", () => {
+  const { world, hero } = setup();
+  const hud = () => frameToText(getTerminalFrame(world, 80, 30));
+  expect(hud()).toContain("♥HP");
+  hero[STATS]!.hp = 0;
+  expect(hud()).not.toContain("♥HP");
+  advanceUntil(world, () => !!world.getEntity(["PLAYER", "ACTIONABLE"])?.ACTIONABLE.spawn, 8000);
+  expect(hud()).not.toMatch(/0\/0|USE|SPACE/);
+  createTerminalInput(world).press({ name: "return" });
+  advanceUntil(world, () => !!world.getEntity(["PLAYER", STATS])?.STATS.hp, 8000);
+  expect(hud()).toContain("♥HP");
+});
+
 it("keeps focus hints out of the controls with and without a compass", () => {
   const { world, hero } = setup();
   const target = world.createEntity();
@@ -107,6 +122,18 @@ it("centers a bounded game viewport inside full-width terminal chrome", () => {
   expect(rows[27].slice(23, 56)).toBe("└" + "─".repeat(31) + "┘");
   expect(rows[14][23]).toBe("│");
   expect(rows[14][55]).toBe("│");
+});
+
+it("keeps Resume disabled until the server connection is ready", () => {
+  const { world } = setup();
+  world.metadata.network = {
+    move: jest.fn(), action: jest.fn(), render: jest.fn(), pause: jest.fn(),
+  };
+  const screen = (serverStatus: "connected" | "reconnecting" | "rejected") =>
+    frameToText(getTerminalFrame(world, 80, 40, undefined, { paused: true, serverStatus }));
+  expect(screen("reconnecting")).not.toContain(">[RESUME]");
+  expect(screen("rejected")).toContain("Connection rejected");
+  expect(screen("connected")).toContain(">[RESUME]");
 });
 
 it("shows a disabled Saving button until the write finishes", () => {
@@ -854,3 +881,25 @@ it.each([20, 21, 30, 40, 80])(
     );
   }
 );
+it("uses the shared LIST, URL, NAME and INFO titles for server dialogs", () => {
+  const { world, hero } = setup();
+  const popup = world
+    .getEntities(["IDENTIFIABLE", "POPUP"])
+    .find((entity) => entity.IDENTIFIABLE.name === "use")!;
+  createPopup(world, popup, {
+    tabs: ["server"],
+    owner: world.getEntityId(hero),
+  });
+  openPopup(world, hero, popup, true);
+  advance(world, 1000);
+  const text = () => frameToText(getTerminalFrame(world, 80, 30));
+  expect(text()).toMatch(/\[\s*LIST\s*\]/);
+  submitChat(world, hero);
+  advance(world, 300);
+  expect(text()).toMatch(/\[\s*URL\s*\]/);
+  submitChat(world, hero, "localhost:3001");
+  advance(world, 300);
+  expect(text()).toMatch(/\[\s*NAME\s*\]/);
+  world.metadata.warpPlayer = () => {};
+  expect(text()).toMatch(/\[\s*INFO\s*\]/);
+});

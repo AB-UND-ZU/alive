@@ -1,3 +1,8 @@
+import { isRemote } from "../../engine/mode";
+import { createServerSession } from "../../engine/network/servers";
+import { connectTerminalServer, createServerStorage } from "./network";
+import type { ConnectionStatus } from "../../engine/network/client";
+import { getLocalPlayer } from "../../engine/players";
 import React from "react";
 import { spawn } from "child_process";
 import { emitKeypressEvents, Interface, Key } from "readline";
@@ -119,9 +124,23 @@ export const runTerminal = async () => {
     }
     if (saved) setSaveSummaries([getSummary(saved)]);
   };
+  let serverStatus: ConnectionStatus | undefined;
+  let remotePaused: boolean | undefined;
+  const servers = createServerSession(createServerStorage(), connectTerminalServer, {
+    status(value) { serverStatus = value; },
+    pause() { paused = true; },
+    ready(next) {
+      attach(next);
+      suspended = false;
+    },
+  });
+  const menu = () => {
+    paused = false;
+    void generate({ level: "LEVEL_MENU" });
+  };
   const save = (snapshot?: WorldSnapshot) => {
     saveAt = 0;
-    if (!canSave(world)) return;
+    if (isRemote(world) || !canSave(world)) return;
     try {
       checkUnlocks(world);
       saved = createSave(world, undefined, snapshot);
@@ -135,17 +154,22 @@ export const runTerminal = async () => {
     }
   };
   const attach = (next: World) => {
-    world = next;
     input.stop();
-    input = createTerminalInput(world, openTerminalLink);
-    clock = createGameClock(world);
+    world = next;
+    remotePaused = undefined;
     state = { castableQuadrants: {} };
+    world.metadata.connectServer = (address, username) => servers.join(world, address, username);
+    world.metadata.listServers = servers.list;
+    world.metadata.eraseServer = servers.erase;
+    world.metadata.cancelServerJoin = servers.cancelJoin;
+    world.metadata.leaveServer = menu;
+    world.metadata.hasServerPlayer = servers.hasPlayer;
     world.metadata.setFlipped = (value) => {
       flipped = value;
     };
     world.metadata.generateLevel = (destination) => {
-      checkUnlocks(world);
-      void generate(destination, createSnapshot(world)).catch((error) =>
+      checkUnlocks(next);
+      void generate(destination, createSnapshot(next)).catch((error) =>
         console.error("Loading failed:", error)
       );
     };
@@ -155,6 +179,7 @@ export const runTerminal = async () => {
     };
     world.metadata.loadGame = () => {
       if (!saved) return;
+      servers.disconnect();
       const restored = restoreSavedWorld(saved);
       restored.metadata.initial = false;
       checkUnlocks(restored);
@@ -168,6 +193,8 @@ export const runTerminal = async () => {
       rmSync(savePath(), { force: true });
       setSaveSummaries([]);
     };
+    input = createTerminalInput(world, openTerminalLink);
+    clock = createGameClock(world);
   };
   attach(world);
   const dimensions = () => {
@@ -199,6 +226,7 @@ export const runTerminal = async () => {
     destination: LevelDestination,
     source?: WorldSnapshot
   ) => {
+    servers.disconnect();
     fadeBackingForWarp();
     suspended = true;
     loading = worldLoading(levelConfig[destination.level].name);
@@ -253,6 +281,7 @@ export const runTerminal = async () => {
     process.stdout.write(
       (colored ? frameToAnsi(frame) : frameToText(frame)) + "\n"
     );
+    servers.disconnect();
     return;
   }
   if (!process.stdin.isTTY || !process.stdout.isTTY)
@@ -288,6 +317,7 @@ export const runTerminal = async () => {
               : undefined,
           failed: saveFailed,
           saving: !!saveAt,
+          serverStatus,
         }}
       />
     );
@@ -323,6 +353,7 @@ export const runTerminal = async () => {
     closeAudio?.();
     input.stop();
     if (!suspended) save();
+    servers.disconnect();
     root.unmount();
     process.stdin.off("keypress", keypress);
     process.stdout.off("resize", render);
@@ -339,13 +370,13 @@ export const runTerminal = async () => {
       return;
     }
     if (suspended) return;
-    const hero = world.getEntities([PLAYER])[0];
+    const hero = getLocalPlayer(world, []);
     const popup =
       hero && world.getEntityByIdAndComponents(hero[PLAYER].popup, [POPUP]);
     if (paused) {
-      const actions = getPauseActions(world, !!saveAt);
+      const actions = getPauseActions(world, !!saveAt, serverStatus);
       if (key.name === "escape" || key.name === "space" || key.name === "r") {
-        paused = false;
+        if (!actions[0].disabled) paused = false;
       } else if (key.name === "up" || key.name === "w") {
         pauseSelection = (pauseSelection + actions.length - 1) % actions.length;
       } else if (key.name === "down" || (key.name === "s" && !key.ctrl)) {
@@ -359,7 +390,7 @@ export const runTerminal = async () => {
           else if (action.name === "SAVE") savePausedGame();
           else {
             save();
-            void generate({ level: "LEVEL_MENU" });
+            menu();
             paused = false;
           }
         }
@@ -388,10 +419,14 @@ export const runTerminal = async () => {
   const timer = setInterval(() => {
     const now = performance.now();
     if (saveAt && (!paused || now >= saveAt)) save();
-    setAudioActive(!paused);
+    setAudioActive(!paused && !suspended);
+    if (world.metadata.network && remotePaused !== (paused || suspended)) {
+      remotePaused = paused || suspended;
+      world.metadata.network.pause(remotePaused);
+    }
     clock.advance(
       now - previous,
-      paused ||
+      (paused && !isRemote(world)) ||
         suspended ||
         (process.stdout.columns || 80) < 33 ||
         (process.stdout.rows || 30) < 24

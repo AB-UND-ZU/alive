@@ -1,3 +1,5 @@
+import { isRemote } from "../../engine/mode";
+import { getLocalPlayer } from "../../engine/players";
 import {
   CSSProperties,
   Fragment,
@@ -18,6 +20,7 @@ import { getSceneFrame } from "../interface/frame";
 import { collectTerminalSprites, createTerminalFrame } from "./frame";
 import { createTerminalInput } from "./input";
 import { getPauseActions, getTerminalFrame, getTerminalLayout } from "./screen";
+import { isChatInput } from "../../engine/systems/popup";
 import { PLAYER } from "../../engine/components/player";
 import { POPUP } from "../../engine/components/popup";
 import { ensureAudio } from "../../game/sound/resumable";
@@ -60,6 +63,9 @@ export default function BrowserPreview({
   const [focused, setFocused] = useState(false);
   const [, render] = useReducer((value) => value + 1, 0);
   const clock = useMemo(() => createGameClock(world), [world]);
+  useEffect(() => {
+    if (!paused && !suspended) return clock?.start();
+  }, [clock, paused, suspended]);
   const input = useMemo(
     () =>
       createTerminalInput(
@@ -110,12 +116,16 @@ export default function BrowserPreview({
   useEffect(() => {
     let frame: number;
     let previous = performance.now();
+    let drawn = world.metadata.commit;
     const update = (time: number) => {
       world.metadata.dimensions = dimensionsRef.current;
-      if (!pausedRef.current) {
-        const elapsed = world.metadata.elapsed;
+      if (!suspended && (!pausedRef.current || isRemote(world))) {
         clock.advance(time - previous);
-        if (world.metadata.elapsed !== elapsed) render();
+        // Inputs and scheduled callbacks can advance the host between paints.
+        if (world.metadata.network || world.metadata.commit !== drawn) {
+          drawn = world.metadata.commit;
+          render();
+        }
       } else clock.reset();
       previous = time;
       frame = requestAnimationFrame(update);
@@ -125,7 +135,7 @@ export default function BrowserPreview({
       cancelAnimationFrame(frame);
       input.stop();
     };
-  }, [world, clock, input]);
+  }, [world, clock, input, suspended]);
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
       if (
@@ -140,14 +150,13 @@ export default function BrowserPreview({
       const session = contextRef.current;
       if (interactiveSession) {
         if (session.suspended) return;
-        void ensureAudio();
         if (session.initial) {
           session.setInitial(false);
           session.setPaused(false);
           return;
         }
         if (session.paused) {
-          const actions = getPauseActions(world, session.saveStatus?.saving);
+          const actions = getPauseActions(world, session.saveStatus?.saving, session.serverStatus);
           if (["Escape", " ", "r", "R"].includes(event.key)) {
             session.setPaused(false);
           } else if (["ArrowUp", "w", "W"].includes(event.key)) {
@@ -171,7 +180,8 @@ export default function BrowserPreview({
           }
           return;
         }
-        const hero = world.getEntities([PLAYER])[0];
+        void ensureAudio();
+        const hero = getLocalPlayer(world, []);
         const popup =
           hero && world.getEntityByIdAndComponents(hero[PLAYER].popup, [POPUP]);
         if (event.key === "Escape" && !popup?.[POPUP].active) {
@@ -188,10 +198,24 @@ export default function BrowserPreview({
         sequence: event.key.length === 1 ? event.key : undefined,
         shift: event.shiftKey,
         ctrl: event.ctrlKey,
+        repeat: event.repeat,
       });
     };
     const release = (event: KeyboardEvent) =>
       input.release(keyNames[event.key] || event.key.toLowerCase());
+    const paste = (event: ClipboardEvent) => {
+      if (pausedRef.current) return;
+      const hero = getLocalPlayer(world, []);
+      const popup = world.getEntityByIdAndComponents(hero?.[PLAYER].popup, [
+        POPUP,
+      ]);
+      if (!popup) return;
+      if (!isChatInput(world, popup)) return;
+      const text = event.clipboardData?.getData("text/plain");
+      if (!text) return;
+      event.preventDefault();
+      for (const char of text) input.press({ sequence: char });
+    };
     const focus = () => setFocused(true);
     const stop = () => {
       input.stop();
@@ -203,6 +227,7 @@ export default function BrowserPreview({
     };
     window.addEventListener("keydown", press);
     window.addEventListener("keyup", release);
+    document.addEventListener("paste", paste);
     window.addEventListener("blur", stop);
     window.addEventListener("pagehide", stop);
     document.addEventListener("visibilitychange", visibility);
@@ -211,6 +236,7 @@ export default function BrowserPreview({
       input.stop();
       window.removeEventListener("keydown", press);
       window.removeEventListener("keyup", release);
+      document.removeEventListener("paste", paste);
       window.removeEventListener("blur", stop);
       window.removeEventListener("pagehide", stop);
       document.removeEventListener("visibilitychange", visibility);
@@ -242,6 +268,7 @@ export default function BrowserPreview({
               saving: context.saveStatus?.saving,
               saveName: context.saveStatus?.name,
               failed: context.saveStatus?.failed,
+              serverStatus: context.serverStatus,
             }
           : {}),
       });

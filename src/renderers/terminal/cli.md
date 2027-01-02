@@ -1,13 +1,15 @@
 # Native terminal entry point
 
 A Node worker runs the shared level generator and sends the completed snapshot to the terminal session. `runTerminal` connects stdin, stdout, resize events,
-the fixed-step clock and filesystem saves to the terminal React renderer.
+the event-driven clock and filesystem saves to the terminal React renderer.
 See [Terminal renderer](./index.md) for commands and keys.
 
 Pause, Resume, Menu and Save use the same engine save and level callbacks.
 Save errors remain visible in the pause overlay. Loading attaches a fresh
 input controller and frame clock to the restored world. The viewport dimensions
 are shared with the renderer so camera framing and terminal bounds agree.
+
+The in-game Servers portal lists saved addresses and connects through the shared WebSocket client. A saved reconnect token restores the same character; new unnamed clients receive the in-game name prompt. Tokens are written atomically to `$XDG_DATA_HOME/alive/servers.json`, defaulting to `~/.local/share/alive/servers.json`. Remote sessions disable local saves and run only presentation frames. Menu disconnects and restores the local menu. The in-game Servers portal uses these same callbacks.
 
 `emitTerminalKeys` uses a 50 ms Escape decoder timeout: a bare Escape closes promptly while split arrow-key sequences are still recognized.
 

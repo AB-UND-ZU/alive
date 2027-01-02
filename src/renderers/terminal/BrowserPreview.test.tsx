@@ -1,3 +1,4 @@
+import * as audio from "../../game/sound/resumable";
 import { useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import BrowserPreview from "./BrowserPreview";
@@ -65,6 +66,8 @@ it("renders the native chrome and restores the hero's DOS font character", () =>
 it("maps quick-bar clicks to the number keys on the centered terminal row", () => {
   const { world } = setup();
   const hero = world.getEntities([PLAYER])[0];
+  // Inspect the input before the next simulation deadline consumes it.
+  jest.spyOn(performance, "now").mockReturnValue(0);
   hero[PLAYER].quickItems[0] = { stackable: "apple" };
   render(<BrowserPreview world={world} {...dimensions} paused={false} />);
   const terminal = screen.getByRole("group", { name: "Terminal renderer" });
@@ -107,13 +110,16 @@ it("pauses simulation and native input, then resumes the same world", () => {
   const { rerender } = render(
     <BrowserPreview world={world} {...dimensions} paused />
   );
+  let now = 0;
+  jest.spyOn(performance, "now").mockImplementation(() => now);
   const elapsed = world.metadata.elapsed;
   fireEvent.keyDown(window, { key: "ArrowRight" });
   expect(hero[MOVABLE].orientations).toEqual([]);
   act(() => update(performance.now() + 100));
   expect(world.metadata.elapsed).toBe(elapsed);
   rerender(<BrowserPreview world={world} {...dimensions} paused={false} />);
-  act(() => update(performance.now() + 200));
+  now += world.nextDelay();
+  act(() => update(now));
   expect(world.metadata.elapsed).toBeGreaterThan(elapsed);
   fireEvent.keyDown(window, { key: "ArrowRight" });
   expect(hero[MOVABLE].orientations).toEqual(["right"]);
@@ -170,6 +176,23 @@ it("prevents game keys from scrolling while retaining browser shortcuts", () => 
   });
   fireEvent(window, copy);
   expect(copy.defaultPrevented).toBe(false);
+});
+
+it("keeps drawing multiplayer behind pause without resuming audio on menu input", () => {
+  const { world } = setup();
+  const present = jest.fn();
+  const resume = jest.spyOn(audio, "ensureAudio");
+  world.metadata.network = { render: present, move: jest.fn(), action: jest.fn(), pause: jest.fn() };
+  render(
+    <WorldProvider value={createWorldContext(world, { paused: true, serverStatus: "connected" })}>
+      <BrowserPreview world={world} {...dimensions} paused interactiveSession />
+    </WorldProvider>
+  );
+  act(() => update(performance.now() + 40));
+  expect(present).toHaveBeenCalledTimes(1);
+  fireEvent.keyDown(window, { key: "ArrowDown" });
+  expect(resume).not.toHaveBeenCalled();
+  expect(world.metadata.network.move).not.toHaveBeenCalledWith(["down"]);
 });
 
 it("pauses, saves, returns to menu and resumes through native session controls", () => {
@@ -256,11 +279,8 @@ it("keeps a browser direction held through the first movement tick and stops on 
     ])[REFERENCE];
     reference.delta = 0;
     const start = { ...hero[POSITION] };
-    const nextFrame = () =>
-      act(() => {
-        jest.advanceTimersByTime(50);
-        update(performance.now());
-      });
+    // Fake timers own requestAnimationFrame as well as the clock timeout.
+    const nextFrame = () => act(() => { jest.advanceTimersByTime(50); });
     render(<BrowserPreview world={world} {...dimensions} paused={false} />);
     fireEvent.keyDown(window, { key: "ArrowRight" });
     for (let frame = 0; frame < 9; frame += 1) {
@@ -321,4 +341,18 @@ it("renders a compact world viewport without HUD chrome at normal wiki cell size
   expect(world.metadata.dimensions.renderedRows).toBe(7);
   // eslint-disable-next-line testing-library/no-container, testing-library/no-node-access
   expect(container.querySelector("svg")).toBeNull();
+});
+
+it("pastes chat text through normal terminal input without interpreting shortcuts", () => {
+  const { world, hero } = setup();
+  openChat(world);
+  render(<BrowserPreview world={world} {...dimensions} paused={false} />);
+  fireEvent.paste(document.body, {
+    clipboardData: { getData: () => "Text Player" },
+  });
+  const popup = getMenu(world);
+  expect(popup[POPUP].selections[popup[POPUP].horizontalIndex]).toHaveLength(
+    11
+  );
+  expect(hero[ACTIONABLE].spellTriggered).toBe(false);
 });
