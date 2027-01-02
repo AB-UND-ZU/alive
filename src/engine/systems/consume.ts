@@ -215,7 +215,7 @@ export const consumeItem = (
 
   // hurt like true damage to shake screen, gains play existing pickup sounds
   if (entity[PLAYER] && amount < 0) {
-    entity[PLAYER].receivedStats.true -= amount;
+    if (!world.metadata.controlled) entity[PLAYER].receivedStats.true -= amount;
     play(world, entity, "hit", { intensity: -amount, variant: 1 });
   }
 

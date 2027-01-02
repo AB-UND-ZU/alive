@@ -306,7 +306,7 @@ function visibleEntity(world: World, entity: TypedEntity, player: number) {
     };
   }
   if (entity.POPUP?.owner && entity.POPUP.owner !== player)
-    return { ...entity, POPUP: undefined, SEQUENCABLE: { states: {} } };
+    return { ...entity, POPUP: undefined, TOOLTIP: undefined, SEQUENCABLE: { states: {} } };
   if (entity.STRUCTURABLE && entity.VIEWABLE)
     return {
       ...entity,

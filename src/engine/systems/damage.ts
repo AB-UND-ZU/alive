@@ -864,8 +864,8 @@ export const createAmountMarker = (
     delay,
   });
 
-  // increase total damage counter
-  if (entity[PLAYER] && amount < 0) {
+  // The camera reacts to confirmed damage. Rollbacks can undo predicted hits.
+  if (entity[PLAYER] && amount < 0 && !world.metadata.controlled) {
     entity[PLAYER].receivedStats[type] -= amount;
   }
 };

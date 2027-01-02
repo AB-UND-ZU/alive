@@ -89,7 +89,10 @@ const shotParticle: ReturnType<typeof entities.createParticle> = {
 
 export const getParticles = (world: World, entity: TypedEntity) => {
   const particles: (typeof shotParticle)[] = [];
+  const states = entity[SEQUENCABLE]?.states;
   for (const sequence of getSequences(world, entity)) {
+    // An active prompt owns the icon, including the first frame after sync.
+    if (states?.interact && sequence === states.discovery) continue;
     for (const id of Object.values(sequence.particles)) {
       const particle = world.getEntityById(id);
       if (particle) particles.push(particle);

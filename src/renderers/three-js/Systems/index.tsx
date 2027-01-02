@@ -20,7 +20,7 @@ import { SHADOWABLE } from "../../../engine/components/shadowable";
 import { traceCircularVisiblity } from "../../../game/math/tracing";
 import { getDistance, random } from "../../../game/math/std";
 import { LEVEL } from "../../../engine/components/level";
-import { PLAYER } from "../../../engine/components/player";
+import { localPlayer, PLAYER } from "../../../engine/components/player";
 import { isOutside } from "../../../engine/systems/enter";
 import { useEffect, useMemo, useRef } from "react";
 import { createGameClock } from "../../../game/music/clock";
@@ -40,7 +40,7 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
   const { position, fraction, viewable, jump } = useViewpoint();
   const overscan = useOverscan(position.x, position.y, suspended || jump);
   const game = useGame();
-  const hero = useHero() || ecs?.getEntities([RENDERABLE, PLAYER, POSITION])[0];
+  const hero = useHero() || (ecs && localPlayer(ecs));
   const heroX = hero?.[POSITION].x || 0;
   const heroY = hero?.[POSITION].y || 0;
   const brightness = hero?.[LIGHT]?.brightness || 0;
@@ -119,20 +119,11 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
   }, [api, paused, suspended, clock]);
 
   useEffect(() => {
-    // don't shake for damage received before loading a saved game
-    if (hero && damageRef.current === undefined) {
-      damageRef.current = damageReceived;
-      return;
-    }
+    if (!hero) return;
+    const shakeIntensity = damageReceived - (damageRef.current ?? damageReceived);
+    damageRef.current = damageReceived;
 
-    // shake screen on damage
-    const shakeIntensity = damageReceived - (damageRef.current || 0);
-
-    if (hero && shakeIntensity > 0) {
-      damageRef.current =
-        hero[PLAYER].receivedStats.melee +
-        hero[PLAYER].receivedStats.magic +
-        hero[PLAYER].receivedStats.true;
+    if (shakeIntensity > 0) {
       const shakeDistance = (Math.sqrt(shakeIntensity) + 1) * shakeFactor;
       const shakeAngle = random(0, 359);
       const shakeX = Math.sin((shakeAngle / 360) * Math.PI * 2) * shakeDistance;
@@ -151,11 +142,8 @@ export default function Systems({ onReady }: { onReady?: () => void }) {
           });
         },
       });
-    } else if (shakeIntensity < 0) {
-      // reset damage counter if hero dies
-      damageRef.current = 0;
     }
-  }, [hero, damageReceived, api, dimensions.aspectRatio]);
+  }, [hero, damageReceived, api]);
 
   if (!ecs || !game || suspended) return null;
 

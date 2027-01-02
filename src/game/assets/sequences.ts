@@ -889,24 +889,10 @@ export const toolCondition: Sequence<ConditionSequence, "CONDITIONABLE" | "EQUIP
   } else {
     const targetModifier = condition.modifier;
     const targetOrientation = condition.orientation as Orientation | undefined;
-    const targetEntity =
-      toolEntity[ITEM].tool === "hammer"
-        ? getBuildTarget(world, entity, toolEntity, targetOrientation || "up")
-        : getHarvestTarget(
-            world,
-            entity,
-            toolEntity,
-            targetOrientation || "up"
-          );
     const progress = state.elapsed - state.args.modifier;
     let scratching = true;
 
-    if (
-      targetEntity &&
-      targetModifier &&
-      targetModifier !== state.args.modifier &&
-      targetOrientation
-    ) {
+    if (targetOrientation && !state.args.orientation) {
       // move tool out
       state.args.modifier = targetModifier;
       state.args.orientation = targetOrientation;
@@ -917,12 +903,20 @@ export const toolCondition: Sequence<ConditionSequence, "CONDITIONABLE" | "EQUIP
       rerenderEntity(world, toolParticle);
       scratching = false;
       updated = true;
-    } else if (
-      targetEntity &&
-      state.args.orientation &&
-      targetOrientation &&
-      progress > tick / 2
-    ) {
+    } else if (targetOrientation && progress > tick / 2) {
+      // Always return the tool, even if another player just depleted the target.
+      condition.orientation = undefined;
+      state.args.orientation = undefined;
+      toolParticle[PARTICLE].offsetX = 0;
+      toolParticle[PARTICLE].offsetY = 0;
+      rerenderEntity(world, toolParticle);
+      updated = true;
+
+      const targetEntity = toolEntity[ITEM].tool === "hammer"
+        ? getBuildTarget(world, entity, toolEntity, targetOrientation)
+        : getHarvestTarget(world, entity, toolEntity, targetOrientation);
+      if (!targetEntity) return { finished, updated };
+
       play(world, targetEntity, "harvest", {
         actor: entity,
         variant:
@@ -974,21 +968,7 @@ export const toolCondition: Sequence<ConditionSequence, "CONDITIONABLE" | "EQUIP
           ] = world.getEntityId(scratchParticle);
         }
       }
-
-      // move tool back
-      condition.orientation = undefined;
-      state.args.orientation = undefined;
-      toolParticle[PARTICLE].offsetX = 0;
-      toolParticle[PARTICLE].offsetY = 0;
-      rerenderEntity(world, toolParticle);
-      updated = true;
-    } else if (
-      !state.args.orientation &&
-      !targetOrientation &&
-      state.args.modifier &&
-      targetModifier &&
-      progress > tick
-    ) {
+    } else if (!targetOrientation && toolParticle[ORIENTABLE].facing && progress > tick) {
       // reset tool
       condition.modifier = 0;
       toolParticle[ORIENTABLE].facing = undefined;

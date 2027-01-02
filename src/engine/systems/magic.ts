@@ -421,16 +421,20 @@ export const getTrapBurstTime = (
 
 export default function setupMagic(world: World) {
   let referenceGenerations = -1;
-  // continue from restored entities, so loading a saved game doesn't replay
-  // received stats or damage over time
-  const playerStats: Player["receivedStats"] = {
-    ...(world.getEntity([PLAYER])?.[PLAYER].receivedStats ||
-      emptyReceivedStats),
-  };
+  const received = new WeakMap<TypedEntity, Player["receivedStats"]>();
   const entityDots: Record<number, number> = {};
-  for (const entity of world.getEntities([AFFECTABLE])) {
-    entityDots[world.getEntityId(entity)] = entity[AFFECTABLE].dot;
-  }
+  // A restored total already includes gains and damage up to that frame.
+  const restore = () => {
+    referenceGenerations = -1;
+    for (const entity of world.getEntities([PLAYER])) {
+      received.set(entity, { ...entity[PLAYER].receivedStats });
+    }
+    for (const entity of world.getEntities([AFFECTABLE])) {
+      entityDots[world.getEntityId(entity)] = entity[AFFECTABLE].dot;
+    }
+  };
+  restore();
+  if (world.metadata.controlled) world.metadata.restoreClocks.push(restore);
 
   const onUpdate = (delta: number) => {
     const generation = world
@@ -830,6 +834,11 @@ export default function setupMagic(world: World) {
 
     // process healing, mana and XP animation after consumption
     for (const entity of world.getEntities([SEQUENCABLE, PLAYER, STATS])) {
+      let playerStats = received.get(entity);
+      if (!playerStats) {
+        playerStats = { ...emptyReceivedStats };
+        received.set(entity, playerStats);
+      }
       let previousStats = 0;
 
       for (const key in entity[PLAYER].receivedStats) {

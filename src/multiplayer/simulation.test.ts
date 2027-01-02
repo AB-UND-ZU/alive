@@ -4,6 +4,8 @@ import { getCell, moveEntity } from "../engine/systems/map";
 import { isPassable } from "../engine/systems/movement";
 import { selectTarget } from "../engine/systems/target";
 import { countItems, findEntityAt, getMessages } from "../testing/harness";
+import { placeDrop } from "../features/items/helpers";
+import { getParticles } from "../engine/systems/sequence";
 import { sleep1, sleep2 } from "../game/assets/ui";
 import { playedSounds } from "../testing/env";
 import { serverKey, serverUrl } from "./servers";
@@ -374,6 +376,79 @@ it("tracks the hero through the fenced room after collecting the item behind the
   expect(local.controller.stats?.rollbacks).toBe(0);
 });
 
+it("keeps a shop icon hidden during the prompt for both readers across updates", () => {
+  const { w, a, b, move, elapse } = pair();
+  move(a, 38, 28);
+  move(b, 40, 28);
+  elapse();
+  const clients = [client(w, a), client(w, b)];
+  for (let i = 0; i < 4; i++) {
+    elapse();
+    for (const { c, clock, local, publish } of clients) {
+      clock.now += 350;
+      local.controller.advance();
+      const shop = c.assertByIdAndComponents(c.metadata.interact.active!, ["SEQUENCABLE"]);
+      publish();
+      const states = shop.SEQUENCABLE.states;
+      expect(states.interact?.args.text).toBe("SHOP");
+      const visible = getParticles(c, shop);
+      expect(visible).toContain(c.assertById(states.interact!.particles.discovery));
+      expect(visible).not.toContain(c.assertById(states.discovery!.particles.discovery));
+      const trader = findEntityAt(c, { x: 39, y: 28 }, ["NPC", "SEQUENCABLE"])!;
+      expect(trader.SEQUENCABLE.states.dialog).toBeUndefined();
+    }
+  }
+});
+
+it("does not shake for a predicted Eye hit when the other player kills it first", () => {
+  const { w, a, b, move, elapse } = pair();
+  move(a, 50, 31);
+  move(b, 51, 30);
+  elapse(700);
+  const { c, clock, local, publish } = client(w, a);
+  const hero = c.assertByIdAndComponents(a, ["PLAYER", "STATS"]);
+  expect(hero.PLAYER.receivedStats.melee).toBe(1);
+  clock.now += 350;
+  local.controller.advance();
+  expect(hero.STATS.hp).toBe(97);
+  expect(hero.PLAYER.receivedStats.melee).toBe(1);
+  expect(perform(w, b, { move: "down" })).toBe(true);
+  publish();
+  expect(hero.STATS.hp).toBe(98);
+  expect(hero.PLAYER.receivedStats.melee).toBe(1);
+});
+
+it("reports each player's heart once through updates and reconnect", () => {
+  const { w, a, b, move, elapse } = pair();
+  const players = [a, b];
+  for (const [i, id] of players.entries()) {
+    move(id, 35 + i * 2, 35);
+    w.assertByIdAndComponents(id, ["STATS"]).STATS.hp = 95;
+    placeDrop(w, { x: 35 + i * 2, y: 34 }, [{ stat: "hp", amount: 1 }]);
+  }
+  elapse();
+  const clients = players.map((id) => client(w, id));
+  for (const [i, id] of players.entries()) {
+    expect(perform(w, id, { move: "up" })).toBe(true);
+    const counts = [0, 0];
+    for (let j = 0; j < 8; j++) {
+      elapse();
+      for (const [index, { publish, clock, local }] of clients.entries()) {
+        clock.now += 350;
+        local.controller.advance();
+        counts[index] += publish().events?.length ?? 0;
+      }
+      if (j === 3) clients[i] = client(w, id);
+    }
+    expect(counts).toEqual(i ? [0, 1] : [1, 0]);
+    const hero = clients[i].c.assertByIdAndComponents(id, ["PLAYER", "SEQUENCABLE", "STATS"]);
+    expect(hero.STATS.hp).toBe(96);
+    expect(hero.PLAYER.receivedStats.hp).toBe(1);
+    expect(hero.SEQUENCABLE.states.marker).toBeUndefined();
+    expect(hero.SEQUENCABLE.states.message).toBeUndefined();
+  }
+});
+
 it("keeps a single prompt through confirmation even for the second player", () => {
   const { w, b, move, elapse } = pair();
   move(b, 36, 33);
@@ -595,6 +670,54 @@ it("loses a key and reverses an unlock while retaining the following step", () =
   expect(local.pending()).toHaveLength(0);
   expect(c.assertById(a).POSITION).toEqual(w.assertById(a).POSITION);
   expect(countItems(w, w.assertByIdAndComponents(b, ["INVENTORY"]), { consume: "key" })).toBe(1);
+});
+
+it("shows both axes and cancels the losing swing when two players fell a tree", () => {
+  const { w, a, b, move, action, elapse } = pair();
+  move(a, 31, 36);
+  move(b, 29, 36);
+  const clients = [client(w, a), client(w, b)];
+  action(a, "skill");
+  action(b, "skill");
+  const axe = (world: World, id: number) => {
+    const state = world.assertByIdAndComponents(id, ["SEQUENCABLE"]).SEQUENCABLE.states.condition!;
+    return world.assertByIdAndComponents(state.particles.tool, ["PARTICLE", "SPRITE"]);
+  };
+  for (const { c, publish } of clients) {
+    publish();
+    for (const id of [a, b]) expect(axe(c, id).SPRITE).toEqual(axe(w, id).SPRITE);
+  }
+  for (let i = 0; i < 3; i++) {
+    elapse();
+    expect(perform(w, a, { move: "left" })).toBe(true);
+    elapse(100);
+    expect(perform(w, b, { move: "right" })).toBe(true);
+    for (const { c, publish } of clients) {
+      publish();
+      expect(axe(c, a).PARTICLE.offsetX).toBe(-1);
+      expect(axe(c, b).PARTICLE.offsetX).toBe(1);
+    }
+  }
+  // The first axe has depleted the tree while the second is still swinging.
+  elapse(100);
+  expect(axe(w, a).PARTICLE.offsetX).toBe(0);
+  expect(axe(w, b).PARTICLE.offsetX).toBe(1);
+  elapse(700);
+  for (const { c, publish } of clients) {
+    publish();
+    for (const id of [a, b]) {
+      expect(axe(c, id).PARTICLE.offsetX).toBe(0);
+      expect(c.assertById(id).CONDITIONABLE?.axe?.orientation).toBeUndefined();
+    }
+  }
+  move(b, 26, 34);
+  const next = findEntityAt(w, { x: 27, y: 34 }, ["HARVESTABLE"])!;
+  const amount = next.HARVESTABLE.amount;
+  elapse();
+  expect(next.HARVESTABLE.amount).toBe(amount);
+  expect(perform(w, b, { move: "right" })).toBe(true);
+  elapse();
+  expect(next.HARVESTABLE.amount).toBe(amount - 1);
 });
 
 it("shares one stump and mines the mountain with a tool selected through the bag", () => {
